@@ -11,136 +11,82 @@ mod anchors;
 mod authority;
 mod boot;
 mod briefing;
-mod briefing_stats;
 mod checks;
 mod classes;
 mod collisions;
 mod command;
-mod conflict;
-mod count;
 mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
-mod examples;
 mod flaky;
-mod git_trouble;
-mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
-mod keys;
 mod lines;
 mod message_symbol;
 mod messages;
 mod notices;
 mod observation;
 mod outcome;
-mod plan;
 mod policy;
 mod protocol;
 mod push;
-mod semantic;
 pub use push::{Delivery, PushReason};
 mod ledger;
 mod rank;
 mod recall;
 mod recent;
 mod records;
-mod refusal_outcome;
-mod refused;
-mod remote;
+mod removed;
 mod rename_holds;
 mod replying;
-mod report;
-mod reservations;
+mod retention;
 mod route;
 mod sessions;
 mod shared;
-mod since;
 mod state;
 mod status;
 mod status_line;
 mod summary;
-pub use summary::{
-    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
-};
+pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
-mod today;
-mod trail;
-mod typed_parts;
-mod usage;
 mod validate;
-mod wake;
-pub mod wcp;
-pub use wcp::wcp_discovery;
 mod workspaces;
-mod write_check;
 pub use admission::*;
 pub use anchors::{
     ANCHOR_CANDIDATES, AnchorIndex, AnchorLookup, AnchorState, MAX_TAGS, NoteAnchor, SYMBOL_BYTES,
-    TAG_BYTES, anchored, remember_lookups, validate_tag, validate_tags,
+    TAG_BYTES, anchored, remember_lookups, validate_tags,
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
-pub use briefing_stats::{
-    BRIEFING_STATS_PATHS, BriefingStats, MAX_BRIEFED_PATHS, PathOutcomes, UnbriefedWrite,
-    briefing_stats,
-};
 pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
 pub use collisions::{
-    COLLISION_EXPIRY_MS, COLLISIONS_CLOSED, COLLISIONS_OPEN, Collision, CollisionKind,
-    CollisionList, CollisionQuery, CollisionState, collisions,
+    COLLISION_EXPIRY_MS, COLLISIONS_OPEN, Collision, CollisionKind, CollisionQuery, collisions,
 };
 pub use command::Command;
-pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
-pub use count::{
-    COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
-    count_refusals, validate_count_days,
-};
 pub use dashboard::{
-    AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
-    DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
-    PublishRow, RecentFile, ScanRow, SemanticDenial, WorkspaceRow, dashboard_denials,
+    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
+    DenialRecord, DenialRow, Denials, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
-pub use event::Event;
-pub use examples::{
-    Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
-    ExampleFound, ExampleSession, FinishedTask, FoundDefinitions, ListedExample, MAX_EXAMPLES,
-    NoExample, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
-    record_example,
-};
+pub use event::{Event, Example, ExampleDefinition};
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
 };
-pub use git_trouble::{
-    GIT_TROUBLE_EVENTS, GitTrouble, GitTroubleKind, GitVerb, LiveTrouble, live_trouble,
-};
-pub use history::{
-    HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
-    HISTORY_RELATED, HISTORY_RELATED_MS, History, HistoryEntry, HistoryMessage, HistoryNote,
-    HistoryQuery, history as definition_history,
-};
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
-pub(crate) use keys::Units;
-pub use keys::{
-    ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
-    MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
-};
 pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
@@ -150,19 +96,11 @@ pub(crate) use notices::delivery::*;
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
-pub use plan::{
-    LiveClaim, MAX_PLAN_PATHS, MAX_PLAN_SYMBOLS, MAX_PLAN_UNITS, PlanEdge, PlanLink, PlanLive,
-    PlanReason, PlanUnit, WorkPlan, plan_work,
-};
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
 };
-pub use protocol::{
-    CAPABILITIES, Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
-    PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
-    PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
-};
+pub use protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
     rank_definitions, rank_dependents, rank_inputs, validate_rank,
@@ -176,28 +114,14 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
-pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
-pub use remote::*;
+pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
-pub use report::{
-    OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
-    ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
-    session_workspaces,
-};
-pub(crate) use reservations::Counter;
-pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
+pub use retention::*;
 pub use route::Route;
-pub(crate) use semantic::SemanticAdmission;
-pub use semantic::{SemanticClaims, SemanticEdge, SemanticStatus};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;
 pub(crate) use shared::*;
-pub use since::{
-    AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
-    SinceFrom, SinceInterface, SinceLanding, SinceMessage, SinceQuery, since,
-};
 pub use state::{SnapshotRecord, State};
 pub use status::{
     STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
@@ -207,19 +131,8 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
+pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use swarm::*;
-pub use today::{
-    OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
-    TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
-    TodaySession, TodayWindow, today,
-};
-pub use trail::{
-    MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
-    TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
-};
-pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
-pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -230,15 +143,8 @@ pub(crate) use validate::{
     validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
-pub use wake::*;
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
-};
-pub use write_check::{
-    DefinitionFacts, IndexFacts, PathFacts, UnreadLines, WRITE_CHECK_DEFINITIONS,
-    WRITE_CHECK_LABEL, WRITE_CHECK_PATHS, WRITE_CHECK_SYMBOLS, WRITE_CHECK_WRITERS, WriteCheck,
-    WriteCheckPath, WriteCheckRequest, WriteCheckSymbol, write_check, write_check_noticed,
-    write_check_request,
 };
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -315,7 +221,20 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    semantic::decide_with_semantics(state, command, request_id, now_ms, Default::default())
+    match decide_checked(state, command, request_id, now_ms) {
+        Ok(mut decision) => {
+            let settled = policy::settle(state, &decision.events, now_ms);
+            decision.events.extend(settled);
+            decision
+        }
+        Err(error) => Decision {
+            events: Vec::new(),
+            outcome: Outcome::Error {
+                code: error.code,
+                message: error.message,
+            },
+        },
+    }
 }
 
 fn decide_checked(
@@ -323,7 +242,6 @@ fn decide_checked(
     command: &Command,
     request_id: &str,
     now_ms: u64,
-    semantic: SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
     command.require_core_route()?;
@@ -335,11 +253,6 @@ fn decide_checked(
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
         Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
-        Command::RetractMessage {
-            workspace_id,
-            from,
-            message_id,
-        } => retract(state, workspace_id, from.as_deref(), message_id.as_deref()),
         Command::Remember {
             workspace_id,
             author,
@@ -360,7 +273,6 @@ fn decide_checked(
             },
             request_id,
             now_ms,
-            semantic,
         ),
         Command::ObserveNoteAnchors { workspace_id } => {
             messages::decide_observe_note_anchors(state, workspace_id)
@@ -369,9 +281,6 @@ fn decide_checked(
             workspace_id,
             index,
         } => messages::decide_note_anchors_prepared(state, workspace_id, index),
-        Command::RecordCheckPrepared { .. }
-        | Command::RetireExample { .. }
-        | Command::ShowExample { .. } => examples::decide(state, command, request_id, now_ms),
         Command::RememberPrepared {
             workspace_id,
             author,
@@ -403,80 +312,22 @@ fn decide_checked(
             paths,
             keep,
             avoid,
+            sender_source,
         } => decisions::decide_decide(
             state,
             workspace_id,
-            author,
-            text,
-            paths,
-            keep,
-            avoid,
+            (author, sender_source),
+            (text, paths, keep, avoid),
             request_id,
             now_ms,
         ),
         Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
-        Command::Recap {
-            workspace_id,
-            tag,
-            since,
-        } => messages::decide_recap(state, workspace_id, tag, since, now_ms),
         Command::Recall {
             workspace_id,
             query,
             path,
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
-        Command::RemoteEnable {
-            workspace_id,
-            remote,
-            participant,
-            name,
-            share_task,
-            publish_as_branch,
-            share_messages,
-        } => remote::decide_remote_enable(
-            state,
-            workspace_id,
-            remote,
-            participant,
-            name,
-            share_task,
-            publish_as_branch,
-            share_messages,
-        ),
-        Command::RemoteDisable { workspace_id } => {
-            remote::decide_remote_disable(state, workspace_id)
-        }
-        Command::RemoteOutbox { workspace_id } => {
-            remote::decide_remote_outbox(state, workspace_id, now_ms)
-        }
-        Command::RemotePublished {
-            workspace_id,
-            sequence,
-            signature,
-            payload,
-            published_at_ms,
-            as_branch,
-        } => remote::decide_remote_published(
-            state,
-            workspace_id,
-            sequence,
-            signature,
-            payload,
-            published_at_ms,
-            as_branch,
-        ),
-        Command::ObserveRemote {
-            workspace_id,
-            publication,
-        } => remote::decide_observe_remote(state, workspace_id, publication, now_ms),
-        Command::RemoteWithdrawn { workspace_id } => {
-            remote::decide_remote_withdrawn(state, workspace_id)
-        }
-        Command::ForgetRemote {
-            workspace_id,
-            participant,
-        } => remote::decide_forget_remote(state, workspace_id, participant),
         Command::RecordCheck {
             workspace_id,
             name,
@@ -548,11 +399,6 @@ fn decide_checked(
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }
         | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
-        Command::WakeEnable { .. }
-        | Command::WakeDisable { .. }
-        | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. } => wake::decide(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -700,14 +546,6 @@ fn decide_checked(
             repository_id,
             branch_ref,
         ),
-        Command::RecordGitTrouble {
-            session_id,
-            kind,
-            verb,
-        } => {
-            let session_id = SessionId::from(session_id.as_str());
-            git_trouble::decide(state, &session_id, (*kind, *verb), now_ms)
-        }
         Command::ObserveScan {
             workspace_id,
             failure,
@@ -776,17 +614,6 @@ fn decide_checked(
             session_id,
             notice_ids,
         } => notices::decide_interface_shown(state, session_id, notice_ids),
-        Command::OutlineRead {
-            session_id,
-            path,
-            digest,
-            ..
-        } => notices::decide_outline_read(state, session_id, path, digest),
-        Command::BetweenSteps {
-            session_id,
-            stops,
-            prompt_id,
-        } => notices::decide_between_steps(state, session_id, stops, prompt_id, now_ms),
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -850,15 +677,8 @@ fn decide_checked(
         Command::ConfirmTold { session_id, keys } => {
             sessions::decide_confirm_told(state, session_id, keys)
         }
-        Command::IntentSet { .. } | Command::IntentPlan { .. } => {
-            intent_overlaps::decide_intent(state, command, now_ms)
-        }
+        Command::IntentSet { .. } => intent_overlaps::decide_intent(state, command, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
-        Command::Reserve {
-            session_id,
-            key,
-            after,
-        } => reservations::decide_reserve(state, session_id, key, *after, now_ms),
         Command::SessionPrompt {
             session_id,
             summary,
@@ -884,7 +704,7 @@ fn decide_checked(
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
         Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit { .. } | Command::AdmitExpected { .. } | Command::AdmitTool { .. } => {
-            admission::decide_admit(state, command, request_id, now_ms, semantic)
+            admission::decide_admit(state, command, request_id, now_ms)
         }
         Command::Complete {
             session_id,
@@ -900,9 +720,6 @@ fn decide_checked(
             files,
             origin,
         } => admission::decide_observe_source(state, session_id, files, origin, now_ms),
-        Command::ReportKeys { session_id, keys } => {
-            keys::decide_report_keys(state, session_id, keys)
-        }
         Command::Policy { workspace_id } => admission::decide_policy(state, workspace_id),
         Command::SetPolicy {
             workspace_id,
@@ -915,17 +732,13 @@ fn decide_checked(
             paths,
             base,
             regions,
-        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
-        Command::RecordWait { .. }
-        | Command::RecordRefusal { .. }
-        | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
+        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
+        Command::RecordWait { .. } | Command::RecordRefusal { .. } => {
+            records::decide(state, command, now_ms)
+        }
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
-        Command::Trails {
-            workspace_id,
-            limit,
-        } => briefing::decide_trails(state, workspace_id, limit, now_ms),
         Command::Dashboard => Ok(Decision {
             events: Vec::new(),
             outcome: Outcome::Dashboard {
@@ -933,13 +746,11 @@ fn decide_checked(
             },
         }),
         Command::Status => {
-            let (view, summary) = status_view(state, now_ms);
+            let (state, summary) = status_view(state, now_ms);
+            let summary = Some(summary);
             Ok(Decision {
                 events: Vec::new(),
-                outcome: Outcome::Status {
-                    state: view,
-                    summary: Some(summary),
-                },
+                outcome: Outcome::Status { state, summary },
             })
         }
         Command::StatusLine { root, from_ms } => {
@@ -958,37 +769,18 @@ fn decide_checked(
         }
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
-        | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
-        | Command::Collisions { .. }
-        | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
-        | Command::Usage { .. }
-        | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
-        | Command::RemoteSent { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
+        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
-        | Command::GraphPath { .. }
-        | Command::GraphMap { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
-        | Command::GraphExport { .. }
-        | Command::GraphImport { .. }
-        | Command::CheckWrite { .. }
-        | Command::CheckCalls { .. }
-        | Command::Examples { .. } => Err(route::answered_elsewhere()),
+        | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }
 
@@ -1017,7 +809,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             decisions::forget_decision(state, workspace_id, decision_id);
         }
-        Event::CollisionResolved { .. } => {}
         Event::NoteAnchorChanged {
             workspace_id,
             note_id,
@@ -1026,12 +817,10 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
-        Event::MessageSent { message, at_ms, .. } => {
-            messages::apply_message_sent(state, message, *at_ms)?
-        }
-        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
-            messages::apply_message_output(state, event)?
-        }
+        Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
+        Event::HandoffOffered { .. }
+        | Event::MessagesRead { .. }
+        | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
         Event::MessageRetracted {
             workspace_id,
             message_id,
@@ -1041,37 +830,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
             message_id,
         } => messages::apply_retraction_delivered(state, session_id, message_id)?,
-        Event::RemoteEnabled { link } => remote::apply_remote_enabled(state, link)?,
-        Event::RemoteDisabled { workspace_id } => {
-            remote::apply_remote_disabled(state, workspace_id)?
-        }
-        Event::RemotePublished {
-            workspace_id,
-            sequence,
-            signature,
-            ..
-        } => remote::apply_remote_published(state, workspace_id, sequence, signature)?,
-        Event::RemoteObserved { peer } => remote::apply_remote_observed(state, peer)?,
-        Event::RemoteWithdrawn { workspace_id } => {
-            remote::apply_remote_withdrawn(state, workspace_id)?
-        }
-        Event::RemoteMessageDelivered {
-            workspace_id,
-            participant,
-            message_id,
-            session_id,
-            ..
-        } => remote::apply_remote_message_delivered(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            participant,
-            message_id,
-            &SessionId::from(session_id.as_str()),
-        )?,
-        Event::RemoteForgotten {
-            workspace_id,
-            participant,
-        } => remote::apply_remote_forgotten(state, workspace_id, participant)?,
+        Event::RemoteEnabled { .. }
+        | Event::RemoteDisabled { .. }
+        | Event::RemotePublished { .. }
+        | Event::RemoteObserved { .. }
+        | Event::RemoteForgotten { .. }
+        | Event::RemoteWithdrawn { .. }
+        | Event::RemoteMessageDelivered { .. } => {}
         Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
         Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
         Event::AutoCheckDisabled { workspace_id } => {
@@ -1098,7 +863,11 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeBound { .. }
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. } => wake::apply_wake(state, event)?,
+        | Event::WakeFailed { .. }
+        | Event::TrailRecorded { .. }
+        | Event::TrailTaken { .. }
+        | Event::UsageRecorded { .. }
+        | Event::GitTroubleObserved { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1172,7 +941,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::WorkspaceGitObserved { git } => {
             observation::apply_workspace_git_observed(state, git)?
         }
-        Event::GitTroubleObserved { kind, verb, .. } => git_trouble::apply((*kind, *verb))?,
         Event::ScanFailed { failure } => observation::apply_scan_failed(state, failure)?,
         Event::ScanRecovered { workspace_id } => {
             observation::apply_scan_recovered(state, workspace_id)?
@@ -1185,7 +953,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
         Event::ExampleRecorded { .. }
         | Event::ExampleShown { .. }
-        | Event::ExampleRetired { .. } => examples::apply_example_event(state, event)?,
+        | Event::ExampleRetired { .. } => {}
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {
@@ -1221,11 +989,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             notice_ids,
             via,
         } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
-        Event::ReadOutlined {
-            session_id,
-            path,
-            digest,
-        } => notices::apply_read_outlined(state, session_id, path, digest)?,
+        Event::ReadOutlined { .. } => {}
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }
@@ -1250,7 +1014,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_session_seen(state, session_id, at_ms, generation)?,
         Event::IntentSet { intent } => sessions::apply_intent_set(state, intent)?,
         Event::IntentEnded { session_id } => sessions::apply_intent_ended(state, session_id)?,
-        Event::Reserved { reservation } => reservations::apply_reserved(state, reservation)?,
+        Event::Reserved { .. } => {}
         Event::SessionPrompted {
             session_id,
             summary,
@@ -1300,7 +1064,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             resets_at_ms,
             at_ms,
             generation,
-        } => sessions::apply_session_limited(
+        } => sessions::activity::apply_session_limited(
             state,
             session_id,
             kind,
@@ -1338,7 +1102,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         )?,
-        Event::WriteWaited { .. } | Event::UsageRecorded { .. } => records::apply(state, event)?,
+        Event::WriteWaited { .. } => records::apply(state, event)?,
         Event::RefusalSettled {
             session_id,
             kind,
@@ -1373,35 +1137,16 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded {
-            workspace_id,
-            session_id,
-            refused,
-            keys,
-        } => keys::apply_keys_recorded(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            &SessionId::from(session_id.as_str()),
-            *refused,
-            keys,
-        )?,
+        Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
-        Event::TrailRecorded { trail } => briefing::apply_trail_recorded(state, trail)?,
-        Event::TrailTaken {
-            workspace_id,
-            from,
-            session_id,
-        } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
-        Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
-    wake::follow(state, event);
     Ok(())
 }
 

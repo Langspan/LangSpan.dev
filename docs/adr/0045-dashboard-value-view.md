@@ -1,6 +1,7 @@
 # ADR 0045: The dashboard's Value view and its data sources
 
-**Status:** Owner decision, 28 November 2026
+**Status:** Superseded, 23 December 2026: the Value view was removed with the dashboard. The rest is history.
+Owner decision, 28 November 2026
 ([issue #658](https://github.com/Langspan/LangSpan.dev/issues/658) and its
 comment). Planned: the shell is
 [issue #668](https://github.com/Langspan/LangSpan.dev/issues/668), the local
@@ -14,7 +15,7 @@ places values as text.
 render the same projection, and each source reports its own state. Review both
 surfaces with the same inputs and time. Identify the source of each figure in the
 rendered result. Revisit if the two views disagree or a figure lacks a source.
-[Value view](../feature-map.md#value-view)
+[Product value](../feature-map.md#product-value)
 
 ## Context
 
@@ -80,7 +81,7 @@ earlier pass (issue #730):
    (`refused_roots`), which the coordinator keeps in memory only.
 6. How these are measured, collapsed: the rules and the confounders.
 
-Token use stays in `/api/value` and `langspan tokens`; the page no longer
+Token use stays in `/api/value`; the page no longer
 draws it. Stat labels, section titles and source tags carry no icon (a
 DORA band carries one beside its word), and every chart is drawn at the
 width it is shown at.
@@ -222,8 +223,8 @@ A window with no data is empty, not zero: "No value yet" until the first
   with other labels shows fewer kinds.
 - Git and GitHub times are other machines' wall clocks. They give durations,
   not an order across machines.
-- A new trust boundary, the `gh` child process, is recorded in the
-  [threat model](../security/threat-model.md#value-view-data-and-github-through-gh).
+- A new trust boundary, the `gh` child process, was recorded in the
+  threat model until the page was removed.
 - Left open: where the controlled test's retained results are read from
   (benchmark output lives outside the repository), and a record of
   person-touches.

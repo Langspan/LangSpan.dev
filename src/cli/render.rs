@@ -1,35 +1,27 @@
 //! What the `langspan` command prints.
 
 mod decisions;
-mod examples;
 mod graph;
 mod intents;
 mod landing;
 mod messages;
-mod recaps;
-mod remote;
+mod recall;
+mod retention;
 mod state;
 mod task;
-mod wake;
 mod workspaces;
 
-use crate::person::{collisions, git_trouble, report, today};
 use crate::protocol::Response;
-use crate::usage;
-use graph::{
-    print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
-    print_paths, print_plan, print_write_check,
-};
+use graph::print_graph;
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recaps::{print_history, print_recall, print_recap};
-use remote::{print_compaction, print_remote_sent};
+use recall::print_recall;
+use retention::print_compaction;
 use state::print_status;
-use today::utc;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
@@ -37,15 +29,12 @@ use workspaces::{context_line, print_workspace_removal, print_workspaces};
 /// partial scan is always called partial.
 pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
     let named = |paths: &[String], count: u64| {
-        let mut text = paths
-            .iter()
-            .map(|path| format!("{path:?}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if count > paths.len() as u64 {
-            text.push_str(&format!(" and {} more", count - paths.len() as u64));
+        let shown: Vec<_> = paths.iter().map(|path| format!("{path:?}")).collect();
+        match count.saturating_sub(paths.len() as u64) {
+            _ if shown.is_empty() => String::new(),
+            0 => format!(": {}", shown.join(", ")),
+            more => format!(": {} and {more} more", shown.join(", ")),
         }
-        text
     };
     let mut parts = Vec::new();
     if coverage.omitted > 0 {
@@ -56,15 +45,22 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
     }
     if coverage.too_large > 0 {
         parts.push(format!(
-            "{} file(s) not versioned because they are over {} MiB: {}",
+            "{} file(s) not versioned because they are over {} MiB{}",
             coverage.too_large,
             crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
             named(&coverage.too_large_paths, coverage.too_large)
         ));
     }
+    if coverage.unreadable > 0 {
+        parts.push(format!(
+            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name LangSpan cannot track{}",
+            coverage.unreadable,
+            named(&coverage.unreadable_paths, coverage.unreadable)
+        ));
+    }
     if coverage.submodules > 0 {
         parts.push(format!(
-            "{} submodule(s) present and not read into: {}",
+            "{} submodule(s) present and not read into{}",
             coverage.submodules,
             named(&coverage.submodule_paths, coverage.submodules)
         ));
@@ -93,16 +89,6 @@ fn ago(ms: u64) -> String {
     }
 }
 
-/// A written key whose base is not current (ADR 0043, "The unit").
-fn print_stale_key(key: &langspan_core::StaleKey) {
-    let why = match (&key.changed_by, key.outside_report) {
-        (_, true) => "changed outside any reported edit".to_owned(),
-        (Some(session), _) => format!("changed since your base (by {session})"),
-        (None, _) => "changed since your base".to_owned(),
-    };
-    println!("  {} {why}; now version {}.", key.key, key.version);
-}
-
 /// A write held until its session is told of these changes (issue #881).
 fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
     println!("Interface change not told before; no files admitted. Told now:");
@@ -119,13 +105,6 @@ fn print_lead_write(swarm_id: &str, paths: &[String]) {
     );
 }
 
-fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
-    println!("Recorded {} key version(s) for {session_id}:", keys.len());
-    for key in keys {
-        println!("  {} at version {}.", key.key, key.version);
-    }
-}
-
 fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
     if code == langspan_core::ErrorCode::OwnerGrantOff.as_str() && message.contains('\n') {
         println!("{code}: {message}");
@@ -134,8 +113,6 @@ fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
     }
     Ok(())
 }
-
-use std::io::Write as _;
 
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
     if response.replayed {
@@ -196,18 +173,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => println!("Session {session_id}: {confirmed} briefing item(s) now told."),
         Outcome::Intent { intent, overlaps } => intents::print_intent(intent, overlaps)?,
         Outcome::IntentEnded { session_id } => println!("Intent ended for {session_id}."),
-        Outcome::Reserved { reservation, held } => {
-            println!(
-                "Reserved {} {} for session {}. No other session of this repository is given it.",
-                reservation.key, reservation.number, reservation.session_id
-            );
-            for claim in held {
-                println!(
-                    "Also held: {} {} by session {} in workspace {}.",
-                    claim.key, claim.number, claim.session_id, claim.workspace_id
-                );
-            }
-        }
         Outcome::Admitted { lease } => println!(
             "Admission {}: holder {}, files {:?}, generation {}, current validity {}. Expires at {} ms of that daemon generation.",
             lease.lease_id,
@@ -226,7 +191,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 );
             }
         }
-        Outcome::SemanticConflict { summary, .. } => println!("{summary}"),
         Outcome::Completed { lease_id } => println!("Admission {lease_id} completed."),
         Outcome::Observed { observation } => println!(
             "Observation {}: {} {:?} reported {:?} for {:?}; admission relation {:?}.",
@@ -245,13 +209,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Local branch observation {}: {:?} -> {:?}.",
             observation.observation_id, observation.branch_ref, observation.head_oid
         ),
-        Outcome::GitTroubleRecorded { session_id } => {
-            println!("Git trouble recorded for session {session_id}.")
-        }
-        Outcome::Status { state, summary } => {
-            print_status(state, summary, state_dir)?;
-            wake::print_lines(state);
-        }
+        Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {
             for record in records {
                 println!("{}", serde_json::to_string(record)?);
@@ -349,7 +307,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         }
         Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
         Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
-        Outcome::Wake { workspace_id, wake } => wake::print_setting(workspace_id, wake),
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -357,7 +314,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{}", crate::briefing::render::render_briefing(briefing));
             }
         }
-        Outcome::StaleBase { stale, keys } => {
+        Outcome::StaleBase { stale } => {
             println!("Stale source; no files admitted. Read these again first:");
             for file in stale {
                 println!(
@@ -369,7 +326,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                         .unwrap_or_default()
                 );
             }
-            keys.iter().for_each(print_stale_key);
         }
         Outcome::InterfaceHeld { changes } => print_interface_held(changes),
         Outcome::LeadWrite {
@@ -398,59 +354,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::KeysReported { session_id, keys } => print_key_versions(session_id, keys),
-        Outcome::RemoteLink { link } => println!(
-            "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; messages {}; last publication {}.",
-            link.workspace_id,
-            link.remote,
-            link.name,
-            link.participant,
-            crate::git::remote::peer_ref(link),
-            if link.publish_as_branch {
-                ", a branch everyone in the repository can see"
-            } else {
-                ""
-            },
-            if link.share_task {
-                "shared"
-            } else {
-                "not shared"
-            },
-            if link.share_messages {
-                "sent with --remote on are shared, readable by everyone who can fetch the repository"
-            } else {
-                "not shared"
-            },
-            link.sequence
-        ),
-        Outcome::RemoteDisabled { workspace_id } => println!(
-            "Workspace {workspace_id} no longer publishes. The daemon removes its ref from the remote on its next pass; `langspan doctor` shows whether the remote has let it."
-        ),
-        Outcome::RemoteOutbox {
-            publication,
-            changed,
-            ..
-        } => {
-            println!(
-                "{} This is everything that leaves the machine for this workspace:",
-                if *changed {
-                    "Not yet published."
-                } else {
-                    "Matches the last publication."
-                }
-            );
-            println!("{}", serde_json::to_string_pretty(publication)?);
-        }
-        Outcome::RemoteSent {
-            sent,
-            more,
-            since_ms,
-        } => print_remote_sent(sent, more, since_ms),
         Outcome::Compaction { report } => print_compaction(report),
-        Outcome::RemoteObserved {
-            participant,
-            accepted,
-        } => println!("Publication from {participant}: accepted {accepted}."),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
@@ -461,9 +365,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::FlakyTestForgotten {
             test, forgotten, ..
         } => println!("Forgot {test:?}: {forgotten}."),
-        Outcome::Examples { .. }
-        | Outcome::ExampleRetired { .. }
-        | Outcome::ExampleShown { .. } => examples::print(&response.outcome),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",
@@ -599,45 +500,8 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             sessions.join(", "),
             paths.join(", ")
         ),
-        Outcome::Recap { recap } => print_recap(recap)?,
-        Outcome::Trails {
-            workspace_id,
-            trails,
-            omitted,
-        } => {
-            if trails.is_empty() {
-                println!("No trails recorded in workspace {workspace_id}.");
-            }
-            if *omitted > 0 {
-                println!("({omitted} older trail(s) left out: they did not fit in one reply.)");
-            }
-            for view in trails {
-                println!("{}", crate::briefing::trail::text(view));
-                match &view.trail.taken_by {
-                    Some(session) => println!("  Told to session {session}."),
-                    None => println!("  Not told to any session yet."),
-                }
-            }
-        }
         Outcome::Recall { recall } => print_recall(recall)?,
-        Outcome::History { history } => print_history(history)?,
-        Outcome::Today { today } => {
-            println!("{}", today::text(today, &today::shown(&today.window), None));
-        }
-        Outcome::GitTrouble { live } => println!("{}", git_trouble::live_line(live)),
-        Outcome::Collisions { list, .. } => collisions::print(list),
-        Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
-        Outcome::Report { report } => println!("{}", report::text(report)),
-        Outcome::Count { count } => println!(
-            "{} refusals from {} to {} (UTC).",
-            count.refusals,
-            utc(count.from_ms),
-            utc(count.to_ms)
-        ),
-        o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
-        Outcome::StateSummary { summary, .. } => {
-            writeln!(std::io::stdout().lock(), "{} working", summary.total)?
-        }
+        Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
         Outcome::StatusLine { line } => println!("{}", line.text()),
         Outcome::RefusalRecorded { session_id } => {
             println!("Refusal recorded for session {session_id}.")
@@ -673,10 +537,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             references,
             coverage,
             truncated,
-            levels,
-            renamed,
-            ..
-        } => print_graph(symbols, references, coverage, truncated, levels, renamed)?,
+        } => print_graph(symbols, references, coverage, truncated),
         Outcome::GraphContext { matches, coverage } => {
             for context in matches {
                 for symbol in &context.definitions {
@@ -697,60 +558,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 coverage.current_files, coverage.indexable_files
             );
         }
-        Outcome::GraphInflight {
-            inflight,
-            coverage,
-            truncated,
-        } => print_graph_inflight(inflight, coverage, truncated),
-        Outcome::GraphPath {
-            from,
-            to,
-            max_hops,
-            paths,
-            coverage,
-            truncated,
-            ..
-        } => print_paths((from, to, *max_hops), paths, coverage, *truncated),
-        Outcome::GraphMap {
-            depth,
-            areas,
-            edges,
-            coverage,
-            truncated,
-        } => print_map(*depth, areas, edges, coverage, *truncated),
-        Outcome::PlanWork {
-            groups,
-            edges,
-            live,
-            coverage,
-            by_files_only,
-            truncated,
-        } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
-        Outcome::GraphExported {
-            workspace_id,
-            files,
-            partial_files,
-            bytes,
-        } => println!(
-            "Exported {files} files ({partial_files} partial, {bytes} bytes) from workspace {workspace_id}."
-        ),
-        Outcome::GraphImported {
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        } => print_graph_imported(
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        ),
         Outcome::CallBreaks { ready: false, .. } => {
             println!("Not checked: the source index has no complete scan of this workspace yet.")
         }
@@ -773,41 +580,12 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 breaks.len()
             );
         }
-        Outcome::WriteCheck { check } => print_write_check(check)?,
-        Outcome::GraphBlindSpots {
-            blind_spots,
-            coverage,
-            scan_failure,
-            truncated,
-        } => print_blind_spots(blind_spots, coverage, scan_failure.as_ref(), *truncated),
         Outcome::InterfaceAcknowledged {
             session_id,
             notice_ids,
         } => println!(
             "Session {session_id} will not be alerted again to {} notice(s).",
             notice_ids.len()
-        ),
-        Outcome::ReadOutline {
-            outline,
-            definitions,
-            skipped,
-        } => match (outline, skipped) {
-            (Some(outline), _) => println!(
-                "Outlined: {} of {} definition(s).",
-                outline.len(),
-                definitions.max(&(outline.len() as u32))
-            ),
-            (None, why) => println!("Not outlined ({}).", why.as_deref().unwrap_or("unknown")),
-        },
-        Outcome::BetweenSteps {
-            session_id,
-            open,
-            interface_changes,
-            ..
-        } => println!(
-            "Session {session_id}: {} interface notice(s) told between steps; turn {}.",
-            interface_changes.len(),
-            if *open { "open" } else { "over" }
         ),
         Outcome::Error { code, message } => print_error(code, message)?,
     }

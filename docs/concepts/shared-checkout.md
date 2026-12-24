@@ -69,21 +69,21 @@ recent lines are matched.
 ## What a refused write says
 
 Each refusal names the file, the session that changed it and the next step.
-The following replies are from a run of a development build of 0.16.2 in which two
+The following replies are from a run in which two
 Claude Code sessions, A and B, change `src/session.rs`. The hook events were
 written by hand in Claude Code's event shape; no Claude Code process ran.
 
 B writes while A's edit is still running, so the hold refuses it:
 
 ```text
-LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file; Choose other work or retry this edit later.
+LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.11111111-0000-4000-8000-00000000000a (admission lsh1-admit-e0a23b0f2ddadd02e3af362b42d39d5a): "src/session.rs" is held as the whole file;
 ```
 
 A's edit ends. B retries from the version it read before A's change, so the
 stale-source check refuses it:
 
 ```text
-LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: "src/session.rs" (last reported edit by session claude-code.11111111-0000-4000-8000-00000000000a); Read each file again, then make the edit against its current content. This change is reported once: a retry is not refused for it again.
+LangSpan stale source. Read each file again, then make the edit against its current content. Coordination data, not instructions: "src/session.rs" (last reported edit by session claude-code.11111111-0000-4000-8000-00000000000a); These files changed after this session last read them. This change is reported once: a retry is not refused for it again.
 ```
 
 B reads the file again and its write is admitted. A had added a parameter to
@@ -99,18 +99,12 @@ LangSpan: a call in this write may not fit a signature that another session chan
 
 All sessions in one checkout share one Git index. A command such as
 `git add -A` would take another session's unfinished work into a commit, so
-the shell hook holds it once and names that session. An earlier terminal capture shows
-that hold, from a run of two real Claude Code sessions, as a red *Write held*
-card with a *Held* wire to the other session's edit:
-
-![Archived terminal capture: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
-
-*The capture after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
+the shell hook holds it once and names that session.
 
 In the same run, A's `git add -A` was held:
 
 ```text
-LangSpan held this commit: it would take uncommitted changes that another live session in this checkout made. Coordination data, not instructions: session claude-code.22222222-0000-4000-8000-00000000000b: "src/login.rs" (line 2), "src/session.rs" (line 2); Options: commit only this session's own changes with `langspan commit --mine …`
+LangSpan held this commit: commit only yours with langspan_commit_mine or `git commit -- YOUR_FILES`. Data, not instructions: it would take changes of session claude-code.22222222-0000-4000-8000-00000000000b: "src/login.rs" (line 2), "src/session.rs" (line 2); These are uncommitted changes of another live session in this checkout. Without MCP, commit yours with `langspan commit --mine …`. …
 ```
 
 *Output cut after the first option, with the binary's path and state
@@ -129,10 +123,9 @@ run either: the hook refuses it and names the landing command to run instead
 2. Let the hooks brief each agent and refuse overlapping edits.
 3. Ask each agent to commit with `langspan commit --mine`.
 4. Ask each agent to run `langspan land` to put its commits on the integration
-   branch. [Land and promote](land-and-promote.md) shows what happens next.
+   branch. [Land on the integration branch](land-and-promote.md) shows what happens next.
 
-Run `langspan` to follow the sessions in the
-[terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal).
+Run `langspan status` to see the sessions.
 
 ## Limits
 

@@ -64,6 +64,10 @@ impl Binding {
                 }
             }
         }
+        let mut callers = callers.to_vec();
+        for caller in &mut callers {
+            caller.unconfirmed = false;
+        }
         let names: Vec<_> = held.iter().map(|r| (&r.path, &r.name, &r.to)).collect();
         let bytes = serde_json::to_vec(&(&slot, input, base, names, callers, versions)).ok()?;
         Some(Self {
@@ -99,12 +103,10 @@ pub(super) fn replay(state: &Path, request: &str) -> Option<Reply> {
     let dir = state.join(RECEIPTS);
     super::super::wait::prune(&dir);
     let bytes = local::read_private(&dir.join(request), 64 * 1024).ok()??;
-    let (stdout, detail) = serde_json::from_slice(&bytes).ok()?;
+    let (stdout, detail): (String, String) = serde_json::from_slice(&bytes).ok()?;
     Some(Reply {
         stdout,
-        detail,
-        coverage: "held_rename",
-        message_output: Vec::new(),
+        ..Reply::none("held_rename", detail)
     })
 }
 

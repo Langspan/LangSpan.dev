@@ -2,7 +2,7 @@
 //! agent sends before admission.
 #![no_main]
 
-use langspan::regions::{patch_edits, patch_paths};
+use langspan::regions::{patch_paths, unique_sections};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -10,5 +10,5 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let _ = patch_paths(patch);
-    let _ = patch_edits(patch);
+    let _ = unique_sections(patch);
 });

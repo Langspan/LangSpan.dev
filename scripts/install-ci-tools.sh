@@ -2,14 +2,13 @@
 # Installs the prebuilt cargo-deny, cargo-machete and cargo-nextest that CI
 # runs, from their upstream GitHub releases, each checked against a pinned
 # SHA-256 before it is unpacked. Compiling them with `cargo install` took
-# minutes per job; a download takes seconds. Then cargo-audit and, for the
-# coverage job, cargo-llvm-cov, pinned by version (see below).
+# minutes per job; a download takes seconds. Then cargo-audit, pinned by
+# version (see below).
 #
 # Usage: bash scripts/install-ci-tools.sh DIR [TOOL...]
 # Puts the binaries in DIR (created if missing); add DIR to PATH after.
 # With no TOOL, installs what scripts/check.sh runs: cargo-deny,
-# cargo-machete, cargo-audit and cargo-nextest. cargo-llvm-cov is for
-# scripts/coverage.sh.
+# cargo-machete, cargo-audit and cargo-nextest.
 #
 # The digests match GitHub's asset digests and the published .sha256 files.
 # To bump a version: update it here, .config/nextest.toml, CONTRIBUTING.md,
@@ -23,14 +22,13 @@ deny=0.22.1
 machete=0.10.1
 audit=0.23.0
 nextest=0.9.152
-llvm_cov=0.9.2
 
 tools=" ${*:-cargo-deny cargo-machete cargo-audit cargo-nextest} "
 for tool in $tools; do
   case $tool in
-    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov) ;;
+    cargo-deny | cargo-machete | cargo-audit | cargo-nextest) ;;
     *)
-      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest cargo-llvm-cov" >&2
+      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest" >&2
       exit 2
       ;;
   esac
@@ -97,8 +95,8 @@ if wanted cargo-nextest; then
   "$dir/cargo-nextest" nextest --version
 fi
 
-# cargo-audit, the second advisory check, and cargo-llvm-cov are built from
-# their crates.io releases with `cargo install
+# cargo-audit, the second advisory check, is built from
+# its crates.io release with `cargo install
 # --locked`: cargo checks each downloaded crate against the checksum in the
 # registry index and builds the dependency versions the release's own
 # lockfile pins. Compiling takes minutes, so a copy of the same version
@@ -122,4 +120,3 @@ build() {
 }
 
 if wanted cargo-audit; then build cargo-audit "$audit"; fi
-if wanted cargo-llvm-cov; then build cargo-llvm-cov "$llvm_cov"; fi

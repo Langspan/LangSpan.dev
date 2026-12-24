@@ -1,17 +1,13 @@
 # Quickstart
 
-**For:** a developer who has Claude Code, Codex, Cursor or the Antigravity
-CLI and wants to see LangSpan coordinate several agents on one task. A swarm
-starts Claude Code, Codex or Antigravity; Cursor works with
+**For:** a developer who has Claude Code, Codex, Grok Build or the Antigravity CLI and
+wants to see LangSpan coordinate several agents on one task, in a team or in
 [two sessions you open yourself](#two-sessions-you-open-yourself).
-**Covers:** installing LangSpan, connecting your agent, starting a swarm,
+**Covers:** installing LangSpan, connecting your agent, starting a team,
 seeing a refused edit and landing the result. It is the long version of the
 README's quickstart.
-**Before you start:** you need macOS or Linux, Git, `tmux` 3.2 or later, and
-one agent host that you have started once and signed in to. Work from a Git
-checkout. Without `tmux`, follow
-[two sessions you open yourself](#two-sessions-you-open-yourself) instead of
-step 3.
+**Before you start:** you need macOS or Linux, Git, and one agent host
+that you have started once and signed in to. Work from a Git checkout.
 
 ## 1. Install
 
@@ -24,34 +20,32 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 The script checks the download against the release's `SHA256SUMS`. It
 installs `langspan` in `~/.local/bin` without root and, in an interactive
-terminal, opens TUI onboarding. If the script prints a line that adds
+terminal, runs `langspan setup`, which asks before it changes anything. If the script prints a line that adds
 `~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
 ## 2. Connect your agent
 
-If the installer opened onboarding, continue there. Otherwise, run this from
-your checkout:
+If the script did not run setup, run:
 
 ```shell
-langspan
+langspan setup
 ```
 
-Type a goal at the prompt. LangSpan asks **Start a swarm on** it. With
-Claude Code and Codex installed, you see “Found Claude Code and Codex on
-this machine.” Choose **Yes, both**. In Codex, enable
-`features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
+It shows one plan, with the tools it found and each file it would change,
+and asks once. Nothing changes until you answer yes. It adds LangSpan's
+status line to Claude Code and Grok Build, and keeps one you already have. For
+Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
+asks about them on their own.
 
 To land work later, the repository needs a landing policy: the branch agents
 land on and the command that must pass before a push. Run
 `langspan setup repository` from the checkout. The release branch comes from
 the chosen remote's default branch.
 
-From then on, `langspan` in a terminal opens the terminal interface. For a
-still welcome screen, set
-`LANGSPAN_NO_ANIMATION=1`. For plain text without color or animation, set
-`NO_COLOR=1`.
+From then on, your agents' status bars show LangSpan, and `langspan` prints
+a short status.
 
 To check the setup at any time, run:
 
@@ -64,33 +58,22 @@ On a new install, `doctor` reports that no workspace is registered yet; your
 first agent session registers one. [Troubleshooting](troubleshooting.md)
 explains each problem.
 
-## 3. Start a swarm
+## 3. Start a team
 
-A swarm is a group of agents working on one task in `tmux` panes. The lead
-plans the work and hands parts to the other members.
-
-1. At the LangSpan prompt, enter a slash command with your goal, for example
-   `/swarm Fix the failing parser test and run the parser suite`.
-2. From another terminal in the same checkout, run `langspan swarm attach`.
-3. Answer each agent in its own pane.
-
-`langspan swarm view` is the older control pane. There, `w` jumps to an
-agent that is waiting for you. Closing the outer terminal leaves the swarm
-running; run `langspan swarm attach` to return.
-[Start a swarm](usage/start-a-swarm.md) covers layouts, each host's limits
-as a lead, and recovery.
+In your checkout, tell your coding tool: "Start a team on this: Fix the failing
+parser test and run the parser suite." Your conversation leads: it splits the
+work and starts the other agents. You stay where you are, and it passes on who
+is done, stuck or refused. `langspan status` lists the agents.
+[Start a team](usage/start-a-team.md) says how it works in each tool.
 
 ## 4. See a refused edit
 
 When one agent edits a function, LangSpan holds it until that edit ends. If
 another agent tries to change the same function meanwhile, its hook refuses
 the edit and tells it which session holds the function. The agent can choose
-other work or retry after it rereads the file. A lead's own edits to files
-the repository keeps are refused too, with the name of a member to hand them
-to.
+other work or retry after it rereads the file.
 
-The terminal interface shows held edits and refusals as they happen. To see a
-refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
+`langspan` names the newest refusals. To see a refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
 
 ## 5. Land the result
 
@@ -104,13 +87,13 @@ landing prints a line that starts with `LANDED`.
 
 ## Check that it worked
 
-1. Run `langspan status`. It lists the workspace and the swarm's sessions.
+1. Run `langspan status`. It lists the workspace and the team's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. Open `langspan` to see the agents and which one needs you.
+3. Run `langspan` to see who is working and what was refused.
 
 ## Two sessions you open yourself
 
-Without `tmux`, open two agent sessions yourself in one checkout of a Git
+Open two agent sessions yourself in one checkout of a Git
 repository.
 
 1. Ask the first session to change a function, and leave its edit waiting at
@@ -122,7 +105,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan` to watch both sessions in the terminal.
+Run `langspan status` to see both sessions.
 
 ## Optional example without an agent
 
@@ -142,7 +125,7 @@ A coordinator for this demo only runs in /private/tmp/langspan-demo-73461-772032
 
 1. alice's edit of src/session.rs: admitted. alice holds the file until the edit ends.
 2. bob's edit of src/session.rs: refused. The hook tells bob's agent:
-  LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh"; Choose other work or retry this edit later.
+  LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh";
 3. alice's edit is written. alice's hold ends.
 4. bob reads src/session.rs with alice's change, then edits it again: admitted.
 
@@ -157,9 +140,9 @@ draws the exchange.
 ## Next steps
 
 - Connect your host in detail: [Claude Code](hosts/claude-code.md),
-  [Codex](hosts/codex.md), [Cursor](hosts/cursor.md),
-  [Antigravity](hosts/antigravity.md) or [Hermes](hosts/hermes.md).
-- [Common tasks](common-tasks.md): swarms, commit, land, message and look up
+  [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md) or
+  [Antigravity](hosts/antigravity.md).
+- [Common tasks](common-tasks.md): a team, commit, land, message and look up
   names.
 - [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook
   call.
@@ -168,11 +151,10 @@ draws the exchange.
 ## Remove LangSpan
 
 The first command shows what would change. The second removes the hooks, MCP
-entries, skill and login service, stops the coordinator, and deletes its state
-directory. The third deletes the binary.
+entries and skill, stops the coordinator, and deletes its state
+directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge
 langspan uninstall --purge --apply
-rm "$(command -v langspan)"
 ```

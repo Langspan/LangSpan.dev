@@ -20,18 +20,43 @@ Status: verified on a real host, codex-cli 0.171.0
    ```
 
 2. Read the plan it prints and confirm it.
-3. Codex runs a new or changed hook only after you trust it. When `codex` is
-   on your `PATH`, setup asks it to trust LangSpan's own hooks, as `/hooks`
-   does, and leaves your other hooks alone. Otherwise, in Codex, run `/hooks`,
-   then review and trust LangSpan's hooks.
+3. Codex runs a new or changed hook only after you approve it. When `codex` is
+   on your `PATH`, setup shows LangSpan's hooks and asks about them on their
+   own: what they do, then each hook in full. Answer 1 to approve exactly
+   those. Your other hooks stay as they are. Without `codex` on your `PATH`, run `/hooks`
+   in Codex and review them there.
+
+Without a terminal, `langspan setup --yes` leaves the hooks unapproved and
+prints the command that approves the set it showed, such as
+`langspan setup --yes --trust-codex-hooks 0123456789abcdef`. If the hooks differ by then, setup
+changes nothing, approves none and shows the new set. LangSpan also compares Codex's own hash of
+each hook with the one it showed, and approves none when they differ.
+
+The hooks read your prompts, edits, commands and what the commands print. The
+other agents in the same repository are shown one short line of each prompt,
+the files you name, look at and change, with line numbers and names from the
+code, which edits were refused, the results of checks, and the start of a shell
+command that changed a file. They send what they see to their own model
+provider. LangSpan saves all of that on this computer, and copies of files being
+changed for up to a week. It removes secrets it recognizes from prompt lines and
+commands, not from those copies. `--prompt-summary off` leaves out the prompt
+line. The hooks run outside Codex's sandbox, with your account's access to your
+files.
+
+Codex keeps its own record of an approval. `langspan uninstall` leaves it, so
+installing the same hooks again needs no new yes. To have Codex ask again,
+delete the `[hooks.state]` entries that name `hooks.json` from
+`~/.codex/config.toml`.
 
 Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.codex/hooks.json` | Hooks for 7 events |
+| `~/.codex/hooks.json` | Hooks for 9 events |
 | `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
+| `~/.codex/langspan.config.toml` | On macOS, a read-only profile for `codex -p langspan` that may reach LangSpan's coordinator |
+| `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a team, shared with the other tools that read this folder |
 
 `CODEX_HOME` is honored in place of `~/.codex`.
 
@@ -47,10 +72,14 @@ Codex runs `langspan hook codex` at these events:
 | `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
 | `PermissionRequest` | | Reports a swarm member's permission request. The owner answers it in Codex. |
 | `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
-| `SessionEnd` | | Ends the session and leaves its trail. |
+| `SubagentStart` | | Registers the subagent below your session, tells it its own session ID and adds the full briefing. |
+| `SubagentStop` | | Ends the subagent's own session, not its parent's. |
+| `SessionEnd` | | Ends the session. |
+
+Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events, all but `SubagentStart`. A subagent uses the ID it is told when it calls LangSpan's MCP tools, so that a commit takes its own work alone.
 
 A refused edit reaches the agent as Codex's own hook message. From a real
-Codex session on 25 November 2026
+Codex session
 ([full text](../evidence/codex-real-host/README.md#2-a-conflicting-edit)):
 
 ```text
@@ -70,14 +99,15 @@ With trusted user-level hooks, look for lines like these:
 
 ```text
 ok codex: the LangSpan skill is installed and up to date in ~/.codex/AGENTS.md.
-ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan.
+ok codex: user-level hooks installed in ~/.codex/hooks.json for 9 event(s), state directory ~/.local/state/langspan.
 ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state directory ~/.local/state/langspan.
 ```
 
 Doctor compares each LangSpan hook in the project and user hook files with
 its recorded trust hash in the user's Codex config. If a hash is stale or
-missing, follow the `FIX codex: hook trust` line. Open Codex at the indicated
-checkout and review the affected hooks with `/hooks`.
+missing, follow the `FIX codex: hook trust` line: run `langspan setup`, or
+open Codex at the indicated checkout and review the affected hooks with
+`/hooks`.
 
 Then start Codex in a Git repository, send a prompt, and run
 `langspan status`: it lists the workspace and the session.

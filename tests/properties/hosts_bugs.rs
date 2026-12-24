@@ -13,7 +13,7 @@ use langspan::install::user_install::{McpServer, parse_codex, plan_codex};
 use langspan::store::Store;
 use langspan_core::{
     BRIEF_MESSAGES, Command, Event, FileKind, FileState, INFLIGHT_LINES, InflightSymbol,
-    ObservedFile, Outcome, SourceOrigin, State, ToolIdentity, TypedMentions, apply, decide,
+    ObservedFile, Outcome, SourceOrigin, State, ToolIdentity, apply, decide,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -187,7 +187,6 @@ fn hook_brief(session: &str) -> Command {
         confirm: true,
         confirm_messages: true,
         confirm_inflight: true,
-        remote_messages: false,
     }
 }
 
@@ -351,7 +350,6 @@ proptest! {
                         regions: Vec::new(),
                         overwrites: Vec::new(),
                         whole_file: vec![path.clone()],
-                        keys: Vec::new(),
                         called: Vec::new(),
                         exclusive_files: false,
                         revalidated_from: Vec::new(),
@@ -408,7 +406,6 @@ proptest! {
                         paths: Vec::new(),
                         to_paths: Vec::new(),
                         to_symbol: None,
-                        remote: false,
                         sender_source: None,
                         now: false,
                     });
@@ -494,11 +491,9 @@ proptest! {
             defer_messages: false,
             confirm_messages: true,
             confirm_inflight: true,
-            remote_messages: false,
             inflight: symbols.clone(),
             inflight_partial: false,
             mentioned: BTreeSet::new(),
-            typed: TypedMentions::default(),
         };
         let mut owed: BTreeSet<String> = symbols.iter().map(|s| s.name.clone()).collect();
         for written in replies {

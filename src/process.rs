@@ -3,16 +3,11 @@ use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
 pub(crate) mod demo_daemon;
-#[cfg(unix)]
 pub(crate) mod exit_signals;
 pub(crate) mod group;
-pub(crate) mod replay;
-pub(crate) mod terminal;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]
 pub(crate) mod terminal_scratch;
-
-pub use bounded::wait_for_deadline_async;
 
 use std::time::Duration;
 
@@ -31,6 +26,7 @@ mod linux {
     pub(crate) struct Sample {
         pub identity: ProcessIdentity,
         pub parent: u32,
+        pub uid: u32,
         pub name: String,
         pub zombie: bool,
     }
@@ -46,6 +42,9 @@ mod linux {
         Ok(text)
     }
     pub(crate) fn sample(pid: u32) -> io::Result<Sample> {
+        own(of_anyone(pid)?)
+    }
+    pub(super) fn of_anyone(pid: u32) -> io::Result<Sample> {
         if pid == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -53,12 +52,6 @@ mod linux {
             ));
         }
         let metadata = fs::metadata(format!("/proc/{pid}"))?;
-        if metadata.uid() != rustix::process::geteuid().as_raw() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "process belongs to another user",
-            ));
-        }
         let stat = bounded(&format!("/proc/{pid}/stat"))?;
         let (prefix, fields) = stat
             .rsplit_once(") ")
@@ -82,6 +75,7 @@ mod linux {
         Ok(Sample {
             identity: ProcessIdentity { pid, start_token },
             parent,
+            uid: metadata.uid(),
             name: name.into(),
             zombie: matches!(fields.first(), Some(&"Z") | Some(&"X")),
         })
@@ -189,16 +183,6 @@ mod macos {
         })
     }
 
-    fn own(sample: Sample) -> io::Result<Sample> {
-        if sample.uid != rustix::process::geteuid().as_raw() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "process belongs to another user",
-            ));
-        }
-        Ok(sample)
-    }
-
     /// The listed processes, by ID. A process that is gone is absent.
     pub(crate) fn samples(pids: &[u32]) -> io::Result<BTreeMap<u32, Sample>> {
         let list: Vec<String> = pids
@@ -244,22 +228,36 @@ mod macos {
     }
 }
 
-/// On Windows a process is its ID and creation time (ADR 0055): a reused ID
-/// has another creation time, so another start token.
-#[cfg(windows)]
-mod windows {
-    use super::ProcessIdentity;
+#[cfg(target_os = "linux")]
+use linux::Sample;
+#[cfg(target_os = "macos")]
+use macos::Sample;
 
-    /// Process `pid`'s incarnation, and whether it has exited.
-    pub(crate) fn sample(pid: u32) -> std::io::Result<(ProcessIdentity, bool)> {
-        let sample = langspan_windows::sample_process(pid)?;
-        let input = format!(
-            "langspan-process-v1-windows\0{pid}\0{}",
-            sample.creation_time
-        );
-        let start_token = crate::ids::sha256::hex(&crate::ids::sha256::digest(input.as_bytes()));
-        Ok((ProcessIdentity { pid, start_token }, sample.exited))
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn own(sample: Sample) -> std::io::Result<Sample> {
+    if sample.uid != rustix::process::geteuid().as_raw() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "process belongs to another user",
+        ));
     }
+    Ok(sample)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn is_throttled(pid: u32) -> bool {
+    const BACKGROUND: u32 = 4;
+    let args = ["-o", "pri=", "-p", &pid.to_string()];
+    macos::listing("/bin/ps", &args, std::time::Duration::from_secs(1)).is_ok_and(|priority| {
+        priority
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|it| it <= BACKGROUND)
+    })
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn is_throttled(_: u32) -> bool {
+    false
 }
 
 pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
@@ -275,13 +273,7 @@ pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
             .map(|s| s.identity)
             .map_err(|e| format!("cannot identify process: {e}"))
     }
-    #[cfg(windows)]
-    {
-        windows::sample(pid)
-            .map(|(identity, _)| identity)
-            .map_err(|e| format!("cannot identify process: {e}"))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         Err("process-incarnation observation is supported on Linux and macOS only".into())
@@ -291,13 +283,14 @@ pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
 /// What one sample says of the incarnation `process`: a different
 /// incarnation in its PID, or a zombie, is the one that exited; a sample that
 /// could not be read, or of another user's process, says nothing.
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn status_of(
     process: &ProcessIdentity,
-    sample: Result<(&ProcessIdentity, bool), std::io::ErrorKind>,
+    sample: Result<&Sample, std::io::ErrorKind>,
 ) -> LivenessStatus {
     match sample {
-        Ok((identity, zombie)) if identity != process || zombie => LivenessStatus::Exited,
+        Ok(sample) if sample.identity != *process || sample.zombie => LivenessStatus::Exited,
+        Ok(sample) if sample.uid != rustix::process::geteuid().as_raw() => LivenessStatus::Unknown,
         Ok(_) => LivenessStatus::Alive,
         Err(std::io::ErrorKind::NotFound) => LivenessStatus::Exited,
         Err(_) => LivenessStatus::Unknown,
@@ -318,14 +311,8 @@ pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
         processes
             .iter()
             .map(|process| {
-                let sample = linux::sample(process.pid);
-                status_of(
-                    process,
-                    sample
-                        .as_ref()
-                        .map(|sample| (&sample.identity, sample.zombie))
-                        .map_err(std::io::Error::kind),
-                )
+                let sample = linux::of_anyone(process.pid);
+                status_of(process, sample.as_ref().map_err(std::io::Error::kind))
             })
             .collect()
     }
@@ -336,37 +323,19 @@ pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
             Ok(listed) => listed,
             Err(_) => return vec![LivenessStatus::Unknown; processes.len()],
         };
-        let euid = rustix::process::geteuid().as_raw();
         processes
             .iter()
             .map(|process| {
                 let sample = match listed.get(&process.pid) {
                     None if process.pid == 0 => Err(std::io::ErrorKind::InvalidInput),
                     None => Err(std::io::ErrorKind::NotFound),
-                    Some(sample) if sample.uid != euid => Err(std::io::ErrorKind::PermissionDenied),
-                    Some(sample) => Ok((&sample.identity, sample.zombie)),
+                    Some(sample) => Ok(sample),
                 };
                 status_of(process, sample)
             })
             .collect()
     }
-    #[cfg(windows)]
-    {
-        processes
-            .iter()
-            .map(|process| {
-                let sample = windows::sample(process.pid);
-                status_of(
-                    process,
-                    sample
-                        .as_ref()
-                        .map(|(identity, exited)| (identity, *exited))
-                        .map_err(std::io::Error::kind),
-                )
-            })
-            .collect()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         vec![LivenessStatus::Unknown; processes.len()]
     }
@@ -400,11 +369,12 @@ fn version_number(name: &str) -> bool {
 fn is_host(source: &str, name: &str) -> bool {
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => {
-            matches!(name, "claude" | "claude-code")
-                || version_number(name.strip_prefix("grok-").unwrap_or(name))
+        "claude-code" => matches!(name, "claude" | "claude-code") || version_number(name),
+        "grok" => {
+            matches!(name, "grok" | "grok-native")
+                || name.strip_prefix("grok-").is_some_and(version_number)
         }
-        "antigravity" => name == "antigravity",
+        "antigravity" => matches!(name, "antigravity" | "agy"),
         _ => false,
     }
 }
@@ -413,6 +383,13 @@ fn is_host(source: &str, name: &str) -> bool {
 mod host_name_tests {
     #[test]
     fn claude_code_is_known_by_its_name_or_its_installed_version() {
+        for (host, name) in [
+            ("antigravity", "agy"),
+            ("grok", "grok-native"),
+            ("grok", "grok-1.0.116"),
+        ] {
+            assert!(super::is_host(host, name), "{name}");
+        }
         for name in ["claude", "claude-code", "2.1.332", "10.0.1"] {
             assert!(super::is_host("claude-code", name), "{name}");
         }
@@ -458,38 +435,45 @@ mod host_name_tests {
 /// never inspected. A test names the host it simulates in
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
 /// a real host's session does not find that host (issue #1145).
-pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
-    if let Ok(pid) = std::env::var("LANGSPAN_TEST_HOST_PID") {
+pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
+    parent_named(8, |name| is_host(source, name))
+}
+
+/// What an agent's host sets for every command it runs.
+pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
+
+pub(crate) fn marker() -> bool {
+    MARKERS.iter().any(|name| std::env::var_os(name).is_some())
+}
+
+pub(crate) fn is_agent(name: &str) -> bool {
+    let mut hosts = ["claude-code", "codex", "antigravity", "grok"].iter();
+    hosts.any(|host| is_host(host, name))
+}
+
+/// Whether an agent's host is among this process's ancestors, if known.
+pub(crate) fn started_by_agent() -> Option<bool> {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
+        return Some(!pid.is_empty());
+    }
+    let above = ancestors(64, LISTING_TIMEOUT)?;
+    Some(above.iter().any(|(_, name)| is_agent(name)))
+}
+
+/// Whether a host's marker is set and there is no terminal, as in a process
+/// that left its host. A person's program has both when an agent started it,
+/// such as an editor that pushes later.
+pub(crate) fn marked() -> bool {
+    use std::io::IsTerminal;
+    marker() && !std::io::stderr().is_terminal()
+}
+
+fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        if !matches!(source, "codex" | "claude-code" | "antigravity") {
-            return None;
-        }
-        #[cfg(target_os = "macos")]
-        let mut own = macos::own_processes(LISTING_TIMEOUT).ok()?;
-        let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
-        for _ in 0..8 {
-            #[cfg(target_os = "linux")]
-            let sample = linux::sample(pid).ok()?;
-            #[cfg(target_os = "macos")]
-            let sample = own.remove(&pid)?;
-            if is_host(source, &sample.name) && !sample.zombie {
-                return Some(sample.identity);
-            }
-            if sample.parent <= 1 || sample.parent == pid {
-                return None;
-            }
-            pid = sample.parent;
-        }
-        None
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = source;
-        None
-    }
+    let mut above = ancestors(depth, LISTING_TIMEOUT)?.into_iter();
+    above.find_map(|(process, name)| wanted(&name).then_some(process))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -618,7 +602,10 @@ pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, Stri
 /// Up to `max_depth` live ancestors of the current process, nearest first.
 /// Returns `None` when the process table cannot be read (for example, a sandbox
 /// that blocks `/bin/ps` on macOS).
-pub(crate) fn ancestors(max_depth: usize, timeout: Duration) -> Option<Vec<ProcessIdentity>> {
+pub(crate) fn ancestors(
+    max_depth: usize,
+    timeout: Duration,
+) -> Option<Vec<(ProcessIdentity, String)>> {
     #[cfg(not(target_os = "macos"))]
     let _ = timeout;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -627,6 +614,7 @@ pub(crate) fn ancestors(max_depth: usize, timeout: Duration) -> Option<Vec<Proce
         let mut own = macos::own_processes(timeout).ok()?;
         let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
         let mut chain = Vec::new();
+        let real = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID").is_err();
         for _ in 0..max_depth {
             #[cfg(target_os = "linux")]
             let sample = match linux::sample(pid) {
@@ -638,14 +626,15 @@ pub(crate) fn ancestors(max_depth: usize, timeout: Duration) -> Option<Vec<Proce
                 break;
             };
             if !sample.zombie {
-                chain.push(sample.identity);
+                let name = if real { sample.name } else { String::new() };
+                chain.push((sample.identity, name));
             }
             if sample.parent <= 1 || sample.parent == pid {
                 break;
             }
             pid = sample.parent;
         }
-        (!chain.is_empty()).then_some(chain)
+        Some(chain)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -766,19 +755,23 @@ mod tests {
         assert!(identify(0).is_err());
     }
 
-    /// Process 1 belongs to the superuser. A probe of it is refused and says
-    /// nothing either way: `unknown`, never `exited`.
+    /// Process 1 belongs to the superuser.
     #[test]
-    fn another_users_process_is_refused_and_unknown() {
+    fn another_users_process_is_refused_and_unknown_and_a_reused_pid_exited() {
         if rustix::process::geteuid().is_root() {
             return;
         }
         let refused = identify(1).unwrap_err();
         assert!(refused.contains("another user"), "{refused}");
-        let theirs = ProcessIdentity {
+        let earlier = ProcessIdentity {
             pid: 1,
             start_token: "0".repeat(64),
         };
+        assert_eq!(probe(&earlier), LivenessStatus::Exited);
+        #[cfg(target_os = "macos")]
+        let theirs = macos::samples(&[1]).unwrap().remove(&1).unwrap().identity;
+        #[cfg(target_os = "linux")]
+        let theirs = linux::of_anyone(1).unwrap().identity;
         assert_eq!(probe(&theirs), LivenessStatus::Unknown);
     }
 

@@ -5,7 +5,7 @@
 
 use std::{
     cmp::Ordering,
-    io::{self, Read},
+    io::{self, BufRead, Read},
     path::Path,
 };
 
@@ -51,8 +51,6 @@ fn prefix() -> &'static [u8] {
 pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    // Windows has no FIFO in the file system, so there is nothing to wait on.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NONBLOCK.bits() as i32,
@@ -93,14 +91,8 @@ fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
         };
         let mut at = 0;
         while at < complete {
-            let Some(offset) = buffer[at..complete]
-                .iter()
-                .position(|byte| *byte == prefix[0])
-            else {
-                break;
-            };
-            let start = at + offset;
-            at = start + 1;
+            at += (&buffer[at..complete]).skip_until(prefix[0])?;
+            let start = at - 1;
             if !buffer[start..].starts_with(prefix) {
                 continue;
             }
@@ -202,7 +194,6 @@ mod tests {
     /// `of_file(path)` on another thread, failing the test instead of hanging
     /// it when the call blocks. Only the Unix tests below use it and the
     /// next two helpers.
-    #[cfg(unix)]
     fn of_file_within_a_bound(path: &Path) -> io::Result<Option<String>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let owned = path.to_path_buf();
@@ -214,7 +205,6 @@ mod tests {
             .unwrap_or_else(|_| panic!("of_file({}) blocked", path.display()))
     }
 
-    #[cfg(unix)]
     fn temporary_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-bv-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -222,7 +212,6 @@ mod tests {
         dir
     }
 
-    #[cfg(unix)]
     fn fifo(dir: &Path) -> std::path::PathBuf {
         let path = dir.join("langspan");
         assert!(
@@ -235,7 +224,6 @@ mod tests {
         path
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_fifo_with_no_writer_is_refused_without_waiting() {
         let dir = temporary_dir("fifo");
@@ -246,7 +234,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_fifo_with_an_idle_writer_is_refused_without_waiting() {
         let dir = temporary_dir("idle");
@@ -261,7 +248,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_device_or_a_directory_is_refused_and_a_symlink_to_a_file_is_followed() {
         let error = of_file_within_a_bound(Path::new("/dev/zero")).unwrap_err();

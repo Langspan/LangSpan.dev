@@ -5,7 +5,7 @@ run headless (`claude -p`), a debug build of the shared checkout's `trunk`
 with this change. Sign-in was the agents' own folder. Issue #24.
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
-claude_heredoc --run-ignored only`
+live --run-ignored only claude_heredoc::`
 ([test](../../../tests/live/claude_heredoc.rs)).
 
 ## The scene

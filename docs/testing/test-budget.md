@@ -30,9 +30,8 @@ In the full lane on Linux (job 13 min 6 s), the check step took 12 min
 | Format, dependency policy, unused dependencies, lint, docs | 56 s |
 | Build the test binaries | 2 min 7 s |
 | Run 2,087 tests | 5 min 20 s (319.7 s) |
-| Doc tests and the demonstration on the debug binary | 13 s |
+| Doc tests | 13 s, with a demonstration since removed |
 | Release build | 3 min 37 s |
-| Demonstration on the release binary | 10 s |
 
 On macOS (job 29 min 10 s), installing the tools took 7 min 17 s, building
 the test binaries 3 min 58 s, running 2,084 tests 10 min 23 s (623.0 s) and
@@ -54,8 +53,7 @@ These are **Targets**, not measurements:
   under 1 s. The fast lane runs all of them.
 - An integration test takes under 5 s in the full lane on Linux.
 - A test that must take longer is named `slow_…` with a comment saying
-  why (see [`gate-checks fixed-sleeps`](../../tools/gate-checks/src/cmd/fixed_sleeps.rs)). The fast
-  lane leaves it out.
+  why. The fast lane leaves it out.
 - A test that waits on a product delay shortens that delay with a
   `LANGSPAN_TEST_*` setting, and one test keeps the production value.
 
@@ -71,24 +69,9 @@ The coordinator scans each workspace on a fixed 2 s tick
 (`src/daemon.rs`), and a rescan a hook asks for waits at least 5 s
 (`URGENT_AFTER`). A test that writes a file and waits for the coordinator
 to see it pays several scans. This puts a floor of about 6 to 10 s under 20
-tests in `tests/graph.rs`, the slowest at 16.6 / 17.7, and under tests in
-`tests/anchored_notes.rs`, `tests/wider_checks.rs` and
-`tests/auto_checks.rs`.
-
-The between-steps watcher waits a fixed 10 s start grace
-(`START_GRACE`, `src/hook/between_steps.rs`). Three tests in
-`tests/between_steps.rs` take 8 to 11 s because of it.
-`a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds` waits
-30 s by design (36.4 / 36.2) and is not named `slow_…`.
-
-#456 lets a test shorten the grace with `LANGSPAN_TEST_WATCH_GRACE_MS`
-(500 ms up to the 10 s it can only shorten). The watcher tests use 1 s,
-and the one that starts the coordinator inside the grace uses 5 s. A unit
-test pins that without the setting the grace is 10 s. On an Apple
-M-series laptop the two tests that wait out the grace took 11.2 s each
-before and 2.1 s after; the third took 5.1 s both times. The 30 s test is
-now `slow_a_notice_reaches_…`: its quiet period spans one 30 s
-`SESSION_SEEN_INTERVAL_MS`, so it keeps the real timing.
+tests in `tests/awareness/graph.rs`, the slowest at 16.6 / 17.7, and under tests in
+`tests/coordinator/anchored_notes.rs`, `tests/awareness/wider_checks.rs` and
+`tests/awareness/auto_checks.rs`.
 
 ### A larger input than the assertion needs (#457, #459)
 
@@ -142,52 +125,6 @@ five files took 28.8 s before and 5.1 s after.
 the binary 6,156 times: 12.4 / 62.9, and 20.0 in the fast lane. It is the
 slowest test on macOS.
 
-### Test harness timeouts (#460)
-
-The benchmark harness's Python tests wait on real hook timeouts and fixed
-sleeps. `driver_planning_oracle_and_refusals` runs about 50 tests one after
-another (35.1 / 43.6). `standin_hooks` and
-`a_real_refusal_reaches_the_run_record` take 16 to 19 s each.
-
-#460 found that 20 s of `driver_planning_oracle_and_refusals` came after
-its Python tests had finished: the tool-guard test's agent was a shell
-running `sleep 20`, the guard stopped the shell, and the orphaned `sleep`
-kept the suite's stderr open, so `Command::output` waited for it. The agent
-now `exec`s one process that waits and then writes, so stopping it leaves
-nothing behind. #460 also:
-
-- waits for the hook-log test's hooks to have no process left (each names
-  its `late` file in its arguments) instead of sleeping 3 s;
-- sets the stand-in's bound to 0.5 s (was 2 s) in the bound test, and a
-  0.6 s hook against a 0.3 s host timeout (was 2 s against 1 s);
-- cuts the late-hook test's copied host timeout from 5 s to 1 s, with its
-  hooks starting 1.5 s and 0.5 s late (were 6 s and 4 s);
-- splits the driver tests into `DriverUnitTests`, `HookLogWrapper` and
-  `RepairAndSummary`, each its own Rust test, and runs the two
-  `RefusalCollection` tests as two. `every_driver_test_is_run_by_a_test_here`
-  fails if a Python test has no Rust test that selects it.
-
-Each changed test still fails when the code it guards is broken: the
-hook-log wrapper that leaves its hook's group running on a signal, a tool
-guard that never stops the session, a stand-in that gives up on a hook at
-its host timeout (#200), and a stand-in that never ends a hook's group (the
-bound test then hangs until nextest's 480 s timeout).
-
-On an Apple M-series laptop (debug, default profile, the non-dry-run harness
-tests run together, other builds running on the machine), in seconds:
-
-| Rust test | Before (`fc0c8fcf`) | After |
-| --- | --- | --- |
-| `driver_planning_oracle_and_refusals` | 34.1 | 3.3 |
-| `the_hook_log_wrapper` | (in the above) | 7.0 |
-| `repair_records_and_summary` | (in the above) | 1.4 |
-| `a_real_refusal_reaches_the_run_record` | 16.8 | 2.1 |
-| `a_pre_tool_hook_that_starts_late_refuses_nothing` | (in the above) | 4.3 |
-| `standin_hooks` | 16.1 | 8.7 |
-| `runner_mechanics` | 5.9 | 5.9 |
-| `holder_wait_comparison` | 4.2 | 4.1 |
-| All of them, wall clock | 34.1 | 8.7 |
-
 ### Slow for a stated reason (keep)
 
 These tests' subject is the time or the size, and they are already named
@@ -200,9 +137,8 @@ These tests' subject is the time or the size, and they are already named
 | `auto_checks::slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left` | 12.8 / 14.0 | the 5 s debounce is the subject |
 | `commit_guard::the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_journal` | – / 12.0 | a hook latency figure recorded in ADR 0026, over a large journal |
 | `auto_checks::real_go_test_output_is_classified` | 10.1 / 14.5 | a real `go test` run, compiled twice |
-| `benchmark_harness::runner_mechanics` | 5.9 / – | process-group timeouts are the subject |
 
-The last three are not named `slow_…` yet; #311 decides their tags.
+The last two are not named `slow_…` yet; #311 decides their tags.
 
 ## Measure again
 
@@ -214,5 +150,4 @@ gh run view --repo Langspan/LangSpan.dev --job JOB_ID --log
 
 Each test's line reads `PASS [   6.791s] (n/total) binary test_name`. Each
 full-lane job keeps its JUnit report as the `junit-linux` or `junit-macos`
-artifact for 14 days, and `gate-checks slow-tests` names the untagged tests
-over 10 s in the Linux job's summary.
+artifact for 14 days.

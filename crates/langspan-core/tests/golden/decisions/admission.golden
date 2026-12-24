@@ -588,30 +588,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## outline-read-alice
-{
-  "events": [
-    {
-      "type": "read_outlined",
-      "session_id": "claude-code.alice",
-      "path": "src/api.rs",
-      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
-    }
-  ],
-  "outcome": {
-    "type": "read_outline",
-    "outline": []
-  }
-}
-## outline-read-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
-  }
-}
 ## observe-alice
 {
   "events": [
@@ -921,15 +897,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## reserve-before-scan
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "scope_unknown",
-    "message": "LangSpan has not yet scanned this workspace, so it cannot tell which repository counts its numbers; reserve again in a few seconds"
-  }
-}
 ## scan-app-outside-git
 {
   "events": [
@@ -947,130 +914,6 @@
     "type": "scan_observed",
     "workspace_id": "app",
     "failed": true
-  }
-}
-## reserve-alice
-{
-  "events": [
-    {
-      "type": "reserved",
-      "reservation": {
-        "scope": "app",
-        "key": "adr",
-        "number": 40,
-        "session_id": "claude-code.alice",
-        "workspace_id": "app",
-        "at_ms": 200300
-      }
-    }
-  ],
-  "outcome": {
-    "type": "reserved",
-    "reservation": {
-      "scope": "app",
-      "key": "adr",
-      "number": 40,
-      "session_id": "claude-code.alice",
-      "workspace_id": "app",
-      "at_ms": 200300
-    },
-    "held": []
-  }
-}
-## reserve-bob-held
-{
-  "events": [
-    {
-      "type": "reserved",
-      "reservation": {
-        "scope": "app",
-        "key": "adr",
-        "number": 41,
-        "session_id": "codex.bob",
-        "workspace_id": "app",
-        "at_ms": 200400
-      }
-    }
-  ],
-  "outcome": {
-    "type": "reserved",
-    "reservation": {
-      "scope": "app",
-      "key": "adr",
-      "number": 41,
-      "session_id": "codex.bob",
-      "workspace_id": "app",
-      "at_ms": 200400
-    },
-    "held": [
-      {
-        "scope": "app",
-        "key": "adr",
-        "number": 40,
-        "session_id": "claude-code.alice",
-        "workspace_id": "app",
-        "at_ms": 200300
-      }
-    ]
-  }
-}
-## reserve-invalid-key
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "invalid_key",
-    "message": "A reservation key is 1 to 64 lowercase ASCII letters, digits, dots, underscores or hyphens, such as adr or protocol-version"
-  }
-}
-## report-keys-alice
-{
-  "events": [
-    {
-      "type": "keys_recorded",
-      "workspace_id": "app",
-      "session_id": "claude-code.alice",
-      "keys": [
-        {
-          "key": {
-            "type": "symbol",
-            "path": "src/api.rs",
-            "symbol": [
-              "parse"
-            ]
-          },
-          "hash": "1111111111111111111111111111111111111111111111111111111111111111",
-          "version": 1,
-          "kind": "body_edit"
-        }
-      ]
-    }
-  ],
-  "outcome": {
-    "type": "keys_reported",
-    "session_id": "claude-code.alice",
-    "keys": [
-      {
-        "key": {
-          "type": "symbol",
-          "path": "src/api.rs",
-          "symbol": [
-            "parse"
-          ]
-        },
-        "version": 1,
-        "hash": "1111111111111111111111111111111111111111111111111111111111111111"
-      }
-    ]
-  }
-}
-## report-keys-invalid-hash
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "invalid_keys",
-    "message": "A key hash is 64 hexadecimal characters or \"missing\""
   }
 }
 ## admit-expected-current
@@ -1242,47 +1085,6 @@
     "type": "error",
     "code": "invalid_expected",
     "message": "Expected version names \"src/other.rs\", which this admission does not request"
-  }
-}
-## intent-plan-bob
-{
-  "events": [
-    {
-      "type": "intent_set",
-      "intent": {
-        "session_id": "codex.bob",
-        "workspace_id": "app",
-        "paths": [
-          "src/api.rs"
-        ],
-        "summary": "Add an event type",
-        "generation": 1,
-        "changes": [
-          "event-types"
-        ],
-        "reads": [
-          "wire-protocol"
-        ]
-      }
-    }
-  ],
-  "outcome": {
-    "type": "intent",
-    "intent": {
-      "session_id": "codex.bob",
-      "workspace_id": "app",
-      "paths": [
-        "src/api.rs"
-      ],
-      "summary": "Add an event type",
-      "generation": 1,
-      "changes": [
-        "event-types"
-      ],
-      "reads": [
-        "wire-protocol"
-      ]
-    }
   }
 }
 ## wait-bob-unreadable

@@ -33,9 +33,6 @@ pub mod graph;
 
 pub mod shell;
 
-#[cfg(unix)]
-pub mod tmux;
-
 pub mod install;
 
 pub mod ownership;
@@ -44,23 +41,13 @@ pub mod checks;
 
 pub mod briefing;
 
-pub mod dashboard;
-pub mod dispatch;
 pub mod person;
-pub mod usage;
-mod work_mix;
 
 pub mod hook;
 mod hook_workspace;
 
-pub mod refactor;
-
-pub mod swarm;
-
 pub mod daemon;
 
 pub mod mcp;
-
-pub mod tui;
 
 pub mod cli;

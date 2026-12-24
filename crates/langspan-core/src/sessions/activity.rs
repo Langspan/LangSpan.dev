@@ -126,6 +126,20 @@ pub(crate) fn concerned_paths(state: &State, me: &Session, now_ms: u64) -> BTree
     concerned
 }
 
+pub(crate) fn kept_prompt<'a>(
+    activity: Option<&'a SessionActivity>,
+    summary: &'a String,
+    digests: &'a Vec<String>,
+) -> Result<(&'a String, &'a Vec<String>), CoreError> {
+    if let Some(kept) = activity
+        && let (true, Some(task)) = (summary.is_empty(), &kept.summary)
+    {
+        return Ok((task, &kept.line_digests));
+    }
+    validate_prompt_summary(summary)?;
+    Ok((summary, digests))
+}
+
 pub(crate) fn validate_prompt_summary(summary: &str) -> Result<(), CoreError> {
     if summary.is_empty()
         || summary.len() > MAX_PROMPT_SUMMARY_BYTES
@@ -193,4 +207,29 @@ pub(crate) fn look(
         );
     }
     activity.looking.truncate(MAX_LOOKING);
+}
+
+pub(crate) fn apply_session_limited(
+    state: &mut State,
+    session_id: &String,
+    kind: &LimitKind,
+    resets_at_ms: &Option<u64>,
+    at_ms: &u64,
+    generation: &u64,
+) -> Result<(), CoreError> {
+    current_session(state, session_id)?;
+    if *generation != state.generation {
+        return Err(error(
+            "invalid_event",
+            "A limit record must belong to the current daemon generation",
+        ));
+    }
+    let activity = activity_mut(state, session_id);
+    activity.limited = Some(Limited {
+        kind: *kind,
+        resets_at_ms: *resets_at_ms,
+        at_ms: *at_ms,
+    });
+    activity.last_ms = activity.last_ms.max(*at_ms);
+    Ok(())
 }

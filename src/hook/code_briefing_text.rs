@@ -4,6 +4,13 @@ use langspan_core::{
     InterfaceChange, NameContext, PeerWork, SymbolRef, TestFailure,
 };
 
+fn compose_context(
+    peers: Option<&Briefing>,
+    code: Option<(&[NameContext], &GraphCoverage)>,
+) -> Option<String> {
+    compose_context_within(peers, code, BRIEFING_LIMIT, None)
+}
+
 #[test]
 fn identifiers_are_code_shaped_tokens_with_common_words_skipped() {
     assert_eq!(
@@ -182,6 +189,21 @@ fn an_unranked_answer_gives_no_line() {
     assert!(render_code_briefing(&[unranked], &coverage(), BRIEFING_LIMIT).is_none());
 }
 
+/// While a first map is being built, most files are not read yet.
+#[test]
+fn a_partial_index_is_called_partial_next_to_a_name() {
+    let partial = GraphCoverage {
+        blind_in_scope: 7,
+        ..coverage()
+    };
+    let prompt = render_code_briefing(&[upload()], &partial, BRIEFING_LIMIT).unwrap();
+    let search = search_context::render_search_briefing(&upload(), &partial).unwrap();
+    for text in [prompt, search] {
+        assert!(text.contains("the index is partial: 7 "), "{text}");
+        assert!(!text.contains("complete"), "{text}");
+    }
+}
+
 #[test]
 fn a_ranked_line_counts_the_files_and_definitions_it_leaves_out() {
     let mut ranked = upload();
@@ -334,7 +356,7 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             paths: vec![format!("src/{}.rs", "p".repeat(120))],
             acknowledged: Vec::new(),
             retracted: false,
-            remote: false,
+            remote: Default::default(),
             sender_source: None,
         })
         .collect();

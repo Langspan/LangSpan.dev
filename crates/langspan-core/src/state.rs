@@ -3,159 +3,181 @@
 //! here change it.
 
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
-use crate::WakeWorkspace;
-use crate::remote::{RemoteDelivered, RemoteSent};
+use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Trail, Turn,
-    TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace,
-    WorkspaceGit, WorkspaceId, WriteRun,
+    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
+    PresenceSetting, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost,
+    UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Removed;
+
+impl<'de> Deserialize<'de> for Removed {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(reader).map(|_| Self)
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Shared<T>(Arc<T>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> From<T> for Shared<T> {
+    fn from(part: T) -> Self {
+        Self(Arc::new(part))
+    }
+}
+
+impl<T> Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T: Serialize> Serialize for Shared<T> {
+    fn serialize<S: serde::Serializer>(&self, writer: S) -> Result<S::Ok, S::Error> {
+        T::serialize(self, writer)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Shared<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+        T::deserialize(reader).map(Self::from)
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct State {
     pub(crate) generation: u64,
-    pub(crate) workspaces: BTreeMap<WorkspaceId, Workspace>,
-    pub(crate) sessions: BTreeMap<SessionId, Session>,
-    pub(crate) intents: BTreeMap<String, Intent>,
-    pub(crate) leases: BTreeMap<String, Lease>,
+    pub(crate) workspaces: Shared<BTreeMap<WorkspaceId, Workspace>>,
+    pub(crate) sessions: Shared<BTreeMap<SessionId, Session>>,
+    pub(crate) intents: Shared<BTreeMap<String, Intent>>,
+    pub(crate) leases: Shared<BTreeMap<String, Lease>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) permission_holds: BTreeMap<String, String>,
+    pub(crate) permission_holds: Shared<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) session_liveness: BTreeMap<String, SessionLiveness>,
+    pub(crate) session_liveness: Shared<BTreeMap<String, SessionLiveness>>,
     #[serde(skip)]
-    pub(crate) witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,
+    pub(crate) witnessed_hosts: Shared<BTreeMap<String, crate::ProcessIdentity>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) workspace_git: BTreeMap<String, WorkspaceGit>,
+    pub(crate) workspace_git: Shared<BTreeMap<String, WorkspaceGit>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) activity: BTreeMap<String, SessionActivity>,
+    pub(crate) activity: Shared<BTreeMap<String, SessionActivity>>,
     /// Sessions in a reply, with when its prompt was recorded (issue #714).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) replying: BTreeMap<String, u64>,
-    /// Workspaces the owner chose to publish, by workspace ID.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_links: BTreeMap<String, RemoteLink>,
-    #[serde(skip)]
-    pub(crate) reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
-    /// Latest publication per teammate, keyed `workspace:participant`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
-    /// Messages each workspace sent with `--remote`, newest first, while
-    /// they may still be published or counted against the send quota.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_sent: BTreeMap<String, Vec<RemoteSent>>,
-    /// Per teammate, keyed `workspace:participant`, the sessions given each
-    /// of its messages, oldest first.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_delivered: BTreeMap<String, Vec<RemoteDelivered>>,
+    pub(crate) replying: Shared<BTreeMap<String, u64>>,
+    /// Sharing with other computers, a feature that was removed: read past.
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_links: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_peers: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_sent: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_delivered: Removed,
     /// Check records per workspace, newest first, at most `MAX_CHECKS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) checks: BTreeMap<String, Vec<CheckRecord>>,
+    pub(crate) checks: Shared<BTreeMap<String, Vec<CheckRecord>>>,
     /// Landings per workspace, newest first, at most `MAX_LANDINGS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) landings: BTreeMap<String, Vec<Landing>>,
+    pub(crate) landings: Shared<BTreeMap<String, Vec<Landing>>>,
     /// Push turns held now, keyed `workspace:onto`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) turns: BTreeMap<String, Turn>,
+    pub(crate) turns: Shared<BTreeMap<String, Turn>>,
     /// Landings waiting for each push turn, keyed `workspace:onto`, first in
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) turn_queues: BTreeMap<String, Vec<TurnWaiter>>,
+    pub(crate) turn_queues: Shared<BTreeMap<String, Vec<TurnWaiter>>>,
     /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) interface_notices: BTreeMap<String, Vec<InterfaceNotice>>,
+    pub(crate) interface_notices: Shared<BTreeMap<String, Vec<InterfaceNotice>>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) notes: BTreeMap<String, Vec<Note>>,
+    pub(crate) notes: Shared<BTreeMap<String, Vec<Note>>>,
     /// Standing decisions per workspace, newest first, at most
     /// `MAX_DECISIONS` (roadmap B11).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) decisions: BTreeMap<String, Vec<crate::RecordedDecision>>,
-    /// Unacknowledged messages per workspace, newest first, at most
-    /// `MAX_MESSAGES`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) messages: BTreeMap<String, Vec<Message>>,
-    /// The latest messages sent per workspace, newest first, at most
-    /// `MAX_MESSAGES`, with every session that received each one and
-    /// whether it was withdrawn: what a withdrawal and the recap read.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) message_history: BTreeMap<String, Vec<Message>>,
-    /// IDs of the messages per workspace that newer ones pushed out of
-    /// `messages` unread, newest first, at most `MAX_MESSAGES`: what a
-    /// status query reads to tell a drop from a completion.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) dropped_messages: BTreeMap<String, Vec<String>>,
-    /// Withdrawn messages each session received and has not yet been told
-    /// to disregard, per session, newest first, at most `MAX_MESSAGES`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) retracted_notices: BTreeMap<String, Vec<RetractedMessage>>,
+    pub(crate) decisions: Shared<BTreeMap<String, Vec<crate::RecordedDecision>>>,
+    #[serde(default, skip_serializing_if = "Mail::is_empty")]
+    pub(crate) messages: Shared<Mail>,
+    /// Lists an earlier build kept beside the messages: read past, not kept.
+    #[serde(default, skip_serializing, rename = "message_history")]
+    pub(crate) _message_history: Removed,
+    #[serde(default, skip_serializing, rename = "dropped_messages")]
+    pub(crate) _dropped_messages: Removed,
+    #[serde(default, skip_serializing, rename = "retracted_notices")]
+    pub(crate) _retracted_notices: Removed,
     /// Workspaces whose last scan attempt failed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) scan_failures: BTreeMap<String, ScanFailure>,
+    pub(crate) scan_failures: Shared<BTreeMap<String, ScanFailure>>,
     /// Workspaces whose last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) scan_coverage: BTreeMap<String, ScanCoverage>,
+    pub(crate) scan_coverage: Shared<BTreeMap<String, ScanCoverage>>,
     /// Checkout changes per workspace, newest first, at most `MAX_CHECKOUTS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) checkouts: BTreeMap<String, Vec<CheckoutChange>>,
+    pub(crate) checkouts: Shared<BTreeMap<String, Vec<CheckoutChange>>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
     /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
     /// explains a held checkout change (at most `MAX_CHECKOUTS` more).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) checkout_runs: BTreeMap<String, Vec<CheckoutRun>>,
+    pub(crate) checkout_runs: Shared<BTreeMap<String, Vec<CheckoutRun>>>,
     /// Uncoordinated changes per workspace, newest first, at most
     /// `MAX_UNCOORDINATED`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) uncoordinated: BTreeMap<String, Vec<UncoordinatedChange>>,
+    pub(crate) uncoordinated: Shared<BTreeMap<String, Vec<UncoordinatedChange>>>,
     /// The automatic check per workspace, for the workspaces where the owner
     /// turned one on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) auto_checks: BTreeMap<String, AutoCheck>,
+    pub(crate) auto_checks: Shared<BTreeMap<String, AutoCheck>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) swarms: BTreeMap<String, crate::Swarm>,
+    pub(crate) swarms: Shared<BTreeMap<String, crate::Swarm>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) replaced_sessions: BTreeMap<SessionId, WorkspaceId>,
-    /// Wake per workspace (ADR 0049): off unless the owner turned it on.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) wakes: BTreeMap<String, WakeWorkspace>,
+    pub(crate) replaced_sessions: Shared<BTreeMap<SessionId, WorkspaceId>>,
+    /// Wake settings, of a feature that was removed: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub(crate) wakes: Removed,
     /// Automatic check results not yet delivered, per session, newest first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) check_notices: BTreeMap<String, Vec<CheckNotice>>,
+    pub(crate) check_notices: Shared<BTreeMap<String, Vec<CheckNotice>>>,
     /// Tests that flip on unchanged code, learned per workspace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) test_learning: BTreeMap<String, TestLearning>,
+    pub(crate) test_learning: Shared<BTreeMap<String, TestLearning>>,
     /// Agent hosts present on this machine with no LangSpan install that
     /// covers them, by host name (roadmap A7). For the owner; agents are
     /// not told.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) uninstalled_hosts: BTreeMap<String, UninstalledHost>,
+    pub(crate) uninstalled_hosts: Shared<BTreeMap<String, UninstalledHost>>,
     /// Sessions whose presence setting is not the default, by session ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) presence: BTreeMap<String, PresenceSetting>,
+    pub(crate) presence: Shared<BTreeMap<String, PresenceSetting>>,
     /// Ended sessions whose uncommitted work another session took over, by
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) adoptions: BTreeMap<String, Adoption>,
-    /// Reserved numbers per repository, then key (ADR 0044); not in `status`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) reservations: BTreeMap<String, BTreeMap<String, Counter>>,
-    /// Recorded renames per workspace, newest first, at most `MAX_RENAMES`
-    /// (roadmap D7): what `graph symbol --renamed` follows. A name defined
-    /// again is dropped. Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) renames: BTreeMap<String, Vec<Rename>>,
-    /// Trails of ended sessions per workspace, newest first, at most
-    /// `MAX_TRAILS` (roadmap C9). Derived on replay; not part of the status
-    /// reply.
-    #[serde(skip)]
-    pub(crate) trails: BTreeMap<String, Vec<Trail>>,
+    pub(crate) adoptions: Shared<BTreeMap<String, Adoption>>,
+    #[serde(default, skip_serializing)]
+    pub(crate) reservations: Removed,
     /// The current generation's clock anchor, once recorded. Derived from
     /// the events on replay; not part of the status reply.
     #[serde(skip)]
@@ -163,12 +185,12 @@ pub struct State {
     /// Recent refusals placed in wall time, newest first, for the status
     /// line (roadmap H2). Derived on replay; not part of the status reply.
     #[serde(skip)]
-    pub(crate) refusals: Vec<RecentRefusal>,
+    pub(crate) refusals: Shared<Vec<RecentRefusal>>,
     /// Refusals of the current run with their paths, newest first, at most
     /// `MAX_PATH_REFUSALS`, for a starting session's recent section
     /// (roadmap C3). Derived on replay; not part of the status reply.
     #[serde(skip)]
-    pub(crate) path_refusals: Vec<PathRefusal>,
+    pub(crate) path_refusals: Shared<Vec<PathRefusal>>,
     /// How many times each workspace ID has been moved or removed: its
     /// registration revision. With the root it names one registration, so
     /// what was derived outside the log during an earlier one (the source
@@ -176,52 +198,39 @@ pub struct State {
     /// switch back to an earlier root. Derived on replay; not part of the
     /// status reply.
     #[serde(skip)]
-    pub(crate) workspace_revisions: BTreeMap<String, u32>,
+    pub(crate) workspace_revisions: Shared<BTreeMap<String, u32>>,
     /// Writes recorded per workspace since the event log was replayed: the
     /// write generation a check run takes before its tree and carries with
     /// its test results (`record_check.writes_before`). Derived on replay;
     /// in the status reply, one count per workspace, so that `check run`
     /// can read it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) writes: BTreeMap<String, u64>,
+    pub(crate) writes: Shared<BTreeMap<String, u64>>,
     /// Per workspace, then check ID: the per-test results of the records it
     /// holds, for comparing a later run with them (issue #69). Derived on
     /// replay; not part of the status reply.
     #[serde(skip)]
-    pub(crate) kept_tests: BTreeMap<String, BTreeMap<String, KeptTests>>,
+    pub(crate) kept_tests: Shared<BTreeMap<String, BTreeMap<String, KeptTests>>>,
     /// Per session, the workspace's write count just before the session's
     /// first write since it registered. Derived on replay; not part of the
     /// status reply.
     #[serde(skip)]
-    pub(crate) first_writes: BTreeMap<String, u64>,
+    pub(crate) first_writes: Shared<BTreeMap<String, u64>>,
     /// Per workspace, its sessions' runs of consecutive writes, oldest
     /// first, at most `MAX_WRITE_RUNS`. Derived on replay; not part of the
     /// status reply.
     #[serde(skip)]
-    pub(crate) write_runs: BTreeMap<String, Vec<WriteRun>>,
+    pub(crate) write_runs: Shared<BTreeMap<String, Vec<WriteRun>>>,
     /// The wait for a current holder per workspace, for the workspaces
     /// whose conflict policy is `wait` (roadmap B28). Derived on replay;
     /// not part of the status reply.
     #[serde(skip)]
-    pub(crate) conflict_waits: BTreeMap<String, u32>,
+    pub(crate) conflict_waits: Shared<BTreeMap<String, u32>>,
     /// Each session's write refusals not yet settled by an admitted write or
     /// a stop, oldest first, at most `MAX_UNSETTLED`, of the current
     /// generation only. Derived on replay; not part of the status reply.
     #[serde(skip)]
-    pub(crate) unsettled: BTreeMap<String, Vec<UnsettledRefusal>>,
-    /// Versioned keys and the bases refusals recorded (ADR 0043, "The
-    /// unit"). Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) units: Units,
-    /// Worked examples per workspace, at most `MAX_EXAMPLES` (roadmap C11).
-    /// Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) examples: BTreeMap<String, Vec<Example>>,
-    /// Per workspace, then example ID: the sessions it was offered to,
-    /// oldest first, at most `OFFERED_SESSIONS`. Derived on replay; not part
-    /// of the status reply.
-    #[serde(skip)]
-    pub(crate) example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    pub(crate) unsettled: Shared<BTreeMap<String, Vec<UnsettledRefusal>>>,
 }
 
 /// What code outside the core may read of the derived fields, and the two
@@ -231,11 +240,6 @@ impl State {
     /// together from that reply's pages.
     pub fn set_generation(&mut self, generation: u64) {
         self.generation = generation;
-    }
-
-    /// Each session's activity, to reshape for an older client.
-    pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
-        self.activity.values_mut()
     }
 
     pub fn generation(&self) -> u64 {
@@ -274,8 +278,13 @@ impl State {
         &self.checks
     }
 
-    pub fn messages(&self) -> &BTreeMap<String, Vec<Message>> {
-        &self.messages
+    /// The messages someone is still owed, per workspace, newest first.
+    pub fn messages(&self) -> BTreeMap<String, Vec<Message>> {
+        self.messages.listed()
+    }
+
+    pub fn has_messages(&self) -> bool {
+        !self.messages.is_empty()
     }
 
     pub fn scan_coverage(&self) -> &BTreeMap<String, ScanCoverage> {
@@ -286,31 +295,8 @@ impl State {
         &self.test_learning
     }
 
-    pub fn remote_peers(&self) -> &BTreeMap<String, RemotePeer> {
-        &self.remote_peers
-    }
-
-    /// Holds a teammate's publication under `workspace:participant`, for a
-    /// test that builds a state without replaying the events behind it.
-    pub fn insert_remote_peer(&mut self, key: String, peer: RemotePeer) {
-        self.remote_peers.insert(key, peer);
-    }
-
-    pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
-        &self.renames
-    }
-
-    pub fn trails(&self) -> &BTreeMap<String, Vec<Trail>> {
-        &self.trails
-    }
-
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
         self.clock_anchor
-    }
-
-    /// Wake per workspace (ADR 0049).
-    pub fn wakes(&self) -> &BTreeMap<String, WakeWorkspace> {
-        &self.wakes
     }
 
     pub fn refusals(&self) -> &[RecentRefusal] {
@@ -364,22 +350,6 @@ impl State {
         &self.checkout_runs
     }
 
-    pub fn message_history(&self) -> &BTreeMap<String, Vec<Message>> {
-        &self.message_history
-    }
-
-    pub fn dropped_messages(&self) -> &BTreeMap<String, Vec<String>> {
-        &self.dropped_messages
-    }
-
-    pub fn retracted_notices(&self) -> &BTreeMap<String, Vec<RetractedMessage>> {
-        &self.retracted_notices
-    }
-
-    pub fn remote_links(&self) -> &BTreeMap<String, RemoteLink> {
-        &self.remote_links
-    }
-
     pub fn landings(&self) -> &BTreeMap<String, Vec<Landing>> {
         &self.landings
     }
@@ -426,48 +396,43 @@ impl State {
 pub struct SnapshotRecord {
     state: State,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
+    witnessed_hosts: Shared<BTreeMap<String, crate::ProcessIdentity>>,
+    #[serde(default, skip_serializing, rename = "reported_writes")]
+    _reported_writes: Removed,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock_anchor: Option<ClockAnchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    refusals: Vec<RecentRefusal>,
+    refusals: Shared<Vec<RecentRefusal>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    path_refusals: Vec<PathRefusal>,
+    path_refusals: Shared<Vec<PathRefusal>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    workspace_revisions: BTreeMap<String, u32>,
+    workspace_revisions: Shared<BTreeMap<String, u32>>,
     /// The test results kept per workspace and check, for classifying a
     /// later run's failures (ADR 0030).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    kept_tests: BTreeMap<String, BTreeMap<String, KeptTests>>,
+    kept_tests: Shared<BTreeMap<String, BTreeMap<String, KeptTests>>>,
     /// Each session's write count before its first write (ADR 0030).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    first_writes: BTreeMap<String, u64>,
+    first_writes: Shared<BTreeMap<String, u64>>,
     /// Each workspace's runs of consecutive writes (ADR 0030).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    write_runs: BTreeMap<String, Vec<WriteRun>>,
+    write_runs: Shared<BTreeMap<String, Vec<WriteRun>>>,
     /// Each workspace's wait for a current holder (ADR 0036).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    conflict_waits: BTreeMap<String, u32>,
+    conflict_waits: Shared<BTreeMap<String, u32>>,
     /// Each session's refusals not yet settled (ADR 0036).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    unsettled: BTreeMap<String, Vec<UnsettledRefusal>>,
-    /// Each workspace's remembered renames (roadmap D7).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    renames: BTreeMap<String, Vec<Rename>>,
-    /// Each workspace's trails of ended sessions (roadmap C9).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    trails: BTreeMap<String, Vec<Trail>>,
-    /// Versioned keys (ADR 0043).
-    #[serde(default, skip_serializing_if = "Units::is_empty")]
-    units: Units,
-    /// Each workspace's worked examples (roadmap C11).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    examples: BTreeMap<String, Vec<Example>>,
-    /// The sessions each worked example was offered to (roadmap C11).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    unsettled: Shared<BTreeMap<String, Vec<UnsettledRefusal>>>,
+    #[serde(default, skip_serializing, rename = "trails")]
+    _trails: Removed,
+    /// Versioned keys in an earlier build's snapshot: accepted, not kept.
+    #[serde(default, skip_serializing, rename = "units")]
+    _units: Removed,
+    /// Worked examples in an earlier build's snapshot: accepted, not kept.
+    #[serde(default, skip_serializing, rename = "examples")]
+    _examples: BTreeMap<String, Vec<Example>>,
+    #[serde(default, skip_serializing, rename = "example_offers")]
+    _example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 impl SnapshotRecord {
@@ -475,7 +440,7 @@ impl SnapshotRecord {
         Self {
             state: state.clone(),
             witnessed_hosts: state.witnessed_hosts.clone(),
-            reported_writes: state.reported_writes.clone(),
+            _reported_writes: Removed,
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
             path_refusals: state.path_refusals.clone(),
@@ -485,17 +450,15 @@ impl SnapshotRecord {
             write_runs: state.write_runs.clone(),
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
-            renames: state.renames.clone(),
-            trails: state.trails.clone(),
-            units: state.units.clone(),
-            examples: state.examples.clone(),
-            example_offers: state.example_offers.clone(),
+            _trails: Removed,
+            _units: Removed,
+            _examples: BTreeMap::new(),
+            _example_offers: BTreeMap::new(),
         }
     }
     pub fn into_state(self) -> State {
         let mut state = self.state;
         state.witnessed_hosts = self.witnessed_hosts;
-        state.reported_writes = self.reported_writes;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;
         state.path_refusals = self.path_refusals;
@@ -505,11 +468,7 @@ impl SnapshotRecord {
         state.write_runs = self.write_runs;
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;
-        state.renames = self.renames;
-        state.trails = self.trails;
-        state.units = self.units;
-        state.examples = self.examples;
-        state.example_offers = self.example_offers;
+        crate::messages::mail::settle(&mut state);
         state
     }
 }

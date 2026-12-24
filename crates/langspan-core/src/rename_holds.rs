@@ -10,7 +10,6 @@ use crate::{CoreError, Session, State, error, notices::live_session, validate::c
 /// match in the index, not a resolved call. The paths and session IDs are
 /// coordination data from that worktree, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct PeerCallers {
     pub name: String,
     /// The root of the other worktree.
@@ -19,6 +18,10 @@ pub struct PeerCallers {
     pub sessions: Vec<String>,
     /// At most `NOTICE_DEPENDENTS`, in path order.
     pub paths: Vec<String>,
+    /// As the index had them: Git did not confirm in time that they are
+    /// still uncommitted.
+    #[serde(default, skip_serializing_if = "crate::shared::is_false")]
+    pub unconfirmed: bool,
 }
 
 /// Names one write check asks about as renamed or removed, at most.

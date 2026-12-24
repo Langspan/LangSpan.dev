@@ -85,7 +85,7 @@ Against a daemon that only stopped answering for a while, the same session is
 current and the resend records the observation, the version and the
 completion, as the original run would have.
 
-Tests (`tests/spool.rs`, real daemon, real hook executable, real Git):
+Tests (`tests/hosts/spool.rs`, real daemon, real hook executable, real Git):
 `an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_hook_run`
 (daemon process really killed and started again),
 `an_observation_older_than_an_hour_is_dropped_unsent`,

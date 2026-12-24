@@ -1,4 +1,4 @@
-use release_smoke::{report, summary};
+use release_smoke::report;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -6,9 +6,6 @@ const USAGE: &str = "\
 Usage:
   release-smoke packaged --binary FILE [--source DIR] [--report FILE] [--keep]
   release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--source DIR] [--report FILE] [--keep]
-  release-smoke summary [--target-sha SHA] [--previous-sha SHA] [--checksums SHA256SUMS]
-                        [--smoke REPORT]... [--perf FILE] [--stateright changed|unchanged]
-                        [--flake-rate TEXT] [--reverts N]
   release-smoke upgrade --binary FILE [--fixture DIR] [--report FILE] [--keep]
   release-smoke upgrade --binary FILE --from-npm-latest [--npm-registry URL] [--report FILE] [--keep]
   release-smoke perf --binary FILE [--gate-checks FILE] [--fixture DIR] [--ceilings FILE]
@@ -25,11 +22,8 @@ builds them. --source is the LangSpan checkout that holds packaging/npm
 step: suite, step, pass|fail|skip, milliseconds, detail. --keep keeps the
 scratch directory, which a failed run always keeps.
 
-summary prints the compact verification block for a pre-release from those
-reports. Every input is optional; a missing one reads \"unavailable\".
-
 upgrade restores a golden store an earlier release wrote (default:
-fixtures/golden-0.56.0) and runs events verify, replay, the coordinator, doctor
+fixtures/golden-0.70.0) and runs events verify, replay, the coordinator, doctor
 and replay on it with the candidate. --from-npm-latest instead installs
 langspan@latest from npm, records state with it and runs the candidate on that;
 without the registry it reports skip and exits 0.
@@ -66,18 +60,15 @@ impl Flags {
         Ok(flags)
     }
 
-    fn all(&self, name: &str) -> Vec<&str> {
-        self.values
+    fn one(&self, name: &str) -> Result<Option<&str>, String> {
+        let given: Vec<_> = self
+            .values
             .iter()
             .filter(|(flag, _)| flag == name)
-            .map(|(_, value)| value.as_str())
-            .collect()
-    }
-
-    fn one(&self, name: &str) -> Result<Option<&str>, String> {
-        match self.all(name)[..] {
+            .collect();
+        match given[..] {
             [] => Ok(None),
-            [value] => Ok(Some(value)),
+            [(_, value)] => Ok(Some(value)),
             _ => Err(format!("{name} may be given once")),
         }
     }
@@ -87,65 +78,6 @@ impl Flags {
     }
 }
 
-fn read(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("read {path}: {error}"))
-}
-
-fn summary(args: &[String]) -> Result<ExitCode, String> {
-    let flags = Flags::parse(
-        args,
-        &[],
-        &[
-            "--target-sha",
-            "--previous-sha",
-            "--checksums",
-            "--smoke",
-            "--perf",
-            "--stateright",
-            "--flake-rate",
-            "--reverts",
-        ],
-    )?;
-    let mut inputs = summary::Inputs {
-        target_sha: flags
-            .one("--target-sha")?
-            .map(|sha| summary::sha(sha, "--target-sha"))
-            .transpose()?,
-        previous_sha: flags
-            .one("--previous-sha")?
-            .map(|sha| summary::sha(sha, "--previous-sha"))
-            .transpose()?,
-        state_chart: flags
-            .one("--stateright")?
-            .map(summary::state_chart)
-            .transpose()?,
-        flake_rate: flags.one("--flake-rate")?.map(str::to_owned),
-        reverts: flags
-            .one("--reverts")?
-            .map(|count| {
-                count
-                    .parse()
-                    .map_err(|_| format!("--reverts takes a whole number, not {count:?}"))
-            })
-            .transpose()?,
-        ..summary::Inputs::default()
-    };
-    if let Some(path) = flags.one("--checksums")? {
-        inputs.checksums = summary::checksums(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
-    }
-    for path in flags.all("--smoke") {
-        inputs
-            .smoke
-            .extend(report::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?);
-    }
-    if let Some(path) = flags.one("--perf")? {
-        inputs.perf = summary::perf(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
-    }
-    print!("{}", summary::render(&inputs));
-    Ok(ExitCode::SUCCESS)
-}
-
-#[cfg(unix)]
 fn packaged(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::packaged::{self, Candidate, Options};
     let flags = Flags::parse(
@@ -205,7 +137,6 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-#[cfg(unix)]
 fn emit(
     command: &str,
     outcome: release_smoke::packaged::Outcome,
@@ -228,12 +159,10 @@ fn emit(
     }
 }
 
-#[cfg(unix)]
 fn absolute(path: &str) -> Result<PathBuf, String> {
     std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
 }
 
-#[cfg(unix)]
 fn golden(args: &[String]) -> Result<ExitCode, String> {
     let flags = Flags::parse(args, &[], &["--binary", "--out"])?;
     let binary = flags
@@ -244,7 +173,6 @@ fn golden(args: &[String]) -> Result<ExitCode, String> {
     emit("golden", outcome, None)
 }
 
-#[cfg(unix)]
 fn upgrade(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::upgrade::{self, Options};
     let flags = Flags::parse(
@@ -277,7 +205,6 @@ fn upgrade(args: &[String]) -> Result<ExitCode, String> {
     emit("upgrade", outcome, flags.one("--report")?)
 }
 
-#[cfg(unix)]
 fn perf(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::perf::{self, Options};
     let flags = Flags::parse(
@@ -335,37 +262,10 @@ fn perf(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(1))
 }
 
-#[cfg(not(unix))]
-fn golden(_: &[String]) -> Result<ExitCode, String> {
-    Err("golden runs on macOS and Linux".into())
-}
-
-#[cfg(not(unix))]
-fn upgrade(_: &[String]) -> Result<ExitCode, String> {
-    Err("the upgrade smoke test runs on macOS and Linux".into())
-}
-
-#[cfg(not(unix))]
-fn perf(_: &[String]) -> Result<ExitCode, String> {
-    Err(
-        "perf runs on macOS and Linux for now; Windows needs a port of the bounded process runner"
-            .into(),
-    )
-}
-
-#[cfg(not(unix))]
-fn packaged(_: &[String]) -> Result<ExitCode, String> {
-    Err(
-        "the npm package installs only on macOS and Linux, so the packaged smoke test runs there"
-            .into(),
-    )
-}
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("packaged") => packaged(&args[1..]),
-        Some("summary") => summary(&args[1..]),
         Some("golden") => golden(&args[1..]),
         Some("upgrade") => upgrade(&args[1..]),
         Some("perf") => perf(&args[1..]),

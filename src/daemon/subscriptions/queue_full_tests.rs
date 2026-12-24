@@ -1,13 +1,13 @@
 //! Exercise queue overflow independently of the socket write deadline.
 use super::*;
-use crate::daemon::connection::{Context, Reader, Writer, hold};
+use crate::daemon::connection::{Context, hold};
 use crate::daemon::unix::{Activity, Config};
 use crate::store::Store;
 use langspan_core::{Command, FileState, Outcome};
 use serde_json::{Value, json};
 use std::{fs, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, BufReader},
     net::UnixStream,
     sync::Semaphore,
     time::timeout,
@@ -41,22 +41,18 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
         (Arc::new(Semaphore::new(1)), held),
         Activity::new(),
     );
-    let (mut client, server) = UnixStream::pair().unwrap();
+    let (client, server) = UnixStream::pair().unwrap();
     let (rx, tx) = server.into_split();
     let request = json!({
         "version": protocol::PROTOCOL_VERSION, "request_id": "s-1",
-        "capabilities": ["subscriptions", "versioned_keys"],
+        "capabilities": ["subscriptions"],
         "command": {"op": "subscribe", "workspace_id": "app", "session_id": "bob",
                     "keys": [{"key": {"type": "file", "path": "src/a.rs"}, "below": true}]}
     });
     let server = tokio::spawn(async move {
-        let socket = (Reader::Socket(BufReader::new(rx)), Writer::Socket(tx));
-        hold(socket, permit, None, &context).await;
+        let first = serde_json::to_vec(&request).unwrap();
+        hold((BufReader::new(rx), tx), permit, first, &context).await;
     });
-    client
-        .write_all(&protocol::encode(&request).unwrap())
-        .await
-        .unwrap();
     let first = tokio::task::spawn_blocking(move || controls.recv_timeout(WAIT))
         .await
         .unwrap()

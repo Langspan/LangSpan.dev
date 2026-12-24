@@ -147,7 +147,7 @@ $ ls /opt/homebrew/Cellar | grep -c langspan
 ```
 
 The `opt` path, which installed hooks name, ran v0.16.1 before the upgrade
-and v0.16.2 after it, without being reinstalled. `tests/binary_versions.rs`
+and v0.16.2 after it, without being reinstalled. `tests/shipped/binary_versions.rs`
 already covers hooks keeping working after their binary is replaced;
 `langspan doctor` and hooks were not run against this Homebrew install.
 

@@ -1,6 +1,11 @@
 # ADR 0049: Start an agent for a message nobody has taken
 
-**Status:** Accepted (29 November 2026, by the owner). Written 28 November
+**Status:** Withdrawn, 23 December 2026: nobody used it, and `langspan wake`
+and everything below was removed. A message nobody takes waits for the next
+session of its workspace. Old wake events stay readable and change nothing.
+Nothing cleans up `wake-worktrees/` or `langspan/wake/*` branches: the one
+installation has neither, and a branch can hold unmerged work.
+Accepted (29 November 2026, by the owner). Written 28 November
 2026 for [issue #22](https://github.com/Langspan/LangSpan.dev/issues/22)
 (roadmap A17). The owner's answers are under
 [the owner's decisions](#the-owners-decisions). It answers the condition
@@ -36,8 +41,8 @@ bounds under which the coordinator may start one.
 
 Until Codex has that capture, `wake enable` refuses `--host codex` as an
 unknown host. `CLAUDE` and `CODEX` are absolute paths the CLI resolves on its
-own `PATH` when the owner turns wake on, and records. The coordinator runs under the
-login service with a short `PATH` and doesn't search it. The command line is
+own `PATH` when the owner turns wake on, and records. The coordinator
+doesn't search its own `PATH`. The command line is
 exactly the two or three arguments shown. No trust, bypass, permission,
 sandbox, model or configuration flag is ever added, so each host applies the
 owner's own permission settings and sign-in. With no person to answer, Claude
@@ -141,8 +146,10 @@ Its work waits on its branch. Three things hold it there: the prompt says so;
 the host's own unattended permissions apply; and LangSpan's PreToolUse hook
 refuses, in any session whose environment carries `LANGSPAN_WAKE_ID`, every
 shell command that runs `git push` (as the push routing of
-[ADR 0007](0007-check-evidence-integration-and-landing.md) reads it, so a push
-it can't read is refused too) and every `langspan land`, `langspan ship` or
+[ADR 0007](0007-check-evidence-integration-and-landing.md) reads it), every one
+holding text LangSpan cannot read that may push (a command in a variable, code
+of another language, text piped into a shell; script files aside), and every
+`langspan land`, `langspan ship` or
 `langspan integrate`. The refusal says the work waits on the branch for the
 owner.
 
@@ -270,7 +277,7 @@ core's rule takes the length of a second as an argument, and the worker's
 | Elevation of privilege | **The woken agent runs outside any caller's sandbox**, as the coordinator's user, under the host's own settings. A confined agent that can reach the socket can, by sending an owner message and ending, get an agent started that is not confined the way it was. Turning wake on is the owner's grant of this, refused without `owner_grants`, and the host's unattended permissions bound what the woken agent can do. An owner who runs agents in a sandbox for safety should leave wake off, or give the host's headless mode no more than the sandbox allows |
 
 The threat model gains a section
-["Waking an agent"](../security/threat-model.md#waking-an-agent) with this
+"Waking an agent" (in `docs/security/threat-model.md`) with this
 table, in the same pull request as this record.
 
 ## The owner's decisions
@@ -306,8 +313,7 @@ The questions this record put to the owner, and what was decided:
 ## Alternatives considered
 
 - **A desktop notice instead of an agent.** It tells the owner, which is often
-  enough, and the [desktop notices](../security/threat-model.md#desktop-notices)
-  already exist. It does not get the work done while the owner is away; the
+  enough, and desktop notices existed then (removed on 24 December 2026). It does not get the work done while the owner is away; the
   issue asks for that.
 - **Resume the ended session** (`claude --resume`). It keeps that session's
   context, but carries its whole transcript into an unattended run, and Codex

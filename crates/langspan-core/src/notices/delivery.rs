@@ -185,8 +185,8 @@ pub(crate) fn interface_change_author(
 /// The interface notices of `me`'s workspace, in the order they are held, that touch
 /// `concerned` (the files `me` works on or has read), within the briefing
 /// horizon and not of `me`'s own making: each notice's ID and what a
-/// briefing shows of it. One rule for the briefing and for between-step
-/// delivery (issue #214). A notice that changed one of the `called` names
+/// briefing shows of it. One rule for the briefing and for the hold
+/// (issue #214). A notice that changed one of the `called` names
 /// touches all of `concerned`, listed or not (issue #917).
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
@@ -262,7 +262,7 @@ pub(crate) fn told_notices<'a>(
 }
 
 /// Whether `session_id` was told interface notice `notice_id` in this
-/// generation: by a briefing, between steps, a hold, or a write's alert.
+/// generation: by a briefing, a hold, or a write's alert.
 pub(crate) fn told_of(state: &State, session_id: &str, notice_id: &str) -> bool {
     told_notices(state, session_id).any(|told| told.notice_id == notice_id)
         || state
@@ -283,11 +283,7 @@ pub(crate) fn interface_hold(
     paths: &[String],
     called: Option<&[String]>,
     now_ms: u64,
-    semantic: SemanticAdmission<'_>,
 ) -> Option<Decision> {
-    if let Some(held) = semantic.hold(state, me, paths, now_ms) {
-        return Some(held);
-    }
     let called = called?;
     let written: BTreeSet<String> = paths.iter().cloned().collect();
     let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =

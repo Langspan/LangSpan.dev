@@ -5,7 +5,7 @@ headless (`claude -p`), a debug build of `trunk`. Sign-in was the agents' own
 folder. Part of #87 (part 1, the evidence criterion).
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
-claude_skill_general --run-ignored only`
+live --run-ignored only claude_skill_general::`
 ([test](../../../tests/live/claude_skill_general.rs)).
 
 ## Observed

@@ -9,7 +9,7 @@
 //! never part of the fast suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_push --run-ignored only --no-capture
+//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_push::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in. The session
@@ -24,10 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "../support/claude_pty.rs"]
-mod claude_pty;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::{claude_pty, support};
 
 use support::{git, wait_until};
 
@@ -110,6 +107,7 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
     let session = std::thread::spawn(move || {
         claude_pty::drive(claude, &dir, "ENDOFRUN", None, Some(&signal))
     });
+    // INVARIANT: nextest gives this live test 480 s
     wait_until("the session to be ready", Duration::from_secs(330), || {
         ready.exists()
     });
@@ -175,10 +173,4 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
         .unwrap();
     }
     let _ = fs::remove_dir_all(&base);
-}
-
-#[test]
-#[ignore = "leads the Claude Code terminal session for the test here"]
-fn stand_in() {
-    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }

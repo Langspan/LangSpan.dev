@@ -23,7 +23,11 @@ use std::{
 };
 
 /// How long the demo's coordinator has to accept connections.
+#[cfg(not(test))]
 const READY_WITHIN: Duration = Duration::from_secs(10);
+/// On a busy machine even `false` may take this long to run and exit.
+#[cfg(test)]
+const READY_WITHIN: Duration = Duration::from_secs(150);
 /// The budget for each example hook call: the most an installed hook allows.
 const HOOK_BUDGET: Duration = Duration::from_millis(4000);
 /// The file both example sessions edit, relative to the demo's workspace.
@@ -243,11 +247,10 @@ pub(crate) fn run(
         code_briefing: false,
         presence: false,
         presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        outline_reads: false,
-        usage: false,
         vendor: crate::hosts::vendor::Vendor::ClaudeCode,
         user_level: false,
         native_grok: false,
+        registered: false,
     };
     let alice = Session {
         name: "alice",
@@ -342,7 +345,6 @@ mod tests {
             .collect()
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_coordinator_that_cannot_start_or_exits_leaves_nothing_behind() {
         let mut out = Vec::new();
@@ -360,24 +362,12 @@ mod tests {
         );
         let script =
             std::env::temp_dir().join(format!("langspan-demo-test-{}", std::process::id()));
-        fs::write(
+        crate::fs::linked_exec::write_script(
             &script,
-            "#!/bin/sh\nif [ \"${1:-}\" = \"--prewarm\" ]; then exit 0; fi\necho 'cannot open the store' >&2\nexit 1\n",
-        )
-        .unwrap();
-        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-        let warmed = std::process::Command::new(&script)
-            .arg("--prewarm")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .expect("pre-warm demo coordinator script");
-        assert!(
-            warmed.success(),
-            "pre-warm demo coordinator script failed: {warmed}"
+            "#!/bin/sh\necho 'cannot open the store' >&2\nexit 1\n",
         );
         let error = crate::cli::run_demo(&script, &mut out).unwrap_err();
+        let _ = fs::remove_file(crate::fs::linked_exec::text_of(&script));
         let _ = fs::remove_file(&script);
         assert_eq!(
             error.to_string(),

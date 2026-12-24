@@ -24,6 +24,13 @@ pub(super) fn beside_claude(choice: Choice) -> bool {
     choice != Choice::No
 }
 
+pub(super) fn with_every_host(every_host: bool, choice: Choice) -> Choice {
+    match (every_host, choice) {
+        (true, Choice::Default) => Choice::Yes,
+        _ => choice,
+    }
+}
+
 pub(super) fn allows_empty(choice: Choice) -> bool {
     matches!(choice, Choice::Yes)
 }
@@ -50,11 +57,11 @@ pub(super) fn standalone<'a>(
         return Ok(None);
     };
     Ok(Some(super::plan::hook_file(
-        crate::install::grok::hooks_path(dir),
+        (crate::install::grok::hooks_path(dir), super::HOOKS),
         if install {
             RemovePolicy::Never
         } else {
-            RemovePolicy::VendorHooks(Vendor::ClaudeCode)
+            RemovePolicy::EmptyJsonObject
         },
         move |existing| Ok((crate::install::grok::plan(existing, registration)?, None)),
     )?))

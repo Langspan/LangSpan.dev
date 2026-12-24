@@ -3,13 +3,13 @@
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
 //! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, and Cursor's and
-//! Antigravity's MCP files) and by marker comments
-//! around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
+//! tolerance of unknown keys is not documented, and Antigravity's MCP file)
+//! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
+pub(crate) mod own_folders;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -53,17 +53,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // <https://cursor.com/docs/agent/hooks> ("User") and
-        // <https://cursor.com/docs/context/mcp> ("Global"). Cursor documents
-        // no variable that relocates them.
-        Vendor::Cursor => {
-            let config_dir = home.join(".cursor");
-            HostFiles {
-                hooks: config_dir.join("hooks.json"),
-                mcp: config_dir.join("mcp.json"),
-                config_dir,
-            }
-        }
         // <https://antigravity.google/docs/hooks/> and
         // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
         // documents no variable that relocates them.
@@ -72,14 +61,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
             HostFiles {
                 hooks: config_dir.join("hooks.json"),
                 mcp: config_dir.join("mcp_config.json"),
-                config_dir,
-            }
-        }
-        Vendor::Hermes => {
-            let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
-            HostFiles {
-                hooks: config_dir.join("config.yaml"),
-                mcp: config_dir.join("config.yaml"),
                 config_dir,
             }
         }
@@ -202,14 +183,10 @@ impl McpServer {
     }
 }
 
-/// An absolute path to a file named `langspan`, or on Windows `langspan.exe`.
+/// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
-    let name = path.file_name().and_then(|n| n.to_str());
-    path.is_absolute()
-        && name.is_some_and(|n| {
-            n.strip_suffix(std::env::consts::EXE_SUFFIX).unwrap_or(n) == "langspan"
-        })
+    path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
 /// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
@@ -246,10 +223,8 @@ pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
 }
 
 /// Return an `mcpServers` configuration with LangSpan's server set
-/// (install) or removed: Claude Code's `~/.claude.json`, or Cursor's
-/// `mcp.json`, which documents the same stdio entry shape
-/// (<https://cursor.com/docs/context/mcp>). Other servers and every other
-/// key keep their place.
+/// (install) or removed: Claude Code's `~/.claude.json`. Other servers and
+/// every other key keep their place.
 pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     plan_json(Vendor::ClaudeCode, existing, server)
 }
@@ -321,11 +296,6 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
         }
         (None, _) => Ok(Value::Object(config)),
     }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn legacy_codex_read_only_profile(state: &Path) -> Result<String, crate::Error> {
-    codex_read_only_profile(&super::resolved(state))
 }
 
 #[cfg(target_os = "macos")]
@@ -603,10 +573,21 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
 
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
-pub struct Leftover {
+pub(crate) struct Leftover {
     /// The state directory, when it exists.
     state_dir: Option<PathBuf>,
     purge: bool,
+    script_program: Option<PathBuf>,
+    folders: [PathBuf; 3],
+    unfinished: Vec<PathBuf>,
+}
+
+fn listed(folders: &[PathBuf]) -> String {
+    let all: Vec<_> = folders
+        .iter()
+        .map(|one| format!("  {}", one.display()))
+        .collect();
+    all.join("\n")
 }
 
 impl Leftover {
@@ -614,11 +595,13 @@ impl Leftover {
     /// (no `--hosts`) names what is left, since the other hosts' hooks
     /// still use the binary and the state directory. `--purge` needs one,
     /// and removes only an empty directory or one a coordinator used.
-    pub fn check(
+    pub(crate) fn check(
+        home: &Path,
         state_dir: &Path,
         purge: bool,
         install: bool,
         every_host: bool,
+        unfinished: impl FnOnce() -> Vec<PathBuf>,
     ) -> Result<Option<Self>, crate::Error> {
         if purge && install {
             return Err("--purge is valid only for `uninstall`".into());
@@ -643,31 +626,56 @@ impl Leftover {
                 return Err(format!("{} is not a LangSpan state directory (it has no daemon.lock), so --purge changed nothing. Remove it yourself, or run uninstall without --purge", dir.display()).into());
             }
         }
-        Ok(Some(Self { state_dir, purge }))
+        let unfinished = unfinished();
+        if purge && !unfinished.is_empty() {
+            return Err(format!(
+                "Agents left work that is not on main in the folders below, so --purge changed nothing. Copy or delete it first, or run uninstall without --purge.\n{}",
+                listed(&unfinished)
+            )
+            .into());
+        }
+        let script = home.join(".local/bin/langspan");
+        let regular = std::fs::symlink_metadata(&script).is_ok_and(|meta| meta.is_file());
+        Ok(Some(Self {
+            state_dir,
+            purge,
+            script_program: (purge && regular).then_some(script),
+            folders: FOLDERS.map(|name| home.join(name)),
+            unfinished,
+        }))
     }
 
-    /// With `--purge`, removes the state directory once `apply`. Returns
+    /// With `--purge`, removes the state directory and the install script's
+    /// program once `apply`; without it, only the worker-commit grants. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
-    pub fn finish(
+    pub(crate) fn finish(
         &self,
         executable: &Path,
         apply: bool,
     ) -> Result<(usize, Vec<String>), crate::Error> {
         use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
-        let removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
-        if let (1, Some(dir)) = (removing, left) {
+        let purged = left.filter(|_| self.purge);
+        for path in purged.into_iter().chain(self.script_program.as_deref()) {
             if !apply {
-                return Ok((1, vec![format!("{} would be removed.", dir.display())]));
+                lines.push(format!("{} would be removed.", path.display()));
+                continue;
             }
-            std::fs::remove_dir_all(dir)
-                .map_err(|error| format!("remove {}: {error}", dir.display()))?;
-            lines.push(format!("Removed {}.", dir.display()));
-            left = None;
+            match path.is_dir() {
+                true => std::fs::remove_dir_all(path),
+                false => std::fs::remove_file(path),
+            }
+            .map_err(|error| format!("remove {}: {error}", path.display()))?;
+            lines.push(format!("Removed {}.", path.display()));
         }
-        if apply {
+        let removing = lines.len();
+        for folder in self.folders.iter().filter(|_| self.purge && apply) {
+            let _ = std::fs::remove_dir(folder);
+        }
+        left = left.filter(|_| !self.purge);
+        if apply && (left.is_some() || executable.exists()) {
             lines.push(match left {
                 Some(_) => {
                     "Left in place: the langspan binary and its state directory. To remove them:"
@@ -676,7 +684,15 @@ impl Leftover {
                 None => "Left in place: the langspan binary. To remove it:".into(),
             });
             lines.push(format!("  rm {}", quote(&executable.to_string_lossy())));
-            lines.extend(left.map(|dir| format!("  rm -r {}", quote(&dir.to_string_lossy()))));
+            if self.unfinished.is_empty() {
+                lines.extend(left.map(|dir| format!("  rm -r {}", quote(&dir.to_string_lossy()))));
+            }
+        }
+        if !self.unfinished.is_empty() {
+            lines.push(format!(
+                "Agents left work that is not on main in:\n{}",
+                listed(&self.unfinished)
+            ));
         }
         Ok((removing, lines))
     }
@@ -685,6 +701,9 @@ impl Leftover {
 /// Marks the `statusLine` LangSpan writes in Claude Code's user settings. The
 /// host runs the command through a shell, which ignores the comment.
 const STATUS_LINE_MARKER: &str = " # langspan-managed:claude-code:statusline:v1";
+
+/// Left empty, one would still look like a tool in use.
+const FOLDERS: [&str; 3] = [".grok/hooks", ".gemini/config/rules", ".gemini/config"];
 
 /// What `install --statusline` asks for Claude Code's `statusLine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -719,7 +738,7 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
     match vendor {
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+        Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
             .ok()
             .flatten()
             .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
@@ -730,12 +749,11 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
                 server.names_default(true) && text.contains(&server.toml_args(true))
             })
         }),
-        Vendor::Hermes => false,
     }
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.
-pub fn is_langspan_status_line(value: &Value) -> bool {
+pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("command")
         && value
             .get("command")
@@ -788,11 +806,8 @@ pub fn plan_status_line(
 mod tests {
     use super::*;
 
-    /// `/opt/bin/langspan` as this platform installs it: on Windows with the
-    /// current drive and `.exe`.
     fn executable() -> PathBuf {
-        let name = format!("/opt/bin/langspan{}", std::env::consts::EXE_SUFFIX);
-        std::path::absolute(name).unwrap()
+        PathBuf::from("/opt/bin/langspan")
     }
 
     fn server(state: &str) -> McpServer {

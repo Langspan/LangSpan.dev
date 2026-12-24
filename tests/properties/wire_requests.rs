@@ -2,29 +2,17 @@ use crate::generators as g;
 use langspan::protocol::{Request, encode, read_frame};
 use proptest::prelude::*;
 
-const CURRENT: [&str; 9] = [
+const SEEDS: [&str; 9] = [
     include_str!("../../fixtures/admit-whole-file-request-v10.json"),
     include_str!("../../fixtures/adopt-same-task-request-v10.json"),
-    include_str!("../../fixtures/brief-remote-messages-request-v10.json"),
-    include_str!("../../fixtures/observe-remote-messages-request-v10.json"),
-    include_str!("../../fixtures/outline-read-request-v10.json"),
-    include_str!("../../fixtures/remote-enable-share-messages-request-v10.json"),
     include_str!("../../fixtures/send-message-now-request-v10.json"),
-    include_str!("../../fixtures/send-message-remote-request-v10.json"),
     include_str!("../../fixtures/swarm-rebind-request-v10.json"),
+    include_str!("../../fixtures/admit-tool-request-v10.json"),
+    include_str!("../../fixtures/admit-regions-request-v10.json"),
+    include_str!("../../fixtures/admit-overwrites-request-v10.json"),
+    include_str!("../../fixtures/brief-request-v10.json"),
+    include_str!("../../fixtures/version-request-v10.json"),
 ];
-const OLDER: [&str; 6] = [
-    include_str!("../../fixtures/request-v2.json"),
-    include_str!("../../fixtures/admit-regions-request-v3.json"),
-    include_str!("../../fixtures/admit-overwrites-request-v3.json"),
-    include_str!("../../fixtures/brief-request-v3.json"),
-    include_str!("../../fixtures/version-request-v4.json"),
-    include_str!("../../fixtures/between-steps-request-v4.json"),
-];
-
-fn seeds() -> impl Iterator<Item = &'static str> {
-    CURRENT.iter().chain(OLDER.iter()).copied()
-}
 
 fn framed(seed: &str) -> Vec<u8> {
     let value: serde_json::Value = serde_json::from_str(seed).expect("a recorded request is JSON");
@@ -44,8 +32,8 @@ fn round_trips(request: &Request) -> Result<(), TestCaseError> {
 }
 
 #[test]
-fn every_current_recorded_request_decodes_and_round_trips() {
-    for seed in CURRENT {
+fn every_recorded_request_decodes_and_round_trips() {
+    for seed in SEEDS {
         let request: Request = serde_json::from_slice(&framed(seed)).expect(seed);
         round_trips(&request).expect(seed);
     }
@@ -98,8 +86,7 @@ proptest! {
         seed in any::<prop::sample::Index>(),
         damage in damage(),
     ) {
-        let all: Vec<&str> = seeds().collect();
-        let bytes = damaged(framed(all[seed.index(all.len())]), &damage);
+        let bytes = damaged(framed(SEEDS[seed.index(SEEDS.len())]), &damage);
         let end = bytes.iter().position(|byte| *byte == b'\n');
         let frame = match read_frame(bytes.as_slice()) {
             Err(error) => {

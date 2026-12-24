@@ -100,7 +100,7 @@ reaches the model within 2 seconds with no tool call between; it is not
 repeated in the next briefing; a second within 30 seconds goes at the next hook
 with `pushed: false`; a session without `--accept-push on` gets it only at its
 next hook; with the MCP process gone it stays pending and the sender's JSON
-says so. Evidence: `tests/messages.rs` cases with a real daemon and a real
+says so. Evidence: `tests/coordinator/messages.rs` cases with a real daemon and a real
 `langspan mcp` child process, and a run on a real host naming its version.
 
 ## Changes made while building (29 November 2026)

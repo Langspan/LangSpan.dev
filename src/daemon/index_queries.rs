@@ -1,11 +1,10 @@
 //! Source-index query answering: ranking, fitting an answer to one frame,
-//! work in flight in other worktrees, briefing enrichment, and the write and
-//! call checks.
+//! work in flight in other worktrees, briefing enrichment, and the call
+//! checks.
 
 use super::Registration;
-use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
+use super::unix::{error, now_ms, relayed};
 use crate::{
-    ownership::{journal, overwritten},
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
@@ -18,10 +17,6 @@ use std::{
 mod inflight;
 use inflight::inflight_mentioned;
 
-/// How long a detailed symbol lookup may spend comparing check trees
-/// with Git. What is not compared by then has no `last_check`.
-const LAST_CHECK_BUDGET: Duration = Duration::from_millis(300);
-
 /// Answer an index query. The index is derived and may lag the working
 /// tree; `coverage` in the answer says by how much.
 pub(super) fn graph_query(
@@ -29,268 +24,48 @@ pub(super) fn graph_query(
     state: &State,
     command: &Command,
 ) -> Result<Outcome, String> {
-    let (workspace_id, limit) = match command {
-        Command::GraphSymbol {
-            workspace_id,
-            limit,
-            ..
-        }
-        | Command::GraphReferences {
-            workspace_id,
-            limit,
-            ..
-        }
-        | Command::GraphImpact {
-            workspace_id,
-            limit,
-            ..
-        } => (workspace_id, *limit),
-        _ => return Err("not an index query".into()),
+    let Command::GraphReferences {
+        workspace_id,
+        name,
+        limit,
+    } = command
+    else {
+        return Err("not an index query".into());
     };
+    let limit = *limit;
     let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
     if !(1..=crate::graph::MAX_RESULTS).contains(&limit) {
         return Err("limit must be between 1 and 200".into());
     }
-    let depth = match command {
-        Command::GraphImpact { depth, .. } => *depth,
-        _ => 1,
-    };
-    if !(1..=langspan_core::MAX_IMPACT_DEPTH).contains(&depth) {
-        return Err(format!(
-            "depth must be between 1 and {}",
-            langspan_core::MAX_IMPACT_DEPTH
-        ));
-    }
     let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let failed = |error: Box<dyn std::error::Error + Send + Sync>| error.to_string();
-    let detail = matches!(command, Command::GraphSymbol { detail: true, .. });
-    let mut ranked_total = None;
-    let inputs = match command {
-        Command::GraphSymbol {
-            rank: true,
-            session_id,
-            ..
-        } => {
-            langspan_core::validate_rank(session_id.as_deref(), &[])
-                .map_err(|error| error.message)?;
-            Some(langspan_core::rank_inputs(
-                state,
-                workspace_id,
-                session_id.as_deref(),
-                &[],
-                now_ms(),
+    let ((mut symbols, mut references), coverage) = graph
+        .with_coverage(&of, |graph| {
+            Ok((
+                graph.symbol(workspace_id, name, limit)?,
+                graph.references(workspace_id, name, limit)?,
             ))
-        }
-        Command::GraphSymbol {
-            session_id: Some(_),
-            ..
-        } => return Err("session_id ranks a query: send it with rank set".into()),
-        _ => None,
-    };
-    let mut renamed = match command {
-        Command::GraphSymbol {
-            name,
-            renamed: true,
-            ..
-        } => langspan_core::renamed_to(state, workspace_id, name),
-        _ => None,
-    };
-    let started = Instant::now();
-    let ((mut symbols, mut references, levels), coverage) = graph
-        .with_coverage(&of, |graph| match command {
-            Command::GraphSymbol { name, .. } => {
-                if let Some(hops) = renamed.as_mut() {
-                    defined_again(graph, workspace_id, hops)?;
-                }
-                renamed = renamed.take().filter(|hops| !hops.is_empty());
-                let name = renamed
-                    .as_ref()
-                    .and_then(|hops| hops.last())
-                    .map_or(name, |hop| &hop.after_name);
-                let mut symbols = match &inputs {
-                    Some(inputs) => {
-                        let (symbols, total) =
-                            ranked_definitions(graph, inputs, workspace_id, name, limit)?;
-                        ranked_total = Some(total);
-                        symbols
-                    }
-                    None => graph.symbol(workspace_id, name, limit)?,
-                };
-                if detail {
-                    for symbol in symbols.iter_mut().take(limit as usize) {
-                        graph.add_detail(workspace_id, symbol)?;
-                    }
-                }
-                Ok((symbols, Vec::new(), None))
-            }
-            Command::GraphReferences { name, .. } => Ok((
-                Vec::new(),
-                graph.references(workspace_id, name, None, limit)?,
-                None,
-            )),
-            Command::GraphImpact { path, .. } => {
-                let (symbols, references) = graph.impact(workspace_id, path, limit)?;
-                let levels = (depth > 1)
-                    .then(|| {
-                        graph.impact_levels(workspace_id, path, depth, started + IMPACT_BUDGET)
-                    })
-                    .transpose()?;
-                Ok((symbols, references, levels))
-            }
-            _ => Err("not a source index query".into()),
         })
-        .map_err(failed)?;
-    let mut truncated = symbols.len() > limit as usize
-        || references.len() > limit as usize
-        || ranked_total.is_some_and(|total| total > limit);
+        .map_err(|error| error.to_string())?;
+    let mut truncated = symbols.len() > limit as usize || references.len() > limit as usize;
     symbols.truncate(limit as usize);
     references.truncate(limit as usize);
-    if detail {
-        add_notes_and_checks(state, workspace_id, &mut symbols);
-    }
-    if detail || inputs.is_some() {
-        truncated |= fit_frame(&mut symbols, &coverage);
-    }
-    let levels = levels.map(|mut levels| {
-        fit_levels(&mut levels, &(&symbols, &references, &coverage));
-        truncated |= levels.iter().any(|level| level.truncated);
-        levels
-    });
+    truncated |= fit_frame(&mut symbols, &(&references, &coverage));
     Ok(Outcome::Graph {
         symbols,
         references,
-        resolution: (detail || levels.is_some()).then(|| "name".into()),
         coverage,
         truncated,
-        levels,
-        renamed,
     })
-}
-
-/// How long `graph impact` may spend on its levels: well inside the
-/// client's 5 s call timeout, and short because requests behind it
-/// (hooks among them) wait. At most 150 indexed lookups usually take
-/// far less. Past it the levels so far are returned, marked truncated.
-const IMPACT_BUDGET: Duration = Duration::from_millis(500);
-
-/// Keep the leading impact files whose answer fits one response frame
-/// beside `rest` (the outcome's other lists); a level losing files and
-/// every level after it are marked `truncated`.
-fn fit_levels(levels: &mut [langspan_core::ImpactLevel], rest: &impl serde::Serialize) {
-    const ROOM: usize = 1024;
-    const LEVEL: usize = 64;
-    fn size(value: &impl serde::Serialize) -> usize {
-        serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
-    }
-    let mut used = ROOM.saturating_add(size(rest));
-    let mut cut = false;
-    for level in levels {
-        used = used.saturating_add(LEVEL);
-        let keep = if cut {
-            0
-        } else {
-            level
-                .files
-                .iter()
-                .take_while(|file| {
-                    used = used.saturating_add(size(file) + 1);
-                    used < MAX_FRAME_BYTES
-                })
-                .count()
-        };
-        if keep < level.files.len() {
-            level.files.truncate(keep);
-            level.truncated = true;
-            cut = true;
-        }
-    }
-}
-
-/// Cut `hops` at the first rename whose old name the index defines
-/// again, exported and of the same kind (roadmap D7). A file's first
-/// indexing tells no addition, so a name a new file brings back is
-/// found here, not from the notices.
-fn defined_again(
-    graph: &crate::graph::Index,
-    workspace_id: &str,
-    hops: &mut Vec<langspan_core::Rename>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    for (at, hop) in hops.iter().enumerate() {
-        let defined = graph
-            .symbol(workspace_id, &hop.name, crate::graph::MAX_RESULTS)?
-            .iter()
-            .any(|symbol| symbol.exported && symbol.kind == hop.kind);
-        if defined {
-            hops.truncate(at);
-            break;
-        }
-    }
-    Ok(())
-}
-
-/// What the coordinator, not the index, knows about each definition's
-/// file: notes that name it, and the newest conclusive check record
-/// whose tree holds its indexed content.
-fn add_notes_and_checks(
-    state: &State,
-    workspace_id: &str,
-    symbols: &mut [langspan_core::SymbolRef],
-) {
-    let notes = state.notes().get(workspace_id).map(Vec::as_slice);
-    let files: std::collections::BTreeMap<String, String> = symbols
-        .iter()
-        .map(|symbol| (symbol.path.clone(), symbol.digest.clone()))
-        .collect();
-    let checked = match (
-        state.workspaces().get(workspace_id),
-        state.checks().get(workspace_id),
-    ) {
-        (Some(workspace), Some(records)) => crate::graph::last_checks(
-            Path::new(&workspace.root),
-            &files,
-            records,
-            Instant::now() + LAST_CHECK_BUDGET,
-        ),
-        _ => Default::default(),
-    };
-    for symbol in symbols {
-        symbol.notes = Some(
-            notes
-                .unwrap_or_default()
-                .iter()
-                .filter(|note| match (&note.anchor, note.anchor_state) {
-                    (None, _) => note.paths.contains(&symbol.path),
-                    (Some(anchor), state) => {
-                        state == Some(langspan_core::AnchorState::Current)
-                            && anchor.name == symbol.name
-                            && anchor.path.as_ref() == Some(&symbol.path)
-                            && anchor.kind.as_ref().is_none_or(|kind| kind == &symbol.kind)
-                            && anchor.body_digest.is_some()
-                            && anchor.body_digest == symbol.body_digest
-                    }
-                })
-                .take(langspan_core::MAX_SYMBOL_NOTES)
-                .map(|note| langspan_core::SymbolNote {
-                    id: note.note_id.clone(),
-                    text: note.text.clone(),
-                })
-                .collect(),
-        );
-        symbol.last_check = checked.get(&symbol.path).cloned();
-    }
 }
 
 /// Keep the leading definitions whose answer fits one response frame.
 /// Returns whether any was left out.
-fn fit_frame(
-    symbols: &mut Vec<langspan_core::SymbolRef>,
-    coverage: &langspan_core::GraphCoverage,
-) -> bool {
+fn fit_frame(symbols: &mut Vec<langspan_core::SymbolRef>, rest: &impl serde::Serialize) -> bool {
     const ROOM: usize = 1024;
     fn size(value: &impl serde::Serialize) -> usize {
         serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
     }
-    let mut used = ROOM + size(coverage);
+    let mut used = ROOM + size(rest);
     let keep = symbols
         .iter()
         .take_while(|symbol| {
@@ -301,80 +76,6 @@ fn fit_frame(
     let cut = keep < symbols.len();
     symbols.truncate(keep);
     cut
-}
-
-/// Where the index is blind (roadmap D8): read-only, from one snapshot
-/// of the index, with the last scan failure if one is recorded.
-pub(super) fn graph_blind_spots(
-    graph: Option<&crate::graph::Index>,
-    state: &State,
-    workspace_id: &str,
-    limit: u32,
-) -> Result<Outcome, String> {
-    let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
-    if !(1..=crate::graph::MAX_RESULTS).contains(&limit) {
-        return Err("limit must be between 1 and 200".into());
-    }
-    let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let (mut blind_spots, coverage) = graph
-        .with_coverage(&of, |graph| graph.blind_spots(workspace_id, limit))
-        .map_err(|error| error.to_string())?;
-    let scan_failure = state.scan_failures().get(workspace_id).cloned();
-    let totals = &blind_spots.totals;
-    let mut truncated = [
-        (blind_spots.partial.len(), totals.partial),
-        (blind_spots.never_clean.len(), totals.never_clean),
-        (blind_spots.waiting.len(), totals.waiting),
-        (blind_spots.too_large.len(), totals.too_large),
-        (blind_spots.unscanned.len(), totals.unscanned),
-    ]
-    .iter()
-    .any(|(listed, total)| *listed < *total as usize);
-    truncated |= fit_blind_spots(&mut blind_spots, &coverage, scan_failure.as_ref());
-    Ok(Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    })
-}
-
-/// Long paths can make five lists of 200 exceed one response frame. Keep
-/// the longest prefix, the same length for every list, that fits, so a
-/// trimmed answer is still the same on every call. Returns whether any
-/// path was left out.
-fn fit_blind_spots(
-    spots: &mut langspan_core::BlindSpots,
-    coverage: &langspan_core::GraphCoverage,
-    failure: Option<&langspan_core::ScanFailure>,
-) -> bool {
-    const ROOM: usize = 1024;
-    let size = |spots: &langspan_core::BlindSpots| {
-        serde_json::to_vec(&(spots, coverage, failure)).map_or(usize::MAX, |bytes| bytes.len())
-    };
-    if size(spots) + ROOM < MAX_FRAME_BYTES {
-        return false;
-    }
-    let cut = |spots: &langspan_core::BlindSpots, keep: usize| {
-        let mut spots = spots.clone();
-        spots.partial.truncate(keep);
-        spots.never_clean.truncate(keep);
-        spots.waiting.truncate(keep);
-        spots.too_large.truncate(keep);
-        spots.unscanned.truncate(keep);
-        spots
-    };
-    let (mut low, mut high) = (0, crate::graph::MAX_RESULTS as usize);
-    while low < high {
-        let middle = (low + high).div_ceil(2);
-        if size(&cut(spots, middle)) + ROOM < MAX_FRAME_BYTES {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    *spots = cut(spots, low);
-    true
 }
 
 /// Definitions and mentioning files for names taken from a prompt. The
@@ -582,11 +283,8 @@ fn ranked_definitions(
     Ok((definitions, total))
 }
 
-/// In-flight symbols `graph inflight` reads from one worktree's index,
-/// at most.
-const INFLIGHT_PER_WORKTREE: usize = 128;
-/// In-flight symbols compared with the asking workspace's files, at most:
-/// for `graph inflight` across worktrees, and for one briefing.
+/// In-flight symbols compared with the asking workspace's files, at most,
+/// for one briefing.
 const INFLIGHT_OFFERED: usize = 256;
 
 /// A place in the in-flight rows of a repository's worktrees, ordered by
@@ -840,11 +538,11 @@ fn brief_inflight(
     let place = |at: usize| at.checked_sub(1).map(|at| rows[at].clone());
     let last = rows.last().cloned();
     let read = rows.len();
-    let (found, coverage, _) = inflight_mentioned(
+    let (found, coverage) = inflight_mentioned(
         graph,
         &of,
         workspace_id,
-        Some(concerned),
+        concerned,
         rows.clone(),
         langspan_core::INFLIGHT_CANDIDATES,
         |item| !langspan_core::inflight_told(state, session_id, item),
@@ -910,7 +608,7 @@ fn mentioned_anchors(
         let mut found = std::collections::BTreeSet::new();
         for name in lookups.keys() {
             if !graph
-                .mentioning(workspace_id, ("", name), &[], Some(concerned), 1)?
+                .mentioning(workspace_id, ("", name), &[], concerned, 1)?
                 .is_empty()
             {
                 found.insert(name.clone());
@@ -1049,188 +747,6 @@ pub(super) fn prepare_anchors(
     }
 }
 
-/// What `graph inflight` compares: the first `INFLIGHT_PER_WORKTREE`
-/// rows of each other worktree, at most `INFLIGHT_OFFERED` in all. The
-/// flag says a limit left rows unread or more were found than are
-/// listed, so the comparison was partial (review comment 4704149471).
-#[allow(clippy::type_complexity)]
-fn listed_inflight(
-    graph: &crate::graph::Index,
-    state: &State,
-    workspace_id: &str,
-) -> Result<
-    (
-        Vec<(usize, langspan_core::InflightSymbol)>,
-        langspan_core::GraphCoverage,
-        bool,
-    ),
-    Box<dyn std::error::Error + Send + Sync>,
-> {
-    let Some(of) = Registration::of(state, workspace_id) else {
-        return Ok((Vec::new(), langspan_core::GraphCoverage::default(), false));
-    };
-    let mut offered = Vec::new();
-    let mut capped = false;
-    for (other, at) in inflight_worktrees(state, workspace_id) {
-        let (mut rows, coverage) = graph.with_coverage(&at, |graph| {
-            graph.inflight(other, INFLIGHT_PER_WORKTREE + 1)
-        })?;
-        if !coverage.scanned {
-            continue;
-        }
-        if rows.len() > INFLIGHT_PER_WORKTREE {
-            rows.truncate(INFLIGHT_PER_WORKTREE);
-            capped = true;
-        }
-        offered.extend(rows.into_iter().map(|row| (other.clone(), row)));
-        if offered.len() > INFLIGHT_OFFERED {
-            offered.truncate(INFLIGHT_OFFERED);
-            capped = true;
-            break;
-        }
-    }
-    let (found, coverage, more) = inflight_mentioned(
-        graph,
-        &of,
-        workspace_id,
-        None,
-        offered,
-        crate::graph::MAX_RESULTS as usize,
-        |_| true,
-    )?;
-    let partial = coverage.scanned && (more || capped);
-    Ok((found, coverage, partial))
-}
-
-/// `graph inflight`: what other worktrees have in flight that any of
-/// the workspace's files mention.
-pub(super) fn graph_inflight(
-    graph: Option<&crate::graph::Index>,
-    state: &State,
-    workspace_id: &str,
-) -> Result<Outcome, String> {
-    if !state.workspaces().contains_key(workspace_id) {
-        return Err("workspace is not registered".into());
-    }
-    let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let (found, coverage, truncated) =
-        listed_inflight(graph, state, workspace_id).map_err(|error| error.to_string())?;
-    let mut inflight: Vec<langspan_core::InflightNotice> = found
-        .iter()
-        .filter_map(|(_, item)| langspan_core::inflight_notice(state, item))
-        .collect();
-    let cut = fit_items(&mut inflight, &coverage);
-    Ok(Outcome::GraphInflight {
-        inflight,
-        coverage,
-        truncated: truncated || cut,
-    })
-}
-
-/// Keep the leading `items` whose answer fits one response frame beside
-/// `rest` (the outcome's other lists and its coverage). Returns whether
-/// any was left out.
-fn fit_items<T: serde::Serialize>(items: &mut Vec<T>, rest: &impl serde::Serialize) -> bool {
-    const ROOM: usize = 1024;
-    fn size(value: &impl serde::Serialize) -> usize {
-        serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
-    }
-    let mut used = ROOM + size(rest);
-    let keep = items
-        .iter()
-        .take_while(|item| {
-            used = used.saturating_add(size(*item) + 1);
-            used < MAX_FRAME_BYTES
-        })
-        .count();
-    let cut = keep < items.len();
-    items.truncate(keep);
-    cut
-}
-
-/// How long `graph path` may search: as `graph impact`'s levels, well
-/// inside the client's call timeout and short because requests behind
-/// it wait. Past it the chains found so far are returned, truncated.
-const PATH_BUDGET: Duration = Duration::from_millis(500);
-
-/// `graph path`: the shortest chains of calls between two names
-/// (roadmap D3).
-pub(super) fn graph_path(
-    graph: Option<&crate::graph::Index>,
-    state: &State,
-    (workspace_id, from, to, max_hops): (&str, &str, &str, u32),
-) -> Result<Outcome, String> {
-    let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
-    if !(1..=langspan_core::MAX_PATH_HOPS).contains(&max_hops) {
-        return Err(format!(
-            "max_hops must be between 1 and {}",
-            langspan_core::MAX_PATH_HOPS
-        ));
-    }
-    for name in [from, to] {
-        let recordable = (1..=langspan_graph::NAME_BYTES).contains(&name.len())
-            && !name.chars().any(|c| c.is_whitespace() || c.is_control());
-        if !recordable {
-            return Err(format!(
-                "{name:?} is not a name the index records: 1 to 128 bytes without whitespace or control characters"
-            ));
-        }
-    }
-    let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let deadline = Instant::now() + PATH_BUDGET;
-    let ((mut paths, edges_visited, truncated), coverage) = graph
-        .with_coverage(&of, |graph| {
-            graph.symbol_paths(
-                workspace_id,
-                (from, to),
-                max_hops,
-                langspan_core::MAX_PATH_EDGES,
-                deadline,
-            )
-        })
-        .map_err(|error| error.to_string())?;
-    let cut = fit_items(&mut paths, &coverage);
-    Ok(Outcome::GraphPath {
-        from: from.into(),
-        to: to.into(),
-        max_hops,
-        paths,
-        edges_visited,
-        coverage,
-        truncated: truncated || cut,
-    })
-}
-
-/// `graph map`: the workspace's areas and the edges between them
-/// (roadmap D3).
-pub(super) fn graph_map(
-    graph: Option<&crate::graph::Index>,
-    state: &State,
-    workspace_id: &str,
-    depth: u32,
-) -> Result<Outcome, String> {
-    let of = Registration::of(state, workspace_id).ok_or("workspace is not registered")?;
-    if !(1..=langspan_core::MAX_MAP_DEPTH).contains(&depth) {
-        return Err(format!(
-            "depth must be between 1 and {}",
-            langspan_core::MAX_MAP_DEPTH
-        ));
-    }
-    let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let ((mut areas, mut edges, truncated), coverage) = graph
-        .with_coverage(&of, |graph| graph.map(workspace_id, depth))
-        .map_err(|error| error.to_string())?;
-    let mut cut = fit_items(&mut areas, &coverage);
-    cut |= fit_items(&mut edges, &(&areas, &coverage));
-    Ok(Outcome::GraphMap {
-        depth,
-        areas,
-        edges,
-        coverage,
-        truncated: truncated || cut,
-    })
-}
-
 /// How long one write check may spend asking Git where other worktrees'
 /// changes stand (issue #217). A notice Git has not answered for by then
 /// keeps the uncommitted rules.
@@ -1240,14 +756,14 @@ const STANDING_BUDGET: Duration = Duration::from_millis(250);
 /// (up to 10 s), so tests on a loaded runner do not time out Git's standing
 /// queries before the hook's own budget. Release builds ignore the variable.
 #[cfg(debug_assertions)]
-fn standing_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
+pub(super) fn standing_budget() -> Duration {
+    crate::text::test_setting::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
         .map_or(STANDING_BUDGET, |ms| Duration::from_millis(ms.min(10_000)))
 }
 #[cfg(not(debug_assertions))]
-fn standing_budget() -> Duration {
+pub(super) fn standing_budget() -> Duration {
     STANDING_BUDGET
 }
 
@@ -1330,7 +846,7 @@ fn check_calls(
     request_id: String,
     session_id: &str,
     calls: &[langspan_core::CallSite],
-    callers: Vec<langspan_core::PeerCallers>,
+    checked: RenameCallers,
     standings: &langspan_core::Standings,
 ) -> Response {
     let now = now_ms();
@@ -1350,12 +866,8 @@ fn check_calls(
         };
     let workspace_id = store.state().sessions()[session_id].workspace_id.clone();
     let not_ready = |coverage: Option<langspan_core::GraphCoverage>| {
-        answer(Outcome::CallBreaks {
-            breaks: Vec::new(),
-            coverage: coverage.unwrap_or_default(),
-            ready: false,
-            callers: callers.clone(),
-        })
+        let checked = checked.clone();
+        answer(checked.outcome(Vec::new(), coverage.unwrap_or_default(), false))
     };
     let (Some(graph), Some(of)) = (graph, Registration::of(store.state(), &workspace_id)) else {
         return not_ready(None);
@@ -1448,286 +960,7 @@ fn check_calls(
     {
         return failure;
     }
-    answer(Outcome::CallBreaks {
-        breaks,
-        coverage,
-        ready: true,
-        callers,
-    })
-}
-
-/// Bytes a write check's answer takes at most, so that the MCP result,
-/// which carries it twice, fits one frame.
-const WRITE_CHECK_BYTES: usize = 24 * 1024;
-
-/// At most this many definitions in an outline (roadmap A11): the
-/// largest, when a file has more. The hook's text holds fewer.
-const OUTLINE_ENTRIES: u32 = 200;
-
-/// A whole read of a large file (roadmap A11): its outline, when the
-/// index holds the file whole at the digest the hook read and the
-/// session was not given this version's outline before. Recorded as
-/// `read_outlined` only then; every other answer records nothing.
-pub(super) fn outline_read(
-    store: &mut Store,
-    graph: Option<&crate::graph::Index>,
-    request_id: String,
-    command: Command,
-) -> Response {
-    let generation = store.state().generation();
-    let Command::OutlineRead {
-        session_id,
-        path,
-        digest,
-        lines,
-        bytes,
-    } = &command
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::Internal,
-            "not an outline read",
-        );
-    };
-    let answer =
-        |outline: Option<(u32, Vec<langspan_core::OutlineEntry>)>, skipped: &str| Response {
-            version: PROTOCOL_VERSION,
-            request_id: request_id.clone(),
-            replayed: false,
-            generation,
-            lease_valid: None,
-            outcome: Outcome::ReadOutline {
-                definitions: outline.as_ref().map_or(0, |(total, _)| *total),
-                outline: outline.map(|(_, entries)| entries),
-                skipped: (!skipped.is_empty()).then(|| skipped.into()),
-            },
-        };
-    let (min_lines, min_bytes) = OUTLINE_MIN
-        .get()
-        .copied()
-        .unwrap_or((OUTLINE_MIN_LINES, OUTLINE_MIN_BYTES));
-    if *lines < min_lines && *bytes < min_bytes {
-        return answer(None, "small");
-    }
-    if langspan_core::was_outlined(store.state(), session_id, path, digest) {
-        return answer(None, "shown");
-    }
-    let Some(of) = store
-        .state()
-        .sessions()
-        .get(session_id)
-        .and_then(|session| Registration::of(store.state(), &session.workspace_id))
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::SessionNotFound,
-            "the session is not registered in a known workspace",
-        );
-    };
-    let found = graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            graph.outline(&of.workspace_id, path, digest, OUTLINE_ENTRIES)
-        })
-    });
-    let (total, symbols) = match found {
-        Some(Ok((Some((total, symbols)), coverage))) if coverage.scanned && !symbols.is_empty() => {
-            (total, symbols)
-        }
-        Some(Ok(_)) | None => return answer(None, "not_indexed"),
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let entries = symbols
-        .into_iter()
-        .map(|symbol| langspan_core::OutlineEntry {
-            name: symbol.name,
-            kind: symbol.kind,
-            line: symbol.line,
-            end_line: symbol.end_line,
-            exported: symbol.exported,
-        })
-        .collect();
-    match store.execute(&request_id, &command, &command, now_ms()) {
-        Ok(execution) => match execution.outcome {
-            Outcome::ReadOutline {
-                outline: Some(_), ..
-            } if !execution.replayed => answer(Some((total, entries)), ""),
-            Outcome::ReadOutline { .. } => answer(None, "shown"),
-            outcome @ Outcome::Error { .. } => Response {
-                outcome,
-                ..answer(None, "")
-            },
-            _ => answer(None, "shown"),
-        },
-        Err(e) => error(
-            request_id,
-            generation,
-            ErrorCode::StorageError,
-            e.to_string(),
-        ),
-    }
-}
-
-pub(super) fn check_write(
-    state: &State,
-    graph: Option<&crate::graph::Index>,
-    state_dir: &Path,
-    request_id: String,
-    (session_id, paths, symbols): (&str, &[String], &[String]),
-) -> Response {
-    use langspan_core::{
-        DefinitionFacts, IndexFacts, LineRange, PathFacts, WRITE_CHECK_DEFINITIONS,
-        WRITE_CHECK_PATHS,
-    };
-    let now = now_ms();
-    let generation = state.generation();
-    let request = match langspan_core::write_check_request(state, session_id, paths, symbols) {
-        Ok(request) => request,
-        Err(e) => return relayed(request_id, generation, e.code, e.message),
-    };
-    let Some(of) = Registration::of(state, &request.workspace_id) else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::WorkspaceNotFound,
-            "the session's workspace is not registered",
-        );
-    };
-    let noticed = langspan_core::write_check_noticed(state, session_id, &request, now);
-    let definitions = match graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            let bound = WRITE_CHECK_DEFINITIONS as usize;
-            let mut found = Vec::new();
-            let mut truncated = false;
-            let mut keep = |mut read: Vec<langspan_core::SymbolRef>| {
-                truncated |= read.len() > bound;
-                read.truncate(bound);
-                found.extend(read);
-            };
-            if request.names.is_empty() {
-                for path in &request.paths {
-                    keep(graph.symbols_in(&of.workspace_id, path, WRITE_CHECK_DEFINITIONS + 1)?);
-                }
-            } else {
-                for name in &request.names {
-                    keep(graph.symbol(&of.workspace_id, name, WRITE_CHECK_DEFINITIONS)?);
-                }
-            }
-            let mut at = Vec::new();
-            for (path, name) in &noticed {
-                at.extend(graph.symbols_at(
-                    &of.workspace_id,
-                    path,
-                    name,
-                    WRITE_CHECK_DEFINITIONS,
-                )?);
-            }
-            Ok((found, truncated, at))
-        })
-    }) {
-        Some(Ok((found, coverage))) if coverage.scanned => Some(found),
-        Some(Ok(_)) | None => None,
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let mut files: Vec<String> = request.paths.clone();
-    for symbol in definitions.iter().flat_map(|(found, _, _)| found) {
-        if files.len() < 2 * WRITE_CHECK_PATHS && !files.contains(&symbol.path) {
-            files.push(symbol.path.clone());
-        }
-    }
-    type Read = Option<(langspan_core::FileState, Option<Vec<u8>>)>;
-    let read: std::collections::BTreeMap<&str, Read> = files
-        .iter()
-        .map(|path| (path.as_str(), journal::current_file(&of.root, path)))
-        .collect();
-    let entries = journal::entries_for(state_dir, &of.root, &files);
-    let wall = crate::shell::now_ms();
-    let path_facts: Vec<PathFacts> = request
-        .paths
-        .iter()
-        .map(|path| {
-            let found = read.get(path.as_str()).and_then(Option::as_ref);
-            PathFacts {
-                path: path.clone(),
-                current: found.map(|(version, _)| version.clone()),
-                written: found
-                    .and_then(|(_, content)| content.as_deref())
-                    .map(|content| overwritten(&entries, session_id, path, content, None, wall))
-                    .unwrap_or_default(),
-            }
-        })
-        .collect();
-    let index = definitions.map(|(found, truncated, noticed)| IndexFacts {
-        definitions: found
-            .into_iter()
-            .map(|symbol| {
-                let content = read
-                    .get(symbol.path.as_str())
-                    .and_then(Option::as_ref)
-                    .and_then(|(version, content)| match version {
-                        langspan_core::FileState::Present { digest, .. }
-                            if *digest == symbol.digest =>
-                        {
-                            content.as_deref()
-                        }
-                        _ => None,
-                    });
-                let span = [LineRange {
-                    start_line: symbol.line,
-                    end_line: symbol.end_line.max(symbol.line),
-                }];
-                DefinitionFacts {
-                    body_writers: content.map(|content| {
-                        overwritten(
-                            &entries,
-                            session_id,
-                            &symbol.path,
-                            content,
-                            Some(&span),
-                            wall,
-                        )
-                    }),
-                    symbol,
-                }
-            })
-            .collect(),
-        truncated,
-        noticed,
-    });
-    let mut check = langspan_core::write_check(
-        state,
-        session_id,
-        &request,
-        &path_facts,
-        index.as_ref(),
-        now,
-    );
-    check.shrink_until(|check| {
-        serde_json::to_vec(check).is_ok_and(|bytes| bytes.len() <= WRITE_CHECK_BYTES)
-    });
-    Response {
-        version: PROTOCOL_VERSION,
-        request_id,
-        replayed: false,
-        generation,
-        lease_valid: None,
-        outcome: Outcome::WriteCheck { check },
-    }
+    answer(checked.outcome(breaks, coverage, true))
 }
 
 fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
@@ -1758,7 +991,7 @@ mod frame_tests;
 mod inflight_tests;
 
 mod rename_callers;
-pub(super) use rename_callers::{checked_calls, peer_callers};
+pub(super) use rename_callers::{RenameCallers, checked_calls, peer_callers};
 
 #[cfg(test)]
 #[path = "../../tests/properties/hosts_daemon.rs"]

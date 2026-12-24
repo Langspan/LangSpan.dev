@@ -6,8 +6,8 @@ that decides admissions for a coordination domain. A client is a hook, the
 command line, the MCP adapter, an editor or any other program that sends it
 requests. [ADR 0043](../adr/0043-coordination-protocol.md) records the
 decisions behind this document; where the two disagree, the ADR wins and this
-document is a bug. [Embedding the protocol](embedding.md) covers the
-TypeScript client and linking the reference engine.
+document is a bug. [Embedding the protocol](embedding.md) covers
+linking the reference engine.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this
@@ -18,27 +18,24 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
+Protocol 1 is wire version 10 plus the capabilities below (ADR 0043,
 "Versioning"). The reference coordinator answers wire version 10 today and
-grants all four:
+grants them all:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
-| `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
-| `composition_table` | Built in the coordinator | [The conflict table](#the-conflict-table): a lease's `rebased_over` and its `rekeyed`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
+| `subscriptions` | Built | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
-protocol 1 when it grants all four capabilities and passes the scenario
-vectors. The reference coordinator conforms: [the conformance
-suite](#conformance-suite) passes every vector against it.
+protocol 1 when it grants all of them and answers the scenario
+vectors as they say. The reference coordinator does.
 
-The suite in `tests/protocol_conformance.rs` replays the vectors against the
+The test in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
 code without a failing test. That test also fails when the reference
-coordinator gains one of the four capabilities while this table still says
+coordinator gains one of these capabilities while this table still says
 "Not built".
 
 ## Scope
@@ -50,46 +47,22 @@ call and of a file version a session read or wrote, and the event log with
 its pages.
 
 The reference coordinator also answers many other commands: briefings,
-messages, notes, checks and landing, turns, the source index, remote
-awareness and reports. Those stay features of the reference implementation,
+messages, notes, checks and landing, turns and the source index. Those stay features of the reference implementation,
 outside protocol 1. A coordinator MAY implement them. A protocol 1 client
 MUST NOT depend on them.
 
 ## Transport
 
-The transport is a Unix domain stream socket, and, when the owner turns it
-on, a WebSocket on loopback. Both carry the same frames.
+The transport is a Unix domain stream socket.
 
 - The coordinator MUST create the socket with mode `0600` inside a directory
   of mode `0700`, both owned by the user it runs as.
 - The coordinator MUST refuse a connection whose peer runs as another user.
-- The coordinator MUST NOT listen on a network address other than the
-  WebSocket below.
+- The coordinator MUST NOT listen on a network address.
 - A socket connection carries exactly one request and one response, unless
   its request is [`subscribe`](#subscriptions). The client writes one
   request frame. The coordinator writes one response frame and closes the
   connection.
-
-**The WebSocket** (RFC 6455) is for a browser or another tool that cannot
-open a Unix socket. It adds no command and grants nothing the socket does
-not.
-
-- A coordinator MUST NOT listen on it unless its owner configured it, and
-  MUST NOT listen on any address that is not loopback (`127.0.0.0/8` or
-  `::1`). The reference refuses to start with such an address.
-- A client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`,
-  where `TOKEN` is a client token the owner issued. The coordinator answers
-  `langspan.v1`.
-- The coordinator MUST refuse the handshake, before it reads any frame,
-  when the `Host` header does not name the address the client connected to
-  (or `localhost` with that port), when an `Origin` header is not one the
-  owner listed, or when the token is missing, unknown or revoked. The
-  reference answers 421, 403 and 401.
-- Each text message is one frame, without the newline. A client MUST mask
-  its frames and MUST NOT fragment them; a message is at most 65,536 bytes.
-  The coordinator answers pings and closes on any other frame.
-- A WebSocket connection is held: it carries any number of requests, each
-  answered in order, and the frames of its subscriptions.
 
 A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
 newline byte (`0x0A`). A frame is at most 65,536 bytes including that newline.
@@ -110,36 +83,31 @@ A request frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer, REQUIRED | The wire version the client speaks, from 3 to 10. Protocol 1 clients MUST send 10. |
+| `version` | integer, REQUIRED | The wire version the client speaks: 10. |
 | `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
 | `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
 | `capabilities` | array of strings, OPTIONAL | The capabilities the client reads (ADR 0037). |
 
 The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
-`invalid_request`. It MUST answer `unsupported_version` to a `version`
-outside the range it answers.
+`invalid_request`. It MUST answer `unsupported_version` to any other
+`version`.
 
 **Capabilities.** When a request names `capabilities`, the coordinator grants
-the named capabilities it knows and ignores the names it does not know. When
-a request names none, the coordinator grants the capabilities of the
-request's version (ADR 0037). A coordinator MUST NOT send a field that a
-capability gates to a client it did not grant that capability. When a request
-names a capability the coordinator does not know, the response MUST carry
+the named capabilities it knows and ignores the names it does not know. A
+coordinator MAY send a client fields and events of a capability it did not
+name, and the client MUST ignore those it does not know. The links of
+`chained_events` and the intent frames of `intent_frames` are sent only to a
+client that names them. When a request names a capability the coordinator does not know, the response MUST carry
 `capabilities`, the names it granted.
 
 **Versioning.** Protocol 1 adds no wire version: it is wire version 10 with
-the four capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
-protocol 1 client names all four. None of them reaches a client that does
-not name it, so a client of versions 3 to 10 that names none is answered in
-its own version's shape and is never sent a protocol 1 field or event. It
-still shares admission with protocol 1 clients: a keyed lease holds its
-whole-file edit, and a key it changed without reporting is refused once to
-the next keyed writer as changed outside any report. A coordinator that
-does not know one of the four answers with `capabilities`, as for any name
-it does not know. The client MUST treat each capability left out of that
-list as not granted, and use the wire version 10 form of what it gates,
-such as an `admit_tool` without `keys`. A breaking change becomes protocol
+the capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
+protocol 1 client names them all. A coordinator that does not know one of
+them answers with `capabilities`, as for any name it does not know. The
+client MUST treat each capability left out of that list as not granted, and
+use the wire version 10 form of what it gates, such as pages of `events`
+instead of a subscription. A breaking change becomes protocol
 2 and wire version 11.
 
 **Retries.** A request ID identifies one operation. A client that retries an
@@ -157,14 +125,13 @@ A response frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer | The request's version when the coordinator answers it; otherwise the coordinator's own. |
+| `version` | integer | 10. |
 | `request_id` | string | The request's ID, or `""` when the request could not be read. |
 | `replayed` | boolean | `true` when the outcome is a recorded one, answered again for an identical retry. |
 | `generation` | integer | The coordinator's current generation. `0` when the request was refused before the coordinator's state was read. |
 | `lease_valid` | boolean or `null` | For an outcome that names a lease (`admitted`, `completed`, an `observed` naming one), whether that lease is active, of the current generation and unexpired at the time of the answer. Otherwise `null`. |
 | `outcome` | object | What happened. Its `type` field names it. |
 | `capabilities` | array of strings | Present only as [Requests](#requests) says. |
-| `withheld` | integer | Present only for a client granted `withheld_events`: how many events of the page it was not sent because it cannot read their type. Never present for a client granted `opaque_events`, which is sent every event and reads one it cannot as an opaque event with its type name and sequence (ADR 0015). |
 
 A client MUST ignore a response field it does not know, in the response, its
 outcome and each object only responses carry (capability
@@ -173,8 +140,8 @@ outcome and each object only responses carry (capability
 **Errors.** An `error` outcome has a `code` and a `message`. The code is
 stable: a client MAY act on it. The message is for people: it says what
 failed and what to do, and a coordinator MAY word it differently from the
-reference. The vectors pin the reference's messages; a conformance run of
-another coordinator compares codes only.
+reference. The vectors pin the reference's messages; compare
+codes only when you replay them against another coordinator.
 
 ## Determinism
 
@@ -215,6 +182,7 @@ registered or granted them.
 | Observed file | `path` and `state`: a file version as a client saw it on disk. |
 | Tool identity | `operation_id`, `source` (the host), `tool` (the host's tool name), `input_digest` (a digest of the tool call's canonical input). It identifies one tool call. |
 | Region | A `symbol`, with `key` (1 to 8 names, outermost first, each 1 to 128 bytes without control characters), `digest`, `start_line` and `end_line`; or `lines`, with `start_line` and `end_line`. Lines are 1 to 2,000,000, one-based and inclusive. |
+| Key | `{"type":"file","path":P}` or `{"type":"symbol","path":P,"symbol":[N, ...]}` with 1 to 8 names, outermost first. A file key encloses every symbol key of its path; a symbol key encloses every key whose names it is a prefix of. |
 | Path regions | `path`, `digest` (the file version the regions were located in) and 1 to 64 `regions`. |
 
 **Leases.** A lease has `lease_id` (the request ID of the admission that
@@ -266,7 +234,8 @@ The coordinator records the observation at the request's time, answers
 `session_liveness` with it, and logs `session_liveness_observed`. Liveness
 MUST NOT extend, release or reactivate a lease. A coordinator MUST refuse an
 observation of another process than the one already observed for the session
-in this generation with `process_identity_mismatch`.
+in this generation with `process_identity_mismatch`, unless that one is
+recorded as `exited` and the other is `alive`: the session was resumed.
 
 ### `admit`
 
@@ -298,7 +267,6 @@ Fields: those of `admit`, plus:
 | `operation` | The tool identity of the call to admit. REQUIRED. |
 | `base` | OPTIONAL. Observed files: each admitted file as the client read it from disk just before asking. A path left out is admitted with an unknown base. |
 | `regions` | OPTIONAL. Path regions: where in each file the edit was located. A path left out, or whose `digest` is not the version its `base` names, is held whole. |
-| `keys` | OPTIONAL, capability `versioned_keys`. Up to 64 [keyed writes](#versioned-keys). A path with a key is decided per key instead of by step 2's file versions. |
 
 The reference coordinator also reads `overwrites`, a feature outside
 protocol 1.
@@ -324,9 +292,7 @@ name with `invalid_base`. The coordinator decides in this order:
    origin `refused`, recording each stale file's current version as the
    session's, then `write_refused` with kind `stale_base`. A retry from that
    version is therefore admitted: a change is refused once (ADR 0005,
-   ADR 0022). Each stale key of `keys`, decided as
-   [Versioned keys](#versioned-keys) says, is refused in the same answer,
-   under `keys`.
+   ADR 0022).
 3. **Admitted.** Otherwise it grants the lease as `admit` does, with
    `operation` and `regions`. When the request has a `base`, `base_unknown`
    lists each admitted path that is not in `base`, or has no recorded
@@ -367,94 +333,8 @@ that path and every pair of their regions is one of these:
 
 Every other pair conflicts: a path held whole on either side, a symbol with
 a line region, line regions of different file versions, and overlapping
-line ranges. A lease's `renamed_to` keys count as symbol regions of their
-path: a rename holds its new name too.
-
-#### Versioned keys
-
-Capability `versioned_keys` (ADR 0043, "The unit"). A **key** is
-`{"type":"file","path":P}` or `{"type":"symbol","path":P,"symbol":[N, ...]}`
-with 1 to 8 names, outermost first. A file key encloses every symbol key of
-its path; a symbol key encloses every key whose names it is a prefix of. A
-**key hash** is a digest, or `missing`. The coordinator keeps, per workspace,
-each key's **version**, a sequential number it assigns to every recorded
-change, and its last reported hash.
-
-A **keyed write** has `key`, `kind` (`body_edit`, `signature_change`,
-`rename`, `add`, `remove` or `replace`; a file key takes only `replace`,
-`add` or `remove`), OPTIONAL `base_version` (left out for none), `base_hash`,
-`observed_hash` (the key's hash on disk as the client asks) and, for a
-`rename` only, `renamed_to` (the new names, in the same file). Each key, and
-each new name, MUST appear once, in a path the admission names; a
-coordinator MUST refuse any other with `invalid_keys`.
-
-When the session's last refusal of the key recorded a later version than
-`base_version`, that version and its hash are the base. Then each key is
-decided in this order:
-
-1. **No record.** The base is unknown: the key is admitted, its path is
-   listed in `base_unknown`, and `observed_hash` is recorded as its hash at
-   the next version.
-2. **Changed outside any report.** `observed_hash` differs from the recorded
-   hash. The key is stale with `outside_report: true`. The refusal records
-   `observed_hash` at the next version as a `replace` by no session.
-3. **Current.** `base_hash` equals the recorded hash, and no key enclosing
-   this one changed after the base. The key is admitted.
-4. **Otherwise**, [the conflict table](#the-conflict-table) decides from each
-   change recorded after the base to a key in the same file.
-
-A rename is also decided against its new name: one the coordinator records
-as present, or that changed after the base, is stale. A stale key names
-`key`, `version` and `hash`, the values now recorded. The coordinator keeps
-the hash, at the version clock after the refusal, as the session's base for
-the key, the new name included, so the same change is refused once: the base
-acknowledges every change recorded so far, an enclosing key's or a hash
-refreshed at its version among them. A workspace moved to another root, or
-removed, drops its key records and its sessions' bases; the clock goes on.
-The refusal
-logs `keys_recorded` with `refused: true` before `write_refused`. An
-admission logs `keys_recorded` for the keys it saw first.
-
-#### The conflict table
-
-The rules for step 4 are data: one cell for each relation between the
-written key and a changed key (`same`; `encloses`, the changed key encloses
-the written one; `enclosed`, the written key encloses the changed one;
-`disjoint`), each recorded change kind and each stale write kind. A cell is
-`commute`, `rekey` or `conflict`. The reference ships
-[`conflict-table.txt`](../../crates/langspan-core/conflict-table.txt), the
-first table of ADR 0043: every cell conflicts except a `remove` over a
-`remove` of the same key and every `disjoint` cell, which commute, and a
-`rename` of the same key under a `body_edit`, or of an enclosing key under
-any write, which rekeys.
-
-A coordinator MUST refuse to start with a table that has a gap or a
-contradiction (a cell given twice, or `rekey` where the recorded change is
-not a `rename`), and MUST NOT decide from any other rule. It logs
-`conflict_table_loaded`, with the table's `sha256`, after each `booted`.
-
-The coordinator takes the changes in version order. When every cell
-commutes and at least one change is to a related key, the key is admitted,
-and the lease's `rebased_over` lists each change: `key`, `from_version` (the
-base), `to_version`, `kind` and the reporting `session_id`.
-
-A `rekey` cell follows the rename, when the changes before it commute. The
-new key is the `add` the rename's `report_keys` logged at the next version,
-and the coordinator decides the write again as a write of that key from that
-version. The rename's entry in `rebased_over` carries `rekeyed`, the key the
-write now names. A coordinator MUST follow a rename of the written key only
-when the write's `base_hash` is the hash the key had before the rename (for
-the first rename) or the base is no older than that version (for a later
-one, or a key inside a renamed key; such a key also follows a rename of a
-key the coordinator had no record of), MUST follow at most 8 renames for one
-write, and MUST NOT follow a rename the log records no `add` after.
-
-Otherwise the key is stale. The stale key's `change` is the kind of
-the first change that did not commute, another session's when there is one;
-`changed_by` is its session and `intent` that session's intent, as data.
-With no such change, `changed_by` names the session of the last change after
-the base to this key or one enclosing or enclosed by it, else the key's own
-last author.
+line ranges. A lease MAY carry `renamed_to` and `rebased_over`, which a removed
+feature stored: they hold nothing.
 
 ### `observe_source`
 
@@ -472,24 +352,6 @@ only by the coordinator.
 This command is protocol 1's report of a completed write: a client SHOULD
 send `origin: write` with the file states after the session's write
 succeeded.
-
-### `report_keys`
-
-Capability `versioned_keys`. Fields: `session_id` and `keys`, 1 to 64 reports
-of a completed write. Each has `key`, `kind`, `hash` (the key's hash after
-the write; a rename's is its new name's), `renamed_to` for a `rename`, and
-OPTIONAL `enclosing`: up to 9 keys that strictly enclose `key`, each with its
-`hash` after the write. A client SHOULD send every enclosing key it can hash.
-
-The coordinator records each reported key at the next version, as a change
-of its kind by the session. A rename records its old key as `missing` and
-its new key as an `add`. For each enclosing key it already records, and that
-the report does not change, it records the new hash at the key's current
-version, without a change. A later write of an enclosing key from its old
-hash is therefore stale and names the reporter. It answers `keys_reported`
-with each recorded key's `key`, `version` and `hash`, and logs
-`keys_recorded`. A coordinator MUST refuse a malformed report, or an
-enclosing key that does not enclose its key, with `invalid_keys`.
 
 ### `observe_tool`
 
@@ -541,7 +403,7 @@ A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 ### `state_summary` (reference coordinator extension)
 
 Clients request the `state_summary` capability to read current session counts
-and counts of prevented conflicts, landings and failed checks since `from_ms`
+and the count of refused writes and held commits since `from_ms`
 (Unix milliseconds). An optional `root` scopes both to the repository and its
 linked worktrees. Omit it to include all workspaces. The coordinator returns a
 `state_summary` outcome with the counts in `summary`.
@@ -550,9 +412,7 @@ linked worktrees. Omit it to include all workspaces. The coordinator returns a
 
 [`schema/event.schema.json`](schema/event.schema.json) defines the event
 types protocol 1 logs. The reference coordinator logs further types for its
-other features, and an event page carries them to a client that reads them;
-a version 10 client that names no capabilities reads most of them. The
-schema admits such an extension event by its `type` alone, a string that
+other features, and an event page carries them to every client. The schema admits such an extension event by its `type` alone, a string that
 names no type below. A client MUST skip an event whose type it does not
 know, and still read the rest of the page.
 
@@ -567,7 +427,7 @@ know, and still read the rest of the page.
 | `lease_completed` | `lease_id` | `complete` succeeds. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
-| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` (1 to 704: `key`, `hash`, `version`, OPTIONAL `kind`) | `report_keys` succeeds, an admission sees a key first, or a stale key is refused (`refused`). An entry with a `kind` is a change at the next version; one without records a hash at the key's version, or a key's first hash at the next version. Capability `versioned_keys`. |
+| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` | Never: a removed feature logged it. It stays readable and changes nothing. |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
 | `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or, with the `landing_held` capability, `landing_held`, or with the `rename_held` capability, `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
@@ -577,7 +437,7 @@ its state in any form, as long as it answers as this document says.
 
 ## Intent leases
 
-With the `intent_lease` capability, `intent_set` and `intent_plan` accept
+With the `intent_lease` capability, `intent_set` accepts
 an optional unsigned `ttl_ms`. The daemon records `expires_at_ms` on its
 generation's clock. At the deadline the intent stops contributing to plan
 claims, overlaps and briefings. Zero expires immediately. Setting the intent
@@ -595,12 +455,10 @@ Capability `subscriptions`
 | Field | Meaning |
 | --- | --- |
 | `workspace_id`, `session_id` | The workspace whose changes it watches, and the subscribing session, whose own changes are not sent. |
-| `keys` | 1 to 64 patterns, each a `key` (a [versioned key](#report_keys)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
-| `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
+| `keys` | 1 to 64 patterns, each a `key` (a [key](#shared-values)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
 | `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
 
-A socket connection whose first request is `subscribe` is held, as every
-WebSocket connection is: it then carries further requests, `subscribe`
+A connection whose first request is `subscribe` is held: it then carries further requests, `subscribe`
 among them, until the client closes it. A coordinator allows at most 64
 subscriptions on one connection and MAY bound its held connections; the
 reference holds at most 64, apart from the connections that carry one
@@ -611,16 +469,13 @@ key) and leaves the connection open.
 The coordinator writes these frames:
 
 - **`subscribed`**: `request_id`, `version`, `after_seq` (where the stream
-  starts), OPTIONAL `dependents` (the files watched through the source
-  index) and `truncated` (a bound cut them).
+  starts).
 - **`event`**: `subscriptions` (the request IDs it matched), `seq`,
   `digest` (its link in the event log's chain) and `event`, and with
   `chained_events` [`prev_digest` and `stored`](#the-chain). One frame per
   committed event that a subscription on the connection watches: an
   admission (`lease_granted`, by its symbols, or its files when it holds
-  lines or a whole file), a reported write or keys first seen
-  (`keys_recorded`, except one with `refused`, which records what a refusal
-  told its session and changed nothing) or a file seen changed on disk
+  lines or a whole file) or a file seen changed on disk
   (`disk_observed`). A subscription whose request names the capability
   `intent_frames` also gets an `intent_set` frame, and an `intent_ended`
   frame, for the intent of another session when its paths include a file
@@ -723,14 +578,10 @@ To add a vector, write its `request` steps with `"reply": null` and
 `"log": []`, run `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --test
 protocol_conformance`, which fills both from the reference, then review
 `git diff docs/protocol` and list the file below. A committed vector has no
-`null` reply: the suite compares each with what the reference answers.
+`null` reply: the test compares each with what the reference answers.
 
 The vectors:
 
-- [`vectors/versioning.json`](vectors/versioning.json): a version 3 client
-  that names no capabilities beside a protocol 1 client, each answered in
-  its own shape; a name the coordinator does not know is answered with the
-  names it granted; the old client's unreported edit is refused once.
 - [`vectors/sessions.json`](vectors/sessions.json): registration, liveness,
   and refusals of an unknown workspace and a malformed request ID.
 - [`vectors/admission.json`](vectors/admission.json): all-or-none
@@ -741,107 +592,19 @@ The vectors:
   refused once with the writer named, then admitted; an unknown base.
 - [`vectors/regions.json`](vectors/regions.json): two sessions on separate
   symbols of one file; an enclosing symbol and a whole-file edit conflict.
-- [`vectors/versioned-keys.json`](vectors/versioned-keys.json): a nested
-  write refreshes the enclosing keys, so a stale write of one names the
-  writer; a rename holds its new name.
-- [`vectors/conflict-table.json`](vectors/conflict-table.json): a remove
-  over a peer's remove commutes and lists what it was rebased over; a body
-  edit over a peer's body edit conflicts and names its kind.
-- [`vectors/conflict-rekey.json`](vectors/conflict-rekey.json): a body edit
-  over a peer's rename follows it to the new name, and `rekeyed` names it.
 
-The reference suite replays each vector through the wire decoder and the
+`tests/protocol_conformance.rs` replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
-request, outcome and event against the schemas. `tests/transport_conformance.rs`
+request, outcome and event against the schemas. `tests/coordinator/transport_conformance.rs`
 sends each vector's requests to a running reference coordinator over the
-socket and over the WebSocket, checks every reply against the response
-schema, and requires the two transports to answer each step alike; a running
-coordinator reads its own clock, so that suite compares times by presence.
+socket and checks every reply against the vector's and the response schema; a
+running coordinator reads its own clock, so that suite compares times by presence.
 Neither covers the `events` command against the vectors; the daemon's own
-tests (`tests/daemon_contract.rs`) cover it through a real socket.
-[The conformance suite](#conformance-suite) replays the vectors against any
-coordinator, with their times, and checks the envelope's `replayed`,
-`generation` and `lease_valid`.
-
-The TypeScript client's tests (`clients/typescript/test/conformance.test.ts`)
-replay each vector through the client against a running reference
-coordinator. They compare each outcome with `reply`, and the protocol 1
-events the steps appended, read with `events`, with each step's `log`.
-[The embedding guide](embedding.md#what-a-running-coordinator-changes) lists
-what that run compares by presence.
-
-## Conformance suite
-
-`langspan conformance run VECTORS -- ADAPTER [ARG...]` replays every vector
-of the folder `VECTORS` against a coordinator and exits 1 when one fails.
-A vector gives the log to start from and the time of each decision, and the
-wire protocol carries neither. So the coordinator under test sits behind an
-**adapter**: a program that takes both on its standard input. An
-implementer writes the adapter around their coordinator's decision code,
-without its clock or its socket.
-
-The suite starts the adapter once for each vector, with the arguments given.
-Each line on the adapter's standard input and output is one JSON object of
-at most 1,048,576 bytes. Standard error is for people.
-
-1. The first input line is `{"log": [...]}`, the vector's starting log. The
-   adapter starts a coordinator whose log holds exactly these entries, and
-   writes nothing.
-2. Each later input line is `{"now_ms": N, "request": {...}}`: a request
-   frame, and the coordinator's time when it decides the request. The
-   adapter writes one line, `{"response": {...}, "log": [...]}`: the
-   response frame as that request's client is sent it, and the entries the
-   request appended, with their `seq`. A coordinator that logs extension
-   events leaves them out of this replay, so that `seq` counts protocol 1
-   entries only.
-3. When its input ends, the adapter exits with status 0.
-
-The suite waits 10 seconds for each answer and for the exit, then stops the
-adapter and fails the vector. For each step it checks, in this order:
-
-- `outcome` equals the step's `reply`, or its `frame`'s `outcome` when the
-  step has one. An `error` is compared by `type` and `code` only. A step
-  without `frame` names the capabilities that gate its reply's fields, so
-  the reply is what its client is sent.
-- `version` and `request_id` are the request's, and `replayed` is `false`.
-  `version` is not compared on an `error`.
-- `generation` is that of the starting log's last `booted` entry. An
-  `error` MAY carry 0.
-- `lease_valid` is `true` for an `admitted` outcome whose lease is active,
-  of this generation and ends after `now_ms`, and `false` for another
-  `admitted` outcome and for `completed`. It is either boolean for an
-  `observed` outcome that names a lease, and `null` otherwise.
-- `capabilities` equals the `frame`'s, when the step has one: both absent,
-  or the same names.
-- The appended entries equal the step's `log`.
-
-Then, for a step whose expected outcome is not an `error` and whose command
-is not `events`, the suite checks [retries](#requests):
-
-- It sends the same line again. The answer has the same outcome,
-  `replayed: true` and no appended entry.
-- It sends the vector's first request under this step's request ID, when
-  the two commands differ. The answer is `request_id_conflict`, with no
-  appended entry.
-
-`langspan conformance adapter` is the reference coordinator as an adapter:
-`langspan-core` held by a host that keeps the
-[embedding rules](embedding.md#embed-the-reference-engine), with no store
-and no clock. An implementer can send it the same lines and compare.
-`tests/conformance_suite.rs` runs the suite against it, and against a second
-coordinator written in Python from this document
-(`tests/fixtures/conformance/sessions_coordinator.py`), which has
-registration and liveness only: it passes `sessions.json` and fails
-`admission.json` at the first `admit`.
-
-The suite does not open the socket or the WebSocket, and so checks none of
-[Transport](#transport), nor [subscriptions](#subscriptions) and the
-`events` command. For a coordinator that serves the socket, the TypeScript
-client's run above checks those against the same vectors.
+tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
 
 ## Schemas
 
-The schemas use JSON Schema draft 2020-12. The suite checks them with the
+The schemas use JSON Schema draft 2020-12. The test checks them with the
 subset that `tests/support/json_schema.rs` implements, which fails on any
 keyword outside it.
 

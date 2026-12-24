@@ -1,1 +1,1 @@
-optional `ttl_ms` on `intent_set` and `intent_plan` and `expires_at_ms` on the resulting intent
+optional `ttl_ms` on `intent_set` and `expires_at_ms` on the resulting intent

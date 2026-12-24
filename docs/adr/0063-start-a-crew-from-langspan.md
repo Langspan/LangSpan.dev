@@ -16,12 +16,21 @@ agents through fixed host command lines),
 interface). The swarm launcher, its autonomy modes and its run view are
 planned, in the slices below; slice 1 is issue #1144.
 
+**Amended 23 December 2026.** The terminal interface and its interactive
+control pane are gone. `langspan swarm start --goal` starts a run, the top
+pane runs `langspan swarm view --follow`, `langspan swarm attach` goes to the
+waiting agent, and `langspan swarm end` and `langspan swarm stop` end it. The
+items below that describe keys, the start screen or motion are history.
+Setup, `swarm start` and doctor share one list of what each tool needs.
+`swarm start` offers to put right what is missing. LangSpan passes a yes to
+Codex's hooks on to Codex only for the exact set it showed.
+
 **Amended 4 December 2026.** The launcher and task ledger are on `trunk`. Use
 *terminal interface* for the screen and keep `langspan live` as its alias.
 Additional hosts, lifecycle actions and run limits retain proposed status until
 each has its own evidence. The lead's brief explains the limits. Launch and ledger
 operations must enforce the readiness, ownership and concurrency limits they can
-observe. [Start a swarm](../feature-map.md#start-a-swarm)
+observe.
 [Task ledger](../feature-map.md#task-ledger)
 
 Headless sessions may form a swarm for the task ledger. The lead starts it in
@@ -93,7 +102,8 @@ the only one: agents started by hand are coordinated exactly as before.**
    sees and can type into every session. A pane is only offered for an
    agent with a terminal interface: `claude`, `codex`, `cursor-agent` and
    `agy`. The Cursor and Antigravity editors keep joining through their
-   existing hooks as sessions started by hand.
+   existing hooks as sessions started by hand. (Cursor support was removed on
+   23 December 2026, [ADR 0032](0032-cursor-adapter.md).)
 4. **tmux is the pane engine, and the owner never needs to know tmux.**
    - Outside tmux, LangSpan runs its own tmux server with its own
      configuration. It never reads or changes the owner's `.tmux.conf`,
@@ -104,13 +114,15 @@ the only one: agents started by hand are coordinated exactly as before.**
      per agent in the swarm.
    - A swarm requires tmux. Setup checks for it and shows the exact install
      command for the platform. Starting a swarm without tmux stops with that
-     command; there is no headless fallback for swarms. `dispatch` stays
-     headless ([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)).
+     command; there is no headless fallback for swarms. `dispatch`, the
+     headless way ([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)),
+     was removed on 23 December 2026.
 5. **LangSpan registers and briefs every session before the owner types.**
    Existing shared-checkout admission and commit rules apply. Swarm
-   membership grants no commit permission. Unattended Codex commits still
-   require the separate workspace permission and ownership checks in
-   [ADR 0062](0062-codex-worker-commit-permission.md). Each session is
+   membership grants no commit permission. The separate permission for
+   unattended Codex commits in
+   [ADR 0062](0062-codex-worker-commit-permission.md) was removed on
+   23 December 2026. Each session is
    registered as part of the swarm before its first turn, and its output is
    recorded.
 6. **Every session gets the same brief:** who is in the swarm and who
@@ -315,7 +327,7 @@ specified by the guard in `src/swarm/hosts.rs`. Neither run showed a
 permission event. Section 5(c) labels inferred permission waits “may be
 asking you” for hosts without a permission hook. Neither run showed an
 idle or `Stop` event. Whether to offer agy without an idle signal remains
-open under section 5(d). [Slice 4 plan](../plans/0063-slice-4-more-harnesses.md)
+open under section 5(d).
 
 ### The lead starts without work tools
 
@@ -345,13 +357,13 @@ The lead still needs its shell: the brief's `langspan message`, `handoff`,
 `swarm add` tool. Per host:
 
 - **Claude Code:** the lead's command adds `--tools Bash,Glob,Grep,Read` and
-  `--disallowedTools` with K1's 21 denied tools (`DENIED_TOOLS` in
-  `benchmarks/coordination/driver.py`) plus `Edit` and `Write`, as separate
+  `--disallowedTools` with 21 denied tools plus `Edit` and `Write`, as separate
   arguments at the end of the command. This limits the lead's built-in tools
   to Bash, Glob, Grep and Read.
-  - What is verified: the K1 runs used `--tools` together with that deny list,
+  - What is verified: the old studies' runs used `--tools` together with that deny list,
     with Claude Code 2.1.332 in print mode, and checked the tool list before
-    turn 1 ([K1 rework](../evidence/k1-rework/README.md)). Their `--tools` set
+    turn 1 (evidence removed on 23 December 2026, in the Git
+    history). Their `--tools` set
     also included Edit and Write.
   - What is not verified: this exact list, Claude Code 2.1.337, an interactive
     pane, and the effect on MCP tools. The start notice says the mechanism is

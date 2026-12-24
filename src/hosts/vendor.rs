@@ -1,30 +1,17 @@
 //! The hosts LangSpan installs hooks for, by name, and the shell quoting
 //! their installed commands use.
 
-/// What `hook gemini-cli` and `--hosts gemini-cli` say: Gemini CLI support
-/// was removed (issue #246, ADR 0033), and with it the removal of what an
-/// earlier install wrote.
-pub const GEMINI_REMOVED: &str = "Gemini CLI support was removed (LangSpan supports its successor as `antigravity`); remove LangSpan's `langspan hook gemini-cli` hooks and `langspan` MCP server from ~/.gemini/settings.json and each project's .gemini/settings.json, and its section from ~/.gemini/GEMINI.md, by hand. Nothing was changed";
-
-/// Whether `name` names Gemini CLI, whose support was removed.
-pub fn is_gemini(name: &str) -> bool {
-    matches!(name, "gemini-cli" | "gemini")
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vendor {
     ClaudeCode,
     Codex,
-    Cursor,
     Antigravity,
-    Hermes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hooks {
     Reliable,
     Native,
-    PerProfile,
 }
 
 pub struct HostRow {
@@ -43,20 +30,10 @@ const CODEX: HostRow = HostRow {
     display_name: "Codex",
     hooks: Hooks::Reliable,
 };
-const CURSOR: HostRow = HostRow {
-    id: super::CURSOR_SOURCE,
-    display_name: "Cursor",
-    hooks: Hooks::Native,
-};
 const ANTIGRAVITY: HostRow = HostRow {
     id: super::ANTIGRAVITY_SOURCE,
     display_name: "Antigravity",
     hooks: Hooks::Native,
-};
-const HERMES: HostRow = HostRow {
-    id: super::HERMES_SOURCE,
-    display_name: "Hermes",
-    hooks: Hooks::PerProfile,
 };
 pub(crate) const GROK_BUILD: &str = "grok";
 
@@ -67,9 +44,8 @@ const GROK: HostRow = HostRow {
 };
 
 /// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
-/// native hooks install with `--hosts claude-code` (#1505). Hermes hooks are
-/// per profile (ADR 0053), so it stays out of `Vendor::ALL`.
-pub const HOST_TABLE: [HostRow; 6] = [CLAUDE_CODE, CODEX, CURSOR, ANTIGRAVITY, HERMES, GROK];
+/// native hooks install with `--hosts claude-code` (#1505).
+pub const HOST_TABLE: [HostRow; 4] = [CLAUDE_CODE, CODEX, ANTIGRAVITY, GROK];
 
 pub fn display_name(id: &str) -> Option<&'static str> {
     HOST_TABLE
@@ -100,43 +76,14 @@ pub(crate) const fn ids_with<const N: usize>(hooks: Hooks) -> [&'static str; N] 
 }
 
 impl Vendor {
-    pub const EVERY: [Self; 5] = [
-        Self::ClaudeCode,
-        Self::Codex,
-        Self::Cursor,
-        Self::Antigravity,
-        Self::Hermes,
-    ];
-
-    /// The hosts help text, checks and the guide list, in table order.
-    pub const ALL: [Self; 4] = {
-        let mut out = [Self::ClaudeCode; 4];
-        let mut matched = 0;
-        let (mut every, mut slots): (&[Self], &mut [Self]) = (&Self::EVERY, &mut out);
-        while let [vendor, rest @ ..] = every {
-            if !matches!(vendor.hooks(), Hooks::PerProfile) {
-                matched += 1;
-                slots = match slots {
-                    [slot, more @ ..] => {
-                        *slot = *vendor;
-                        more
-                    }
-                    empty => empty,
-                };
-            }
-            every = rest;
-        }
-        assert!(matched == 4 && slots.is_empty());
-        out
-    };
+    /// Every host, in the order help text, checks and the guide list them.
+    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Antigravity];
 
     const fn row(self) -> &'static HostRow {
         match self {
             Self::ClaudeCode => &CLAUDE_CODE,
             Self::Codex => &CODEX,
-            Self::Cursor => &CURSOR,
             Self::Antigravity => &ANTIGRAVITY,
-            Self::Hermes => &HERMES,
         }
     }
 
@@ -152,17 +99,16 @@ impl Vendor {
         self.row().hooks
     }
 
-    /// The host a command-line name stands for, refusing Gemini CLI's.
-    pub fn named(name: &str) -> Result<Option<Self>, &'static str> {
-        if is_gemini(name) {
-            return Err(GEMINI_REMOVED);
-        }
-        Ok(Self::from_name(name))
-    }
-
     /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::EVERY.into_iter().find(|vendor| vendor.name() == name)
+        Self::ALL.into_iter().find(|vendor| vendor.name() == name)
+    }
+
+    pub(crate) fn of_source(source: &str) -> Option<Self> {
+        match source {
+            GROK_BUILD => Some(Self::ClaudeCode),
+            name => Self::from_name(name),
+        }
     }
 
     pub(crate) fn headless(self) -> bool {
@@ -170,12 +116,12 @@ impl Vendor {
             && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")
     }
 
-    pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
-        self == Self::ClaudeCode && start == Some("resume")
+    pub(crate) fn writes_only_in_its_checkout(self) -> bool {
+        self == Self::Codex
     }
 
-    pub(crate) fn watcher_event(self) -> Option<&'static str> {
-        (self == Self::ClaudeCode).then_some("UserPromptSubmit")
+    pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
+        self == Self::ClaudeCode && start == Some("resume")
     }
 
     pub(crate) fn project_hooks_at_cwd_only(self) -> bool {

@@ -35,7 +35,7 @@ Three ordinary headless turns in one checkout:
 ## What this does not establish
 
 - LangSpan's own `denied_stale` reply has not been produced by a real host. It
-  is exercised by the real-daemon tests in `tests/stale_source.rs`, where files
+  is exercised by the real-daemon tests in `tests/hosts/stale_source.rs`, where files
   really change on disk between hook calls.
 - **Codex**, where no host read check was observed and LangSpan's comparison
   would be the only one, is unverified: its hooks need the owner's trust

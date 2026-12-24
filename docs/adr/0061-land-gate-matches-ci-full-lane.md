@@ -4,7 +4,9 @@
 4 December 2026, in part: the build, six local shards and pull request checks
 before the push, the ban on the fast lane and the 1–2 minute target. These
 run after each trunk push, and main needs their full results. Build-once
-sharding where measured and the existing benchmark triggers stand.
+sharding where measured and the existing benchmark triggers stand. Promotion
+was removed on 23 December 2026
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
 Accepted process decision for this repository, 1 December 2026.
 Builds on [ADR 0054](0054-landing-gate-declared-in-the-repository.md) (repository
 gate) and [ADR 0060](0060-land-throughput-under-a-fat-gate.md) (exact-tree gate
@@ -18,7 +20,7 @@ proof ([ADR 0007](0007-check-evidence-integration-and-landing.md)).
 D1 supersedes the 1 December decision to run CI's full lane before pushing
 to trunk. The combined tree gets a bounded Tier 1 under the push turn.
 Each trunk push then runs the full build, lint and six Linux test shards
-on GitHub, alongside the frozen decision oracle, TypeScript and workflow
+on GitHub, alongside the frozen decision oracle and workflow
 audit. Under D4 the promotion snapshot still runs the full suite and
 needs green required checks before it can merge into main.
 
@@ -27,7 +29,7 @@ failed timing-sensitive tests under load that passed alone. The earlier
 sample recorded a 17.4-minute gate, a 2.1-hour median commit-to-trunk
 time and four real defects in 11 failed runs. Rebuilding all test binaries
 after a one-line library change took 232 seconds, including a 70-second
-library rebuild tracked by #1186. [Landing measurements](../plans/fast-landing-gate.md)
+library rebuild tracked by #1186.
 
 Tier 1 reads file names from the fetched trunk tip to the combined commit,
 including both sides of renames. All candidates check the committed files for content problems and run
@@ -36,8 +38,9 @@ Changes to workflow files run actionlint. Rust inputs
 add workspace format and a type check of changed packages. Shared Cargo
 inputs select the workspace. Use a warm target outside the verifier's
 checkout. The 60-second land timeout bounds the command. Inside it, a
-59-second deadline covers path selection and both parallel lanes. Selection
-gets three seconds. Each check has its own timeout. Exhausting any limit
+59-second deadline covers path selection and both parallel lanes; the
+lanes' limits leave three seconds of it for selection. Each check has its own
+timeout. Exhausting any limit
 refuses the push.
 
 A failed postsubmit opens or comments on the open `trunk-red` issue with
@@ -119,11 +122,11 @@ pull-request check it already ran, and it never sets `LANGSPAN_CHECK_LANE=fast`.
 
 | Rule | Why |
 | --- | --- |
-| `LANGSPAN_BENCH_DRY_RUNS=skip` | Matches `check.yml` on the merge queue and on `main`. Dry runs stay in `bench.yml`. |
+| No benchmark dry runs | The coordination harness and its dry runs were removed on 23 December 2026, and `LANGSPAN_BENCH_DRY_RUNS` with them. |
 | `LANGSPAN_CHECK_LANE=build`, then `shard` with `time:K/6` | Same split CI uses: one archive, every test in exactly one shard (`scripts/ci-shards.py`). |
 | Parallel shards in one checkout | Cuts wall time; each shard extracts to its own directory so nextest metadata does not race. |
-| Cheap pull-request checks beside the build; TypeScript beside the shards | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. Content still runs first so it does not scan TypeScript's `node_modules`. The TypeScript client overlaps the shards and reuses the build-lane binary. |
-| Keep TypeScript, content, ratchets, workflow audit and lint steps | Those remain land-proof coverage from pull-request workflows. |
+| Cheap pull-request checks beside the build | fixed-sleeps, ratchets, zizmor and actionlint overlap the build. |
+| Keep content, ratchets, workflow audit and lint steps | Those remain land-proof coverage from pull-request workflows. |
 | Forbid `LANGSPAN_CHECK_LANE=fast` | A fast-lane-only gate let full-lane-only failures through on 28–29 November 2026. |
 
 The original regression tests required the local build and all six shards.
@@ -152,10 +155,10 @@ keeps GitHub's `Linux` check required before merge. The observe-mode comparison
 and its revisit condition are recorded in [ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion).
 
 Change the existing assertions with the implementing issues (#1184, #1183, #1188,
-#1180 and #1153). In `tests/land_gate.rs`, replace the expectation in
+#1180 and #1153). In `tests/land/land_gate.rs`, replace the expectation in
 `a_landing_is_refused_only_for_a_failure_the_base_does_not_have` and extend
 `the_gate_comes_from_the_integration_branch_not_from_the_commits_landed` to change
-the script at the same path. The replacement assertions in `tests/land_gate_ci.rs`
+the script at the same path. The replacement assertions in `tests/land/land_gate_ci.rs`
 cover the declared steps, their critical path and the hosted full lane.
 
 ## Consequences on 1 December
@@ -163,8 +166,8 @@ cover the declared steps, their critical path and the hosted full lane.
 - A warm gate with a shared `LANGSPAN_GATE_TARGET_DIR` aims for wall time near
   CI's sharded full lane (target **1–2 minutes** on a warm dogfood machine),
   not an hour-long serial `full` run.
-- Skipping dry runs matches CI's required path. A dry-run regression still
-  shows in `bench.yml` and nightly, not in the land proof.
+- Skipping dry runs matches CI's required path. A dry-run regression shows
+  only in a local run, not in the land proof.
 - Local parallel shards can contend for CPU and ports more than CI's
   one-shard-per-runner layout. Shard logs under the gate target directory
   name which shard failed.

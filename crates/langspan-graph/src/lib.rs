@@ -7,21 +7,17 @@
 //! present results as name matches, never as proven uses.
 
 use std::collections::BTreeMap;
-use tree_sitter::{Node, Parser};
+use tree_sitter::Node;
 
 mod c;
 mod calls;
 mod csharp;
 mod kotlin;
 mod php;
-mod resolve;
 mod ruby;
 mod rust_scope;
-mod sites;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
-pub use resolve::{resolve_direct_import, resolve_import};
-pub use sites::{List, MAX_SITES, NameSites, Role, Site, name_sites};
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
@@ -199,8 +195,6 @@ pub struct Symbol {
     /// anything in a header (see `c::visit`), and in C++ likewise, but for a
     /// class's `private` and `protected` members.
     pub exported: bool,
-    /// Bare `pub` in Rust. Matches `exported` in other languages.
-    pub public: bool,
     /// The definition's source bytes, without leading comments or attributes.
     pub bytes: std::ops::Range<usize>,
     /// A function's or method's body: the bytes after its signature. `None`
@@ -226,14 +220,12 @@ pub fn digest_blocks(graph: &mut FileGraph, source: &[u8], digest: impl Fn(&[u8]
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
-    pub end_line: u32,
     pub name: String,
     pub line: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileGraph {
-    pub rust_root_items: std::collections::BTreeSet<usize>,
     pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
@@ -247,26 +239,19 @@ pub struct FileGraph {
 /// Extract the structure of `source`. Fails only when nothing can be said:
 /// the input is too large or the parser cannot be prepared.
 pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err(format!(
-            "source exceeds {MAX_SOURCE_BYTES} bytes; it is not indexed"
-        ));
-    }
-    let mut parser = Parser::new();
-    parser
-        .set_language(&language.grammar())
-        .map_err(|error| format!("cannot load the {} grammar: {error}", language.name()))?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or("the parser returned no tree")?;
+    let (_, tree) = calls::parsed(language, source)?;
+    Ok(structure(language, &tree, source))
+}
+
+fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> FileGraph {
     let mut graph = FileGraph {
         partial: tree.root_node().has_error(),
         ..FileGraph::default()
     };
     // An explicit stack: source nesting depth is attacker-controlled.
-    let mut stack = vec![(tree.root_node(), false, false, false)];
+    let mut stack = vec![(tree.root_node(), false, false)];
     let mut names = std::collections::HashSet::new();
-    while let Some((node, in_type, in_python_function, is_rust_root_item)) = stack.pop() {
+    while let Some((node, in_type, in_python_function)) = stack.pop() {
         if language == Language::Rust
             && node.kind() == "mod_item"
             && let Some(path) = rust_scope::module_path(node, source)
@@ -274,9 +259,6 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
             graph
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
-        }
-        if is_rust_root_item {
-            graph.rust_root_items.insert(node.start_byte());
         }
         names.extend(visit(
             language,
@@ -289,14 +271,13 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         let child_in_python_function = in_python_function
             || (language == Language::Python && node.kind() == "function_definition");
         let child_in_type = in_type || is_type_body(language, node.kind());
-        let rust_root = language == Language::Rust && node.kind() == "source_file";
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children.into_iter().rev() {
             if names.remove(&child.id()) {
                 continue;
             }
-            stack.push((child, child_in_type, child_in_python_function, rust_root));
+            stack.push((child, child_in_type, child_in_python_function));
         }
         if graph.symbols.len() >= MAX_SYMBOLS
             || graph.references.len() >= MAX_REFERENCES
@@ -313,7 +294,7 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         .references
         .sort_by(|a, b| (a.line, &a.name).cmp(&(b.line, &b.name)));
     graph.references.dedup();
-    Ok(graph)
+    graph
 }
 
 fn is_type_body(language: Language, kind: &str) -> bool {
@@ -399,25 +380,6 @@ fn signature(node: Node, source: &[u8]) -> String {
 fn has_child_kind(node: Node, kind: &str) -> bool {
     let mut cursor = node.walk();
     node.children(&mut cursor).any(|child| child.kind() == kind)
-}
-
-fn visibility(
-    language: Language,
-    node: Node,
-    name: &str,
-    in_python_function: bool,
-) -> (bool, bool) {
-    let exported = exported(language, node, name, in_python_function);
-    let public = if language == Language::Rust {
-        node.children(&mut node.walk()).any(|child| {
-            child.kind() == "visibility_modifier"
-                && child.child_count() == 1
-                && has_child_kind(child, "pub")
-        })
-    } else {
-        exported
-    };
-    (exported, public)
 }
 
 fn exported(language: Language, node: Node, name: &str, in_python_function: bool) -> bool {
@@ -723,7 +685,6 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
         let end = node.end_byte();
         let written = String::from_utf8_lossy(source.get(target.start_byte()..end).unwrap_or(&[]));
         graph.imports.push(Reference {
-            end_line: end_line(node),
             name: one_line(
                 written.trim_end_matches([';', ' ', '\n', '\t', '\r']),
                 SIGNATURE_BYTES,
@@ -755,7 +716,6 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
         end_line: end_line(whole),
         signature: java_signature(node, source),
         exported,
-        public: exported,
         bytes: start.start_byte()..whole.end_byte(),
         block: matches!(symbol_kind, SymbolKind::Function | SymbolKind::Method)
             .then(|| node.child_by_field_name("body"))
@@ -787,7 +747,6 @@ fn visit(
         }
     } else if let Some(target) = import_target(language, node) {
         graph.imports.push(Reference {
-            end_line: end_line(node),
             name: one_line(
                 text(target, source).trim_matches(['"', '\'', '`']),
                 SIGNATURE_BYTES,
@@ -849,7 +808,6 @@ fn visit(
                 SIGNATURE_BYTES,
             ),
             exported,
-            public: exported,
             bytes: node.start_byte()..node.end_byte(),
             block: value
                 .child_by_field_name("body")
@@ -864,7 +822,7 @@ fn visit(
         if name_text.is_empty() || name_text.len() > NAME_BYTES {
             return Some(name.id());
         }
-        let (declaration, (exported, public)) = if symbol_kind == SymbolKind::Variant {
+        let (declaration, exported) = if symbol_kind == SymbolKind::Variant {
             let owner = node.parent()?.parent()?;
             let enum_name = text(owner.child_by_field_name("name")?, source);
             (
@@ -872,12 +830,12 @@ fn visit(
                     &format!("{enum_name}::{}", text(node, source)),
                     SIGNATURE_BYTES,
                 ),
-                visibility(language, owner, enum_name, in_python_function),
+                exported(language, owner, enum_name, in_python_function),
             )
         } else {
             (
                 signature(node, source),
-                visibility(language, node, name_text, in_python_function),
+                exported(language, node, name_text, in_python_function),
             )
         };
         graph.symbols.push(Symbol {
@@ -887,7 +845,6 @@ fn visit(
             end_line: end_line(node),
             signature: declaration,
             exported,
-            public,
             bytes: node.start_byte()..node.end_byte(),
             block: matches!(symbol_kind, SymbolKind::Function | SymbolKind::Method)
                 .then(|| node.child_by_field_name("body"))
@@ -901,7 +858,6 @@ fn visit(
         let name = text(node, source);
         if !name.is_empty() && name.len() <= NAME_BYTES {
             graph.references.push(Reference {
-                end_line: end_line(node),
                 name: name.to_owned(),
                 line: line(node),
             });

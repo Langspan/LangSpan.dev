@@ -6,9 +6,9 @@
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    RemoteLink, RemotePeer, RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionId, SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
-    WorkspaceGit, error, is_zero_u64,
+    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
+    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
+    state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -23,12 +23,9 @@ pub const STATUS_RECENT_MS: u64 = 60 * 60 * 1000;
 /// What the bounded status view left out, so that a reader can tell a quiet
 /// coordinator from a trimmed answer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct StatusSummary {
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub semantic_status: BTreeMap<String, crate::SemanticStatus>,
-    /// Admissions no longer open (completed, expired or invalidated), per
-    /// session. They are not listed.
+    /// Admissions lately completed, expired or invalidated, per session.
+    /// They are not listed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub closed_admissions: BTreeMap<String, u64>,
     /// Closed admissions of sessions left out of `closed_admissions` to keep
@@ -69,8 +66,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         witnessed_hosts: _,
         workspace_git,
         activity,
-        remote_links,
-        remote_peers,
+        remote_links: _,
+        remote_peers: _,
         checks,
         landings,
         turns,
@@ -87,7 +84,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         auto_checks,
         replaced_sessions: _,
         swarms: _,
-        wakes,
+        wakes: _,
         check_notices,
         test_learning,
         uninstalled_hosts,
@@ -95,32 +92,26 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         adoptions,
         writes,
         replying: _,
-        message_history: _,
-        retracted_notices: _,
-        dropped_messages: _,
+        _message_history: _,
+        _retracted_notices: _,
+        _dropped_messages: _,
         remote_sent: _,
-        reported_writes: _,
         remote_delivered: _,
         reservations: _,
         clock_anchor: _,
         refusals: _,
         path_refusals: _,
         workspace_revisions: _,
-        renames: _,
-        trails: _,
         kept_tests: _,
         first_writes: _,
         write_runs: _,
         conflict_waits: _,
         unsettled: _,
-        units: _,
-        examples: _,
-        example_offers: _,
     } = state;
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();
     let mut holding = BTreeSet::new();
-    for (id, lease) in leases {
+    for (id, lease) in leases.iter() {
         if lease.status == LeaseStatus::Active {
             holding.insert(lease.session_id.as_str());
             open.insert(id.clone(), lease.clone());
@@ -158,12 +149,10 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         generation: *generation,
         workspaces: workspaces.clone(),
         intents: keep_keys(intents, &shown_sessions),
-        leases: open,
+        leases: open.into(),
         session_liveness: keep_keys(session_liveness, &shown_sessions),
         workspace_git: workspace_git.clone(),
         activity: view_activity,
-        remote_links: remote_links.clone(),
-        remote_peers: remote_peers.clone(),
         checks: checks.clone(),
         landings: landings.clone(),
         turns: turns.clone(),
@@ -171,14 +160,13 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         interface_notices: interface_notices.clone(),
         notes: notes.clone(),
         decisions: decisions.clone(),
-        messages: messages.clone(),
+        messages: messages.view().into(),
         scan_failures: scan_failures.clone(),
         scan_coverage: scan_coverage.clone(),
         checkouts: checkouts.clone(),
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
         auto_checks: auto_checks.clone(),
-        wakes: wakes.clone(),
         check_notices: keep_keys(check_notices, &shown_sessions),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
@@ -194,17 +182,19 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
 fn keep<K: Ord + Clone, V: Clone>(
     map: &BTreeMap<K, V>,
     wanted: impl Fn(&K, &V) -> bool,
-) -> BTreeMap<K, V> {
-    map.iter()
+) -> Shared<BTreeMap<K, V>> {
+    let kept: BTreeMap<K, V> = map
+        .iter()
         .filter(|(key, value)| wanted(key, value))
         .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
+        .collect();
+    kept.into()
 }
 
 fn keep_keys<V: Clone>(
     map: &BTreeMap<String, V>,
     sessions: &BTreeMap<SessionId, Session>,
-) -> BTreeMap<String, V> {
+) -> Shared<BTreeMap<String, V>> {
     keep(map, |id, _| sessions.contains_key(id))
 }
 
@@ -212,7 +202,7 @@ fn keep_keys<V: Clone>(
 fn keep_adoptions(
     adoptions: &BTreeMap<String, Adoption>,
     sessions: &BTreeMap<SessionId, Session>,
-) -> BTreeMap<String, Adoption> {
+) -> Shared<BTreeMap<String, Adoption>> {
     keep(adoptions, |from, adoption| {
         sessions.contains_key(from) || sessions.contains_key(&adoption.session_id)
     })
@@ -251,7 +241,7 @@ macro_rules! activity {
                     .fold(false, |any, activity| any | take(&mut activity.$field))
             },
             restore: |view, full| {
-                for (id, activity) in &mut view.activity {
+                for (id, activity) in view.activity.iter_mut() {
                     if let Some(complete) = full.activity.get(id) {
                         activity.$field = complete.$field.clone();
                     }
@@ -264,11 +254,9 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 27] = [
+const TRIMS: [Trim; 23] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
-    activity!("activity.outlined", outlined),
-    activity!("activity.stopped_prompts", stopped_prompts),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
     field!("test_learning", test_learning),
@@ -279,7 +267,6 @@ const TRIMS: [Trim; 27] = [
     field!("checkout_runs", checkout_runs),
     field!("uncoordinated", uncoordinated),
     field!("notes", notes),
-    field!("remote_peers", remote_peers),
     activity!("activity.touched", touched),
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
@@ -297,7 +284,6 @@ const TRIMS: [Trim; 27] = [
     field!("messages", messages),
     field!("workspace_git", workspace_git),
     field!("auto_checks", auto_checks),
-    field!("wakes", wakes),
     field!("scan_failures", scan_failures),
     Trim {
         name: "workspaces",
@@ -318,7 +304,6 @@ fn trim_unused_workspaces(state: &mut State) -> bool {
         .values()
         .map(|s| &s.workspace_id)
         .chain(state.leases.values().map(|l| &l.workspace_id))
-        .chain(state.remote_links.keys())
         .chain(state.turns.keys())
         .chain(state.turn_queues.keys())
         .cloned()
@@ -367,13 +352,6 @@ pub fn shrink_status(
 ) {
     if fits(view, summary) {
         return;
-    }
-    if !summary.semantic_status.is_empty() {
-        summary.semantic_status.clear();
-        summary.omitted.push("semantic_status".into());
-        if fits(view, summary) {
-            return;
-        }
     }
     for part in &TRIMS {
         if (part.trim)(view) {
@@ -516,8 +494,13 @@ macro_rules! status_table {
     (@apply map, $field:expr, $key:expr, $val:expr) => { let _ = $field.insert($key, $val); };
     (@apply map, $field:expr, $key:expr, $val:expr, into) => { let _ = $field.insert($key.into(), $val); };
     (@apply list, $field:expr, $key:expr, $val:expr) => { $field.entry($key).or_default().push($val); };
+    (@apply mail, $field:expr, $key:expr, $val:expr) => { $field.push_read($key, $val); };
     (@page map, $kind:expr, $field:expr, $after:expr, $make:expr) => { entries($kind, $field, $after, $make) };
     (@page list, $kind:expr, $field:expr, $after:expr, $make:expr) => { lists($kind, $field, $after, $make) };
+    (@page mail, $kind:expr, $field:expr, $after:expr, $make:expr) => {{
+        let page: Vec<_> = lists($kind, &$field.listed(), $after, $make).collect();
+        Box::new(page.into_iter())
+    }};
 }
 
 status_table! {
@@ -528,15 +511,13 @@ status_table! {
     "session_liveness" => SessionLiveness { liveness: SessionLiveness }: map(session_liveness),
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
     "activity"         => Activity { activity: SessionActivity }:      map(activity),
-    "remote_link"      => RemoteLink { link: RemoteLink }:             map(remote_links),
-    "remote_peer"      => RemotePeer { peer: RemotePeer }:             map(remote_peers),
     "check"            => Check { check: CheckRecord }:                list(checks),
     "landing"          => Landing { landing: Landing }:                list(landings),
     "turn"             => Turn { turn: Turn }:                         map(turns),
     "turn_waiter"      => TurnWaiter { waiter: TurnWaiter }:           list(turn_queues),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
-    "message"          => Message { message: Message }:                list(messages),
+    "message"          => Message { message: Message }:                mail(messages),
     "scan_failure"     => ScanFailure { failure: ScanFailure }:        map(scan_failures),
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
@@ -544,10 +525,6 @@ status_table! {
     "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
     "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    /// One of the latest messages sent in workspace `key`, with its readers.
-    "sent_message"     => SentMessage { message: Message }:            list(message_history),
-    /// A withdrawal session `key` has not yet been told about.
-    "retracted_notice" => RetractedNotice { notice: RetractedMessage }: list(retracted_notices),
     "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),

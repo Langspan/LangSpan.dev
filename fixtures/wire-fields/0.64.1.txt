@@ -1,4 +1,0 @@
-base 0.64.0
-contact_origin_ms
-ended_by
-last_contact_wall_ms

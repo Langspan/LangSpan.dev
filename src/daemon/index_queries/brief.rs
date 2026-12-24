@@ -24,7 +24,6 @@ pub(in crate::daemon) fn prepare_brief(
         confirm,
         confirm_messages,
         confirm_inflight,
-        remote_messages,
     } = command
     else {
         return command.clone();
@@ -80,10 +79,8 @@ pub(in crate::daemon) fn prepare_brief(
         confirm_messages: *confirm_messages,
         confirm_inflight: *confirm_inflight,
         defer_messages: defer_legacy,
-        remote_messages: *remote_messages,
         inflight,
         inflight_partial,
         mentioned,
-        typed: crate::daemon::typed_mentions::typed_mentions(state, graph, session_id, now_ms()),
     }
 }

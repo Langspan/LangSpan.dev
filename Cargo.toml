@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models", "crates/langspan-windows"]
+members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models"]
 exclude = ["tools/gate-checks", "tools/release-smoke"]
 resolver = "3"
 
@@ -11,7 +11,6 @@ homepage = "https://langspan.dev"
 # The path lives here so release-please skips the target-specific entry below:
 # it fails on a target dependency that has a path and no version.
 [workspace.dependencies]
-langspan-windows = { path = "crates/langspan-windows" }
 
 [package]
 name = "langspan"
@@ -25,8 +24,6 @@ homepage.workspace = true
 description = "Local cooperative coordination for AI coding agents"
 
 [dependencies]
-ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
-crossterm = { version = "=0.29.0", features = ["use-dev-tty"] }
 langspan-core = { path = "crates/langspan-core" }
 langspan-graph = { path = "crates/langspan-graph" }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -36,156 +33,30 @@ sha2 = { version = "=0.11.1", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled", "hooks"] }
 rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "sync", "process", "signal", "time"] }
-rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time", "stdio", "termios"] }
-
-[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time", "termios"] }
 signal-hook = "=0.3.18"
 
-# Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).
-[target.'cfg(windows)'.dependencies]
-langspan-windows = { workspace = true }
-
 [dev-dependencies]
-release-smoke = { path = "tools/release-smoke" }
-vt100 = "=0.16.2"
 rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
+rusqlite = { version = "=0.43.0", features = ["trace"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
-rustix = { version = "=1.1.6", features = ["pty"] }
-
-# Against the real Claude Code CLI; ignored, and the owner runs it (issue #534).
-[[test]]
-name = "claude_headless"
-path = "tests/live/claude_headless.rs"
-
-# Issue #636: the "since the last session here" briefing on a real host; ignored.
-[[test]]
-name = "claude_since"
-path = "tests/live/claude_since.rs"
-
-# Issue #59: the activity resource attached on a real host; ignored.
-[[test]]
-name = "claude_activity"
-path = "tests/live/claude_activity.rs"
-
-# Issue #92: token counts recorded at each stop on a real host; ignored.
-[[test]]
-name = "claude_usage"
-path = "tests/live/claude_usage.rs"
-
-# Issue #64: the sender of a message from the agent's Bash tool on a real host; ignored.
-[[test]]
-name = "claude_sender"
-path = "tests/live/claude_sender.rs"
-
-# Issue #31: a tripwire note in a write's tool result on a real host; ignored.
-[[test]]
-name = "claude_tripwire"
-path = "tests/live/claude_tripwire.rs"
-
-# Issue #83: an agent's real merge conflict is counted as Git trouble; ignored.
-[[test]]
-name = "claude_git_trouble"
-path = "tests/live/claude_git_trouble.rs"
-
-# Issue #87 part 2: the agent loads langspan-land and lands two branches; ignored.
-[[test]]
-name = "claude_land_skill"
-path = "tests/live/claude_land_skill.rs"
-
-# Issue #87 part 1: the agent with only the general skill re-reads after a
-# stale refusal and commits only its own lines; ignored.
-[[test]]
-name = "claude_skill_general"
-path = "tests/live/claude_skill_general.rs"
-
-# Issue #737: a commit removing a peer's just-committed line is held, naming it; ignored.
-[[test]]
-name = "claude_revert_hold"
-path = "tests/live/claude_revert_hold.rs"
-
-# Issue #22 (ADR 0049): wake starts Claude Code headless for an owner message nobody took; ignored.
-[[test]]
-name = "claude_wake"
-path = "tests/live/claude_wake.rs"
-
-# Issue #865: a write bringing back a line a standing decision avoids is held once; ignored.
-[[test]]
-name = "claude_decision_hold"
-path = "tests/live/claude_decision_hold.rs"
-
-# Issue #917: a new file calling a peer's changed function is held once, then written; ignored.
-[[test]]
-name = "claude_interface_calls"
-path = "tests/live/claude_interface_calls.rs"
-
-# Issue #24: a heredoc rewrite from an old read is refused once, then admitted; ignored.
-[[test]]
-name = "claude_heredoc"
-path = "tests/live/claude_heredoc.rs"
-
-# Issue #88: the agent calls langspan_doctor on a real host; ignored.
-[[test]]
-name = "claude_doctor"
-path = "tests/live/claude_doctor.rs"
-
-# Issue #36: the agent renames through langspan_refactor and a peer is told; ignored.
-[[test]]
-name = "claude_refactor"
-path = "tests/live/claude_refactor.rs"
-
-# Issue #801: a real session is told of an interface change in Java, C# and C; ignored.
-[[test]]
-name = "claude_languages"
-path = "tests/live/claude_languages.rs"
-
-# Issue #282: a between-step notice reaches an idle interactive session; ignored.
-[[test]]
-name = "claude_between_steps"
-path = "tests/live/claude_between_steps.rs"
-
-# Issue #21: a message sent with --now reaches an idle session through its channel; ignored.
-[[test]]
-name = "claude_push"
-path = "tests/live/claude_push.rs"
-
-# Issue #85: a published release, its install script and npm launcher; ignored.
-[[test]]
-name = "release_install"
-path = "tests/live/release_install.rs"
-
-# Issue #48: a repeated task is offered the worked example the first left; ignored.
-[[test]]
-name = "claude_examples"
-path = "tests/live/claude_examples.rs"
-
-# Issue #33: a declared typed rename reaches a real session that has read a caller; ignored.
-[[test]]
-name = "claude_typed_intents"
-path = "tests/live/claude_typed_intents.rs"
-
-[[test]]
-name = "claude_swarm"
-path = "tests/live/claude_swarm.rs"
-
-# Issue #63: a message to a file reaches a real session that read it; ignored.
-[[test]]
-name = "claude_message_paths"
-path = "tests/live/claude_message_paths.rs"
-
-# Issue #34: two real sessions work the groups `plan` gives; ignored.
-[[test]]
-name = "claude_plan_work"
-path = "tests/live/claude_plan_work.rs"
+rustix = { version = "=1.1.6", features = ["pty", "stdio"] }
 
 [profile.dev]
 debug = "line-tables-only"
 
 # The bundled SQLite is C that every store read and write runs through, and
 # each event insert evaluates the events table's partial-index predicates.
-# Unoptimized, a test that writes 2,000,000 events spent 56 s inserting them
-# and ran past nextest's limit on CI (#1565); optimized, 21 s.
+# Unoptimized, inserting 2,000,000 events took 56 s (#1565); optimized, 21 s.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+# The model checker hashes the JSON of every state it reaches: unoptimized,
+# one model took 39 s of processor time.
+[profile.dev.package]
+langspan-models = { opt-level = 3, debug-assertions = false, overflow-checks = true }
+ahash.opt-level = 3
+serde_json.opt-level = 3
 
 [profile.release]
 lto = "thin"
@@ -198,7 +69,3 @@ unsafe_code = "forbid"
 dbg_macro = "deny"
 todo = "deny"
 
-# Issue #959: a stale whole-file write by Antigravity over a peer's commit is refused; ignored.
-[[test]]
-name = "antigravity_whole_file_write"
-path = "tests/live/antigravity_whole_file_write.rs"

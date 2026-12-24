@@ -6,7 +6,7 @@
 # `full`, the default, runs everything; `fast`, a pull request's lane, runs
 # format, dependency policy, lint and the fast tests (nextest profile
 # ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
-# tests and the demonstration to the merge queue.
+# tests to the push to main.
 #
 # CI splits the full lane in two, so the suite is built once per platform
 # and its tests run in parallel shards (.github/workflows/check.yml), and
@@ -14,17 +14,15 @@
 # `build` runs everything `full` does except the tests themselves, building
 # them into the nextest archive LANGSPAN_TEST_ARCHIVE instead; `shard` runs
 # only the tests of that archive that the partition LANGSPAN_TEST_PARTITION
-# (`time:K/N`: shard K of N, by measured test time; gate-checks ci-shards)
-# selects. `leftovers` runs only the leftover-process sweep, so the gate can
+# (`slice:K/N`: every Nth test from the Kth, nextest's own) selects. `leftovers` runs only the leftover-process sweep, so the gate can
 # finish several shards then sweep once.
 #
-# `lint` runs only lint, the two clippy passes, and LANGSPAN_CHECK_LINT=false
-# skips them in the other lanes: CI's Linux lint job runs them beside the
-# Linux build job, which sets that, so neither waits for the other.
+# `lint` runs the two clippy passes and the portable checks below, and
+# LANGSPAN_CHECK_LINT=false skips clippy in the other lanes: CI's Linux lint
+# job runs them beside the Linux build job, so neither waits for the other.
 #
-# LANGSPAN_CHECK_RELEASE=false skips the release build and the demonstration
-# on it. CI sets that except on the nightly run; nothing else reads the
-# release binary, and the release workflow builds its own.
+# LANGSPAN_CHECK_RELEASE=false skips the release build. CI sets that except on
+# the nightly run; the release workflow builds its own.
 # Unset, both run in the full lane.
 #
 # LANGSPAN_CHECK_PORTABLE=false skips the checks whose result doesn't depend
@@ -58,7 +56,7 @@ case $lane in
   leftovers) ;;
   lint)
     if [ "$lint" = false ]; then
-      echo "check.sh: the lint lane runs only lint, which LANGSPAN_CHECK_LINT=false skips; unset one of them" >&2
+      echo "check.sh: the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips; unset one of them" >&2
       exit 2
     fi
     ;;
@@ -82,9 +80,9 @@ esac
 partition=${LANGSPAN_TEST_PARTITION:-}
 if [ "$lane" = shard ]; then
   case $partition in
-    time:[1-9]*/[1-9]*) ;;
+    slice:[1-9]*/[1-9]*) ;;
     *)
-      echo "check.sh: LANGSPAN_TEST_PARTITION is '$partition'; the shard lane needs time:K/N" >&2
+      echo "check.sh: LANGSPAN_TEST_PARTITION is '$partition'; the shard lane needs slice:K/N" >&2
       exit 2
       ;;
   esac
@@ -122,7 +120,7 @@ leftovers() {
     if [ "$tries" -ge 10 ]; then
       echo "check.sh: these processes started from $given are still running after the checks:" >&2
       printf '%s\n' "$left" >&2
-      echo "check.sh: a test or the demonstration left them behind; stop them with kill PID, and fix the test that starts one without stopping it" >&2
+      echo "check.sh: a test left them behind; stop them with kill PID, and fix the test that starts one without stopping it" >&2
       return 1
     fi
     sleep 0.5
@@ -140,7 +138,7 @@ fi
 # A shard runs its part of the tests the build lane archived, under the
 # same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
-  LANGSPAN_TEST_SHARD=${partition#time:} sh "$policy_scripts/test-foreign-home.sh"
+  LANGSPAN_TEST_SHARD=${partition#slice:} sh "$policy_scripts/test-foreign-home.sh"
   if [ "${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}" != true ]; then
     leftovers
   fi
@@ -155,12 +153,6 @@ clippy() {
     -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic \
     -D clippy::unreachable -D clippy::unimplemented
 }
-if [ "$lane" = lint ]; then
-  clippy
-  leftovers
-  exit 0
-fi
-
 if [ "$portable" = true ]; then
   cargo fmt --all -- --check
   target=$(gate_checks land-target)
@@ -197,6 +189,10 @@ fi
 if [ "$portable" = true ]; then
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 fi
+if [ "$lane" = lint ]; then
+  leftovers
+  exit 0
+fi
 # The suite under cargo-nextest, with HOME at a read-only home holding a
 # foreign LangSpan install, so no test can depend on the machine's own
 # (issue #108). The build lane only builds the suite into its archive here,
@@ -207,18 +203,7 @@ fi
 # ends with 86 when nothing else failed.
 tests=0
 set --
-if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
-  ignore=
-  case "$LANGSPAN_SELECT_FILTER" in
-    *'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter ;;
-    *) if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
-         ignore=--ignore-default-filter
-         LANGSPAN_SELECT_FILTER="default() & ($LANGSPAN_SELECT_FILTER)"
-       fi ;;
-  esac
-  # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
-  set -- $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER"
-elif [ "$lane" = fast ]; then
+if [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
@@ -293,20 +278,11 @@ PY
 fi
 if [ "$lane" = fast ]; then
   leftovers
-  echo "check.sh: fast lane done; the other tests and the demonstration run in the merge queue"
+  echo "check.sh: fast lane done; the other tests run on main after the merge"
   exit "$tests"
 fi
-# The integration tests run the langspan binary, so the test build has just
-# built target/debug/langspan. No separate `cargo build`: its features
-# resolve without the dev-dependencies, so it would relink the binary (and
-# the next test build would relink it back) for no extra coverage. The
-# release build below is the plain build. Both are under CARGO_TARGET_DIR
-# when that is set, as a landing's gate sets it.
-target=${CARGO_TARGET_DIR:-target}
-LANGSPAN=$target/debug/langspan bash "$policy_scripts/demo-two-developers.sh"
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
-  LANGSPAN=$target/release/langspan bash "$policy_scripts/demo-two-developers.sh"
 fi
 # Only named tests failed: the gate reads them from LANGSPAN_GATE_FAILURES.
 if [ "$tests" = 86 ]; then

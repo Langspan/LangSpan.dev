@@ -22,7 +22,7 @@ Evidence-bound verification and UX-004 Perceived latency.
 
 - Name the user-visible path and its hard constraints: admission decisions,
   wire formats, durability and every refusal.
-- Freeze the oracle before editing. The existing tests, `tests/protocol.rs`
+- Freeze the oracle before editing. The existing tests, `tests/quick/protocol.rs`
   vectors and the golden files stay unchanged; see `test-integrity`.
 - Record the baseline revision, workload, sample count, hardware and units.
   The denominator never changes after this point.
@@ -34,7 +34,7 @@ Evidence-bound verification and UX-004 Perceived latency.
    stretch goal, write down the assumed limit it challenges.
 2. **Measure the baseline** with the benchmark for that path, such as
    `LANGSPAN_HOT_PATH_BENCH='--langspan BASE_BIN --langspan CANDIDATE_BIN --rows'
-   cargo nextest run --test hot_path_bench --run-ignored only --no-capture
+   cargo nextest run --test coordinator --run-ignored only --no-capture hot_path_bench::
    hot_path_at_full_size` for hook admission, which interleaves the builds it
    is given. Keep raw
    rows, failed runs and timeouts, not only a summary.
@@ -77,7 +77,7 @@ Answer each question with evidence, or the number isn't ready:
 
 ## Tools
 
-- `tests/hot_path_bench/bench.rs` and the benchmarks in `benchmarks/`.
+- `tests/coordinator/hot_path_bench/bench.rs`.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
   installed; check before relying on one.
 

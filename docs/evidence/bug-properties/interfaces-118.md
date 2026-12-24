@@ -7,7 +7,7 @@ Two properties parse Rust source and compare the extracted methods with counts d
 - An interface changes signature when at least one signature loses an occurrence and a different signature gains one. The first property compares arbitrary pairs, including equal collections and replacements.
 - Adding definitions reports each newly contributed signature once and gives the total before and after. Removing those definitions reverses the counts. Reversing the file order produces no interface change. The second property checks all three operations on each input.
 
-On the broken parent, one method returning `i64` followed by a version with both an `i16` method and that original `i64` method shrank to a failing input. The original one-to-two identical-method case also failed. On the fixed child the same inputs passed, along with 64 generated cases per property. Only the fixed API exposes the count fields that the second property reads. [Properties](../../../tests/properties/interfaces.rs) · [Saved case](../../../proptest-regressions/properties/interfaces.txt) · [Concrete example with two impl blocks](../../../crates/langspan-graph/tests/extract.rs)
+On the broken parent, one method returning `i64` followed by a version with both an `i16` method and that original `i64` method shrank to a failing input. The original one-to-two identical-method case also failed. On the fixed child the same inputs passed, along with 64 generated cases per property. Only the fixed API exposes the count fields that the second property reads. [Properties](../../../tests/properties/interfaces.rs) · [Saved case](../../../proptest-regressions/properties/interfaces.txt) · [Concrete example with two impl blocks](../../../crates/langspan-graph/tests/languages/extract.rs)
 
 On trunk, four changes to `langspan_graph::diff` each caused a property to fail. One restored the original mistake by treating every unequal collection as a signature change. The other three reversed matching, reversed duplicate suppression or emitted a change for equal collections. The generated sources are valid Rust. Removing the parser's incomplete-file flag survived those checks. The existing malformed-Java extraction test passed on the original source and failed on that same mutation at its incomplete-file assertion.
 
@@ -17,9 +17,9 @@ From a checkout containing the properties, run the graph, stored-count, briefing
 
 ```sh
 PROPTEST_RNG_SEED=118 cargo nextest run --locked \
-  -p langspan --test properties --test graph --test break_alerts \
-  -p langspan-core --test interface_counts -p langspan-graph --test extract \
-  -E 'test(interfaces::) | test(same_named) | binary(interface_counts)' --retries 0
+  -p langspan --test properties --test awareness \
+  -p langspan-core --test core -p langspan-graph --test languages \
+  -E 'test(interfaces::) | test(same_named) | test(/^interface_counts::/)' --retries 0
 ```
 
 To test a historical graph, set `TREE` to a disposable checkout of the broken parent or fixed child, and use a separate build directory per revision. From the checkout containing this file, add only the test dependencies and inputs to the historical checkout.

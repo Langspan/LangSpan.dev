@@ -10,9 +10,10 @@ run agent work.
 
 **Amended 4 December 2026.** A session's intent remains advisory. The project
 chooses priorities and review policy. With the owner's opt-in, dispatch selects
-eligible issues and starts workers within its limits. The swarm ledger records
+eligible issues and starts workers within its limits (removed on 23 December
+2026). The swarm ledger records
 task ownership and evidence. A review handoff carries evidence and unresolved
-concerns. Promotion follows its own gate. Revisit if an intent alone starts a
+concerns. Revisit if an intent alone starts a
 worker or a handoff changes merge authority.
 [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)
 [ADR 0063](0063-start-a-crew-from-langspan.md)
@@ -55,7 +56,7 @@ on the owner's machine, and aren't published.
 - **Blocking.** The scheduler logged 618 decisions to hold a ready task:
   356 for a file overlap, 166 for the limit on concurrent tasks, 79 behind
   another held task and 12 for a contract (5 more behind one). The files that
-  held tasks most were `tests/protocol.rs` (57), `src/main.rs` (47) and
+  held tasks most were `tests/quick/protocol.rs` (57), `src/main.rs` (47) and
   `crates/langspan-core/src/` (40). Of 65 tasks that were held while ready,
   38 were held by a file or contract conflict, for a median of 1.54 hours and
   116.5 hours in total. The 27 held only by the limit waited a median of
@@ -99,12 +100,11 @@ tooling.
    it.** A session already declares an intent on paths, shown in peers'
    briefings. The reply to `intent set` also names the live work the paths
    overlap: other sessions' intents, admissions and prompt targets in the
-   same repository, across its linked worktrees, the scope briefings and
-   reserved numbers ([ADR 0044](0044-reserved-numbers.md)) use. Why: 356 of
+   same repository, across its linked worktrees, the scope briefings use. Why: 356 of
    the 618 holds in the run were file overlaps that the scheduler found
    before work started. LangSpan today reports such an overlap only at a
    briefing or at the first held write.
-2. **Named contracts.** An intent may name contracts it changes and contracts
+2. **Named contracts** (removed on 24 December 2026, 0.71.0). An intent may name contracts it changes and contracts
    it reads. A contract is a key the project chooses, with the same form as a
    reservation key (1 to 64 bytes of `[a-z0-9._-]`), so a key shown in a
    peer's briefing can't carry quoting or instructions. Two live intents
@@ -163,9 +163,6 @@ no file, and declaring or renewing it extends no admission.
   in subscriptions). Each states its wire change and its tests.
 - A session that never declares an intent gets no claim check, and a peer
   learns of its work only from its prompt targets and edits, as today.
-- A contract is only as good as the project's naming. A change to a shared
-  list that nobody names as a contract is still found only by the checks of
-  the combined tree ([ADR 0007](0007-check-evidence-integration-and-landing.md)).
 - Claims stay on one machine. Cross-machine metadata
   ([ADR 0006](0006-remote-awareness-through-git-refs.md)) doesn't carry them.
 - Rows B17 (typed intents), B18 (planned work split into groups) and B19 (a

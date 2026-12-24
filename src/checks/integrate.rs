@@ -8,11 +8,13 @@
 //! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
-pub(crate) use transport::{FetchError, push, push_candidate, remote_tip};
+pub(crate) use transport::{FetchError, push_candidate, remote_tip};
 pub(crate) mod pick;
-pub mod ship;
 
 pub mod catch_up;
+mod working_tree;
+pub(crate) use working_tree::rehashed_tree;
+pub use working_tree::working_tree;
 
 use crate::git::oid::Oid;
 use crate::{git, process::group::ProcessGroup};
@@ -125,61 +127,7 @@ impl Drop for OwnTempDir {
     }
 }
 
-/// The exact tree of the working directory as it is now: every tracked and
-/// every untracked, unignored file, as its raw bytes on disk. Built through
-/// a private index, so the owner's index is not read into or written.
-///
-/// No clean or process filter runs: a repository program is not started
-/// for a snapshot, and a required filter that is not installed (Git LFS
-/// absent) does not stop it. A filtered file that changed locally is
-/// therefore recorded as its raw bytes, not as what the filter would store.
-/// In a sparse checkout `git add` leaves the paths outside it as they are in
-/// HEAD (Git 2.56.0, the tested version), so they are not deletions.
-pub fn working_tree(root: &Path, deadline: Instant) -> Result<(Option<String>, String), String> {
-    let tag = unique_tag("index");
-    let index = PathBuf::from(text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-path", &tag],
-        deadline,
-    )?);
-    let _ = fs::remove_file(&index);
-    let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
-    let result = (|| {
-        let head = text(root, &["rev-parse", "--revs-only", "HEAD"], deadline)?;
-        let head = (!head.is_empty()).then_some(head);
-        // Every command on the private index: any of them may rehash a
-        // racily clean entry, and that would run a filter.
-        let overrides = git::filter_overrides(root, deadline)?;
-        let private = |command: &[&str]| {
-            let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
-            arguments.extend(["-c", "core.fsmonitor=false"]);
-            arguments.extend_from_slice(command);
-            git::output_with_env(root, &arguments, &env, deadline, 256)
-        };
-        if let Some(head) = &head {
-            private(&["read-tree", head])?;
-        }
-        private(&[
-            "-c",
-            "core.safecrlf=false",
-            "-c",
-            "advice.addEmbeddedRepo=false",
-            "add",
-            "-A",
-        ])
-        .map_err(|e| format!("could not snapshot the working tree: {e}"))?;
-        let tree = oid(String::from_utf8_lossy(&private(&["write-tree"])?)
-            .trim()
-            .to_owned())?;
-        Ok((head, tree))
-    })();
-    let _ = fs::remove_file(&index);
-    result
-}
-
-/// The most changed paths named in a reason; the rest are counted.
 const MAX_CHANGED_SHOWN: usize = 20;
-/// The most characters of one named path.
 const MAX_CHANGED_PATH: usize = 256;
 
 /// One file that differs between two trees of a checkout. The path is
@@ -187,15 +135,12 @@ const MAX_CHANGED_PATH: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Changed {
     pub path: String,
-    /// `added`, `modified`, `deleted` or `type_changed`.
     pub change: &'static str,
     /// The checkout's index does not track it: a file the command created
     /// that is neither committed nor ignored.
     pub untracked: bool,
 }
 
-/// The files that differ from tree `from` to tree `to`, as the checkout at
-/// `dir` has them: at most `MAX_CHANGED_SHOWN`, with the total count.
 pub(crate) fn changed_files(
     dir: &Path,
     from: &str,
@@ -271,8 +216,6 @@ pub struct Merged {
     pub notes: crate::checks::rewrite::Notes,
 }
 
-/// How branches are combined (roadmap F5). The default merges each branch
-/// unchanged.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Shape {
     /// Replay each branch's commits onto the result so far instead of
@@ -284,7 +227,6 @@ pub struct Shape {
     pub adapt_renames: bool,
 }
 
-/// A rename that had already landed, followed while combining `branch`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Rename {
     pub branch: String,
@@ -292,17 +234,11 @@ pub struct Rename {
     pub to: String,
 }
 
-/// Paths reported per conflict, at most.
 const CONFLICT_PATHS: usize = 64;
-/// Files whose conflicting hunks are shown, at most.
 const CONFLICT_FILES: usize = 8;
-/// Hunks shown per file, at most.
 const CONFLICT_HUNKS: usize = 4;
-/// Lines shown of each side of a hunk, at most.
 const CONFLICT_LINES: usize = 6;
-/// Characters shown of one line, at most.
 const CONFLICT_LINE_CHARS: usize = 200;
-/// A conflicted file larger than this is named, not read.
 const CONFLICT_FILE_BYTES: usize = 1024 * 1024;
 
 /// One side of a conflicting hunk, as repository text: data, not
@@ -335,7 +271,6 @@ pub struct ConflictFile {
     /// `modify/delete`.
     pub kinds: Vec<String>,
     pub hunks: Vec<Hunk>,
-    /// Conflicting hunks in this file that are not shown.
     pub more_hunks: u32,
     /// Why no hunk could be shown, when none could: a binary file, a large
     /// one, or a conflict about the file rather than its lines.
@@ -381,26 +316,10 @@ impl Combination {
     }
 }
 
-/// Git settings every combination uses, whatever the owner's configuration:
-/// the result, and so the evidence for it, does not depend on them. Renames
-/// are followed, bounded: inexact renames are looked for among at most 1000
-/// files on each side (exact renames are always found). Conflicts are
-/// marked in the plain two-sided style that `hunks` reads.
-const COMBINE_CONFIG: [&str; 8] = [
-    "-c",
-    "merge.renames=true",
-    "-c",
-    "merge.conflictStyle=merge",
-    "-c",
-    "merge.renameLimit=1000",
-    "-c",
-    "diff.renameLimit=1000",
-];
-
 /// Combine `branches` onto `onto` in order, entirely inside the object
 /// database. A branch already contained is skipped, a branch that contains
 /// the result so far fast-forwards, anything else is a true merge, with
-/// renames followed (see `COMBINE_CONFIG`); a merge that changes nothing
+/// renames followed (see `git::MERGE_SETTINGS`); a merge that changes nothing
 /// is kept only under a later change, for its history. With
 /// `shape.rebase`, a branch is replayed instead of merged (see `replay`). Identifier renames the target made since a
 /// branch started are looked for in every diverged branch (see
@@ -593,7 +512,7 @@ fn raw_merge_tree(
     max_bytes: usize,
     deadline: Instant,
 ) -> Result<Option<TreeMerge>, crate::Error> {
-    let mut args = COMBINE_CONFIG.to_vec();
+    let mut args = git::MERGE_SETTINGS.to_vec();
     args.extend(["merge-tree", "--write-tree", "--name-only", "-z"]);
     args.extend_from_slice(extra);
     args.extend(sides);
@@ -619,47 +538,33 @@ fn raw_merge_tree(
     }
 }
 
-/// The largest listing [`side_wins`] reads from Git.
 const SIDE_WINS_LISTING: usize = 4 * 1024 * 1024;
 
-/// Which side wins each conflict in [`side_wins`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wins {
-    /// `head`: the integration branch, when the default branch is merged
-    /// back into it (`promote`).
-    Ours,
-    /// `theirs`: the incoming upstream (`catch-up --upstream-wins`).
-    Theirs,
-}
-
-/// The merge of `theirs` into `head` where one side wins each conflict
-/// between their commits: Git's `-X ours` or `-X theirs` for content, and
-/// the winner's version (or its deletion) for a change against a deletion.
+/// The merge of `theirs`, the incoming upstream, into `head` where it wins
+/// each conflict between their commits (`catch-up --upstream-wins`): Git's
+/// `-X theirs` for content, and its version (or its deletion) for a change
+/// against a deletion.
 /// Any other kind of conflict, such as a rename against a rename, stays a
 /// conflict.
-pub(crate) fn side_wins(
+pub(crate) fn upstream_wins(
     root: &Path,
     head: &str,
     theirs: &str,
-    base: Option<&str>,
-    wins: Wins,
     deadline: Instant,
 ) -> Result<Merge, crate::Error> {
-    let (opt, winner) = match wins {
-        Wins::Ours => ("ours", head),
-        Wins::Theirs => ("theirs", theirs),
+    let (tree, paths, kinds) = match raw_merge_tree(
+        root,
+        &["-X", "theirs"],
+        [head, theirs],
+        SIDE_WINS_LISTING,
+        deadline,
+    )? {
+        Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
+        Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
+        None => {
+            return Err(format!("Git could not combine {theirs}; nothing was changed").into());
+        }
     };
-    let base = base.map(|base| format!("--merge-base={base}"));
-    let mut extra = vec!["-X", opt];
-    extra.extend(base.as_deref());
-    let (tree, paths, kinds) =
-        match raw_merge_tree(root, &extra, [head, theirs], SIDE_WINS_LISTING, deadline)? {
-            Some(TreeMerge::Clean(tree)) => return Ok(Merge::Clean(tree)),
-            Some(TreeMerge::Conflict(t, p, k)) => (t, p, k),
-            None => {
-                return Err(format!("Git could not combine {theirs}; nothing was changed").into());
-            }
-        };
     let settled = |path: &String| {
         kinds
             .get(path)
@@ -690,7 +595,7 @@ pub(crate) fn side_wins(
         };
         run(&["read-tree", &tree])?;
         for path in &paths {
-            let listed = run(&["ls-tree", "-z", winner, "--", path])?;
+            let listed = run(&["ls-tree", "-z", theirs, "--", path])?;
             let listed = String::from_utf8_lossy(&listed);
             let mut words = listed.split(['\t', ' ']);
             match (words.next(), words.next(), words.next()) {
@@ -878,7 +783,6 @@ fn replay(
     Ok(Ok(tip))
 }
 
-/// The renames between the merge base and `ours` of files `theirs` changed.
 fn renames_followed(
     root: &Path,
     ours: &str,
@@ -888,7 +792,7 @@ fn renames_followed(
 ) -> Result<Vec<Rename>, String> {
     let base = oid(text(root, &["merge-base", ours, theirs], deadline)?)?;
     let diff = |extra: &[&str], to: &str| -> Result<Vec<String>, String> {
-        let mut all = COMBINE_CONFIG.to_vec();
+        let mut all = git::MERGE_SETTINGS.to_vec();
         all.extend(["diff", "--no-ext-diff", "--no-textconv", "-z"]);
         all.extend_from_slice(extra);
         all.extend([base.as_str(), to]);
@@ -973,7 +877,6 @@ fn read_blob(
     )?))
 }
 
-/// The conflicting hunks of `path` in the conflicted `tree`.
 fn conflict_file(
     root: &Path,
     tree: &str,
@@ -1023,8 +926,6 @@ fn conflict_file(
     Ok(file)
 }
 
-/// One line of repository text as it is shown: no control characters, at
-/// most `CONFLICT_LINE_CHARS` characters.
 fn shown(line: &str) -> String {
     line.chars()
         .take(CONFLICT_LINE_CHARS)
@@ -1041,7 +942,6 @@ fn shown(line: &str) -> String {
 /// One `-U0` diff hunk: `(side start, side count, resolved start, resolved count)`.
 type DiffHunk = (u32, u32, u32, u32);
 
-/// The side's line for line `n` of a resolved file.
 fn map_line(hunks: &[DiffHunk], n: u32) -> u32 {
     let mut shift = 0_i64;
     for &(old, old_count, new, new_count) in hunks {
@@ -1292,6 +1192,8 @@ fn run_reading(
     Ok((ran, duration_ms, output))
 }
 
+pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
+
 /// As [`run_command`], with its combined output written to `log` instead
 /// of standard error, for `land COMMIT...` (issue #725), and `env` added to
 /// its environment.
@@ -1308,6 +1210,9 @@ pub(crate) fn run_command_logged(
     };
     let started = Instant::now();
     let (mut child, group) = spawn_group(dir, argv, env, sink()?.into(), sink()?.into())?;
+    if let Some((_, file)) = env.iter().find(|(name, _)| *name == NOTED) {
+        crate::process::group::note(&child, file)?;
+    }
     Ok(wait_bounded(&mut child, &group, started, limit, None)?)
 }
 
@@ -1326,7 +1231,7 @@ fn wait_bounded(
         if let Some(state_dir) = coordinator
             && started.elapsed() >= next_probe
         {
-            if matches!(crate::ipc::autostart::running(state_dir), Ok(false)) {
+            if matches!(crate::ipc::client::running(state_dir), Ok(false)) {
                 let _ = group.kill();
                 let _ = child.kill();
                 let _ = child.wait();

@@ -3,8 +3,7 @@
 **For:** developers who want their coding agent's edits checked and shown to
 other sessions.
 **Covers:** the user-level install for every repository, a project install,
-the per-host details (Codex, Cursor, Antigravity, the Hermes agent), removing
-an earlier Gemini CLI install, the LangSpan skill and a block for the
+the per-host details (Codex, Antigravity), the LangSpan skill and a block for the
 repository's `AGENTS.md`.
 **Before you start:** a built or installed `langspan`
 ([install a release](install-a-release.md) or
@@ -17,7 +16,7 @@ host configuration only; it does not start the daemon. Preview the user-level
 hooks and MCP registration with:
 
 ```sh
-./target/release/langspan install
+langspan install
 ```
 
 ```mermaid
@@ -42,8 +41,7 @@ With the default host configuration locations, installation updates:
 | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | `mcpServers.langspan` in `~/.claude.json` |
 | Codex | `~/.codex/hooks.json` | A marked `[mcp_servers.langspan]` table in `~/.codex/config.toml` |
-| Cursor (CLI verified on cursor-agent 2026.12.01-2cce722; editor not yet verified) | `~/.cursor/hooks.json` | `mcpServers.langspan` in `~/.cursor/mcp.json` |
-| Antigravity (verified on a real Antigravity CLI 1.5.14) | `~/.gemini/config/hooks.json` | `mcpServers.langspan` in `~/.gemini/config/mcp_config.json` |
+| Antigravity | `~/.gemini/config/hooks.json` | `mcpServers.langspan` in `~/.gemini/config/mcp_config.json` |
 
 ### Which hosts and what is kept
 
@@ -61,15 +59,14 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 
 | Rule | Detail |
 | --- | --- |
-| Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex`, `cursor-agent` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |
+| Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |
 | Antigravity | LangSpan recognizes the App, CLI and IDE by their `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide` directories. It also recognizes `agy`, the macOS `Antigravity.app` bundle and existing LangSpan entries in Antigravity's hooks or MCP settings. Other Google tools can create `~/.gemini` and `~/.gemini/config` on their own. |
 | Moved folders | `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honored. |
-| Gemini CLI | No longer supported; to remove an earlier install, see [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install). |
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
 | Other settings | Other settings and hooks are preserved. |
 | Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
-| Codex trust | Codex runs new or changed hooks only after you review and trust them with `/hooks`. |
-| Missing `~/.claude.json` | LangSpan does not create it. Installation writes the Claude hooks but skips MCP registration; start Claude Code once, close it, then preview and apply the install again. |
+| Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
+| Missing `~/.claude.json` | LangSpan creates it with only its own entry; Claude Code adds its own settings when you first start it. |
 
 User-level hooks find the Git repository from the agent's working directory and
 do nothing outside a repository. An existing LangSpan project install takes
@@ -87,14 +84,14 @@ coordinator, and only a genuinely different directory is reported.
 | Step | Detail |
 | --- | --- |
 | Entries | Removes the user-level entries it recognizes. |
-| Login service | Stops and removes the coordinator's login service if `setup` installed one. |
+| Git's push check | Removes `hook.langspan` from your Git settings and every `pre-push` file LangSpan wrote in a repository, by command or at a session's start. With `--hosts`, only once no other host has LangSpan. |
 | Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 5 seconds fails the uninstall with nothing removed. |
 | Skill | Removes the `~/.claude/skills` folder when the skill was all it held. |
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |
-| `--purge` | Removes the state directory as well; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
+| `--purge` | Removes the state directory as well, and the program when it is the install script's `~/.local/bin/langspan`; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
 | Emptied files | A hooks or MCP file left holding nothing else (`{}`, or empty text) is removed rather than left behind. Running it again after an upgrade also removes such a file an earlier version left behind. |
 | Your settings | A file with any of your own settings in it keeps them byte for byte. |
-| `~/.claude.json` | Never removed. |
+| `~/.claude.json` | Removed only when nothing but LangSpan's entry was in it. |
 
 ### An agent tool installed later
 
@@ -115,7 +112,7 @@ LangSpan settings for this coordinator.
 ```mermaid
 flowchart LR
     Check["Coordinator host check<br/>at start, then every hour"] -->|"host present, no install anywhere"| Event["host_not_installed event"]
-    Event -->|"shown by"| Status["langspan status, dashboard Health, doctor"]
+    Event -->|"shown by"| Status["langspan status and doctor"]
     Person["Person runs the install"] -->|"covered"| Cleared["host_cleared at the next check"]
 ```
 
@@ -132,12 +129,12 @@ cannot be read at a check keeps the notice it had; the reason is logged as
 seen. `langspan status` then shows:
 
 ```text
-hosts: detected cursor without LangSpan hooks; run `langspan install --hosts cursor --state-dir '/path/to/state'` to preview, then add --apply
+hosts: detected codex without LangSpan hooks; run `langspan install --hosts codex --state-dir '/path/to/state'` to preview, then add --apply
 ```
 
 The command always names this coordinator's state directory, so the hooks it
 installs talk to the coordinator that reported the host, whatever the shell's
-own default. The dashboard shows the same command under Health.
+own default.
 
 `langspan doctor` marks the host as needing attention once sessions of another
 host use this coordinator. Agents are not told. LangSpan never installs or
@@ -151,36 +148,35 @@ gone at the next check.
 message:
 
 ```text
-◆ langspan  3 working · 1 needs you · 1 conflict prevented · checks ✓
+◆ langspan  3 working · 1 needs you · 1 refusal today
 ```
 
 The working count includes only active sessions. Sessions waiting for a landing
 turn or paused by a breaking-change refusal are left out of it, and swarm
 members waiting for permission or an answer count under "needs you". The line covers
-this repository and its linked worktrees. Conflicts prevented and failed checks
-count from local midnight. `checks ✓` appears only after a check in this
-checkout passed today with none failing. Set `--width N` or `COLUMNS` to drop the conflict
-count and then the check result as space runs out. Requests for input stay visible.
+this repository and its linked worktrees. Refusals count from local midnight.
+Set `--width N` or `COLUMNS` to drop them when space runs out. Requests for
+input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install` without
 `--statusline` leaves the setting as it is; `--statusline off` and
-`uninstall --apply` remove LangSpan's line and nothing else. Other hosts have
-no status-line command; a shell prompt or terminal multiplexer can show the
+`uninstall --apply` remove LangSpan's line and nothing else. Grok Build gets the
+same line when its home exists. Codex and Antigravity have no status-line
+command; a shell prompt or terminal multiplexer can show the
 same line with:
 
 ```sh
 langspan statusline --root /path/to/checkout
 langspan statusline --root /path/to/checkout --json
-
 ```
 
 | Behavior | Detail |
 | --- | --- |
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
 | Deadline | The whole command has a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
-| Coordinator down or slow | It prints `◆ langspan  paused · run langspan to restart` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
-| Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
+| Coordinator down or slow | With no coordinator it prints `◆ langspan  paused · run langspan to restart`; with one that starts or is busy, `◆ langspan  starting or busy · wait a moment`. It exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
+| Local midnight | Follows the system's time zone (honoring `TZ`), so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. A `TZ` that names no zone counts as UTC. |
 | JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
 
 ### A shorter MCP tool list
@@ -198,19 +194,6 @@ server in; see [the MCP section](mcp.md#mcp).
 | Writing | Like every install, it writes nothing until `--apply`. |
 | Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
 | Default | `all`; LangSpan never switches it by itself. |
-| Measured size | On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured 32,334 bytes for the full tool list and server instructions. With `--tools hooked` and hooks reporting, the same server sent 29,731 bytes for the shorter list and its instructions, a difference of 2,603 bytes (8.1%). [MCP tool-list measurement](../../benchmarks/mcp-tools/README.md) |
-
-### What has been verified
-
-User-level installation has been tested with a temporary home and real daemon,
-Git and hook executable. It has not been observed in a native Claude Code or
-Codex session.
-
-Claude's user-scope MCP key remains inferred from its
-documentation; `doctor` inspecting the entry does not prove the host loaded it.
-A real Claude session listing `langspan` in `/mcp` remains an acceptance check.
-[ADR 0010](../adr/0010-user-level-install.md) records the host configuration
-details and remaining verification.
 
 ## One project
 
@@ -218,10 +201,9 @@ First inspect the proposed project settings. Replace `/path/to/checkout` with
 the project your agent is editing:
 
 ```sh
-./target/release/langspan hooks install claude-code --workspace demo --root /path/to/checkout
-./target/release/langspan hooks install codex --workspace demo --root /path/to/checkout
-./target/release/langspan hooks install cursor --workspace demo --root /path/to/checkout
-./target/release/langspan hooks install antigravity --workspace demo --root /path/to/checkout
+langspan hooks install claude-code --workspace demo --root /path/to/checkout
+langspan hooks install codex --workspace demo --root /path/to/checkout
+langspan hooks install antigravity --workspace demo --root /path/to/checkout
 ```
 
 These commands are dry runs. Once reviewed, add `--apply` to write the entries.
@@ -233,7 +215,9 @@ The Claude installer uses `.claude/settings.local.json`; Codex uses
 | --- | --- |
 | Session-start and prompt briefing, the supported edit hooks and session-end handling | All |
 | End-of-reply handling (`Stop`) | Claude Code and Codex |
-| `StopFailure`, `SubagentStop` and `PostToolBatch` ([ADR 0027](../adr/0027-turn-and-batch-events.md)) | Claude Code |
+| `SubagentStop` ([ADR 0027](../adr/0027-turn-and-batch-events.md)) | Claude Code and Codex |
+| `SubagentStart` | Codex |
+| `StopFailure`, `Interrupt` and `PostToolBatch` | Claude Code |
 
 Existing unrelated settings and hooks are preserved. The host's own folder and
 hook trust requirements still apply. For Codex, review the project hooks
@@ -292,34 +276,14 @@ briefing horizon), and a file a session reports at that version afterwards
 drops out of the line. Without a registered Codex session nothing is recorded.
 `langspan status --json` shows the held notices under `uncoordinated`.
 
-### Cursor
-
-Cursor CLI verified on cursor-agent 2026.12.01-2cce722; the editor is not
-yet verified. Its installer writes `.cursor/hooks.json` and registers
-`langspan mcp` in `.cursor/mcp.json`.
-
-| Aspect | Detail |
-| --- | --- |
-| Hooks | `preToolUse`, `postToolUse` and `postToolUseFailure` for `Write`, `Delete` and `Shell`, `postToolUse` also for `Read`; `sessionStart`, `beforeSubmitPrompt` and `sessionEnd`. On cursor-agent 2026.12.01-2cce722 under `-p`, `beforeSubmitPrompt` did not fire; keep it installed for interactive and editor paths ([capture README](../../fixtures/cursor-cli-2026.12.01-2cce722/README.md)). |
-| Trust | Cursor runs project hooks only in a trusted workspace and asks before it first uses an MCP server. |
-| Commits | Both files are often committed, and LangSpan's entries hold paths on this machine: keep them out of a commit. |
-| `Write` | States a whole file, so the file is held whole. |
-| Claude Code hooks | Cursor also runs them; LangSpan's Claude Code hook does nothing on a Cursor event, so a call is coordinated once. |
-
-[ADR 0032](../adr/0032-cursor-adapter.md) lists the sources, what was not
-verifiable and how to capture a real run. Consult the
-[detailed availability table](../reference-overview.md#current-availability)
-before treating an adapter as validated for your host version.
-
 ### Remove project entries
 
 Remove the managed entries with the matching vendor:
 
 ```sh
-./target/release/langspan hooks remove claude-code --root /path/to/checkout --apply
-./target/release/langspan hooks remove codex --root /path/to/checkout --apply
-./target/release/langspan hooks remove cursor --root /path/to/checkout --apply
-./target/release/langspan hooks remove antigravity --root /path/to/checkout --apply
+langspan hooks remove claude-code --root /path/to/checkout --apply
+langspan hooks remove codex --root /path/to/checkout --apply
+langspan hooks remove antigravity --root /path/to/checkout --apply
 ```
 
 ### What a hook decides
@@ -344,7 +308,7 @@ flowchart LR
     Pre["Pre-tool hook"] -->|"conflict or stale_base"| Deny["Labelled denial"]
     Pre -->|"anything else"| Allow["No decision"]
     Tool["Tool call ends or reply ends"] -->|"post callback, Stop, SubagentStop"| Done["Matching admission completed"]
-    Interrupt["Turn interrupted: no Stop"] -->|"admissions expire"| Done
+    Interrupt["Turn interrupted in Codex: no Stop"] -->|"admissions expire"| Done
 ```
 
 *Figure 4. A hook denies only a fresh conflict or stale source; an admission
@@ -352,11 +316,13 @@ ends with the call, the reply, or its expiry.*
 
 A permission refusal or cancellation may produce no supported post callback.
 Its admission then ends when the reply does: `Stop` (and Claude Code's
-`StopFailure`) completes every admission the session's own tool calls still
+`StopFailure` and `Interrupt`) completes every admission the session's own tool calls still
 hold, and `SubagentStop` does the same for that subagent and ends its session.
 
-An admission requested by hand is left alone. A turn the owner interrupts sends
-no `Stop`, so its admissions expire normally. A stop hook never prints
+An admission requested by hand is left alone. Claude Code
+sends `Interrupt`, from version 2.1.335 on, when the owner stops the turn or
+rejects an edit at its prompt. An interrupted Codex turn sends no `Stop`, so
+its admissions expire normally. A stop hook never prints
 anything, because output there would keep the agent working.
 
 After each batch of tool calls, Claude Code's `PostToolBatch` records the batch
@@ -382,19 +348,19 @@ same host and state directory.
 | --- | --- |
 | Claude Code | Runs both that install and the main checkout's, so the main checkout's hook logs `deferred_to_worktree` and does nothing else. |
 | Codex 0.171.0 | Runs only the main checkout's hooks, so that hook coordinates the session under the worktree install's workspace ID instead. |
-| Cursor and Antigravity | Behavior there has not been observed; they are treated like Codex, so an event is never left undecided. |
+| Antigravity | Behavior there has not been observed; it is treated like Codex, so an event is never left undecided. |
 
 `langspan doctor --root DIR` names each linked worktree whose install the host
 will not run, and fails when nothing covers it. The per-host rules are in
 [ADR 0003](../adr/0003-native-coordination-observation.md). See
 [Claude adapter decisions](../adr/0002-claude-code-adapter.md),
-[Codex contract coverage](../evidence/m3-codex/README.md) and the
+[Codex contract coverage](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md) and the
 [Antigravity adapter](../adr/0035-antigravity-adapter.md) for the exact
 boundary.
 
 ## Antigravity
 
-Antigravity is LangSpan's Google host. The adapter is verified on a real
+The adapter is verified on a real
 Antigravity CLI (`agy`) 1.5.14: edit admission, a harmless command, conflict
 and stale-source refusals, and the install with `doctor`
 ([issue #110 evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)).
@@ -408,7 +374,7 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
 
-LangSpan uses the `langspan` hook group at user level and, on trunk,
+LangSpan uses the `langspan` hook group at user level and
 `langspan-project` in the workspace. Each installed command names its
 event with `--event`. Each has a 5-second timeout:
 
@@ -439,87 +405,6 @@ an earlier install wrote it: run the install command again.
 [ADR 0035](../adr/0035-antigravity-adapter.md) lists the sources, the real-host
 evidence and what is still unverified.
 
-## The Hermes agent
-
-The Hermes agent adapter is built from the host's documentation and source and
-checked against a real run of v0.23.5. **A Hermes session is placed in the
-directory its profile's `state.db` records for it.** `hermes chat` runs the
-agent and its hooks in the host's gateway process, and each hook reports that
-process's directory, not the session's
-([issue #719](https://github.com/Langspan/LangSpan.dev/issues/719)).
-
-```mermaid
-flowchart LR
-    Hook["Hermes hook in the gateway process"] -->|"session ID"| Db["$HERMES_HOME/state.db, read-only"]
-    Db -->|"session's directory"| Workspace["Workspace placement"]
-    Db -->|"no row or unreadable"| None["No decision"]
-```
-
-*Figure 5. The hook places a session by the directory its profile's `state.db`
-records; without a row it decides nothing.*
-
-The hook reads the session's directory from `$HERMES_HOME/state.db` (default
-`~/.hermes/state.db`), read-only, by session ID. A session with no row there,
-or no readable database, gets no decision. The host reads shell hooks from its
-profile's `config.yaml`. For a profile you have already started, run
-`langspan` and choose **Set up Hermes profile hooks** to review and
-approve the profile change. To preview or apply it from a script:
-
-```sh
-langspan install --hosts hermes          # shows the change
-langspan install --hosts hermes --apply  # writes it
-```
-
-| Aspect | Detail |
-| --- | --- |
-| What it writes | One top-level `hooks:` block between `# langspan:begin` and `# langspan:end` in `~/.hermes/config.yaml` (`$HERMES_HOME/config.yaml` when that is set). |
-| Your own `hooks:` key | A profile that already has one is refused with the entries to add by hand; LangSpan does not merge your YAML. |
-| Removing | `langspan uninstall --hosts hermes --apply` takes out only that block, so the rest of the file is unchanged byte for byte. |
-| Project install | `langspan hooks install hermes` is refused, since the host has no project hooks. |
-
-The Hermes agent asks before it first runs each new hook command. Approve
-LangSpan's four in a foreground `hermes chat`; a gateway, cron or ACP session
-skips an unapproved hook. `hermes hooks list` shows which it approved, and
-`langspan doctor` reports the install. Each hook has a 5-second timeout:
-
-| Event | Matcher | What LangSpan does |
-| --- | --- | --- |
-| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labeled reason, which the model gets as the tool's error. Anything else prints nothing |
-| `post_tool_call` | the same, and `read_file` and `search_files` | Records the result, the version read, or the shell command's changes |
-| `pre_llm_call` | none | Once per turn: at the first, registers the session and adds the start briefing; at every turn, the prompt summary and news from peers, as `{"context": ...}` |
-| `on_session_finalize` | none | Ends the session when the CLI or gateway tears it down |
-
-A session is `hermes.<session_id>`. `patch` in replace mode holds the region it
-replaces; `write_file` and a V4A patch hold whole files, and a V4A patch with
-`*** Move File:` is not admitted. Other tools that can change files, such as
-`execute_code`, are not admitted.
-
-The host fires `on_session_end` after every turn, so it is not used. If
-`langspan` cannot start or the coordinator is down, the call proceeds under the
-host's own permissions.
-[ADR 0053](../adr/0053-hermes-agent-adapter.md) lists the sources, what the
-real run showed and what is still unverified.
-
-## Removing an earlier Gemini CLI install
-
-LangSpan no longer supports Gemini CLI: Google deprecated it in favor of the
-Antigravity CLI. LangSpan no longer removes what an earlier install wrote:
-`langspan hook gemini-cli` (which an earlier install's hooks run),
-`install --hosts gemini-cli`, `uninstall --hosts gemini-cli` and
-`hooks install|remove gemini-cli` are refused with one line that names the
-files to clean. Clean them by hand:
-
-| File | Remove |
-| --- | --- |
-| `~/.gemini/settings.json` | The hook entries whose command runs `langspan hook gemini-cli`, and the `langspan` entry under `mcpServers`. |
-| `.gemini/settings.json` in each project | The hook entries whose command runs `langspan hook gemini-cli`. |
-| `~/.gemini/GEMINI.md` | The section between LangSpan's marker lines, which Antigravity also reads. |
-
-Until you remove them, each leftover hook prints that line on stderr and exits
-1, which Gemini CLI reports as a warning without blocking the tool. It records
-nothing and starts no coordinator.
-[ADR 0033](../adr/0033-gemini-cli-adapter.md) records the removal.
-
 ## The LangSpan skill
 
 The LangSpan skill teaches an agent how to work with LangSpan from its first
@@ -535,17 +420,15 @@ by default.
 | Limits | What never to do. |
 
 ```sh
-./target/release/langspan install --skill                 # dry run: shows each file and its size
-./target/release/langspan install --skill --apply
-./target/release/langspan hooks install cursor --workspace demo --root /path/to/checkout --skill --apply
-./target/release/langspan hooks install antigravity --workspace demo --root /path/to/checkout --skill --apply
+langspan install --skill                 # dry run: shows each file and its size
+langspan install --skill --apply
+langspan hooks install antigravity --workspace demo --root /path/to/checkout --skill --apply
 ```
 
 | Host | Written as | Removed by |
 | --- | --- | --- |
 | Claude Code | The skill `~/.claude/skills/langspan/SKILL.md` | `langspan uninstall --apply` |
 | Codex | A marked section of `~/.codex/AGENTS.md` | `langspan uninstall --apply` |
-| Cursor | The project rule `.cursor/rules/langspan.mdc` | `langspan hooks remove cursor --root DIR --apply` |
 | Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity --skill`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
 
 For Claude Code, `install --skill` also writes the following task skills.
@@ -556,16 +439,15 @@ Each fits in 4 KiB.
 | `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
-| `langspan-wcp` | Register, read workspace activity, coordinate file edits and leave a handoff through MCP. |
+| `langspan-start` | Start a team: split the goal, start the agents, pass on what they report. |
+
+For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
+`~/.agents/skills`, which all three read.
 
 The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the
 install before any write, and `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
-
-An earlier Gemini CLI install may have written a LangSpan section to
-`~/.gemini/GEMINI.md`, which Antigravity also reads. Remove it by hand
-([removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install)).
 
 ### What the skill install leaves alone
 
@@ -573,14 +455,14 @@ An earlier Gemini CLI install may have written a LangSpan section to
 
 | Case | Result |
 | --- | --- |
-| Lines outside LangSpan's section in `AGENTS.md` and `GEMINI.md` | Left as they are; a file that held only the section is removed with it. |
-| An existing `SKILL.md` or `langspan.mdc` that LangSpan did not write, or a section whose markers are broken | Stops the install before any file is written. |
+| Lines outside LangSpan's section in `AGENTS.md` | Left as they are; a file that held only the section is removed with it. |
+| An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Stops the install before any file is written. |
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
-| A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `GEMINI.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
+| A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
 
 `langspan doctor` reports, for each host, whether the skill is not installed,
 installed and up to date, or different from this version's (then run the
-install again); for Cursor it does so with `--root DIR`. For Codex it also
+install again). For Codex it also
 names an `AGENTS.override.md` that Codex reads instead of `AGENTS.md`, and a
 section that ends past the 32 KiB Codex reads of its combined AGENTS files by
 default (`project_doc_max_bytes`): the owner's own text shares that budget. The
@@ -606,10 +488,10 @@ tools to call. Its text is [`src/install/guidance.md`](../../src/install/guidanc
 | Without hooks | This is advice: nothing stops an edit. |
 
 ```sh
-./target/release/langspan guidance                              # print it (also --format cursor-rules)
-./target/release/langspan guidance install --root /path/to/checkout --file AGENTS.md          # dry run: the diff
-./target/release/langspan guidance install --root /path/to/checkout --file AGENTS.md --apply
-./target/release/langspan guidance remove --root /path/to/checkout --file AGENTS.md --apply
+langspan guidance                              # print it
+langspan guidance install --root /path/to/checkout --file AGENTS.md          # dry run: the diff
+langspan guidance install --root /path/to/checkout --file AGENTS.md --apply
+langspan guidance remove --root /path/to/checkout --file AGENTS.md --apply
 ```
 
 ```mermaid
@@ -639,9 +521,7 @@ kept.
 | `--file` | A path inside `--root` (no `..`, no absolute path, no folder that leads outside it through a symlink), and the file itself must not be a symlink. |
 | Commit | Nothing is committed: the change is in the working tree for the owner to review. |
 
-`--format cursor-rules` adds a Cursor rule's front matter (`alwaysApply: true`),
-for saving as a file under `.cursor/rules/`. `install` writes the Markdown block
-only. Nothing is held or refused through any of them.
+Nothing is held or refused through the block.
 
 ## Check that it worked
 

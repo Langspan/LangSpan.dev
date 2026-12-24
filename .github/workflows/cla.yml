@@ -12,28 +12,20 @@ on:
   # through the API as data.
   pull_request_target: # zizmor: ignore[dangerous-triggers] - checks out only the base branch, runs no pull request code
     types: [opened, reopened, synchronize]
-  # A new comment may be a signature. Only comments on a pull request that
-  # hold the sign line start the job.
-  issue_comment:
-    types: [created]
-  # A queued commit passed this check on its pull request; the queue needs
-  # the status on the merge group's commit too.
-  merge_group:
+  # Not issue_comment: it starts a run for every comment on every issue. A
+  # signature is read at the next push, or when its author closes and reopens
+  # the pull request (#1460).
 permissions: {}
 concurrency:
-  # One run per pull request at a time, so two of its comments never race
+  # One run per pull request at a time, so two of its pushes never race
   # for the same signature; runs of different pull requests that push at
   # once are retried by the script.
-  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.sha }}
+  group: cla-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 jobs:
   cla:
     name: CLA signatures
-    if: >-
-      github.repository == 'Langspan/LangSpan.dev' && (
-        github.event_name != 'issue_comment' || (
-          github.event.issue.pull_request &&
-          contains(github.event.comment.body, 'I have read and agree to the LangSpan Individual Contributor License Agreement.')))
+    if: github.repository == 'Langspan/LangSpan.dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -42,34 +34,22 @@ jobs:
       statuses: write
       pull-requests: read
     steps:
-      - name: Mark a merge group's commit
-        if: github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: >-
-          gh api --method POST "repos/$REPO/statuses/$SHA" -f state=success -f context=CLA
-          -f description="Checked on the pull request before it was queued."
-      # Checkout's default ref here is the base branch (pull_request_target)
-      # or the default branch (issue_comment), never the pull request's head.
+      # Checkout's default ref here is the base branch (pull_request_target),
+      # never the pull request's head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'merge_group'
         with:
           persist-credentials: false
       - name: Install the toolchain and build gate-checks from the base
-        if: github.event_name != 'merge_group'
         run: |
           rustup toolchain install
           rustc --version
           bash scripts/gate-checks.sh --binary
       - name: Record signatures and set the CLA status
-        if: github.event_name != 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SERVER: ${{ github.server_url }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR: ${{ github.event.pull_request.number }}
           # Maintainers' logins, beyond the one who opens the pull request:
           # a repository variable, so no login is written in the repository.
           CLA_EXEMPT: ${{ vars.CLA_EXEMPT }}

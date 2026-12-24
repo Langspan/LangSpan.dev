@@ -23,11 +23,19 @@ fn left_out(parts: &[String]) -> String {
     line
 }
 
+fn print_older_coordinator(state_dir: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    if let Some(older) = crate::hook::coordinator_notice::older(state_dir, deadline) {
+        println!("{older}");
+    }
+}
+
 pub(super) fn print_status(
     state: &State,
     summary: &Option<StatusSummary>,
     state_dir: &std::path::Path,
 ) -> Result<(), crate::Error> {
+    print_older_coordinator(state_dir);
     println!("LangSpan generation {}", state.generation());
     for workspace in state.workspaces().values() {
         println!("Workspace {}: {:?}", workspace.workspace_id, workspace.root);
@@ -115,7 +123,7 @@ pub(super) fn print_status(
                 counts.push(format!("other sessions {}", summary.other_closed));
             }
             println!(
-                "{closed} closed admission(s), not listed: {}.",
+                "{closed} lately closed admission(s), not listed: {}.",
                 counts.join(", ")
             );
         }
@@ -142,33 +150,6 @@ pub(super) fn print_status(
         {
             println!("Every record, history included: langspan status --all");
         }
-    }
-    for link in state.remote_links().values() {
-        println!(
-            "{} {} to {:?} at {} as {:?}; last publication {}.",
-            match (link.enabled, link.withdrawn) {
-                (true, _) => "Publishing",
-                (false, true) => "No longer publishing",
-                (false, false) =>
-                    "Stopped publishing; its ref is still to be removed from the remote:",
-            },
-            link.workspace_id,
-            link.remote,
-            crate::git::remote::peer_ref(link),
-            link.name,
-            link.sequence
-        );
-    }
-    for peer in state.remote_peers().values() {
-        println!(
-            "Teammate {:?} ({}): publication {}, {} session(s), received in generation {} at {} ms.",
-            peer.publication.name,
-            peer.publication.participant,
-            peer.publication.sequence,
-            peer.publication.work.len(),
-            peer.generation,
-            peer.received_ms
-        );
     }
     Ok(())
 }

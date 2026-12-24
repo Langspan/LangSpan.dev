@@ -68,19 +68,19 @@ The lead recorded these observations in `lessons-2026-12-04.md` during work on
 | Lesson | Evidence from 4 December 2026 | Durable form |
 | --- | --- | --- |
 | 1. Share the checkout and build cache | 206 worktrees, 15 build folders and three coordinator jams on one Mac. | [Machine budget, PAR-016](../engineering-standard.md#multi-agent-execution) and [#1249](https://github.com/Langspan/LangSpan.dev/issues/1249). |
-| 2. Lower worker CPU priority | At reported load 6, G1's first `slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left` attempt failed after 52.203 s. The launcher used `nice`. Its effect on the failure rate was unmeasured. | [Worker launch command](../usage/dispatch-agents.md#run-it). |
+| 2. Lower worker CPU priority | At reported load 6, G1's first `slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left` attempt failed after 52.203 s. The launcher used `nice`. Its effect on the failure rate was unmeasured. | The dispatch guide said so until dispatch was removed on 23 December 2026. |
 | 3. Serialize restarts and landings | F's first landing got a refused connection while the coordinator was restarting. | [Queue procedure](../usage/checks-and-landing.md) and [recovery issue #1247](https://github.com/Langspan/LangSpan.dev/issues/1247). |
-| 4. Keep a log per landing | Another run overwrote E's full log before diagnosis. | [Two-gate regression](../../tests/land_gate.rs) and [per-run logs](../usage/checks-and-landing.md). |
+| 4. Keep a log per landing | Another run overwrote E's full log before diagnosis. | [Two-gate regression](../../tests/land/land_gate.rs) and [per-run logs](../usage/checks-and-landing.md). |
 | 5. Compare patches when choosing commits | Cherry-picked landings had different local and remote commit IDs. | [Git patch-equivalence check](../usage/checks-and-landing.md). |
 | 6. Capture a jam before restart | The lead reported about 40,000 `peer_refused` warnings. A five-second sample found 13 waiting threads. The blocked component remained unknown. | [Recovery procedure](../usage/retries-and-recovery.md#before-restarting-a-stuck-coordinator) and [#1247](https://github.com/Langspan/LangSpan.dev/issues/1247). |
 | 7. Recover volume access and unfinished work | On this Mac the worker and Terminal both got `EPERM`. The worker ended with uncommitted edits. | [Permission check and adoption](../usage/retries-and-recovery.md#before-restarting-a-stuck-coordinator). |
-| 8. Write multiline inputs with an editor | The push guard refused a compound shell command containing push text in a heredoc. | [Dispatch template instructions](../usage/dispatch-agents.md#before-the-first-run). |
+| 8. Write multiline inputs with an editor | The push guard refused a compound shell command containing push text in a heredoc. | The dispatch template said so until dispatch was removed on 23 December 2026. |
 | 9. Distinguish Git discovery from hook trust | Standalone Codex needed its outside-repository flag. Moving a trusted hooks file to a different path required a new trust decision. | [Codex startup procedure](../usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path). |
 | 10. Stop a known-wrong loop | The owner intervened when the loop continued after the failure was understood. | [EXE-012](../engineering-standard.md#every-failure-leaves-a-permanent-defense) and [#1231](https://github.com/Langspan/LangSpan.dev/issues/1231). |
 | 11. Check uncommitted work early | The lead reported six ratchet failures found in seconds ahead of a roughly 15-minute gate. | [Existing ratchet command before landing](../development-process.md#integration). |
 | 12. Reserve the lead's budget for delegation | SRC-010 reported 0 of 5 handoffs with the stock lead and 5 of 5 with work tools removed, one trial per design. | [Claude lead tool restriction](../../.claude/agents/lead.md) and [cross-harness issue #1207](https://github.com/Langspan/LangSpan.dev/issues/1207). |
 | 13. Preserve promotion ancestry | A squash promotion revived a removed paragraph on merge-back. The owner chose merge commits. | [Decision and two-promotion acceptance case in #1248](https://github.com/Langspan/LangSpan.dev/issues/1248). |
-| 14. Count false or repeated notices as a cost | After promotion #1157 the lead repeatedly received a notice asking for changes already present. | [Notice regression tests](../../tests/main_moved/equivalent.rs), [product value research](../../.agents/skills/product-value-research/SKILL.md) and [#1208](https://github.com/Langspan/LangSpan.dev/issues/1208). |
+| 14. Count false or repeated notices as a cost | After promotion #1157 the lead repeatedly received a notice asking for changes already present. | [Notice regression tests](../../tests/ownership/main_moved/equivalent.rs), [product value research](../../.agents/skills/product-value-research/SKILL.md) and [#1208](https://github.com/Langspan/LangSpan.dev/issues/1208). |
 
 ## The knowledge system draft
 
@@ -95,7 +95,7 @@ and a handoff plan. This repository carries it as follows:
 - The playbooks are the skills in `.agents/skills/`, one per playbook, plus
   `test-integrity` for the verification principles.
 - The tool index is in each skill's tools and method.
-- The competency evaluations are the [skill benchmark](../../benchmarks/skills/README.md).
+- The competency evaluations were the [skill benchmark, since removed](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/benchmarks/skills/README.md).
 
 ## Where the IDs come from
 
@@ -252,11 +252,10 @@ SOFTWARE.
 
 ## Domain engineering resources
 
-The [domain intake](domain-intake.md) ties these sources to observable LangSpan decisions. The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
+The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
 
 | Supporting reference | Provenance and terms inspected | Decision |
 | --- | --- | --- |
 | [Rust API Guidelines](https://github.com/rust-lang/api-guidelines) | Rust project, MIT or Apache-2.0. Naming, type safety and future-proofing chapters. | Reference when a new type or conversion changes a public boundary. |
 | [Tokio shutdown](https://tokio.rs/tokio/topics/shutdown) | Tokio project website, MIT. The guide separates shutdown signal, propagation and waiting. | Reference. Inspect the locked task API before relying on cancellation. |
 | [RustSec advisory database](https://github.com/rustsec/advisory-db/blob/main/LICENSE.txt) | RustSec database under CC0 with explicitly attributed CC-BY-4.0 GHSA entries. | Reference through the existing audit and deny checks. |
-| [Ratatui raw mode](https://ratatui.rs/concepts/backends/raw-mode/) | Ratatui project's MIT-licensed website. Consult the backend's version-specific API for actual cleanup. | Reference for terminal ownership with a real disconnect or interrupted setup. |

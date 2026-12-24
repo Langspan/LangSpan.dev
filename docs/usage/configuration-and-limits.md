@@ -2,8 +2,8 @@
 
 **For:** owners who tune a coordinator, and anyone who wants to know a limit.
 **Covers:** `config.json` and its ranges, message and request limits, the
-commands that need an owner grant, subscriptions and the loopback WebSocket,
-retention and compaction, and checking and replaying the event log.
+commands that need an owner grant, subscriptions, retention and compaction, and
+checking and replaying the event log.
 **Before you start:** a state directory
 ([start the coordinator](start-the-coordinator.md)); most settings are read
 when the coordinator starts.
@@ -14,19 +14,18 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
- "flaky_rerun_max_s":30,"host_check_ms":3600000,"notify":false,"notify_sound":false,
- "notify_kind_interval_ms":300000,"notify_hourly_limit":10,"notify_handoff_after_ms":600000,
- "recent_window_ms":14400000,"outline_min_lines":1500,"outline_min_bytes":65536}
+ "flaky_rerun_max_s":30,"host_check_ms":3600000,
+ "recent_window_ms":14400000}
 ```
 
 ```mermaid
 flowchart LR
     File["config.json<br/>owner-only, 0600"] -->|"read at start"| Daemon["Coordinator"]
-    File -->|"read again per use"| Again["notify settings, owner_grants, tokens"]
+    File -->|"read again per use"| Again["owner_grants"]
     Daemon -->|"out of range or older build"| Refuse["Refuses to start"]
 ```
 
-*Figure 1. The coordinator reads `config.json` when it starts; a few keys are
+*Figure 1. The coordinator reads `config.json` when it starts; `owner_grants` is
 read again at use. A value out of range stops the start.*
 
 | Key | Range | Meaning and when it is read |
@@ -38,23 +37,9 @@ read again at use. A value out of range stops the start.*
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
-| `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
-| `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
-| `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
-| `notify_kind_interval_ms`, `notify_handoff_after_ms` | 1000–86400000 | For [desktop notices](desktop-notices.md#desktop-notices). `notify_handoff_after_ms` is read when the coordinator starts. |
-| `notify_hourly_limit` | 1–60 | For desktop notices. |
-| `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
-| `dispatch` | on or off, off by default | Lets `langspan dispatch run` start agents ([dispatch](dispatch-agents.md)); read before each pass. |
+| `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
-An older build refuses to start with a `config.json` that has keys it does not
-know:
-
-| Build before | Refuses |
-| --- | --- |
-| Notices | The notice keys. |
-| C3 | `recent_window_ms`. |
-| A11 | `outline_min_lines` or `outline_min_bytes`. |
-| Issue #883 | `dispatch`. |
+A build refuses to start with a `config.json` that has keys it does not know.
 
 ## Message and request limits
 
@@ -86,11 +71,11 @@ the CLI's; the CLI's answers are unchanged.
 
 | Case | What happens |
 | --- | --- |
-| A page of `langspan_events`, `langspan_changes` or `langspan_status` with `all` that would not fit | It is cut, and the result ends with a text note starting "LangSpan cut this page to fit one MCP reply" that names the `after` to call again with for the rest. |
-| The `status` view and `langspan_recap` | They leave more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
+| A page of `langspan_status` with `all` that would not fit | It is cut, and the result ends with a text note starting "LangSpan cut this page to fit one MCP reply" that names the `after` to call again with for the rest. |
+| The `status` view | It leaves more out instead, counted as the CLI's answer counts it (`summary`, `omitted_items`); every record is in `langspan_status` with `all`. |
 | A result no rule can cut, such as an oversized landing report | Replaced by the error `reply_too_large`, which keeps the operation's `exit_code` and outcome; the CLI's `--json` gives the whole answer. |
 
-History is read in bounded pages; large status snapshots remain subject to the
+Large status snapshots remain subject to the
 IPC response limit. Git observation also has explicit file, byte, branch, and
 deadline bounds; an incomplete scan does not become a complete snapshot. See
 [implementation status](../IMPLEMENTATION_STATUS.md) and the
@@ -99,7 +84,7 @@ limits, and the cooperative boundary.
 
 ## Commands that need the owner's own action
 
-Seven commands make the coordinator act with your own authority beyond
+Six commands make the coordinator act with your own authority beyond
 coordination state ([ADR 0039](../adr/0039-caller-authority.md)). It carries
 them out only while `"owner_grants": true` is in `config.json`, and otherwise
 refuses each one with `owner_grant_off`, an error that says what the command
@@ -108,13 +93,9 @@ does and names the setting:
 | Command | What it does with your authority |
 | --- | --- |
 | `langspan check auto WORKSPACE -- COMMAND` | Runs a program after a session's writes. |
-| `langspan remote enable` | Sends work metadata to a remote. |
-| `langspan graph export` | Writes a file at the path it names. |
-| `langspan graph import` | Reads a file at the path it names. |
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
 | `langspan compact` | Deletes events and receipts. |
-| `langspan wake enable WORKSPACE` | Starts an agent unattended for an owner message nobody took ([wake](wake-an-agent.md)). |
 
 ```mermaid
 flowchart LR
@@ -126,7 +107,7 @@ flowchart LR
 *Figure 2. The coordinator carries out one of these commands only while
 `owner_grants` is true in `config.json`.*
 
-A dry run of `compact`, `workspace remove` or `graph import` is refused too.
+A dry run of `compact` or `workspace remove` is refused too.
 On Unix, go to the state directory named in the refusal
 (usually `~/.local/state/langspan`).
 If `config.json` is missing, create it with mode `0600`:
@@ -156,10 +137,9 @@ isn't what grants the command: writing the state directory is
 | --- | --- |
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
-| Never refused | Turning a grant off (`check auto --off`, `remote disable`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
-| Older builds | A build before this setting refuses to start with a `config.json` that has `owner_grants`. |
+| Never refused | Turning a grant off (`check auto --off`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
 
-## Subscriptions and the loopback WebSocket
+## Subscriptions
 
 A client that holds a connection can subscribe to keys and be pushed each peer
 change as it is committed, instead of asking at each hook
@@ -174,44 +154,12 @@ first request is `subscribe` stays open.
 | Idle client | A client that stops reading for the I/O timeout is closed. |
 | Reconnect | A client that names the last event it has and is at most 4,096 events behind is sent the events it missed; further behind, it reads `events --after` first. |
 
-A browser or another tool that cannot open a Unix socket can use the same
-frames over a WebSocket on loopback. It is off unless `config.json` has:
-
-```json
-{"websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}}
-```
-
-```mermaid
-flowchart LR
-    Page["Browser page"] -->|"origin listed, token offered"| Ws["127.0.0.1 WebSocket"]
-    Ws -->|"same frames"| Daemon["Coordinator"]
-    Other["Other origin or no token"] -->|"refused"| Ws
-```
-
-*Figure 3. The WebSocket accepts only a listed origin with a client token.*
-
-| Setting | Rule |
-| --- | --- |
-| `address` | Must be loopback (`127.0.0.1` or `[::1]`; port 0 picks a free one, logged as `websocket_ready`); any other address keeps the coordinator from starting. |
-| `origins` | Lists, exactly, the browser origins allowed (at most 16); a browser page from any other origin is refused. |
-| Tokens | At most 32 clients have tokens; only their SHA-256 digests are kept, in `websocket-clients.json` in the state directory. |
-| Subprotocols | The client offers `langspan.v1` and `langspan.token.TOKEN`. |
-| When read | The `websocket` setting when the coordinator starts; tokens at each connection. |
-| Older builds | A build before it refuses to start with a `config.json` that has `websocket`. |
-
-Each client needs its own token:
-
-```sh
-langspan websocket token web    # prints the token once; run again to replace it
-langspan websocket revoke web   # stops it at once
-```
-
 ## Retention
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-Nothing is ever deleted unless you run `langspan compact --apply` or set
-`retention_days`. For example (the numbers are illustrative):
+The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
+shows and does the same by hand. For example (the numbers are illustrative):
 
 ```text
 $ langspan compact --keep-days 90
@@ -228,31 +176,30 @@ flowchart LR
     Snap -->|"differs from held state"| Stop["snapshot_mismatch, deletes nothing"]
 ```
 
-*Figure 4. Compaction deletes only after the snapshot checks out against the
+*Figure 3. Compaction deletes only after the snapshot checks out against the
 state the daemon holds.*
 
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. With `retention_days` in `config.json`
-the daemon does the same when it starts and then once a day, logging a
-`compacted` line.
+built into a snapshot, answers, and then deletes the events and receipts
+recorded before the window in small steps between requests. The daemon does the same when it starts
+and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
+and restart the daemon. The receipts of registrations, briefings, their
+confirmations and scans go after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
-so a start replays at most about that many events, however old the store. The
-first start after upgrading replays the whole log once. Each start loads the
-newest snapshot and replays only the events after it.
+so a start replays at most about that many events, however old the store. Each
+start loads the newest snapshot and replays only the events after it.
 
 | Rule | Detail |
 | --- | --- |
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
-| Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
+| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). For the first week after an update from 0.70.0 or earlier, also the snapshot the store had then: the report names the time from which older events go. |
 | Retries | A retry whose receipt was removed is answered as a new request. |
-| `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
-| `remote sent` | Lists every publication within the window and says from which date it is complete. |
 | Ages | Wall-clock times recorded with each event and receipt. |
-| Disk | The freed space is reused by SQLite; the file does not shrink. |
-| Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
+| Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
+| Cost | The daemon goes on answering while it compacts. |
 | Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
 ## Checking the event log
@@ -274,12 +221,11 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-Stores written before `0.53.0` are refused on open; stop the daemon and move
-only these files out of the state directory: `state.sqlite3`, and
+Stores last written before `0.70.0` are refused on open. To begin again, stop the daemon and move only
+these files out of the state directory: `state.sqlite3`, and
 `state.sqlite3-wal` and `state.sqlite3-shm` if present
-([Upgrading from before 0.53.0](retries-and-recovery.md#upgrading-from-before-0530)).
-If a `0.53.0` or `0.54.0` store still holds unchained rows from an interrupted
-background chain, the coordinator listens first and finishes chaining them in
+([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).
+If a store still holds unchained rows, the coordinator listens first and finishes chaining them in
 the background, 512 at a time between requests, so startup doesn't hold up the
 hooks.
 
@@ -289,7 +235,7 @@ hooks.
 | New events | Events written meanwhile wait after the old ones. |
 | `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
 | Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 4 ([ADR 0038](../adr/0038-store-rollback.md)). |
+| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to
@@ -336,4 +282,3 @@ or the chain, and `langspan events verify` prints `ok`.
 
 - [Start the coordinator](start-the-coordinator.md)
 - [Retries and recovery](retries-and-recovery.md)
-- [Desktop notices](desktop-notices.md)

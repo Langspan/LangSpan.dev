@@ -1,6 +1,10 @@
 # ADR 0055: Native Windows: a named-pipe transport and Win32 calls in one crate
 
-**Status:** Planned, 29 November 2026
+**Status:** Removed, 24 December 2026. The slices that were built were never
+released, and LangSpan runs on macOS and Linux, also under WSL. Kept as the
+record of what was planned and built.
+
+Before: planned, 29 November 2026
 ([issue #85](https://github.com/Langspan/LangSpan.dev/issues/85), roadmap I6).
 Meets the condition [ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
 set for Windows: a named-pipe transport design. The owner asked for Windows

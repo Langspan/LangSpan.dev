@@ -23,7 +23,6 @@ pub struct WorkspaceSummary {
     pub messages_pending: u32,
     pub checks: u32,
     pub auto_check: bool,
-    pub remote_sharing: bool,
 }
 
 /// Counts of retained state across a workspace move.
@@ -102,10 +101,9 @@ pub(crate) fn list(
                 root_exists: false,
                 sessions_current: count(current_sessions(state, id).count()),
                 notes: map_len(&state.notes, id),
-                messages_pending: map_len(&state.messages, id),
+                messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
                 auto_check: state.auto_checks.contains_key(id),
-                remote_sharing: state.remote_links.get(id).is_some_and(|l| l.enabled),
             }
         })
         .collect();
@@ -123,7 +121,7 @@ fn registered<'a>(state: &'a State, id: &str) -> Result<&'a Workspace, CoreError
     })
 }
 
-/// Refuse move/remove while an admission, push turn, queue waiter, or remote ref is active.
+/// Refuse move/remove while an admission, push turn or queue waiter is active.
 fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreError> {
     if let Some(lease) = state.leases.values().find(|l| {
         l.workspace_id == id && lease_relation(state, l, now_ms) == LeaseRelation::Current
@@ -159,24 +157,6 @@ fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreE
             ),
         ));
     }
-    if let Some(link) = state.remote_links.get(id) {
-        if link.enabled {
-            return Err(error(
-                "remote_sharing_on",
-                &format!(
-                    "Workspace {id} publishes its work to teammates; run `langspan remote disable {id}` first, so the published ref is removed, then retry with a new request ID"
-                ),
-            ));
-        }
-        if !link.withdrawn {
-            return Err(error(
-                "remote_sharing_on",
-                &format!(
-                    "Publication for workspace {id} is off, but its ref is not yet removed from the remote; `langspan doctor` shows its progress. Retry with a new request ID once it is gone"
-                ),
-            ));
-        }
-    }
     Ok(())
 }
 
@@ -203,7 +183,7 @@ pub(crate) fn decide_move(
     validate_rebinding(state, &workspace)?;
     let kept = WorkspaceKept {
         notes: map_len(&state.notes, workspace_id),
-        messages_pending: map_len(&state.messages, workspace_id),
+        messages_pending: count(state.messages.pending(workspace_id)),
         checks: map_len(&state.checks, workspace_id),
         landings: map_len(&state.landings, workspace_id),
     };
@@ -228,13 +208,12 @@ fn validate_rebinding(state: &State, workspace: &Workspace) -> Result<(), CoreEr
 
 /// Clear checkout-derived state, drop other workspaces' verified-overlap links to `id`,
 /// and advance `id`'s registration revision.
-fn clear_checkout_state(state: &mut State, id: &str, sessions: &[String]) {
+fn clear_checkout_state(state: &mut State, id: &str) {
     for other in state.workspaces.values_mut() {
         if other.workspace_id != id {
             other.verified_overlaps.retain(|linked| linked != id);
         }
     }
-    state.units.forget_workspace(id, sessions);
     state.workspace_git.remove(id);
     state.scan_failures.remove(id);
     state.scan_coverage.remove(id);
@@ -268,7 +247,7 @@ pub(crate) fn apply_moved(
             activity.known.clear();
         }
     }
-    clear_checkout_state(state, id, &sessions);
+    clear_checkout_state(state, id);
     Ok(())
 }
 
@@ -299,7 +278,7 @@ pub(crate) fn decide_remove(
                 .count(),
         ),
         notes: map_len(&state.notes, workspace_id),
-        messages_pending: map_len(&state.messages, workspace_id),
+        messages_pending: count(state.messages.pending(workspace_id)),
         auto_check: state.auto_checks.get(workspace_id).map(|c| c.name.clone()),
     };
     Ok(Decision {
@@ -318,7 +297,7 @@ pub(crate) fn decide_remove(
     })
 }
 
-/// Remove derived workspace/session state while keeping withdrawn remote links and `writes`.
+/// Remove derived workspace/session state while keeping `writes`.
 pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(), CoreError> {
     registered(state, workspace_id)?;
     let id = workspace_id;
@@ -336,17 +315,12 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.session_liveness.remove(session);
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
-        state.reported_writes.remove(session);
         state.check_notices.remove(session);
-        state.retracted_notices.remove(session);
+        crate::messages::mail::leave(state, session);
         state.presence.remove(session);
         state.first_writes.remove(session);
         state.unsettled.remove(session);
     }
-    state.retracted_notices.retain(|_, notices| {
-        notices.retain(|n| n.workspace_id != id);
-        !notices.is_empty()
-    });
     state.intents.retain(|_, i| i.workspace_id != id);
     state.adoptions.retain(|_, a| a.workspace_id != id);
     state.leases.retain(|_, l| l.workspace_id != id);
@@ -354,26 +328,17 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state
         .turn_queues
         .retain(|_, waiters| waiters.iter().all(|w| w.workspace_id != id));
-    state.remote_peers.retain(|_, p| p.workspace_id != id);
-    state.remote_sent.remove(id);
-    state
-        .remote_delivered
-        .retain(|key, _| key.rsplit_once(':').is_none_or(|(ws, _)| ws != id));
     state.refusals.retain(|r| r.workspace_id != id);
     state.conflict_waits.remove(id);
     state.checks.remove(id);
     state.landings.remove(id);
     state.interface_notices.remove(id);
-    state.renames.remove(id);
-    state.trails.remove(id);
     state.notes.remove(id);
-    state.messages.remove(id);
-    state.message_history.remove(id);
-    state.dropped_messages.remove(id);
+    state.messages.remove_workspace(id);
     state.auto_checks.remove(id);
     state.test_learning.remove(id);
     state.kept_tests.remove(id);
     state.write_runs.remove(id);
-    clear_checkout_state(state, id, &sessions);
+    clear_checkout_state(state, id);
     Ok(())
 }

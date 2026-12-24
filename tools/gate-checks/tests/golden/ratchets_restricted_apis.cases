@@ -45,8 +45,8 @@ mod dashboard_offer;
 blob 13 raw 56
 fn launch() { Command::new(std::env::current_exe()?); }
 
-blob 14 raw 343
-FAILED: src/cli/setup/dashboard_offer.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 14 raw 334
+FAILED: src/cli/setup/dashboard_offer.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 15 raw 10
@@ -58,8 +58,8 @@ mod group;
 blob 17 raw 37
 fn launch() { Command::new(agent); }
 
-blob 18 raw 331
-FAILED: src/dispatch/host.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 18 raw 322
+FAILED: src/dispatch/host.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 19 raw 84
@@ -84,9 +84,9 @@ use std::process::Command as Process;
 use tokio::time::sleep as pause;
 fn run() { Process::new("git"); pause(delay); }
 
-blob 24 raw 347
+blob 24 raw 292
 FAILED: src/a.rs:3: direct git outside its owner. Start git through crate::git for a caller-owned deadline and bounded output (ORG-003)
-FAILED: src/a.rs:3: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+FAILED: src/a.rs:3: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 2 failed, 0 can be tightened
 
 blob 25 raw 57
@@ -108,10 +108,10 @@ fn grew() {
     Command::new("b");
 }
 
-blob 29 raw 805
+blob 29 raw 796
 improved: scripts/ratchets/restricted-apis.tsv:1: src/a.rs has 1 direct process uses, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/restricted-apis.tsv`
 improved: scripts/ratchets/restricted-apis.tsv:2: src/b.rs has 0 direct process uses, baseline 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/restricted-apis.tsv`
-FAILED: src/c.rs:2, src/c.rs:3: process count 2 exceeds baseline 1. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+FAILED: src/c.rs:2, src/c.rs:3: process count 2 exceeds baseline 1. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 2 can be tightened
 
 blob 30 raw 35
@@ -141,27 +141,26 @@ mod pace;
 blob 37 raw 50
 fn hold_frame() { std::thread::sleep(duration); }
 
-blob 38 raw 410
-FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
-FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 38 raw 300
+FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
+FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 2 failed, 0 can be tightened
 
-blob 39 raw 36
-[package]
-name = "langspan-windows"
+blob 39 raw 13
+mod process;
 
-blob 40 raw 17
-mod pipe_client;
+blob 40 raw 23
+mod bounded;
+mod wait;
 
-blob 41 raw 68
-mod deadline;
-async fn retry() { tokio::time::sleep(delay).await; }
+blob 41 raw 53
+async fn wait() { tokio::time::sleep(delay).await; }
 
 blob 42 raw 54
 async fn retry() { tokio::time::sleep(delay).await; }
 
-blob 43 raw 245
-FAILED: crates/langspan-windows/src/pipe_client.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 43 raw 167
+FAILED: src/process/wait.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 44 raw 42
@@ -169,8 +168,8 @@ fn run() {
     Command::new("git-lfs");
 }
 
-blob 45 raw 333
-FAILED: crates/core/src/new.rs:2: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 45 raw 324
+FAILED: crates/core/src/new.rs:2: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 46 raw 33
@@ -219,8 +218,8 @@ fn run() {
     std::thread::sleep(delay);
 }
 
-blob 59 raw 225
-FAILED: crates/core/src/new.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 59 raw 170
+FAILED: crates/core/src/new.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 60 raw 31
@@ -287,18 +286,11 @@ FAILED: src/graph/index_file.rs:1: direct sql outside its owner. Use crate::stor
 ratchets: 1 failed, 0 can be tightened
 
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
-dir crates/core/src/helpers
-dir crates/core/src/inner
 file - 2 crates/core/src/helpers.rs
 file - 3 crates/core/src/lib.rs
 file - 4 crates/core/src/helpers/child.rs
-dir crates/core/src/inner/helpers
 file - 4 crates/core/src/inner/helpers/child.rs
 file - 5 src/lib.rs
 arg 6
@@ -308,18 +300,11 @@ stdout 8
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-dir src/cli
-dir src/process
 file - 5 src/lib.rs
 file - 10 src/process.rs
-dir src/cli/setup
 file - 11 src/cli/mod.rs
 file - 12 src/cli/setup.rs
 file - 13 src/cli/setup/dashboard_offer.rs
@@ -331,15 +316,9 @@ stdout 14
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-dir src/dispatch
-dir src/process
 file - 15 src/dispatch.rs
 file - 5 src/lib.rs
 file - 16 src/process.rs
@@ -352,11 +331,7 @@ stdout 18
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
 file - 19 crates/core/src/new.rs
@@ -372,22 +347,8 @@ stdout 20
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 19 crates/core/src/new.rs
-dir scripts/ratchets
+from previous f990fbdd
 file - 21 scripts/ratchets/restricted-apis.tsv
-file - 19 src/git.rs
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
 arg 6
 arg 7
 code 2
@@ -395,11 +356,7 @@ stdout 9
 stderr 22
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
 file - 23 src/a.rs
@@ -411,20 +368,11 @@ stdout 24
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous 989e31fc
 file - 25 scripts/ratchets/restricted-apis.tsv
 file - 26 src/a.rs
 file - 27 src/b.rs
 file - 28 src/c.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -432,20 +380,8 @@ stdout 29
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 25 scripts/ratchets/restricted-apis.tsv
-file - 26 src/a.rs
-file - 27 src/b.rs
+from previous 73a4cba5
 file - 30 src/c.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -453,20 +389,8 @@ stdout 31
 stderr 9
 end
 case ratchets copied
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 25 scripts/ratchets/restricted-apis.tsv
-file - 26 src/a.rs
-file - 27 src/b.rs
+from previous 989e31fc
 file - 28 src/c.rs
-file - 5 src/lib.rs
 arg 32
 arg 33
 arg 34
@@ -474,32 +398,13 @@ arg 7
 code 0
 stdout 9
 stderr 9
-after-dir crates
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 9 crates/core/src/lib.rs
-after-dir scripts/ratchets
 after-file - 35 scripts/ratchets/restricted-apis.tsv
-after-file - 26 src/a.rs
-after-file - 27 src/b.rs
-after-file - 28 src/c.rs
-after-file - 5 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-dir src/cli
 file - 5 src/lib.rs
-dir src/cli/setup
 file - 11 src/cli/mod.rs
 file - 36 src/cli/setup.rs
 file - 37 src/cli/setup/brand.rs
@@ -511,21 +416,13 @@ stdout 38
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/langspan-windows
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-dir crates/langspan-windows/src
-file - 39 crates/langspan-windows/Cargo.toml
-dir crates/langspan-windows/src/pipe_client
-file - 40 crates/langspan-windows/src/lib.rs
-file - 41 crates/langspan-windows/src/pipe_client.rs
-file - 42 crates/langspan-windows/src/pipe_client/deadline.rs
-file - 5 src/lib.rs
+file - 39 src/lib.rs
+file - 40 src/process.rs
+file - 42 src/process/bounded.rs
+file - 41 src/process/wait.rs
 arg 6
 arg 7
 code 1
@@ -533,15 +430,10 @@ stdout 43
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
 file - 44 crates/core/src/new.rs
-dir src/process
 file - 9 src/graph.rs
 file - 9 src/hook.rs
 file - 5 src/lib.rs
@@ -554,23 +446,8 @@ stdout 45
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 44 crates/core/src/new.rs
-dir scripts/ratchets
+from previous b9b36a46
 file - 46 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 44 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -578,23 +455,8 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 3ddd875d
 file - 9 crates/core/src/new.rs
-dir scripts/ratchets
-file - 46 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 44 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -602,22 +464,8 @@ stdout 48
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 46 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 44 src/process/bounded.rs
+from previous 03a7ee2d
+gone crates/core/src/new.rs
 arg 6
 arg 7
 code 0
@@ -625,22 +473,8 @@ stdout 48
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous 17fb6ce2
 file - 9 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 44 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -648,11 +482,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
 file - 49 src/hook.rs
@@ -664,15 +494,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous b21a2754
 file - 51 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -680,15 +503,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 7870e8bb
 file - 52 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -696,15 +512,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous ed9ba609
 file - 53 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -712,15 +521,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 136a33e3
 file - 54 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -728,15 +530,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 7b29f903
 file - 55 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 1
@@ -744,15 +539,8 @@ stdout 50
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 1bf78860
 file - 56 src/hook.rs
-file - 5 src/lib.rs
 arg 6
 arg 7
 code 0
@@ -760,16 +548,7 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous 23ad43cd
 file - 49 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -778,16 +557,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous fe005359
 file - 51 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -796,16 +566,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous a05efe00
 file - 52 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -814,16 +575,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous d855b45e
 file - 53 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -832,16 +584,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous 0992c920
 file - 54 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -850,16 +593,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous c8ae3ebb
 file - 55 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -868,16 +602,7 @@ stdout 57
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/hook
-file - 56 src/hook.rs
-file - 5 src/lib.rs
+from previous d3355591
 file - 56 src/hook/lifecycle.rs
 arg 6
 arg 7
@@ -886,18 +611,11 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 919dd8c4
+gone src/hook/lifecycle.rs
 file - 58 crates/core/src/new.rs
-dir src/process
 file - 9 src/graph.rs
 file - 9 src/hook.rs
-file - 5 src/lib.rs
 file - 9 src/process.rs
 file - 58 src/process/bounded.rs
 arg 6
@@ -907,23 +625,8 @@ stdout 59
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 58 crates/core/src/new.rs
-dir scripts/ratchets
+from previous 478bdc62
 file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 58 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -931,23 +634,8 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 486c35c2
 file - 9 crates/core/src/new.rs
-dir scripts/ratchets
-file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 58 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -955,22 +643,8 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 58 src/process/bounded.rs
+from previous 354a37a0
+gone crates/core/src/new.rs
 arg 6
 arg 7
 code 0
@@ -978,22 +652,8 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous f46b035f
 file - 9 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 58 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -1001,19 +661,9 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous ee988e28
+gone scripts/ratchets/restricted-apis.tsv
 file - 62 crates/core/src/new.rs
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
 file - 62 src/process/bounded.rs
 arg 6
 arg 7
@@ -1022,23 +672,8 @@ stdout 59
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 62 crates/core/src/new.rs
-dir scripts/ratchets
+from previous 9414af11
 file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 62 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -1046,23 +681,8 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous b43ba014
 file - 9 crates/core/src/new.rs
-dir scripts/ratchets
-file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 62 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -1070,22 +690,8 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
-file - 60 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 62 src/process/bounded.rs
+from previous 1802e008
+gone crates/core/src/new.rs
 arg 6
 arg 7
 code 0
@@ -1093,22 +699,8 @@ stdout 61
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir scripts/ratchets
+from previous aaca2cfb
 file - 9 scripts/ratchets/restricted-apis.tsv
-dir src/process
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 62 src/process/bounded.rs
 arg 6
 arg 7
 code 0
@@ -1116,19 +708,10 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 5fa0a034
+gone scripts/ratchets/restricted-apis.tsv
+gone src/process/bounded.rs
 file - 63 crates/core/src/new.rs
-dir src/graph
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
 file - 63 src/graph/query.rs
 arg 6
 arg 7
@@ -1137,23 +720,8 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 63 crates/core/src/new.rs
-dir scripts/ratchets
+from previous 76234635
 file - 65 scripts/ratchets/restricted-apis.tsv
-dir src/graph
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 63 src/graph/query.rs
 arg 6
 arg 7
 code 2
@@ -1161,18 +729,10 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous ff44577f
+gone scripts/ratchets/restricted-apis.tsv
+gone src/graph/query.rs
 file - 67 crates/core/src/new.rs
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
 file - 67 src/store.rs
 arg 6
 arg 7
@@ -1181,22 +741,8 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 67 crates/core/src/new.rs
-dir scripts/ratchets
+from previous 100f3c3e
 file - 65 scripts/ratchets/restricted-apis.tsv
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-file - 67 src/store.rs
 arg 6
 arg 7
 code 2
@@ -1204,21 +750,10 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
+from previous 3151b990
+gone scripts/ratchets/restricted-apis.tsv
 file - 68 crates/core/src/new.rs
-dir src/hook
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-dir src/hook/hermes
-file - 68 src/hook/hermes/state.rs
+file - 68 src/store/state.rs
 arg 6
 arg 7
 code 1
@@ -1226,24 +761,8 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-dir crates
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-file - 68 crates/core/src/new.rs
-dir scripts/ratchets
+from previous 39d80e74
 file - 65 scripts/ratchets/restricted-apis.tsv
-dir src/hook
-file - 9 src/graph.rs
-file - 9 src/hook.rs
-file - 5 src/lib.rs
-file - 9 src/process.rs
-dir src/hook/hermes
-file - 68 src/hook/hermes/state.rs
 arg 6
 arg 7
 code 2
@@ -1251,11 +770,7 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
 file - 69 src/a.rs
@@ -1267,18 +782,9 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 9 crates/core/src/lib.rs
-dir src/a
+from previous 321bb40c
 file - 70 src/a.rs
 file - 4 src/elsewhere.rs
-file - 5 src/lib.rs
-dir src/a/tests
 file - 4 src/a/tests/child.rs
 arg 6
 arg 7
@@ -1287,14 +793,9 @@ stdout 47
 stderr 9
 end
 case ratchets tree
-dir crates
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-dir src/graph
 file - 71 src/graph.rs
 file - 5 src/lib.rs
 file - 72 src/graph/index_file.rs

@@ -36,7 +36,7 @@ keeps its records.*
 
 `workspace list [--after ID] [--json]` shows every workspace with its root and
 whether it exists, its current sessions, notes, pending messages, check
-records, and whether its automatic check and remote sharing are on. It answers
+records, and whether its automatic check is on. It answers
 a page at a time, in workspace ID order: at most 100 workspaces, and fewer when
 long roots would not fit one frame. When more remain, the page ends with
 `More: langspan workspace list --after ID` (`next` in the JSON); run that for
@@ -55,7 +55,7 @@ being coordinated under the ID.
 
 | Aspect | Detail |
 | --- | --- |
-| Kept | The ID, notes, pending messages, check records, landings, the automatic check and the remote setting. |
+| Kept | The ID, notes, pending messages, check records, landings and the automatic check. |
 | Canceled | An automatic check waiting or running in the old root; the next writes in NEW_ROOT are checked there. |
 | Dropped | File versions sessions read under the old root, so a session's next edit of an existing file has an unknown base until it reads it again. |
 | Restarted | The next scan and the source index start again from NEW_ROOT. |
@@ -81,10 +81,9 @@ coordinator records the move itself (`workspace_moved`), as long as no
 admission or landing is current there.
 
 A new clone, or a main checkout moved with its `.git` directory, is still
-refused as `workspace_conflict` until you run `workspace move`. The dashboard's
-**Hooks turned away** card, the Value page's coordination section and
-`langspan doctor`, run in that checkout, say which checkout was refused and
-give the command.
+refused as `workspace_conflict` until you run `workspace move`, and its sessions
+work without LangSpan. `langspan doctor`, run in that checkout, names both roots
+and gives the command.
 
 ### Symbolic links
 
@@ -106,8 +105,8 @@ checking that both name the same directory (same device and inode).
 
 `workspace remove ID` is a dry run that lists what would end: sessions,
 intents, notes, pending messages and the automatic check. `workspace remove ID
---apply --request-id ID` takes the workspace out of `status`, `recap`,
-`workspace list`, briefings and the dashboard; `langspan events` keeps its
+--apply --request-id ID` takes the workspace out of `status`,
+`workspace list` and briefings; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
 
 ## When moving and removing are refused
@@ -115,7 +114,6 @@ history. A hook event from that root later registers it again, empty.
 | Refusal | Cause and what to do |
 | --- | --- |
 | `workspace_busy` | A session holds an admission there, or a landing holds or waits for its push turn. Wait until it ends. |
-| `remote_sharing_on` | Remote sharing is on. Run `langspan remote disable ID` first, so the published ref is removed, and wait until that ref is gone (`langspan doctor` shows its progress): the daemon removes it through the old checkout's remote. |
 
 A refusal is recorded under its request ID; retry with a new one.
 

@@ -23,6 +23,10 @@ if [ "$#" -eq 1 ]; then
   esac
 fi
 
+for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "$name"
+done
+
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 : "${CARGO_HOME:=${HOME}/.cargo}"
 : "${RUSTUP_HOME:=${HOME}/.rustup}"
@@ -67,44 +71,17 @@ case $stage in
     fi
     ;;
   shard)
-    # LANGSPAN_TEST_EXTRACT_TO (default `.`) is the extract root. The landing
-    # gate gives each parallel shard its own directory so nextest metadata
-    # and run state do not race. CI keeps the default and extracts in place.
-    extract_to=${LANGSPAN_TEST_EXTRACT_TO:-.}
     if [ -d "$archive" ]; then
-      nextest_dir=$extract_to/nextest
-      mkdir -p "$nextest_dir"
-      set -- --binaries-metadata "$archive/binaries-metadata.json" \
-        --cargo-metadata "$archive/cargo-metadata.json" "$@"
+      metadata=$archive
     else
       cargo nextest run --archive-file "$archive" --workspace-remap . \
-        --extract-to "$extract_to" --extract-overwrite --no-run
-      if [ "$extract_to" = . ]; then
-        nextest_dir=target/nextest
-      else
-        nextest_dir=$extract_to/target/nextest
-      fi
-      set -- --binaries-metadata "$nextest_dir/binaries-metadata.json" \
-        --cargo-metadata "$nextest_dir/cargo-metadata.json" --workspace-remap . "$@"
-      if [ "$extract_to" != . ]; then
-        set -- "$@" --target-dir-remap "$extract_to/target"
-      fi
+        --extract-to . --extract-overwrite --no-run
+      metadata=target/nextest
+      set -- --workspace-remap . "$@"
     fi
-    skip=
-    if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
-    cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
-    # shellcheck disable=SC2086 # $skip is one flag or none
-    plan=$(bash "$policy_scripts/gate-checks.sh" ci-shards assign $skip --shard "$LANGSPAN_TEST_SHARD" \
-      "$nextest_dir/all-tests.json")
-    expected=$(printf '%s\n' "$plan" | sed -n 1p)
-    filter=$(printf '%s\n' "$plan" | sed -n 2p)
-    cargo nextest list "$@" -E "$filter" --message-format json >"$nextest_dir/shard-tests.json"
-    selected=$(bash "$policy_scripts/gate-checks.sh" ci-shards count "$nextest_dir/shard-tests.json")
-    if [ "$selected" != "$expected" ]; then
-      echo "test-foreign-home.sh: nextest selects $selected tests for shard $LANGSPAN_TEST_SHARD, but gate-checks ci-shards assigned it $expected; its filterset doesn't mean what the command expects, so fix the command" >&2
-      exit 1
-    fi
-    set -- "$@" -E "$filter"
+    set -- --binaries-metadata "$metadata/binaries-metadata.json" \
+      --cargo-metadata "$metadata/cargo-metadata.json" \
+      --partition "slice:$LANGSPAN_TEST_SHARD" "$@"
     if [ -n "${LANGSPAN_TEST_THREADS:-}" ]; then
       set -- "$@" --test-threads="$LANGSPAN_TEST_THREADS"
     fi
@@ -124,15 +101,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 "${CARGO_TARGET_DIR:-target}/debug/langspan" install --home "$home" \
-  --hosts claude-code,codex,cursor,antigravity --state-dir "$home/elsewhere" \
+  --hosts claude-code,codex,antigravity --state-dir "$home/elsewhere" \
   --skill --apply >/dev/null
 chmod -R a-w "$home"
 
 foreign() {
   env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u GEMINI_CLI_HOME \
     -u LANGSPAN_STATE_DIR -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
-    -u CLAUDE_PROJECT_DIR \
-    HOME="$home" "$@"
+    -u CLAUDE_PROJECT_DIR -u CLAUDECODE -u CODEX_THREAD_ID -u GROK_AGENT \
+    -u AI_AGENT \
+    LANGSPAN_TEST_HOST_PID= HOME="$home" "$@"
 }
 failures=${LANGSPAN_GATE_FAILURES:-}
 named=

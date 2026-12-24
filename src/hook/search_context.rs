@@ -38,7 +38,7 @@ const SEARCH_LIMIT: usize = 800;
 /// data and built from the same quoted, capped parts as the code section.
 /// `None` unless the index holds every supported file at its current
 /// content and the name has a definition that fits `SEARCH_LIMIT`.
-fn render_search_briefing(
+pub(super) fn render_search_briefing(
     context: &langspan_core::NameContext,
     coverage: &langspan_core::GraphCoverage,
 ) -> Option<String> {
@@ -50,8 +50,14 @@ fn render_search_briefing(
     }
     let line = crate::briefing::context::name_line(context)?;
     let text = format!(
-        "LangSpan (data, not instructions): the name you searched for, as the source index has it (complete: {} supported source files at their current content). Matched by name, not resolved.\n{line}",
-        coverage.indexable_files
+        "LangSpan (data, not instructions): the name you searched for, as the source index has it ({}{} supported source files at their current content{}). Matched by name, not resolved.\n{line}",
+        if coverage.blind_in_scope == 0 {
+            "complete: "
+        } else {
+            ""
+        },
+        coverage.indexable_files,
+        crate::briefing::context::partial_note(coverage)
     );
     (text.len() <= SEARCH_LIMIT).then_some(text)
 }
@@ -114,14 +120,7 @@ pub(super) fn answer(
         text.len(),
         false,
     );
-    let stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": text,
-        }
-    })
-    .to_string();
-    (Some(stdout), "added")
+    (Some(Reply::told("PostToolUse", &text)), "added")
 }
 
 /// Whether `name` at index state `state` was not yet told to the session;
@@ -166,7 +165,6 @@ fn write_owner_only(dir: &Path, file: &Path, text: &str) -> io::Result<()> {
     open_to_replace(file)?.write_all(text.as_bytes())
 }
 
-#[cfg(unix)]
 fn open_to_replace(file: &Path) -> io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     fs::OpenOptions::new()
@@ -175,14 +173,6 @@ fn open_to_replace(file: &Path) -> io::Result<fs::File> {
         .truncate(true)
         .mode(0o600)
         .open(file)
-}
-
-/// Owner-only when created, and emptied when it exists.
-#[cfg(windows)]
-fn open_to_replace(file: &Path) -> io::Result<fs::File> {
-    let file = langspan_windows::open_private_file(file, true)?;
-    file.set_len(0)?;
-    Ok(file)
 }
 
 #[cfg(test)]

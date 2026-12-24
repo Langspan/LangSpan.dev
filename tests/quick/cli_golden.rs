@@ -1,0 +1,441 @@
+//! The CLI's help, its usage errors and its options, checked through the
+//! binary for what they must do rather than their wording (issue #323): the
+//! help reads the same however it is asked for and names every command, a
+//! usage error exits 1 with one structured error before the coordinator is
+//! asked anything, and each driver `main` dispatches to is reached. The
+//! binary's own unit test `every_option_against_every_command_matches_the_table`
+//! checks every option against every command in-process.
+
+#[path = "cli_golden/docs.rs"]
+mod docs;
+#[allow(dead_code)]
+#[path = "../../src/cli/run/option_table.rs"]
+mod option_table;
+use crate::support;
+
+use option_table::COMMANDS;
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant},
+};
+
+/// A directory of the test's own, removed when it is dropped. Under `/tmp`,
+/// not the platform's temporary directory: macOS's is long enough that a
+/// state directory under it does not fit a Unix socket path, and the
+/// output would differ from Linux.
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let path = PathBuf::from("/tmp").join(format!("lsg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs the binary in `dir` with `dir/owner` as its home (as in
+/// `option_table::prepare`), no coordinator autostart, `state` as its state
+/// directory and stdin closed; kills it after 30 seconds.
+fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
+    let home = dir.join("owner");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_STATE_DIR", state)
+        .current_dir(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.child().try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "`langspan {args:?}` ran past 30 s"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    child.wait_with_output()
+}
+
+fn shown(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if arg.len() > 80 {
+                format!("<{} bytes>", arg.len())
+            } else if arg.is_empty() || arg.contains([' ', '"', '{']) {
+                format!("'{arg}'")
+            } else {
+                arg.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn help() -> String {
+    let scratch = Scratch::new("help");
+    let output = run(&scratch.0, &scratch.0.join("state"), &["--help".into()]);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn help_reads_the_same_however_asked_and_names_every_command() {
+    let text = help();
+    assert!(
+        text.starts_with("LangSpan — local cooperative coordination") && text.ends_with('\n'),
+        "{text}"
+    );
+    let usage: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("  "))
+        .filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    for form in COMMANDS {
+        let first = form.split_whitespace().next().unwrap();
+        assert!(
+            usage.contains(&first),
+            "no usage line for `langspan {form}`"
+        );
+    }
+    let scratch = Scratch::new("help-forms");
+    for args in [
+        &["--help"][..],
+        &["-h"],
+        &["help"],
+        &["frobnicate", "--help"],
+    ] {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
+        let output = run(&scratch.0, &scratch.0.join("state"), &args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{args:?}");
+    }
+}
+
+/// Issue #1876: help on one command is that command's usage, not all 640 lines.
+#[test]
+fn help_on_one_command_prints_only_that_command() {
+    let scratch = Scratch::new("help-one");
+    let shown = |line: &str| {
+        let args: Vec<String> = line.split(' ').map(Into::into).collect();
+        let output = run(&scratch.0, &scratch.0.join("state"), &args);
+        assert!(output.status.success(), "{line}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let usages = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter_map(|line| line.strip_prefix("  "));
+        let usage = lines.filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()));
+        usage
+            .map(|line| {
+                line.split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    };
+    let land = shown("land --help");
+    assert_eq!(
+        usages(&land),
+        ["land WORKSPACE", "land [COMMIT...]"],
+        "{land}"
+    );
+    assert!(
+        land.contains("--submit") && land.lines().count() < 60,
+        "{land}"
+    );
+    for line in [
+        "help land",
+        "land w b --onto main -h",
+        "--state-dir x land --help",
+    ] {
+        assert_eq!(shown(line), land, "{line}");
+    }
+    assert_eq!(
+        usages(&shown("hooks install codex --help")),
+        ["hooks install"]
+    );
+    assert_eq!(usages(&shown("help session")).len(), 3);
+    for form in COMMANDS {
+        let first = form.split(' ').next().unwrap();
+        let text = shown(&format!("help {first}"));
+        assert!(
+            usages(&text)
+                .iter()
+                .all(|usage| usage.split(' ').next() == Some(first)),
+            "{first}: {text}"
+        );
+    }
+}
+
+/// One command line per usage error the CLI reports before it asks the
+/// coordinator anything.
+const USAGE_ERRORS: &[&[&str]] = &[
+    &["frobnicate"],
+    &["help", "frobnicate"],
+    &["task", "add", "title", "--session", "s1"],
+    &["task", "list"],
+    &["task", "block", "t1", "--session", "s1"],
+    &["task", "verify", "t1", "--session", "s1"],
+    &["admit"],
+    &["adopt"],
+    &["--version", "extra"],
+    &["status", "--bogus"],
+    &["status", "--limit"],
+    &["status", "--symbol"],
+    &["status", "--tag"],
+    &["events", "--limit", "1", "--limit", "2"],
+    &["status", "--all", "--all"],
+    &["status", "--symbol", "name"],
+    &["remember", "w", "text", "--symbol", "a", "--symbol", "b"],
+    &["status", "--tag", "t"],
+    &["status", "--home", "elsewhere"],
+    &["status", "--apply"],
+    &["status", "--limit", "5"],
+    &["setup", "--apply"],
+    &["setup", "--json"],
+    &["setup", "--skill"],
+    &["demo", "--json"],
+    &["demo", "--state-dir", "elsewhere"],
+    &["demo", "--limit", "5"],
+    &["mcp", "--tools", "some"],
+    &["mcp", "--tools", "hooked"],
+    &["mcp", "--host", "elsewhere"],
+    &["admit", "s1", "a.rs"],
+    &["workspace", "remove", "w", "--apply"],
+    &[
+        "admit",
+        "s1",
+        "a.rs",
+        "--ttl-ms",
+        "soon",
+        "--request-id",
+        "r1",
+    ],
+    &["session", "attach-pid", "s1", "one", "--request-id", "r1"],
+    &["brief", "s1", "--max-peers", "many"],
+    &["brief", "s1", "--max-peers", "99999999999"],
+    &["events", "--after", "start"],
+    &["events", "--limit", "all"],
+    &["changes", "w", "--after", "start"],
+    &["graph", "export", "w"],
+    &["graph", "import", "w"],
+    &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],
+    &[
+        "policy",
+        "set",
+        "w",
+        "nothing",
+        "refuse",
+        "--request-id",
+        "r1",
+    ],
+    &[
+        "policy",
+        "set",
+        "w",
+        "conflict",
+        "maybe",
+        "--request-id",
+        "r1",
+    ],
+    &[
+        "policy",
+        "set",
+        "w",
+        "conflict",
+        "wait",
+        "--wait-ms",
+        "long",
+        "--request-id",
+        "r1",
+    ],
+    &["compact", "--keep-days", "99999999999"],
+    &["statusline", "--deadline-ms", "1"],
+    &["check", "auto", "w", "--off", "--name", "n"],
+    &["check", "flaky", "w", "--forget", "t1"],
+    &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
+    &[
+        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
+    ],
+    &["land-cancel", "w", "--onto", "main"],
+    &["commit", "--mine", "--json"],
+    &["commit"],
+    &["install", "--hosts", "nothing"],
+    &["install", "--hosts", "claude-code", "--statusline", "maybe"],
+    &["install", "--mcp-tools", "some"],
+    &["install", "--presence-minutes", "99"],
+    &["guidance", "--format", "html"],
+    &["guidance", "install"],
+    &["guidance", "install", "--root", "."],
+    &[
+        "hooks",
+        "install",
+        "nothing",
+        "--workspace",
+        "w",
+        "--root",
+        ".",
+    ],
+    &["hooks", "install", "claude-code", "--root", "."],
+    &["hook", "nothing"],
+    &["hook", "antigravity"],
+    &["hook", "antigravity", "--event", "Nothing"],
+    &["hook", "claude-code", "--event", "PreToolUse"],
+    &["hook", "claude-code", "--workspace", "w"],
+    &["hook", "claude-code", "--ttl-ms", "0"],
+    &["hook", "claude-code", "--presence", "maybe"],
+    &["request", "not json"],
+];
+
+/// Each usage error exits 1 with nothing on stdout but a hook's reply to
+/// its host, and one structured error on stderr whose message names a word
+/// of the command line, an option it needs or a placeholder (`PID`), or
+/// points to the help. It is found before the coordinator is asked anything.
+#[test]
+fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
+    let scratch = Scratch::new("usage");
+    let state = scratch.0.join("state");
+    support::private_dir(&state);
+    let mut cases: Vec<Vec<String>> = USAGE_ERRORS
+        .iter()
+        .map(|args| args.iter().map(|arg| (*arg).into()).collect())
+        .collect();
+    cases.push(vec![
+        "request".into(),
+        "x".repeat(langspan::protocol::MAX_FRAME_BYTES),
+    ]);
+    for args in &cases {
+        let output = run(&scratch.0, &state, args);
+        let shown = shown(args);
+        assert_eq!(output.status.code(), Some(1), "`langspan {shown}`");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        if args[0] == "hook" {
+            let reply = serde_json::from_str::<serde_json::Value>(&stdout);
+            assert!(
+                stdout.is_empty() || reply.is_ok(),
+                "`langspan {shown}`: {stdout}"
+            );
+        } else {
+            assert!(stdout.is_empty(), "`langspan {shown}` printed {stdout}");
+        }
+        let lines: Vec<serde_json::Value> = stderr
+            .lines()
+            .map(|line| {
+                serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("`langspan {shown}`: not a log line ({e}): {line}"))
+            })
+            .collect();
+        assert_eq!(lines.len(), 1, "`langspan {shown}`: {stderr}");
+        assert_eq!(lines[0]["level"], "error", "`langspan {shown}`: {stderr}");
+        let message = lines[0]["message"].as_str().unwrap_or_default();
+        assert!(
+            !message.contains("coordinat"),
+            "`langspan {shown}` reached the coordinator: {message}"
+        );
+        if args[0] == "request" {
+            assert!(!message.is_empty(), "`langspan {shown}`");
+            continue;
+        }
+        let named = |arg: &String| arg.len() > 1 && message.contains(arg.as_str());
+        let names_it = args.iter().any(named)
+            || message.contains("--")
+            || message.contains("PID")
+            || message.contains("langspan --help");
+        assert!(names_it, "`langspan {shown}` names nothing: {message}");
+    }
+}
+
+/// One command form for each driver `main` and `run` dispatch to.
+const FAMILIES: &[&str] = &[
+    "task add title --session s1 --request-id r1",
+    "task list --session s1",
+    "setup",
+    "demo",
+    "daemon",
+    "mcp",
+    "workspace add w ROOT --request-id r1",
+    "check run w --name n -- true",
+    "check auto w",
+    "check flaky w",
+    "integrate check w --onto main --name n b -- true",
+    "land-cancel w --onto main --request-id r1",
+    "commit --mine -m text",
+    "adopt s2",
+    "status --mine",
+    "doctor",
+    "hosts",
+    "guidance install --root ROOT --file AGENTS.md",
+    "statusline",
+    "request REQUEST",
+    "hook claude-code",
+    "hooks install claude-code --workspace w --root ROOT",
+    "install",
+    "uninstall",
+];
+
+/// What `form` with `option` did through the binary.
+fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> option_table::Line {
+    option_table::prepare(form, dir);
+    let args = option_table::command_line(form, option, dir);
+    let output = run(dir, &dir.join("state"), &args);
+    option_table::result_of(
+        output.status.code().unwrap_or(-1),
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
+/// The binary reaches each driver the in-process table checks: alone, its
+/// command line keeps the table's rules and is not refused as an unknown
+/// command, `--help` prints the help, and an option no command takes is
+/// refused by name, except by a hook (see `option_matrix`). Started as a process because `main`'s wiring, exit
+/// code and stderr are the subject.
+#[test]
+fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
+    let scratch = Scratch::new("families");
+    std::thread::scope(|scope| {
+        const WORKERS: usize = 4;
+        for worker in 0..WORKERS {
+            let scratch = &scratch.0;
+            scope.spawn(move || {
+                for (index, form) in FAMILIES.iter().enumerate().skip(worker).step_by(WORKERS) {
+                    let dir = scratch.join(index.to_string());
+                    assert!(COMMANDS.contains(form), "{form} is not in the table");
+                    let alone = result_of(form, None, &dir.join("alone"));
+                    if let Some(why) = option_table::broken(form, None, &alone) {
+                        panic!("langspan {form}: {why}");
+                    }
+                    assert!(
+                        !alone.stderr.contains("unknown or incomplete command"),
+                        "langspan {form} did not reach its driver: {}",
+                        alone.stderr
+                    );
+                    let help = result_of(form, Some(("--help", None)), &dir.join("help"));
+                    if let Some(why) = option_table::broken(form, Some("--help"), &help) {
+                        panic!("langspan {form} --help: {why}");
+                    }
+                    if form.starts_with("hook ") {
+                        continue;
+                    }
+                    let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
+                    let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");
+                    assert!(refused, "{form} --bogus: {}", bogus.stderr);
+                }
+            });
+        }
+    });
+}

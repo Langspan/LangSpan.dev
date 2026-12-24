@@ -1,6 +1,11 @@
 # ADR 0059: Dispatch agents from an issue queue
 
-**Status:** Implementation decision, 30 November 2026
+**Status:** Superseded by: [ADR 0063](0063-start-a-crew-from-langspan.md),
+23 December 2026. `langspan dispatch` and everything below was removed; the
+command names `langspan swarm start` instead. `"dispatch"` in `config.json` is
+accepted and ignored, and the files under `dispatch/` in the state directory
+stay where they are, unread.
+Implementation decision, 30 November 2026
 ([issue #883](https://github.com/Langspan/LangSpan.dev/issues/883), part of
 [issue #877](https://github.com/Langspan/LangSpan.dev/issues/877)). Builds on
 [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md) (starting Claude
@@ -163,7 +168,8 @@ sandbox boundary. Revisit if the narrow grant permits direct writes to Git
 metadata. [ADR 0062](0062-codex-worker-commit-permission.md)
 
 - Another host can be started headless with a real-host capture.
-  Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with
+  (Cursor support was removed on 23 December 2026,
+  [ADR 0032](0032-cursor-adapter.md).) Issue #980 adds Cursor: `--host cursor` runs `cursor-agent -p` with
   `--output-format text`, `--model`, and the rendered prompt as one
   argument, because that CLI's print mode does not read standard input.
   `CURSOR_HOME` is the worker's process home, because a separate

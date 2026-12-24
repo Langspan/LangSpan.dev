@@ -7,7 +7,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_land_skill --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_land_skill::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The task skills are written by
@@ -20,8 +20,7 @@
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 fn run(command: &mut Command) -> String {
     let output = command.output().unwrap();
@@ -142,6 +141,11 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
     let servers_file = base.join("mcp.json");
     fs::write(&servers_file, servers.to_string()).unwrap();
 
+    let path = format!(
+        "{}:{}",
+        Path::new(langspan).parent().unwrap().display(),
+        std::env::var("PATH").unwrap()
+    );
     let out = run(Command::new("claude")
         .current_dir(&work)
         .args([
@@ -158,11 +162,14 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
         .args([
             "--allowedTools",
             "Skill",
-            "mcp__langspan__langspan_integrate_check",
+            "Bash(langspan integrate check:*)",
             "mcp__langspan__langspan_land",
-            "mcp__langspan__langspan_land_queue",
+            "Bash(langspan land-queue:*)",
         ])
         .args(["--output-format", "stream-json", "--verbose"])
+        .env("PATH", path)
+        .env("LANGSPAN_STATE_DIR", &state)
+        .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("CLAUDE_CODE_ENTRYPOINT")
         .stdin(std::process::Stdio::null()));
     let events: Vec<Value> = out
@@ -195,11 +202,15 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
         );
     }
     let kept = format!("state kept in {}", base.display());
-    let position = |wanted: &str| names.iter().position(|name| name.ends_with(wanted));
     let skill = calls
         .iter()
         .position(|(name, input)| name == "Skill" && input["skill"] == "langspan-land");
-    let check = position("langspan_integrate_check");
+    let check = calls.iter().position(|(name, input)| {
+        name == "Bash"
+            && input["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("integrate check"))
+    });
     let land = calls
         .iter()
         .position(|(name, input)| name.ends_with("langspan_land") && input["apply"] == true);

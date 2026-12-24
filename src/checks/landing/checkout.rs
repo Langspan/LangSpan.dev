@@ -119,7 +119,7 @@ pub(super) fn run_policy(
     }
     let paths = policy_paths(candidate, base, argv, deadline)?;
     integrate::with_policy_checkout(candidate, base, &paths, deadline, |policy| {
-        if integrate::working_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
+        if integrate::rehashed_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
             || git::output(
                 policy,
                 &[
@@ -214,7 +214,7 @@ pub(super) fn run<T>(
         )
     });
     let state = fs::canonicalize(state_dir)?;
-    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref(), None)? else {
+    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref())? else {
         return integrate::with_checkout(root, commit, deadline, body);
     };
     let (name, reused) = take_checkout(&cache, commit)?;
@@ -251,8 +251,7 @@ fn prepare(
     commit: &str,
     deadline: Instant,
 ) -> Result<(), Error> {
-    let path = git::plain(dir.as_os_str());
-    let path = path.to_str().ok_or("gate checkout path is not UTF-8")?;
+    let path = dir.to_str().ok_or("gate checkout path is not UTF-8")?;
     let create = || {
         command(
             root,

@@ -4,26 +4,18 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::UsageTotals;
 use crate::{
-    Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
-    CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
-    Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
-    PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
-    RecordedEvent, RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
-    SemanticEdge, SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey,
-    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
-    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
-    WrittenLines, is_false, is_zero, is_zero_u64,
+    Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
+    CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
+    DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef, Note,
+    Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent,
+    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
-use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember, WakeWorkspace};
+use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
-use crate::Collision;
-use crate::CollisionList;
-use crate::ListedExample;
-use crate::LiveTrouble;
 use crate::PushReason;
 use crate::RecordedDecision;
 
@@ -97,32 +89,11 @@ pub enum Outcome {
     IntentEnded {
         session_id: String,
     },
-    /// The number taken, and the other running sessions' claims of the
-    /// same counter, newest first.
-    Reserved {
-        reservation: Reservation,
-        held: Vec<Reservation>,
-    },
     Admitted {
         lease: Lease,
     },
     Conflict {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        semantic_status: Option<crate::SemanticStatus>,
         holders: Vec<Conflict>,
-    },
-    SemanticConflict {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        semantic_status: Option<crate::SemanticStatus>,
-        holder_session_id: String,
-        symbol: String,
-        edge: SemanticEdge,
-        #[serde(rename = "requestedScope")]
-        requested_scope: String,
-        #[serde(rename = "holderScope")]
-        holder_scope: String,
-        retry_after_ms: u64,
-        summary: String,
     },
     Completed {
         lease_id: String,
@@ -135,9 +106,6 @@ pub enum Outcome {
     },
     BranchObserved {
         observation: BranchObservation,
-    },
-    GitTroubleRecorded {
-        session_id: String,
     },
     /// `state` is the bounded view of what matters now; `summary` says what
     /// it counts instead of listing and what it left out to fit one frame.
@@ -236,21 +204,12 @@ pub enum Outcome {
     Swarm {
         swarm: Box<Swarm>,
     },
-    /// Wake in the workspace after `wake enable`, `wake disable` or a step
-    /// the wake worker reported (ADR 0049).
-    Wake {
-        workspace_id: String,
-        wake: Box<WakeWorkspace>,
-    },
     Briefing {
         briefing: Briefing,
     },
     /// Nothing was admitted: the session's view of these files is out of date.
     StaleBase {
         stale: Vec<StaleFile>,
-        /// The written keys whose base is not current (`versioned_keys`).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        keys: Vec<StaleKey>,
     },
     /// Nothing was admitted: the edit would change lines other live
     /// sessions wrote recently, and this session has not read the file.
@@ -277,44 +236,9 @@ pub enum Outcome {
         session_id: String,
         files: u32,
     },
-    /// The versions a report recorded: each changed key's, and those of the
-    /// enclosing keys it refreshed. Capability `versioned_keys`.
-    KeysReported {
-        session_id: String,
-        keys: Vec<KeyVersion>,
-    },
-    RemoteLink {
-        link: RemoteLink,
-    },
-    RemoteDisabled {
-        workspace_id: String,
-    },
-    RemoteOutbox {
-        publication: Publication,
-        signature: String,
-        /// False when the content matches the last recorded publication.
-        changed: bool,
-    },
-    /// Newest first. `more` is true when older records were left out to
-    /// keep the answer within one frame.
-    RemoteSent {
-        sent: Vec<SentPublication>,
-        more: bool,
-        /// Wall-clock Unix milliseconds from which the list is complete:
-        /// publications recorded before it may have been removed by
-        /// retention. Absent when nothing has ever been removed.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        since_ms: Option<u64>,
-    },
     /// What a compaction removed, or with `applied` false would remove.
     Compaction {
         report: CompactionReport,
-    },
-    /// `accepted` is false for a publication that is not newer than the one
-    /// already held: a replay, or one that arrived out of order.
-    RemoteObserved {
-        participant: String,
-        accepted: bool,
     },
     CheckRecorded {
         check: CheckRecord,
@@ -334,24 +258,6 @@ pub enum Outcome {
         workspace_id: String,
         test: String,
         forgotten: bool,
-    },
-    /// The workspace's worked examples, newest first (roadmap C11).
-    Examples {
-        workspace_id: String,
-        examples: Vec<ListedExample>,
-    },
-    /// `retired` is false when no kept example has that ID.
-    ExampleRetired {
-        workspace_id: String,
-        example_id: String,
-        retired: bool,
-    },
-    /// `shown` is false when the example is gone or was offered to the
-    /// session before.
-    ExampleShown {
-        session_id: String,
-        example_id: String,
-        shown: bool,
     },
     /// `ready` only when a passing check of that name exists for exactly
     /// the tree asked about. `reason` says what is missing otherwise.
@@ -486,51 +392,13 @@ pub enum Outcome {
         sessions: Vec<String>,
         paths: Vec<String>,
     },
-    Recap {
-        recap: Recap,
-    },
-    Trails {
-        workspace_id: String,
-        trails: Vec<TrailView>,
-        /// Trails left out so that the answer fits one frame.
-        #[serde(default, skip_serializing_if = "is_zero")]
-        omitted: u32,
-    },
     Recall {
         recall: Recall,
-    },
-    History {
-        history: History,
     },
     StateSummary {
         summary: crate::StateSummary,
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         head_seq: u64,
-    },
-    Today {
-        today: Today,
-    },
-    GitTrouble {
-        live: LiveTrouble,
-    },
-    /// The workspace's collisions, open ones first (roadmap B19).
-    Collisions {
-        workspace_id: String,
-        list: CollisionList,
-    },
-    /// One collision, marked resolved by hand, or already closed (nothing
-    /// was recorded then).
-    CollisionResolved {
-        collision: Collision,
-    },
-    Report {
-        report: Report,
-    },
-    Count {
-        count: RefusalCount,
-    },
-    Usage {
-        usage: UsageTotals,
     },
     StatusLine {
         line: StatusLine,
@@ -548,9 +416,6 @@ pub enum Outcome {
     WaitRecorded {
         session_id: String,
     },
-    UsageRecorded {
-        session_id: String,
-    },
     Dashboard {
         dashboard: Dashboard,
     },
@@ -564,95 +429,13 @@ pub enum Outcome {
     Graph {
         symbols: Vec<SymbolRef>,
         references: Vec<NameRef>,
-        /// `name` on a detailed symbol lookup: callers are found by name,
-        /// not resolved. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        resolution: Option<String>,
         coverage: GraphCoverage,
         truncated: bool,
-        /// `graph impact` with a depth above 1: each level's files, from
-        /// the same index snapshot as `coverage`. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        levels: Option<Vec<ImpactLevel>>,
-        /// `graph symbol --renamed` of a name with a recorded rename: the
-        /// renames followed, in order; `symbols` are the last new name's.
-        /// Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        renamed: Option<Vec<Rename>>,
     },
     /// Only names with at least one definition, in the order asked.
     GraphContext {
         matches: Vec<NameContext>,
         coverage: GraphCoverage,
-    },
-    /// What other worktrees have in flight that the workspace mentions, in
-    /// worktree, path and name order. `coverage` is the asking workspace's;
-    /// a worktree without a complete scan contributes nothing.
-    GraphInflight {
-        inflight: Vec<InflightNotice>,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The shortest chains of calls between two names (roadmap D3), at
-    /// most `MAX_PATHS`, in path and line order of their steps. Empty when
-    /// none is within the hops asked for. `edges_visited` counts what the
-    /// search read; `truncated` says a bound, the deadline or the chain
-    /// limit cut it, so a missing or longer chain may still exist.
-    GraphPath {
-        /// The query, as asked.
-        from: String,
-        to: String,
-        max_hops: u32,
-        paths: Vec<SymbolPath>,
-        edges_visited: u32,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The workspace's areas and the edges between them (roadmap D3), in
-    /// area order and then by count. `truncated`: some areas or edges are
-    /// not listed.
-    GraphMap {
-        depth: u32,
-        areas: Vec<MapArea>,
-        edges: Vec<MapEdge>,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// Planned work split into groups (roadmap B18). `by_files_only`: the
-    /// index had no complete scan or was unavailable, so the groups use
-    /// shared files alone. `truncated`: a bound cut the mentions the groups
-    /// were built from.
-    PlanWork {
-        groups: Vec<Vec<String>>,
-        edges: Vec<PlanEdge>,
-        live: Vec<PlanLive>,
-        coverage: GraphCoverage,
-        by_files_only: bool,
-        truncated: bool,
-    },
-    /// The source index was written to a file (roadmap D5).
-    GraphExported {
-        workspace_id: String,
-        files: u32,
-        partial_files: u32,
-        bytes: u64,
-    },
-    /// What an index import found, by file line (roadmap D5). Only
-    /// `loaded` files were written, and only when `applied`.
-    GraphImported {
-        workspace_id: String,
-        applied: bool,
-        /// Same content here, and not yet indexed here: loaded, or would be.
-        loaded: u32,
-        /// Content here differs, or the file is missing or not in the last
-        /// scan: left to the indexer.
-        different: u32,
-        /// Already indexed here: the local rows are kept.
-        kept: u32,
-        /// Over a parse bound (symbols, references, imports, calls, line size).
-        over_limits: u32,
-        /// Not a valid file record, or a path seen earlier in the file.
-        malformed: u32,
     },
     /// `ready` is false when the index has no complete scan of the
     /// workspace: nothing was checked.
@@ -666,48 +449,12 @@ pub enum Outcome {
         /// was read, and `coverage` is empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
-    },
-    /// The answer to `CheckWrite` (roadmap B26). Nothing was recorded.
-    WriteCheck {
-        check: WriteCheck,
-    },
-    /// Where the index cannot answer for the workspace's source (roadmap
-    /// D8). Each list is in path order and holds at most the request's
-    /// limit; `totals` has the full counts. Paths only, never content.
-    GraphBlindSpots {
-        blind_spots: BlindSpots,
-        coverage: GraphCoverage,
-        /// The last scan attempt failed: the lists are as of the last
-        /// complete one, if any.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        scan_failure: Option<ScanFailure>,
-        truncated: bool,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unchecked: u32,
     },
     InterfaceAcknowledged {
         session_id: String,
         notice_ids: Vec<String>,
-    },
-    /// The answer to `OutlineRead` (roadmap A11). `outline` is present only
-    /// when the read is to be refused once with it; `skipped` says why it
-    /// is not. `definitions` is how many the index holds for the file: more
-    /// than `outline` lists when the daemon kept only the largest.
-    ReadOutline {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        outline: Option<Vec<OutlineEntry>>,
-        #[serde(default, skip_serializing_if = "is_zero")]
-        definitions: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        skipped: Option<String>,
-    },
-    /// What a session is told between its steps (issue #214). `open` is
-    /// false once the turn the asking watcher started in is over, or the
-    /// session ended; `stops` is the reference for its next ask.
-    BetweenSteps {
-        session_id: String,
-        open: bool,
-        stops: u64,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        interface_changes: Vec<InterfaceImpact>,
     },
     Error {
         code: String,

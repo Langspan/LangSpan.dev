@@ -14,17 +14,6 @@ pub(crate) async fn daemon(
     Ok(0)
 }
 
-pub(crate) async fn wcp(
-    state_dir: PathBuf,
-    options: &BTreeMap<String, String>,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    let input = tokio::io::BufReader::new(tokio::io::stdin());
-    let output = tokio::io::stdout();
-    langspan::daemon::serve_wcp_stdio(&state_dir, input, output).await?;
-    Ok(0)
-}
-
 /// `mcp`: MCP over stdin/stdout, with the coordinator started first.
 pub(crate) async fn mcp(
     state_dir: PathBuf,
@@ -48,12 +37,6 @@ pub(crate) async fn mcp(
         )
     })
     .await?;
-    langspan::mcp::serve(
-        state_dir,
-        list,
-        accept_push,
-        langspan::cli::doctor::findings,
-    )
-    .await?;
+    langspan::mcp::serve(state_dir, list, accept_push).await?;
     Ok(0)
 }

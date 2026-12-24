@@ -2,11 +2,11 @@
 //! #161, #262, #531, #686 and #703).
 
 use crate::generators as g;
-use langspan::hook::{prompt_line, prompt_line_digests, prompt_summary};
+use langspan::hook::PromptLines;
 use langspan_core::{
     BRIEF_HORIZON_MS, BuildError, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, MAX_BUILD_ERRORS, MAX_TOUCHED, MAX_WRITERS_NAMED, ObservedFile, Outcome,
-    SourceOrigin, State, ToolResult, TypedMentions, apply, briefing_concern, briefing_keys, decide,
+    SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,7 +80,6 @@ impl CoreHarness {
         self.ok(
             Command::SessionEnd {
                 session_id: session_id.into(),
-                trail: None,
             },
             now_ms,
         );
@@ -124,7 +123,6 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
         confirm,
         confirm_messages: false,
         confirm_inflight: false,
-        remote_messages: false,
     }
 }
 
@@ -165,12 +163,12 @@ proptest! {
         h.register("s-a", "work", None);
         h.register("s-b", "work", None);
 
-        let sum_a = prompt_summary(&prompt_a).unwrap();
+        let sum_a = PromptLines::new(&prompt_a).summary().unwrap();
         h.ok(
             Command::SessionPrompt {
                 session_id: "s-a".into(),
                 summary: sum_a.clone(),
-                line_digests: prompt_line_digests(&prompt_a),
+                line_digests: PromptLines::new(&prompt_a).digests(),
             },
             100,
         );
@@ -178,8 +176,8 @@ proptest! {
             h.end("s-a", 150);
         }
 
-        let sum_b = prompt_summary(&prompt_b).unwrap();
-        let digests_b = prompt_line_digests(&prompt_b);
+        let sum_b = PromptLines::new(&prompt_b).summary().unwrap();
+        let digests_b = PromptLines::new(&prompt_b).digests();
         let outcome = h.ok(
             Command::SessionPrompt {
                 session_id: "s-b".into(),
@@ -197,7 +195,7 @@ proptest! {
         } else {
             prop_assert_eq!(shared_lines as usize, shared_prefix.len());
             if shared_lines > 0 {
-                let refined = prompt_line(&prompt_b, shared_lines as usize).unwrap();
+                let refined = PromptLines::new(&prompt_b).0[shared_lines as usize].clone();
                 h.ok(
                     Command::SessionPrompt {
                         session_id: "s-b".into(),
@@ -531,11 +529,9 @@ proptest! {
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages: false,
             inflight: inflight.clone(),
             inflight_partial,
             mentioned: BTreeSet::new(),
-            typed: TypedMentions::default(),
         };
         if already_briefed {
             let mut setup_cmd = make_cmd(false);

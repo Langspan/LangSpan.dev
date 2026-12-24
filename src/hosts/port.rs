@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
 pub(crate) const REASON_LIMIT: usize = 600;
+/// Grok Build shows the agent no more of a refusal than this many characters.
+pub(crate) const NEXT_LIMIT: usize = 256;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub state_dir: PathBuf,
@@ -27,21 +29,23 @@ pub struct Config {
     /// How old a peer's presence this session is shown, in milliseconds
     /// (`--presence-minutes`).
     pub presence_window_ms: u64,
-    /// A whole read of a large indexed file is refused once with the
-    /// file's outline (`--outline-reads on`, roadmap A11). Off by default.
-    pub outline_reads: bool,
-    /// At each stop, record the turn's token counts from the host's
-    /// transcript (`--usage on`, issue #92). Off, no transcript is opened.
-    pub usage: bool,
     /// The host whose hook this is.
     pub vendor: Vendor,
     /// Installed once per user: `workspace_id` and `root` come from each event's cwd.
     pub user_level: bool,
     /// Grok runs this natively (`--caller grok`) and skips project Claude hooks.
     pub native_grok: bool,
+    pub registered: bool,
 }
 
 impl Config {
+    pub(crate) fn source(&self) -> &'static str {
+        match self.native_grok {
+            true => super::vendor::GROK_BUILD,
+            false => self.vendor.name(),
+        }
+    }
+
     /// A project-level hook's configuration with the `langspan hook`
     /// command's defaults for every option. Callers that set an option
     /// override it with `Config { field: value, ..Config::new(..) }`, so a
@@ -66,11 +70,10 @@ impl Config {
                 minutes: None,
             }
             .window_ms(),
-            outline_reads: false,
-            usage: false,
             vendor,
             user_level: false,
             native_grok: false,
+            registered: false,
         }
     }
 }
@@ -103,6 +106,9 @@ impl PartialEq for Reply {
 impl Eq for Reply {}
 
 impl Reply {
+    pub(crate) fn not_read(detail: &str) -> Self {
+        Self::none("not_read", detail)
+    }
     pub fn none(coverage: &'static str, detail: impl Into<String>) -> Self {
         Self {
             stdout: String::new(),
@@ -110,6 +116,31 @@ impl Reply {
             detail: detail.into(),
             message_output: Vec::new(),
         }
+    }
+
+    /// A tool call turned away: `next` says what to do now, and comes first.
+    pub(crate) fn deny(
+        coverage: &'static str,
+        (next, why): (&str, &str),
+        detail: impl Into<String>,
+    ) -> Self {
+        debug_assert!(next.chars().count() <= NEXT_LIMIT, "too long: {next}");
+        let stdout = json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": format!("{next} {why}").trim_end(),
+            }
+        });
+        Self {
+            stdout: stdout.to_string(),
+            ..Self::none(coverage, detail)
+        }
+    }
+
+    pub(crate) fn told(event: &str, context: &str) -> String {
+        json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}})
+            .to_string()
     }
 
     /// This reply with the milliseconds since `started` after its detail.
@@ -202,7 +233,10 @@ pub enum Phase {
         background: bool,
     },
     /// A shell command has finished: what it changed is found by comparison.
-    ShellPost,
+    ShellPost {
+        background: bool,
+        ran: bool,
+    },
 }
 
 /// The command of a shell call, as the host sent it.

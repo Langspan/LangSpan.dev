@@ -39,7 +39,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"unsupported","detail":"supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash"}
+{"level":"info","event":"langspan_hook","coverage":"unsupported","detail":"a question changes no file"}
 === session-end
 exit: Some(0)
 --- stdout

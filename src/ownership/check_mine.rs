@@ -1,7 +1,7 @@
 use super::attribution::Reading;
 use super::commit::MAX_DIFF_BYTES;
 use super::commit_mine::{
-    changed_files, checkout_paths, git_in, git_safe, no_operation_under_way, plan, stage,
+    changed_files, checkout_paths, git_bounded, git_in, no_operation_under_way, plan, stage,
 };
 use super::journal::entries_and_unread;
 use super::status_mine::{current_head, private_name};
@@ -14,47 +14,25 @@ use std::{
 const COMMAND_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 struct Stop {
-    #[cfg(unix)]
     signals: crate::process::exit_signals::ExitSignals,
 }
 
 impl Stop {
     fn install() -> Result<Self, crate::Error> {
-        #[cfg(unix)]
-        {
-            return Ok(Self {
-                signals: crate::process::exit_signals::ExitSignals::install().map_err(|error| {
-                    crate::Error::from(format!("cannot handle termination: {error}"))
-                })?,
-            });
-        }
-        #[cfg(not(unix))]
-        Ok(Self {})
+        Ok(Self {
+            signals: crate::process::exit_signals::ExitSignals::install().map_err(|error| {
+                crate::Error::from(format!("cannot handle termination: {error}"))
+            })?,
+        })
     }
 
     fn requested(&self) -> bool {
-        #[cfg(unix)]
-        {
-            self.signals.requested()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = self;
-            false
-        }
+        self.signals.requested()
     }
 
     fn code(&self) -> u8 {
-        #[cfg(unix)]
-        {
-            let signal = self.signals.signal().unwrap_or(signal_hook::consts::SIGINT);
-            u8::try_from(128u32.saturating_add(u32::try_from(signal).unwrap_or(0))).unwrap_or(1)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = self;
-            1
-        }
+        let signal = self.signals.signal().unwrap_or(signal_hook::consts::SIGINT);
+        u8::try_from(128u32.saturating_add(u32::try_from(signal).unwrap_or(0))).unwrap_or(1)
     }
 }
 
@@ -144,11 +122,15 @@ fn materialize(
     create_private(tree)?;
     scratch.tree = Some(tree.to_path_buf());
     let prefix = checkout_prefix(tree)?;
-    let flags = [String::from("-c"), String::from("core.safecrlf=false")];
-    git_safe(
+    git_bounded(
         root,
-        &flags,
-        &["checkout-index", "--all", prefix.as_str()],
+        &[
+            "-c",
+            "core.safecrlf=false",
+            "checkout-index",
+            "--all",
+            prefix.as_str(),
+        ],
         Some(&scratch.index),
         deadline,
         MAX_DIFF_BYTES,
@@ -158,7 +140,7 @@ fn materialize(
 }
 
 fn scratch_tree(name: &str) -> PathBuf {
-    match std::env::var_os("LANGSPAN_TEST_CHECK_MINE_TREE") {
+    match crate::text::test_setting::var_os("LANGSPAN_TEST_CHECK_MINE_TREE") {
         Some(path) if !path.is_empty() => PathBuf::from(path),
         _ => std::env::temp_dir().join(name),
     }
@@ -166,7 +148,6 @@ fn scratch_tree(name: &str) -> PathBuf {
 
 fn create_private(path: &Path) -> Result<(), crate::Error> {
     let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
@@ -254,13 +235,7 @@ fn command_code(status: std::process::ExitStatus) -> u8 {
     signaled(status)
 }
 
-#[cfg(unix)]
 fn signaled(status: std::process::ExitStatus) -> u8 {
     let signal = std::os::unix::process::ExitStatusExt::signal(&status).unwrap_or(0);
     u8::try_from(128u32.saturating_add(u32::try_from(signal).unwrap_or(0))).unwrap_or(1)
-}
-
-#[cfg(not(unix))]
-fn signaled(_status: std::process::ExitStatus) -> u8 {
-    1
 }

@@ -14,23 +14,21 @@ use std::{
 mod admit;
 pub mod antigravity;
 mod baseline;
-pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
-pub mod cursor;
+pub(crate) mod coordinator_notice;
 mod decision_hold;
 mod deny;
 mod ended_workers;
-mod example_offer;
-mod git_trouble;
 mod held_once;
-pub mod hermes;
 mod lifecycle;
 mod main_moved;
 mod message_output;
 use crate::hosts::port::OutputConfirmation;
 mod observe;
+mod own_folder;
 mod prompt;
+mod push_history;
 mod push_route;
 mod reads;
 mod rename_hold;
@@ -40,9 +38,8 @@ mod shell_overwrite;
 mod spool;
 pub(crate) mod swarm;
 mod tool_call;
-mod usage;
+pub mod unknown_tool;
 mod wait;
-mod wip_limit;
 mod workspace;
 use crate::briefing::context;
 use crate::briefing::context::fits_whole;
@@ -55,7 +52,7 @@ pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, Sh
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
-use crate::ownership::worktree::located_files;
+use crate::ownership::worktree::{fitted, located_files};
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
@@ -63,14 +60,14 @@ use admit::{BREAK_FILES, add_alert};
 #[cfg(test)]
 use context::interface_change_text;
 pub use context::{
-    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
-    render_swarm_brief,
+    BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
 };
 #[cfg(test)]
 use context::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
-    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
+    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, compose_context_within,
+    definitions_text, has_peer_content, inflight_line, render_checks, render_comparison,
+    render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
@@ -78,20 +75,17 @@ pub(crate) use context::{
     interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
 };
 pub(crate) use deny::*;
-pub(crate) use git_trouble::{ShellResult, execute_shell};
 pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]
 use prompt::PROMPT_SCAN_BYTES;
-use prompt::PromptLines;
-pub use prompt::{
-    prompt_identifiers, prompt_line, prompt_line_digests, prompt_qualifiers, prompt_summary,
-    prompt_target_paths,
-};
+pub use prompt::{PromptLines, prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
+pub use push_route::pre_push;
 pub use reads::*;
+pub use shell_hooks::SHELL_TOOL;
 use shell_hooks::shell_looked_at;
-pub use shell_hooks::{SHELL_TOOL, shell_operation};
+pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
 
@@ -180,6 +174,7 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    registered: std::cell::Cell<Option<Command>>,
 }
 
 enum Failure {
@@ -205,6 +200,7 @@ impl<'a> Session<'a> {
             headless: headless_host(source),
             unreachable: Default::default(),
             reached: Default::default(),
+            registered: Default::default(),
         }
     }
 
@@ -229,6 +225,12 @@ impl<'a> Session<'a> {
                 Err(Failure::Transport("unavailable", message.clone()))
             }
             Outcome::Error { code, message } => {
+                let is_unchecked = code == ErrorCode::StaleSession.as_str()
+                    && matches!(request.command, Command::AdmitTool { .. });
+                if is_unchecked && let Some(register) = self.registered.take() {
+                    self.call_by(wire_id("again", &[&request.request_id]), register, by)?;
+                    return self.call_by(request.request_id, request.command, by);
+                }
                 Err(Failure::Rejected(format!("{code}: {message}")))
             }
             _ => {
@@ -238,32 +240,32 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn attach(&self, ids: &Identities) -> Result<(), Failure> {
+    fn attach(&self, ids: &Identities) -> Result<baseline::Recording, Failure> {
         let root = self.root.to_string_lossy().into_owned();
         let registered_ms = crate::shell::now_ms();
-        self.call(
-            wire_id(
-                "workspace-op",
-                &[&self.config.workspace_id, &root, &ids.operation_id],
-            ),
-            Command::WorkspaceRegister {
-                workspace_id: self.config.workspace_id.clone(),
-                root,
-            },
-        )?;
-        self.call(
-            ids.register.clone(),
-            Command::SessionRegister {
-                session_id: ids.session_id.clone(),
-                workspace_id: self.config.workspace_id.clone(),
-                parent: self.parent.map(str::to_owned),
-                headless: self.headless,
-            },
-        )?;
-        baseline::record_from(
+        if !self.config.registered {
+            self.call(
+                wire_id(
+                    "workspace-op",
+                    &[&self.config.workspace_id, &root, &ids.operation_id],
+                ),
+                Command::WorkspaceRegister {
+                    workspace_id: self.config.workspace_id.clone(),
+                    root,
+                },
+            )?;
+        }
+        let register = Command::SessionRegister {
+            session_id: ids.session_id.clone(),
+            workspace_id: self.config.workspace_id.clone(),
+            parent: self.parent.map(str::to_owned),
+            headless: self.headless,
+        };
+        self.call(ids.register.clone(), register.clone())?;
+        self.registered.set(Some(register));
+        let recording = baseline::record_apart(
             registered_ms,
-            &self.config.state_dir,
-            self.root,
+            self.config,
             (&ids.session_id, &ids.operation_id),
             self.deadline,
         );
@@ -273,7 +275,7 @@ impl<'a> Session<'a> {
         if !self.default_presence() {
             self.set_presence(ids)?;
         }
-        Ok(())
+        Ok(recording)
     }
 
     fn default_presence(&self) -> bool {
@@ -317,24 +319,57 @@ impl<'a> Session<'a> {
         Ok(count)
     }
 
+    /// The coordinator has this session bound to a process it sees running,
+    /// and probes that process itself: a hook has nothing to add. Asked for
+    /// as a status page that starts at this session's own record.
+    fn host_is_watched(&self, ids: &Identities) -> bool {
+        let page = Command::StatusRecords {
+            after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
+            page_bytes: Some(1024),
+        };
+        let id = wire_id("host", &[self.source, &ids.operation_id]);
+        let Ok(Response {
+            generation,
+            outcome: Outcome::StatusRecords { records, .. },
+            ..
+        }) = self.call(id, page)
+        else {
+            return false;
+        };
+        records.iter().any(|record| {
+            matches!(record, langspan_core::StatusRecord::SessionLiveness { key, liveness }
+                if *key == ids.session_id
+                    && liveness.generation == generation
+                    && liveness.status == langspan_core::LivenessStatus::Alive)
+        })
+    }
+
+    /// Bind the session to its host's process: at a resume, and whenever the
+    /// coordinator has no running process for it. The process table is read
+    /// only then.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
         }
-        let reported = match crate::process::host_parent(self.source) {
-            Some(process)
-                if Vendor::from_name(self.source)
-                    .is_some_and(|host| host.reports_resume(start_source)) =>
-            {
-                self.call(
-                    wire_id("resume", &[self.source, &ids.operation_id]),
-                    Command::SessionResume {
-                        session_id: ids.session_id.clone(),
-                        process,
-                        exited: None,
-                    },
-                )
-            }
+        let resumed =
+            Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
+        let reached = self.reached.get();
+        let watched = !resumed && self.host_is_watched(ids);
+        if watched && reached {
+            return;
+        }
+        let host = (!watched)
+            .then(|| crate::process::host_parent(self.source))
+            .flatten();
+        let reported = match host {
+            Some(process) if resumed => self.call(
+                wire_id("resume", &[self.source, &ids.operation_id]),
+                Command::SessionResume {
+                    session_id: ids.session_id.clone(),
+                    process,
+                    exited: None,
+                },
+            ),
             Some(process) => self.call(
                 wire_id("liveness", &[self.source, &ids.operation_id]),
                 Command::ObserveSessionLiveness {
@@ -343,7 +378,7 @@ impl<'a> Session<'a> {
                     status: langspan_core::LivenessStatus::Alive,
                 },
             ),
-            None if !self.reached.get() => self.call(
+            None if !reached => self.call(
                 wire_id("seen", &[self.source, &ids.operation_id]),
                 Command::SessionSeen {
                     session_id: ids.session_id.clone(),
@@ -352,7 +387,7 @@ impl<'a> Session<'a> {
             None => return,
         };
         if let Err(failure) = reported {
-            if !self.reached.get()
+            if !reached
                 && let Failure::Rejected(message) = &failure
                 && (message.starts_with(ErrorCode::SessionNotFound.as_str())
                     || message.starts_with(ErrorCode::StaleSession.as_str()))

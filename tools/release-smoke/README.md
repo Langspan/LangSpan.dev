@@ -1,11 +1,10 @@
 # release-smoke
 
-`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has five commands:
+`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has four commands:
 
 - `release-smoke packaged` installs a candidate the way the npm package does and runs it end to end.
 - `release-smoke upgrade` runs a candidate on a store an earlier release wrote.
 - `release-smoke perf` times the candidate against the ceilings in `perf-ceilings.tsv`.
-- `release-smoke summary` prints the compact verification block for a pre-release.
 - `release-smoke golden` writes a new golden store from a released binary.
 
 This crate is its own Cargo workspace, so a plain `cargo test` at the repository root never builds it. Every command runs on macOS and Linux.
@@ -64,7 +63,7 @@ With `--release-dir`, the release archive must also hold `LICENSE`, `NOTICE`, `R
 release-smoke upgrade --binary target/release/langspan --report upgrade.tsv
 ```
 
-It restores the golden store in `fixtures/golden-0.56.0`, which LangSpan 0.56.0 wrote. Its README says how it was made. In a fresh `HOME`, the test then:
+It restores the golden store in `fixtures/golden-0.70.0`, which LangSpan 0.70.0 wrote. Its README says how it was made. In a fresh `HOME`, the test then:
 
 - runs `events verify` on the restored store;
 - runs `replay`, which must show the store's note, message and intent;
@@ -93,7 +92,7 @@ The binary paths depend on your Cargo target directory. Each metric is the media
 
 `perf-ceilings.tsv` holds one line per metric: the metric, its ceiling in milliseconds or `-`, and `enforced` or `record-only`. A run fails only when an `enforced` metric's median is over its ceiling. Since #1409 every metric is `enforced`: `startup` 20 ms, `gate-checks` 300 ms and `replay` 15 ms.
 
-Each ceiling is about 3 times the slowest runner's median. On the three `@next` cuts of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians of 9 runs were `startup` 1 ms, `gate-checks` 27 ms and `replay` 1 to 2 ms on Linux, and `startup` 2 to 5 ms, `gate-checks` 53 to 93 ms and `replay` 3 to 4 ms on macOS. The `startup` and `replay` ceilings keep a floor above 3 times, since a 1 ms step is a large share of a 5 ms median. To change a ceiling, measure again on the same runners and keep that headroom. `perf` does not run on Windows yet: the bounded process runner it shares with the other commands is Unix-only, so it needs a Windows port first.
+Each ceiling is about 3 times the slowest runner's median. On three pre-releases of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians of 9 runs were `startup` 1 ms, `gate-checks` 27 ms and `replay` 1 to 2 ms on Linux, and `startup` 2 to 5 ms, `gate-checks` 53 to 93 ms and `replay` 3 to 4 ms on macOS. The `startup` and `replay` ceilings keep a floor above 3 times, since a 1 ms step is a large share of a 5 ms median. To change a ceiling, measure again on the same runners and keep that headroom. `perf` does not run on Windows yet: the bounded process runner it shares with the other commands is Unix-only, so it needs a Windows port first.
 
 One local data point, not a baseline: on an Apple Silicon Mac that was building other lanes at the time, on 10 December 2026, the medians of 9 runs were `startup` 4 ms, `gate-checks` 34 ms and `replay` 2 ms. The first `startup` run took about 780 ms.
 
@@ -124,17 +123,6 @@ The fast checks include the golden archive's tar headers: every owner and group 
 
 `--report FILE` writes one line per step, with five tab-separated fields: suite, step, `pass`, `fail` or `skip`, milliseconds, and detail. The last line of a suite is its `total` step.
 
-## The verification summary
-
-```sh
-release-smoke summary --target-sha "$SHA" --previous-sha "$LAST_NEXT_SHA" \
-  --checksums dist/SHA256SUMS --smoke packaged.tsv --smoke upgrade.tsv \
-  --smoke upgrade-npm-latest.tsv --perf perf.tsv \
-  --stateright unchanged --flake-rate "0.4% (2 of 500)" --reverts 1
-```
-
-It prints a Markdown block for the pre-release body. It covers the target and commit range, the artifact checksums, each smoke suite with its duration, each perf metric against its ceiling, the stateright state-chart diff, the `ledger-nightly` flake rate and the `trunk` revert count. Each input is optional, and a missing one reads "unavailable". `--smoke` may be given more than once.
-
 A perf file, as `perf --out` writes it, has one line per metric, with four tab-separated fields:
 
 - the metric;
@@ -142,20 +130,6 @@ A perf file, as `perf --out` writes it, has one line per metric, with four tab-s
 - the ceiling in milliseconds, or `-`;
 - `enforced` or `record-only`.
 
-## In CI (Part B)
+## In CI
 
-The `@next` workflow is a separate `hosted_policy` change. On each of Linux and macOS it can run:
-
-```sh
-cargo build --release --locked --bin langspan
-cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
-cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
-SMOKE=tools/release-smoke/target/release/release-smoke
-$SMOKE packaged --binary target/release/langspan --report "$RUNNER_TEMP/packaged.tsv"
-$SMOKE upgrade --binary target/release/langspan --report "$RUNNER_TEMP/upgrade.tsv"
-$SMOKE upgrade --binary target/release/langspan --from-npm-latest --report "$RUNNER_TEMP/upgrade-npm-latest.tsv"
-$SMOKE perf --binary target/release/langspan \
-  --gate-checks tools/gate-checks/target/release/gate-checks --runs 9 --out "$RUNNER_TEMP/perf.tsv"
-```
-
-It then passes the reports to `summary` in the publish job.
+`release.yml` runs `packaged`, both `upgrade` forms and `perf --runs 9` on each release's own archives, on Linux and macOS, before it publishes the release. `check.yml` runs the end-to-end tests on `main`, each night and on a manual run.

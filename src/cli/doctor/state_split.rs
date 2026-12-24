@@ -1,5 +1,5 @@
-use crate::install::{self, Vendor, service, user_install, user_install::detect::UserHome};
-use std::path::{Path, PathBuf};
+use crate::install::{self, Vendor, user_install, user_install::detect::UserHome};
+use std::path::Path;
 
 pub(super) fn finding(home: &UserHome) -> Option<(bool, String)> {
     let state_dir_chosen_for_this_session = home.env_path("LANGSPAN_STATE_DIR").is_some();
@@ -12,7 +12,7 @@ pub(super) fn finding(home: &UserHome) -> Option<(bool, String)> {
         .filter(|&vendor| leaves_state_dir_out(vendor, home))
         .map(Vendor::name)
         .collect();
-    split(&hosts, &xdg, &login_service_or_home_default(home))
+    split(&hosts, &xdg, &home.home.join(".local/state/langspan"))
 }
 
 fn split(hosts: &[&str], xdg: &Path, coordinator: &Path) -> Option<(bool, String)> {
@@ -35,15 +35,6 @@ fn split(hosts: &[&str], xdg: &Path, coordinator: &Path) -> Option<(bool, String
     ))
 }
 
-fn login_service_or_home_default(home: &UserHome) -> PathBuf {
-    service::Manager::current()
-        .and_then(|manager| {
-            let text = service::read(&manager.file(home)).ok()??;
-            manager.state_dir_of(&text)
-        })
-        .unwrap_or_else(|| home.home.join(".local/state/langspan"))
-}
-
 fn leaves_state_dir_out(vendor: Vendor, home: &UserHome) -> bool {
     let files = home.files(vendor);
     let hooks = install::read(&files.hooks)
@@ -55,20 +46,18 @@ fn leaves_state_dir_out(vendor: Vendor, home: &UserHome) -> bool {
                 .filter_map(|hook| install::parse_user_hook_naming(vendor, hook))
                 .any(|(_, named)| !named)
         });
-    let mcp = matches!(
-        vendor,
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity
-    ) && install::read_mcp(vendor, &files.mcp)
-        .ok()
-        .flatten()
-        .and_then(|config| {
-            config
-                .get("mcpServers")?
-                .get(user_install::SERVER_NAME)
-                .cloned()
-        })
-        .and_then(|entry| user_install::claude_entry_naming(&entry))
-        .is_some_and(|(_, named)| !named);
+    let mcp = vendor != Vendor::Codex
+        && install::read_mcp(vendor, &files.mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| {
+                config
+                    .get("mcpServers")?
+                    .get(user_install::SERVER_NAME)
+                    .cloned()
+            })
+            .and_then(|entry| user_install::claude_entry_naming(&entry))
+            .is_some_and(|(_, named)| !named);
     hooks || mcp
 }
 
@@ -96,7 +85,7 @@ mod tests {
         assert_eq!(
             split(&["claude-code"], xdg, Path::new("/x/langspan/")),
             None,
-            "a login service for the XDG directory"
+            "the XDG directory is the default"
         );
     }
 }

@@ -3,7 +3,8 @@
 Bugs in the swarm, tmux, terminal, process and dispatch code, read at
 `28a929e3`. The columns and statuses are those of
 [the main table](README.md#what-the-status-column-means). Nine bugs have a
-property test, two need a process and ten have no property.
+property test (one, for #956, since removed), two need a process and ten have
+no property.
 
 Run the tests, with the other property modules, by
 `cargo nextest run -p langspan --lib --test properties -E 'test(/properties::/) | binary(properties)'`:
@@ -20,18 +21,17 @@ restored. Each test failed in all 10 runs, for the reason its property states.
 
 | Bug | Fix | Property the bug violated | Status | Test, or why none |
 | --- | --- | --- | --- | --- |
-| #239 | a65ba50c | A coordinator serves exactly while the private directory it started with is at its path. | Property test | `daemon::unix::properties::a_coordinator_serves_exactly_the_private_directory_it_started_with`, 64 cases. Fails without the fix (mutations: a replaced directory not noticed, seed `4136b388`; a removed one not noticed, seed `fc302cc8`). That the process then exits is `tests/coordinator_lifetime.rs`. |
+| #239 | a65ba50c | A coordinator serves exactly while the private directory it started with is at its path. | Property test | `daemon::unix::properties::a_coordinator_serves_exactly_the_private_directory_it_started_with`, 64 cases. Fails without the fix (mutations: a replaced directory not noticed, seed `4136b388`; a removed one not noticed, seed `fc302cc8`). That the process then exits is `tests/coordinator/coordinator_lifetime.rs`. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | The panic hook ends the process it runs in, so each case needs its own coordinator. `coordinator_lifetime::a_coordinator_thread_that_panics_stops_the_coordinator` and one test for each worker thread. |
 | #943 | — | — | None | Closed as a duplicate of #883, itself closed as not planned. No fix landed; [the problem remains](#not-fixed). |
-| #956 | 0afc2b44 | A parked issue never starts, from the pass that reads the parked file on. | Property test | `dispatch::properties::a_parked_issue_never_starts_from_the_pass_that_reads_it_on`, 256 cases. Fails without the fix (mutation: parked issues not skipped, seed `c714b48d`). |
+| #956 | 0afc2b44 | A parked issue never starts, from the pass that reads the parked file on. | Property test | `dispatch::properties::a_parked_issue_never_starts_from_the_pass_that_reads_it_on`, 256 cases. Fails without the fix (mutation: parked issues not skipped, seed `c714b48d`). Both went on 23 December 2026, with `langspan dispatch`; no test covers this now, and nothing parks an issue. |
 | #1288 | 2ef0a2f1 | — | None | A test's own timing: the stub could be cut off before it wrote. |
 | #1295 | de5df88d, 809dc780 | — | None | A test's own timing: it read the stub's file before it was complete. |
-| #1311 | f8bcafc6 | A between-steps watcher ends at its first poll after its turn's stop or the next prompt, and a session has one watcher at most. | Property test | `hook::between_steps::watch_turn::properties::a_watcher_lives_exactly_as_long_as_its_turn`, 32 cases. Fails without the fix (mutations: a changed turn mark ignored, seed `e33a1a64`; a watcher started after its turn's stop, seed `8e21d341`). |
 | #1315 | b4cfba4d, b439e61a | A return finds the swarm's window exactly when an open pane carries the swarm's own tag. | Property test | `tmux::handoff::properties::a_return_finds_the_window_exactly_when_an_open_pane_has_the_swarms_own_tag`, 32 cases, with a script for `tmux`. Fails without either fix (mutations: only the first listed match confirmed, seed `7e769308`; a closed pane ends the search, seed `70a631e4`). |
 | #1326 | 6e96699a | — | None | A test's own timing: it read the window name before the rename. |
 | #1339 | 4c62f130 | No user-level hook group hides the project's hooks from Antigravity. | Property test | `terminal::a_user_level_group_never_hides_the_projects_hooks`, 256 cases. Fails without the fix (mutation: project hooks written to the user-level group's name, seed `7375f830`). |
 | #1344 | 6a535de7 | — | None | A test's own timing: a fixed 5 s wait. |
-| #1347 | 590e106f | An Antigravity member joins at the first hook of its pane that delivers a brief, and at no other. | Property test | `terminal::an_agy_member_joins_at_the_first_hook_that_delivers_a_brief`, 256 cases. Fails without the fix (mutation: only `SessionStart` joins, seed `13d8705d`). It checks the coordinator's half; that the hook sends `PreInvocation` is `tests/antigravity.rs`. |
+| #1347 | 590e106f | An Antigravity member joins at the first hook of its pane that delivers a brief, and at no other. | Property test | `terminal::an_agy_member_joins_at_the_first_hook_that_delivers_a_brief`, 256 cases. Fails without the fix (mutation: only `SessionStart` joins, seed `13d8705d`). It checks the coordinator's half; that the hook sends `PreInvocation` is `tests/hosts/antigravity.rs`. |
 | #1348 | b418d70a | A user-level entry leaves the state directory out exactly when it is the default under `HOME`. | Property test | `install::properties::an_entry_follows_the_variable_exactly_when_it_was_set_up_for_the_default`, 256 cases. Fails without the fix (mutation: every directory named, seed `7165c1f3`). |
 | #1351 | 6bbbef52 | — | None | A test assumed one of two supported orders. |
 | #1359 | — | — | None | Closed as not planned: one failure of a test's fake host, not reproduced. |

@@ -36,36 +36,6 @@
       "workspace_id": "app"
     }
   ],
-  "reported_writes": {
-    "claude-code.claude-1": [
-      {
-        "at_ms": 375089,
-        "path": "src/main.rs"
-      },
-      {
-        "at_ms": 375011,
-        "path": "src/upload.rs"
-      },
-      {
-        "at_ms": 374833,
-        "path": "GUIDE.md"
-      },
-      {
-        "at_ms": 374683,
-        "path": "NOTES.md"
-      }
-    ],
-    "codex.codex-1": [
-      {
-        "at_ms": 379621,
-        "path": "OUTAGE.md"
-      },
-      {
-        "at_ms": 375139,
-        "path": "src/upload.rs"
-      }
-    ]
-  },
   "state": {
     "activity": {
       "claude-code.claude-1": {
@@ -458,19 +428,6 @@
         "workspace_id": "app"
       }
     },
-    "remote_links": {
-      "app": {
-        "enabled": false,
-        "name": "Alice",
-        "participant": "a70b6538bc2ef6e36779e9432b723e80",
-        "remote": "origin",
-        "sequence": 4,
-        "share_task": true,
-        "signature": "085cdfa5cc31a37d",
-        "withdrawn": true,
-        "workspace_id": "app"
-      }
-    },
     "sessions": {
       "claude-code.claude-1": {
         "generation": 1,
@@ -501,56 +458,6 @@
     "writes": {
       "app": 13
     }
-  },
-  "trails": {
-    "app": [
-      {
-        "at_ms": 385548,
-        "edited": [
-          {
-            "lines": [
-              {
-                "end_line": 3,
-                "start_line": 3
-              }
-            ],
-            "path": "src/main.rs"
-          },
-          {
-            "path": "src/upload.rs"
-          },
-          {
-            "lines": [
-              {
-                "end_line": 1,
-                "start_line": 1
-              }
-            ],
-            "path": "GUIDE.md"
-          },
-          {
-            "lines": [
-              {
-                "end_line": 1,
-                "start_line": 1
-              }
-            ],
-            "path": "NOTES.md"
-          }
-        ],
-        "generation": 1,
-        "read": [
-          "src/main.rs",
-          "src/upload.rs",
-          "GUIDE.md",
-          "NOTES.md"
-        ],
-        "session_id": "claude-code.claude-1",
-        "summary": "prompt: carry on while bob restarts",
-        "taken_by": "codex.codex-1",
-        "workspace_id": "app"
-      }
-    ]
   },
   "write_runs": {
     "app": [

@@ -1,6 +1,7 @@
 # ADR 0013: A loopback dashboard
 
-**Status:** The HTTP transport described here was retired in December 2026. The terminal still uses the coordinator’s read-only snapshot. `langspan dashboard` prints a pointer to the terminal, and setup no longer launches a browser.
+**Status:** Superseded, 23 December 2026: LangSpan has no screen of its own. The rest is history.
+The HTTP transport described here was retired in December 2026. The terminal still uses the coordinator’s read-only snapshot. `langspan dashboard` prints a pointer to the terminal, and setup no longer launches a browser.
 
 ## Context
 
@@ -29,8 +30,8 @@ other interface does.
 **A small server in the same binary.** `langspan dashboard` uses the standard
 library's `TcpListener`: no new dependency. It serves `GET /` (one page with its
 script and style inline and nothing loaded from anywhere) and
-`GET /api/state` (the view as JSON, with this local month's refusal count as
-`refusals_this_month`, the fields `langspan count --json` prints; see
+`GET /api/state` (the view as JSON, with this local month's refusal count,
+since withdrawn; see
 [ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md), H5), and
 `GET /api/events?after=SEQ&limit=N` (issue #500): a page of the coordinator's
 event log through the existing `Command::Events`, one row per stored event in
@@ -60,7 +61,7 @@ and the `via` it arrived by (issue #794). The Live view pairs the two into a
 *Message* wire; the text stays out.
 They are IDs, enums, numbers and Git names; the input digest stays out.
 A version 1 reader ignores them, and a version 2 reader decodes a version 1
-row without them (`fixtures/dashboard-events-v2.json` is the golden page).
+row without them.
 The server then drops the paths Git ignores in each row's workspace (its own,
 or its session's), asking `git check-ignore` in the root `/api/state` names
 for it, within 2 s; the row's shape is unchanged, and a workspace whose Git
@@ -121,7 +122,7 @@ Langspan/langspan.github.io#41): the site passes its recorded fixture, and
 the dashboard passes the model of `/api/state` and `/api/events`. The model,
 `src/dashboard/dashboard-live.js`, is pure functions with no DOM, clock or network,
 tested under `node --test`, and returns the hero's data shape without its
-playback fields (`fixtures/live-view-model.json` pins it):
+playback fields (a fixture pinned it):
 
 - one lane per local session with a timed step, titled by its branch (else
   its workspace, numbered when several share one) with its harness beneath,
@@ -153,7 +154,7 @@ is the hero's (`assets/product-first.js` and `.css` at the PR's merged head)
 with its closure's timing and layout passed in. Its pure part (layout, frame
 state, camera, a held write's framing, a wire's route) is tested under
 `node --test` with the hero's QA checks as geometry, on the hero's recording
-(`fixtures/live-view-hero.json`, an equal copy of its TIMING) and on live
+(an equal copy of its TIMING) and on live
 work, at 1440 and 390 px: no wire crosses a card, a lane's consecutive cards
 are chained, a held wire draws with both ends in view or from an "earlier"
 card or a source chip, card text stays at least 10 px (12 px on a phone)
@@ -263,7 +264,6 @@ the real page. Capture live data, partial history, an unavailable coordinator an
 recovery. Compare the capture with the states a user can reach. The terminal has
 its own actions and feature entries. Revisit when a transition has no
 corresponding state or the page claims a read the events cannot show.
-[Web dashboard](../feature-map.md#web-dashboard)
 
 ## Consequences
 
@@ -285,8 +285,7 @@ corresponding state or the page claims a read the events cannot show.
 - No TLS. Off the machine, the transport's security is the tunnel's.
 - The counts are what one bounded view reports, not daily totals or measured
   outcomes. Refusals are a lower bound when the store found more than it
-  passed. A daily count through `langspan today` remains a possible later
-  addition. The Live view shows the newest 4,000 feed rows at most; earlier
+  passed. The Live view shows the newest 4,000 feed rows at most; earlier
   work in a long log is not drawn.
 - A binary older than this change cannot decode a newer coordinator's view,
   as with every earlier addition to it; the dashboard and the daemon normally

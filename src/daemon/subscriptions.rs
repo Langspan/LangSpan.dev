@@ -2,7 +2,7 @@
 //! own store connection and queues matching frames in log order without
 //! blocking on connections or the state owner.
 
-use crate::protocol::{self, Capabilities, Frame, ResyncReason, encode_frame};
+use crate::protocol::{self, Capabilities, Frame, ResyncReason};
 use crate::store::{Committed, EventReader};
 use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
@@ -26,7 +26,6 @@ pub(super) struct Subscribe {
     pub(super) request_id: String,
     pub(super) version: u16,
     pub(super) subscription: Subscription,
-    pub(super) truncated: bool,
     pub(super) after_seq: Option<u64>,
     pub(super) granted: Capabilities,
     pub(super) open: Option<Open>,
@@ -197,8 +196,6 @@ fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, sub: Subscrib
         version: sub.version,
         request_id: sub.request_id.clone(),
         after_seq: stream.cursor,
-        dependents: sub.subscription.dependents.clone(),
-        truncated: sub.truncated,
     };
     stream
         .subscriptions
@@ -215,11 +212,7 @@ type Ending = Option<(u64, ResyncReason)>;
 
 fn deliver(stream: &Stream, through: u64, frame: &Frame) -> Result<(), Ending> {
     let before = through.saturating_sub(1);
-    let Some(line) =
-        encode_frame(stream.granted, frame).map_err(|_| Some((before, ResyncReason::TooLarge)))?
-    else {
-        return Ok(());
-    };
+    let line = protocol::encode(frame).map_err(|_| Some((before, ResyncReason::TooLarge)))?;
     stream.queue.try_send(line).map_err(|e| match e {
         queue::error::TrySendError::Full(_) => Some((before, ResyncReason::QueueFull)),
         queue::error::TrySendError::Closed(_) => None,
@@ -241,12 +234,8 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
     let Some(from) = streams.values().map(|s| s.cursor).min() else {
         return Ok(false);
     };
-    let events = reader.after(from, PASS_EVENTS)?;
     let chained = streams.values().any(|s| s.granted.has("chained_events"));
-    let links = match (chained, events.first(), events.last()) {
-        (true, Some(first), Some(last)) => reader.links(first.seq, last.seq)?,
-        _ => BTreeMap::new(),
-    };
+    let (events, links) = reader.page(from, PASS_EVENTS, chained)?;
     let mut ended = Vec::new();
     for Committed { seq, digest, event } in &events {
         for (connection, stream) in streams.iter_mut() {

@@ -1,0 +1,3801 @@
+#![cfg(unix)]
+//! The derived index and interface-change notices, through a real daemon,
+//! the real observer and indexer, and files that really change on disk.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Child, Command as Process, Stdio},
+    time::{Duration, Instant},
+};
+
+use crate::support;
+use support::git;
+
+const WAIT: Duration = Duration::from_secs(60);
+
+fn add_event_history(world: &mut World) {
+    world.stop_daemon();
+    {
+        let path = world.base.join("state/state.sqlite3");
+        let (_, state) = langspan::store::rebuild::state_at(&path, None).unwrap();
+        let snapshot = serde_json::to_string(&langspan_core::SnapshotRecord::of(&state)).unwrap();
+        let mut db = rusqlite::Connection::open(path).unwrap();
+        let tx = db.transaction().unwrap();
+        let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
+        let mut head: String = tx.query_row(latest, [], |r| r.get(0)).unwrap();
+        let loaded = "SELECT event_json FROM events WHERE json_extract(event_json, '$.type') = 'booted' LIMIT 1";
+        let event: String = tx.query_row(loaded, [], |r| r.get(0)).unwrap();
+        let mut insert = tx
+            .prepare("INSERT INTO events(event_json, digest) VALUES (?1, ?2)")
+            .unwrap();
+        for _ in 0..2_000 {
+            head = langspan::store::chain::link(&head, &event);
+            insert.execute([&event, &head]).unwrap();
+        }
+        drop(insert);
+        tx.execute(
+            "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
+             SELECT max(seq), ?1, 0, 0 FROM events",
+            [snapshot],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    world.start_daemon();
+}
+
+#[test]
+fn doctor_answers_while_the_coordinator_indexes() {
+    let paths: Vec<_> = (0..2048).map(|n| format!("src/m{n}.rs")).collect();
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| (path.as_str(), "pub fn sample() {}\n"))
+        .collect();
+    let mut world = World::with_files(
+        vec![("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "64".into())],
+        &files,
+    );
+    add_event_history(&mut world);
+    world.wait_for("an indexing batch", "references", "sample", |answer| {
+        let coverage = &answer["coverage"];
+        coverage["indexable_files"] == files.len()
+            && coverage["current_files"]
+                .as_u64()
+                .is_some_and(|n| n >= 256 && n < files.len() as u64)
+    });
+    assert_eq!(world.cli(&["status"]).0, 0);
+    let mut doctor = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut doctor, &world.base)
+        .current_dir(world.work())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(world.base.join("state"))
+        .args(["doctor", "--json"]);
+    let start = Instant::now();
+    let output = doctor.output().unwrap();
+    let elapsed = start.elapsed();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let findings = report["findings"].as_array().unwrap();
+    let finding = |prefix: &str| {
+        findings
+            .iter()
+            .find(|f| f["detail"].as_str().unwrap().starts_with(prefix))
+            .unwrap_or_else(|| panic!("missing {prefix}"))
+    };
+    let chain = finding("Event log:");
+    eprintln!("doctor returned in {elapsed:?}; {chain}");
+    assert!(elapsed < Duration::from_secs(5), "doctor took {elapsed:?}");
+    assert_eq!(finding("Coordinator reachable")["ok"], true);
+    assert!(
+        finding("Workspace app: index holds")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("of 2048 supported source files")
+    );
+    let detail = chain["detail"].as_str().unwrap();
+    assert_eq!(chain["ok"], true, "{detail}");
+    assert!(
+        (detail.contains("events chained, head")
+            || detail.contains("source indexing is incomplete"))
+            && detail.contains("langspan events verify"),
+        "{detail}"
+    );
+    let (code, text) = world.cli(&["events", "verify", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let verified: Value = serde_json::from_str(&text).unwrap();
+    assert!(verified["events"].as_u64().unwrap() >= 2_000, "{text}");
+}
+
+fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
+    let status = langspan::protocol::Request::new("read", langspan_core::Command::Status);
+    let deadline = Instant::now() + WAIT;
+    support::wait_for("the graph daemon to answer status", WAIT, || {
+        if let Some(exit) = child.try_wait().unwrap() {
+            panic!(
+                "graph daemon at {} exited during startup: {exit}",
+                state.display()
+            );
+        }
+        langspan::ipc::client::call_until(state, &status, deadline)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    });
+}
+
+struct World {
+    base: PathBuf,
+    daemon: Option<Child>,
+    /// Added to the daemon's environment.
+    daemon_env: Vec<(&'static str, String)>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self::with_daemon_env(Vec::new())
+    }
+    fn with_daemon_env(daemon_env: Vec<(&'static str, String)>) -> Self {
+        Self::with_files(
+            daemon_env,
+            &[
+                (
+                    "src/upload.rs",
+                    "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n",
+                ),
+                (
+                    "src/main.rs",
+                    "mod upload;\nfn main() {\n    if upload::gate(\"admin\") {\n        upload::upload(\"a.txt\");\n    }\n}\n",
+                ),
+                ("src/other.py", "def unrelated():\n    return 1\n"),
+                ("README.md", "upload gate\n"),
+            ],
+        )
+    }
+    /// A repository holding `files`, committed, registered as `app`.
+    fn with_files(daemon_env: Vec<(&'static str, String)>, files: &[(&str, &str)]) -> Self {
+        let base = support::scratch_dir("ls-graph");
+        let work = base.join("work");
+        for (path, content) in files {
+            let path = work.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        git(&work, &["init", "--quiet", "--initial-branch=main"]);
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "--quiet", "-m", "init"]);
+        let state = base.join("state");
+        fs::create_dir(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut world = Self {
+            base,
+            daemon: None,
+            daemon_env,
+        };
+        world.start_daemon();
+        let root = world.work();
+        assert_eq!(
+            world
+                .cli(&[
+                    "workspace",
+                    "add",
+                    "app",
+                    root.to_str().unwrap(),
+                    "--request-id",
+                    "ws"
+                ])
+                .0,
+            0
+        );
+        world
+    }
+    fn spawn_daemon(&mut self) {
+        self.daemon = Some(
+            Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .current_dir(&self.base)
+                .env("LANGSPAN_AUTOSTART", "off")
+                .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
+                .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
+                .args(["daemon", "--state-dir"])
+                .arg(support::socket_fits(self.base.join("state")))
+                .envs(self.daemon_env.iter().map(|(key, value)| (key, value)))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    fn start_daemon(&mut self) {
+        self.spawn_daemon();
+        wait_for_graph_daemon(&self.base.join("state"), self.daemon.as_mut().unwrap());
+        support::owner_grants(&self.base.join("state"), true);
+    }
+    fn stop_daemon(&mut self) {
+        if let Some(mut child) = self.daemon.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    fn stop_with_empty_index(&mut self) {
+        self.stop_daemon();
+        let state = self.base.join("state");
+        for name in ["graph.sqlite3", "graph.sqlite3-shm", "graph.sqlite3-wal"] {
+            let path = state.join(name);
+            if path.exists() {
+                fs::remove_file(path).unwrap();
+            }
+        }
+    }
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn cli(&self, args: &[&str]) -> (i32, String) {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(self.base.join("state"))
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
+    }
+    /// One request written to the daemon's socket as it is, as any client
+    /// build would send it.
+    fn raw(&self, request: &Value) -> Value {
+        use std::io::{BufRead, BufReader};
+        let mut stream =
+            std::os::unix::net::UnixStream::connect(self.base.join("state/daemon.sock")).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+    fn graph(&self, query: &str, subject: &str) -> Value {
+        let (_, text) = self.cli(&["graph", query, "app", subject, "--json"]);
+        serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
+    }
+    fn wait_for(
+        &self,
+        what: &str,
+        query: &str,
+        subject: &str,
+        done: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let outcome = self.graph(query, subject);
+            if done(&outcome) {
+                return outcome;
+            }
+            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    /// Wait until the note `id` is about `path` alone.
+    fn wait_for_note(&self, id: &str, path: &str) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, text) = self.cli(&["status", "--json"]);
+            let status: Value = serde_json::from_str(&text).unwrap();
+            let notes = status["outcome"]["state"]["notes"]["app"].clone();
+            let paths: Vec<Value> = notes
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|note| note["note_id"] == id)
+                .map(|note| note["paths"].clone())
+                .collect();
+            if paths == [json!([path])] {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the note never moved to {path}: {notes:#}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    /// The hook's coverage, its additional context, and for a failure
+    /// message: its detail (which ends with the hook's own elapsed ms) and
+    /// the process's wall time.
+    fn hook_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        event: Value,
+        options: &[&str],
+    ) -> (String, Option<String>, String) {
+        let (coverage, reply, detail) = self.hook_reply_in(workspace, root, event, options);
+        let context = reply.and_then(|reply| {
+            reply["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .map(str::to_owned)
+        });
+        (coverage, context, detail)
+    }
+    /// `hook_in`, with the hook's whole reply in place of its context.
+    fn write_unseen_without_read(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        content: &str,
+    ) -> Option<String> {
+        let mut event = json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": root.join(file), "content": content},
+        });
+        let (coverage, context, detail) = self.hook_in(workspace, root, event.clone(), &[]);
+        if coverage == "denied_stale" {
+            event["tool_use_id"] = json!(format!("{call}-retry"));
+            let (coverage, context, detail) = self.hook_in(workspace, root, event, &[]);
+            assert_eq!(coverage, "admitted", "{detail}");
+            context
+        } else {
+            assert_eq!(coverage, "admitted", "{detail}");
+            context
+        }
+    }
+    fn hook_reply_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        event: Value,
+        options: &[&str],
+    ) -> (String, Option<Value>, String) {
+        let started = Instant::now();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            "claude-code",
+            workspace,
+            root,
+            options,
+            &event,
+        );
+        let wall = started.elapsed();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+        (
+            diagnostic["coverage"].as_str().unwrap().into(),
+            reply,
+            format!(
+                "detail {:?}; hook process took {} ms",
+                diagnostic["detail"].as_str().unwrap_or_default(),
+                wall.as_millis()
+            ),
+        )
+    }
+    /// A complete reported edit that really rewrites the file.
+    fn edits(&self, session: &str, call: &str, file: &str, content: &str) {
+        self.edits_in("app", &self.work(), session, call, file, content);
+    }
+    /// `edits`, in the workspace `workspace` at `root`.
+    /// A present file is read first so this is the write itself, not the
+    /// one-time refusal of a file the session has never seen.
+    fn edits_in(
+        &self,
+        workspace: &str,
+        root: &Path,
+        session: &str,
+        call: &str,
+        file: &str,
+        content: &str,
+    ) {
+        let path = root.join(file);
+        if path.is_file() {
+            let (coverage, _, detail) = self.hook_in(
+                workspace,
+                root,
+                json!({
+                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                    "tool_input": {"file_path": path},
+                }),
+                &[],
+            );
+            assert_eq!(coverage, "read_recorded", "Read {call}: {detail}");
+        }
+        let mut event = json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": path, "content": content},
+        });
+        let (coverage, _, detail) = self.hook_in(workspace, root, event.clone(), &[]);
+        assert_eq!(coverage, "admitted", "PreToolUse {call}: {detail}");
+        fs::write(root.join(file), content).unwrap();
+        event["hook_event_name"] = json!("PostToolUse");
+        let (coverage, _, detail) = self.hook_in(workspace, root, event, &[]);
+        assert_eq!(coverage, "observed", "PostToolUse {call}: {detail}");
+    }
+    fn prompt(&self, session: &str) -> Option<String> {
+        self.prompt_in("app", &self.work(), session)
+    }
+    fn prompt_in(&self, workspace: &str, root: &Path, session: &str) -> Option<String> {
+        self.hook_in(
+            workspace,
+            root,
+            json!({"session_id": session, "cwd": root,
+                   "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
+            &[],
+        )
+        .1
+    }
+    /// A linked worktree of the checkout on branch `feature`, registered as
+    /// workspace `tree`.
+    fn linked_tree(&self) -> PathBuf {
+        self.linked_tree_named("tree", "feature")
+    }
+    /// A linked worktree of the checkout on a new `branch`, registered as
+    /// workspace `workspace`.
+    fn linked_tree_named(&self, workspace: &str, branch: &str) -> PathBuf {
+        let tree = self.base.join(workspace);
+        git(
+            &self.work(),
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                branch,
+                tree.to_str().unwrap(),
+            ],
+        );
+        let tree = fs::canonicalize(tree).unwrap();
+        let (code, text) = self.cli(&[
+            "workspace",
+            "add",
+            workspace,
+            tree.to_str().unwrap(),
+            "--request-id",
+            &format!("ws-{workspace}"),
+        ]);
+        assert_eq!(code, 0, "{text}");
+        tree
+    }
+    /// What the index holds in flight in the worktrees beside `app`, as
+    /// `name: signature`.
+    fn inflight(&self) -> Vec<String> {
+        let index = rusqlite::Connection::open_with_flags(
+            self.base.join("state/graph.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut rows = index
+            .prepare(
+                "SELECT name || ': ' || signature FROM inflight
+                 WHERE workspace_id != 'app' ORDER BY workspace_id, path, name",
+            )
+            .unwrap();
+        rows.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+    fn wait_for_inflight(&self, what: &str, done: impl Fn(&[String]) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let found = self.inflight();
+            if done(&found) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "never saw {what}: {found:#?}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        self.stop_daemon();
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+fn paths(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|item| format!("{}:{}", item["path"].as_str().unwrap(), item["line"]))
+        .collect()
+}
+
+/// Issue #552: the first lookup after the daemon starts found the index
+/// file without its tables ("no such table: roots") or locked while the
+/// indexer created them. A real daemon, since the race is between its
+/// threads and the SQLite file they share.
+#[test]
+fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
+    use std::io::{BufRead, BufReader, ErrorKind, Read};
+    use std::os::unix::net::UnixStream;
+
+    let mut w = World::new();
+    w.stop_with_empty_index();
+    let state = w.base.join("state");
+    w.daemon_env
+        .push(("LANGSPAN_TEST_INDEX_OPEN_GATE", "1".into()));
+    w.spawn_daemon();
+    let gate = support::fixture_entered(&state, "index-open");
+    let mut stream = UnixStream::connect(state.join("daemon.sock")).unwrap();
+    let request = json!({"version": 10, "request_id": "first", "command":
+        {"op": "graph_references", "workspace_id": "app", "name": "upload", "limit": 10}});
+    writeln!(stream, "{request}").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let error = stream
+        .read(&mut [0])
+        .expect_err("lookup answered before index open");
+    assert!(
+        matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock),
+        "{error}"
+    );
+    support::release_fixture(&gate);
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["request_id"], "first");
+    assert!(reply["outcome"]["symbols"].is_array(), "{reply:#}");
+}
+
+#[test]
+fn definitions_mentions_and_impact_are_answered_with_coverage_and_follow_the_files() {
+    let w = World::new();
+    let empty = w.graph("references", "no_such_name");
+    assert!(
+        empty["type"] == "error"
+            || empty["coverage"]["scanned"] == false
+            || empty["symbols"] == json!([]),
+        "{empty:#}"
+    );
+    let found = w.wait_for(
+        "the definition of upload",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"]
+                .as_array()
+                .is_some_and(|symbols| !symbols.is_empty())
+                && outcome["coverage"]["current_files"] == 3
+        },
+    );
+    let kinds: Vec<&str> = found["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|symbol| symbol["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["module", "function"]);
+    let symbol = &found["symbols"][1];
+    assert_eq!(symbol["path"], "src/upload.rs");
+    assert_eq!(symbol["signature"], "pub fn upload(path: &str) -> bool");
+    assert_eq!(symbol["exported"], true);
+    assert_eq!(
+        symbol["digest"].as_str().unwrap().len(),
+        64,
+        "tied to exact content"
+    );
+    assert_eq!(
+        found["coverage"]["indexable_files"], 3,
+        "README.md is not source"
+    );
+
+    let mentions = w.graph("references", "upload");
+    assert_eq!(
+        paths(&mentions["references"]),
+        ["src/main.rs:3", "src/main.rs:4"]
+    );
+    assert_eq!(mentions["symbols"], found["symbols"], "defined first");
+    let bounded = w
+        .cli(&[
+            "graph",
+            "references",
+            "app",
+            "upload",
+            "--limit",
+            "1",
+            "--json",
+        ])
+        .1;
+    let bounded: Value = serde_json::from_str(&bounded).unwrap();
+    assert_eq!(
+        bounded["outcome"]["references"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(bounded["outcome"]["truncated"], true);
+    let (code, text) = w.cli(&["graph", "references", "app", "upload", "--limit", "0"]);
+    assert_eq!(code, 1, "{text}");
+
+    fs::write(
+        w.work().join("src/new.go"),
+        "package app\nfunc Fresh() int { return upload() }\n",
+    )
+    .unwrap();
+    fs::remove_file(w.work().join("src/other.py")).unwrap();
+    w.wait_for("the new file", "references", "Fresh", |outcome| {
+        outcome["symbols"]
+            .as_array()
+            .is_some_and(|symbols| !symbols.is_empty())
+    });
+    w.wait_for("the deletion", "references", "unrelated", |outcome| {
+        outcome["symbols"] == json!([]) && outcome["coverage"]["indexable_files"] == 3
+    });
+    let human = w.cli(&["graph", "references", "app", "upload"]).1;
+    assert!(human.contains("by name, not resolved uses"), "{human}");
+}
+
+#[test]
+fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_it() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
+    w.edits("alice", "a1", "src/main.rs", &format!("{main}// touched\n"));
+    w.edits(
+        "carol",
+        "c1",
+        "src/other.py",
+        "def unrelated():\n    return 2\n",
+    );
+    w.wait_for("alice's edit indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert!(
+        w.prompt("alice")
+            .is_none_or(|context| !context.contains("Interface change"))
+    );
+
+    let upload = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
+    w.edits(
+        "bob",
+        "b1",
+        "src/upload.rs",
+        &upload.replace("!path.is_empty()", "path.len() > 0"),
+    );
+    w.wait_for("the body edit indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    support::holds_for(
+        "alice is not told of a body change",
+        Duration::from_millis(300),
+        || {
+            w.prompt("alice")
+                .is_none_or(|context| !context.contains("Interface change"))
+        },
+    );
+
+    w.edits(
+        "bob",
+        "b2",
+        "src/upload.rs",
+        "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && path.len() > 0\n}\n",
+    );
+    let deadline = Instant::now() + WAIT;
+    let context = loop {
+        if let Some(context) = w
+            .prompt("alice")
+            .filter(|context| context.contains("Interface change"))
+        {
+            break context;
+        }
+        assert!(Instant::now() < deadline, "alice was never told");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(
+        context.contains(r#"Interface change in "src/upload.rs""#),
+        "{context}"
+    );
+    assert!(context.contains("claude-code.bob"), "{context}");
+    assert!(
+        context.contains(r#"function "upload" changed from "pub fn upload(path: &str) -> bool" to "pub fn upload(path: &str, retries: u32) -> bool""#),
+        "{context}"
+    );
+    assert!(
+        context.contains(r#"function "gate" was removed or renamed"#),
+        "{context}"
+    );
+    assert!(context.contains(r#"Your files that mention these names (a name match, not a checked use): "src/main.rs""#), "{context}");
+    assert!(w.prompt("alice").is_none());
+    for session in ["carol", "bob"] {
+        assert!(
+            w.prompt(session)
+                .is_none_or(|context| !context.contains("Interface change")),
+            "{session} has nothing at stake"
+        );
+    }
+}
+
+/// A repository in one language: `public` is defined in one file and called
+/// in `caller`; `private` is no one's interface.
+struct Shop {
+    files: &'static [(&'static str, &'static str)],
+    /// How many of the files are source the index reads.
+    indexed: u64,
+    public: Change,
+    private: Change,
+    /// The kind and line of `public`, and every file that defines its name.
+    kind: &'static str,
+    line: u64,
+    defined_in: &'static [&'static str],
+    caller: &'static str,
+    call_line: u64,
+    /// A comment in this language: an edit that changes no interface.
+    comment: &'static str,
+    /// The source file that never mentions `public`.
+    not_told: &'static str,
+}
+
+/// A definition and what one edit makes of it, each before and after.
+struct Change {
+    path: &'static str,
+    name: &'static str,
+    text: (&'static str, &'static str),
+    signature: (&'static str, &'static str),
+}
+
+impl Shop {
+    fn text(&self, path: &str) -> &'static str {
+        self.files.iter().find(|file| file.0 == path).unwrap().1
+    }
+    fn alice_makes(&self, w: &World, call: &str, change: &Change) {
+        let (before, after) = change.text;
+        let text = self.text(change.path);
+        assert!(text.contains(before), "{before} is not in {}", change.path);
+        w.edits("alice", call, change.path, &text.replace(before, after));
+    }
+}
+
+/// Roadmap D6, for one language: the repository is indexed, looked up and
+/// counted; a changed private definition is told to no one; and a changed
+/// public one is told to the session whose file calls it. A real coordinator
+/// and Git repository: the scan, the index pass and the notice at a prompt
+/// are what is verified.
+fn a_changed_signature_is_told_to_the_callers_session(shop: &Shop) {
+    let Shop {
+        public, private, ..
+    } = shop;
+    let w = World::with_files(Vec::new(), shop.files);
+    let found = w.wait_for(
+        "the public definition",
+        "references",
+        public.name,
+        |outcome| outcome["coverage"]["current_files"] == shop.indexed,
+    );
+    assert_eq!(
+        found["coverage"]["indexable_files"], shop.indexed,
+        "{found:#}"
+    );
+    let symbols = found["symbols"].as_array().unwrap();
+    let defined_in: Vec<_> = symbols
+        .iter()
+        .map(|s| s["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(defined_in, shop.defined_in, "{found:#}");
+    let symbol = symbols.iter().find(|s| s["path"] == public.path).unwrap();
+    assert_eq!(symbol["line"], shop.line, "{found:#}");
+    assert_eq!(symbol["kind"], shop.kind, "{found:#}");
+    assert_eq!(symbol["signature"], public.signature.0);
+    assert_eq!(symbol["exported"], true);
+    let found = w.graph("references", private.name);
+    assert_eq!(found["symbols"][0]["signature"], private.signature.0);
+    assert_eq!(found["symbols"][0]["exported"], false, "{found:#}");
+    assert_eq!(
+        paths(&w.graph("references", public.name)["references"]),
+        [format!("{}:{}", shop.caller, shop.call_line)]
+    );
+
+    let touched = format!("{}{}", shop.text(shop.caller), shop.comment);
+    w.edits("bob", "b1", shop.caller, &touched);
+    w.wait_for("bob's edit indexed", "references", public.name, |outcome| {
+        outcome["coverage"]["current_files"] == shop.indexed
+    });
+    shop.alice_makes(&w, "a1", private);
+    w.wait_for(
+        "the private change indexed",
+        "references",
+        private.name,
+        |outcome| outcome["symbols"][0]["signature"] == private.signature.1,
+    );
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("Interface change")),
+        "{} is no one's interface",
+        private.signature.0
+    );
+    shop.alice_makes(&w, "a2", public);
+    let context = support::wait_for("bob told of the interface change", WAIT, || {
+        w.prompt("bob")
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "no interface change yet".to_string())
+    });
+    let (before, after) = public.signature;
+    for part in [
+        format!(r#"Interface change in "{}""#, public.path),
+        "claude-code.alice".to_string(),
+        format!(
+            r#"{} "{}" changed from "{before}" to "{after}""#,
+            shop.kind, public.name
+        ),
+        format!(r#""{}""#, shop.caller),
+    ] {
+        assert!(context.contains(&part), "no {part} in {context}");
+    }
+    assert!(
+        !context.contains(shop.not_told),
+        "a file that never mentions the name is not told: {context}"
+    );
+}
+
+/// Java (roadmap D6), in a Maven layout.
+#[test]
+fn a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/main/java/shop/Orders.java",
+                "package shop;\n\npublic class Orders {\n    @Override\n    public Order place(Cart cart) {\n        return new Order(cart);\n    }\n\n    private void audit() {}\n}\n",
+            ),
+            (
+                "src/main/java/shop/Checkout.java",
+                "package shop;\n\nimport shop.Orders;\n\npublic class Checkout {\n    public Order submit(Orders orders, Cart cart) {\n        return orders.place(cart);\n    }\n}\n",
+            ),
+            (
+                "src/main/java/shop/Report.java",
+                "package shop;\n\nclass Report {\n    int total() { return 0; }\n}\n",
+            ),
+            ("pom.xml", "<project/>\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "src/main/java/shop/Orders.java",
+            name: "place",
+            text: ("place(Cart cart)", "place(Cart cart, Coupon coupon)"),
+            signature: (
+                "public Order place(Cart cart)",
+                "public Order place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/main/java/shop/Orders.java",
+            name: "audit",
+            text: ("audit()", "audit(int level)"),
+            signature: ("private void audit()", "private void audit(int level)"),
+        },
+        kind: "method",
+        line: 5,
+        defined_in: &["src/main/java/shop/Orders.java"],
+        caller: "src/main/java/shop/Checkout.java",
+        call_line: 7,
+        comment: "// touched\n",
+        not_told: "Report.java",
+    });
+}
+
+/// C# (roadmap D6), in an SDK-style project.
+#[test]
+fn a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/Shop/Orders.cs",
+                "namespace Shop;\n\npublic class Orders\n{\n    [Obsolete]\n    public Order Place(Cart cart)\n    {\n        return new Order(cart);\n    }\n\n    private void Audit() { }\n}\n",
+            ),
+            (
+                "src/Shop/Checkout.cs",
+                "using System;\n\nnamespace Shop;\n\npublic class Checkout\n{\n    public Order Submit(Orders orders, Cart cart)\n    {\n        return orders.Place(cart);\n    }\n}\n",
+            ),
+            (
+                "src/Shop/Report.cs",
+                "namespace Shop;\n\ninternal class Report\n{\n    int Total() => 0;\n}\n",
+            ),
+            (
+                "src/Shop/Shop.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\" />\n",
+            ),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "src/Shop/Orders.cs",
+            name: "Place",
+            text: ("Place(Cart cart)", "Place(Cart cart, Coupon coupon)"),
+            signature: (
+                "public Order Place(Cart cart)",
+                "public Order Place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/Shop/Orders.cs",
+            name: "Audit",
+            text: ("Audit()", "Audit(int level)"),
+            signature: ("private void Audit()", "private void Audit(int level)"),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["src/Shop/Orders.cs"],
+        caller: "src/Shop/Checkout.cs",
+        call_line: 9,
+        comment: "// touched\n",
+        not_told: "Report.cs",
+    });
+}
+
+/// C (roadmap D6): the header declares what `src/orders.c` defines, and a
+/// static function is the private one.
+#[test]
+fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "include/orders.h",
+                "#ifndef SHOP_ORDERS_H\n#define SHOP_ORDERS_H\n\nstruct order *place(struct cart *cart);\n\n#endif\n",
+            ),
+            (
+                "src/orders.c",
+                "#include \"../include/orders.h\"\n\nstatic int audit(void) { return 0; }\n\nstruct order *place(struct cart *cart)\n{\n    audit();\n    return 0;\n}\n",
+            ),
+            (
+                "src/checkout.c",
+                "#include \"../include/orders.h\"\n\nint submit(struct cart *cart)\n{\n    return place(cart) != 0;\n}\n",
+            ),
+            ("src/report.c", "static int total(void) { return 0; }\n"),
+            ("Makefile", "all:\n\tcc -Iinclude src/*.c\n"),
+        ],
+        indexed: 4,
+        public: Change {
+            path: "include/orders.h",
+            name: "place",
+            text: (
+                "(struct cart *cart)",
+                "(struct cart *cart, struct coupon *coupon)",
+            ),
+            signature: (
+                "struct order *place(struct cart *cart)",
+                "struct order *place(struct cart *cart, struct coupon *coupon)",
+            ),
+        },
+        private: Change {
+            path: "src/orders.c",
+            name: "audit",
+            text: ("audit(void)", "audit(int level)"),
+            signature: ("static int audit(void)", "static int audit(int level)"),
+        },
+        kind: "function",
+        line: 4,
+        defined_in: &["include/orders.h", "src/orders.c"],
+        caller: "src/checkout.c",
+        call_line: 5,
+        comment: "/* touched */\n",
+        not_told: "report.c",
+    });
+}
+
+/// Ruby (roadmap D6), in a Rails-style layout.
+#[test]
+fn a_ruby_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "lib/shop/orders.rb",
+                "require_relative \"cart\"\n\nmodule Shop\n  class Orders\n    def place(cart)\n      audit(cart)\n      cart\n    end\n\n    private\n\n    def audit(cart)\n      cart\n    end\n  end\nend\n",
+            ),
+            (
+                "lib/shop/checkout.rb",
+                "require_relative \"orders\"\n\nmodule Shop\n  class Checkout\n    def submit(cart)\n      Orders.new.place(cart)\n    end\n  end\nend\n",
+            ),
+            (
+                "lib/shop/report.rb",
+                "module Shop\n  def self.total = 0\nend\n",
+            ),
+            ("Gemfile", "source 'https://rubygems.org'\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "lib/shop/orders.rb",
+            name: "place",
+            text: ("def place(cart)", "def place(cart, coupon)"),
+            signature: ("def place(cart)", "def place(cart, coupon)"),
+        },
+        private: Change {
+            path: "lib/shop/orders.rb",
+            name: "audit",
+            text: ("def audit(cart)", "def audit(cart, level)"),
+            signature: ("def audit(cart)", "def audit(cart, level)"),
+        },
+        kind: "method",
+        line: 5,
+        defined_in: &["lib/shop/orders.rb"],
+        caller: "lib/shop/checkout.rb",
+        call_line: 6,
+        comment: "# touched\n",
+        not_told: "report.rb",
+    });
+}
+
+/// PHP (roadmap D6), in a Composer-style layout.
+#[test]
+fn a_php_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/Shop/Orders.php",
+                "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/cart.php';\n\nclass Orders\n{\n    public function place(Cart $cart): Order\n    {\n        return $this->audit($cart);\n    }\n\n    private function audit(Cart $cart): Order\n    {\n        return new Order($cart);\n    }\n}\n",
+            ),
+            (
+                "src/Shop/Checkout.php",
+                "<?php\nnamespace Shop;\n\nrequire_once __DIR__ . '/orders.php';\n\nclass Checkout\n{\n    public function submit(Cart $cart): Order\n    {\n        return (new Orders())->place($cart);\n    }\n}\n",
+            ),
+            (
+                "src/Shop/report.php",
+                "<?php\nfunction total(): int { return 0; }\n",
+            ),
+            ("composer.json", "{\"name\": \"shop/shop\"}\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "src/Shop/Orders.php",
+            name: "place",
+            text: ("place(Cart $cart)", "place(Cart $cart, Coupon $coupon)"),
+            signature: (
+                "public function place(Cart $cart): Order",
+                "public function place(Cart $cart, Coupon $coupon): Order",
+            ),
+        },
+        private: Change {
+            path: "src/Shop/Orders.php",
+            name: "audit",
+            text: (
+                "function audit(Cart $cart)",
+                "function audit(Cart $cart, int $level)",
+            ),
+            signature: (
+                "private function audit(Cart $cart): Order",
+                "private function audit(Cart $cart, int $level): Order",
+            ),
+        },
+        kind: "method",
+        line: 8,
+        defined_in: &["src/Shop/Orders.php"],
+        caller: "src/Shop/Checkout.php",
+        call_line: 10,
+        comment: "// touched\n",
+        not_told: "report.php",
+    });
+}
+
+/// C++ (roadmap D6, #782): the class and its private member are in a header.
+#[test]
+fn a_cpp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "include/shop/orders.hpp",
+                "#pragma once\n#include \"cart.hpp\"\nnamespace shop {\nclass Orders {\npublic:\n  Order place(Cart cart);\nprivate:\n  int audit(Cart cart);\n};\n}\n",
+            ),
+            (
+                "src/checkout.cpp",
+                "#include \"../include/shop/orders.hpp\"\nshop::Order submit(shop::Orders& orders, shop::Cart cart) {\n  return orders.place(cart);\n}\n",
+            ),
+            ("src/report.cc", "int total() { return 0; }\n"),
+            ("CMakeLists.txt", "project(shop CXX)\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "include/shop/orders.hpp",
+            name: "place",
+            text: ("place(Cart cart)", "place(Cart cart, Coupon coupon)"),
+            signature: (
+                "Order place(Cart cart)",
+                "Order place(Cart cart, Coupon coupon)",
+            ),
+        },
+        private: Change {
+            path: "include/shop/orders.hpp",
+            name: "audit",
+            text: ("audit(Cart cart)", "audit(Cart cart, int level)"),
+            signature: ("int audit(Cart cart)", "int audit(Cart cart, int level)"),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["include/shop/orders.hpp"],
+        caller: "src/checkout.cpp",
+        call_line: 3,
+        comment: "// touched\n",
+        not_told: "report.cc",
+    });
+}
+
+/// Kotlin (roadmap D6, #783): an `internal` method is the private one.
+#[test]
+fn a_kotlin_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "src/main/kotlin/shop/orders/Orders.kt",
+                "package shop.orders\n\nimport shop.cart.Cart\n\nclass Orders {\n    fun place(cart: Cart): Order {\n        return audit(cart)\n    }\n\n    internal fun audit(cart: Cart): Order = Order(cart)\n}\n",
+            ),
+            (
+                "src/main/kotlin/shop/checkout/Checkout.kt",
+                "package shop.checkout\n\nimport shop.orders.Orders\n\nfun submit(orders: Orders, cart: Cart): Order {\n    return orders.place(cart)\n}\n",
+            ),
+            ("src/main/kotlin/shop/report.kts", "fun total(): Int = 0\n"),
+            ("settings.gradle", "rootProject.name = 'shop'\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "src/main/kotlin/shop/orders/Orders.kt",
+            name: "place",
+            text: ("place(cart: Cart)", "place(cart: Cart, coupon: Coupon)"),
+            signature: (
+                "fun place(cart: Cart): Order",
+                "fun place(cart: Cart, coupon: Coupon): Order",
+            ),
+        },
+        private: Change {
+            path: "src/main/kotlin/shop/orders/Orders.kt",
+            name: "audit",
+            text: ("audit(cart: Cart)", "audit(cart: Cart, level: Int)"),
+            signature: (
+                "internal fun audit(cart: Cart): Order",
+                "internal fun audit(cart: Cart, level: Int): Order",
+            ),
+        },
+        kind: "method",
+        line: 6,
+        defined_in: &["src/main/kotlin/shop/orders/Orders.kt"],
+        caller: "src/main/kotlin/shop/checkout/Checkout.kt",
+        call_line: 6,
+        comment: "// touched\n",
+        not_told: "report.kts",
+    });
+}
+
+/// Swift (roadmap D6, #784): a `fileprivate` method is the private one.
+#[test]
+fn a_swift_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session() {
+    a_changed_signature_is_told_to_the_callers_session(&Shop {
+        files: &[
+            (
+                "Sources/Shop/Orders.swift",
+                "import Foundation\n\nstruct Orders {\n    func place(_ cart: Cart) -> Order {\n        return audit(cart)\n    }\n\n    fileprivate func audit(_ cart: Cart) -> Order { Order(cart) }\n}\n",
+            ),
+            (
+                "Sources/Shop/Checkout.swift",
+                "import Shop\n\nfunc submit(orders: Orders, cart: Cart) -> Order {\n    return orders.place(cart)\n}\n",
+            ),
+            ("Sources/Shop/Report.swift", "func total() -> Int { 0 }\n"),
+            ("Package.resolved", "{}\n"),
+        ],
+        indexed: 3,
+        public: Change {
+            path: "Sources/Shop/Orders.swift",
+            name: "place",
+            text: (
+                "place(_ cart: Cart)",
+                "place(_ cart: Cart, with coupon: Coupon)",
+            ),
+            signature: (
+                "func place(_ cart: Cart) -> Order",
+                "func place(_ cart: Cart, with coupon: Coupon) -> Order",
+            ),
+        },
+        private: Change {
+            path: "Sources/Shop/Orders.swift",
+            name: "audit",
+            text: ("audit(_ cart: Cart)", "audit(_ cart: Cart, level: Int)"),
+            signature: (
+                "fileprivate func audit(_ cart: Cart) -> Order",
+                "fileprivate func audit(_ cart: Cart, level: Int) -> Order",
+            ),
+        },
+        kind: "method",
+        line: 4,
+        defined_in: &["Sources/Shop/Orders.swift"],
+        caller: "Sources/Shop/Checkout.swift",
+        call_line: 4,
+        comment: "// touched\n",
+        not_told: "Report.swift",
+    });
+}
+
+/// A workspace removed, changed while unregistered, and registered again
+/// under the same ID and root is a new start: its next scan is a baseline,
+/// not a comparison with what was indexed before the removal.
+#[test]
+fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_index() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "r1",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    fs::write(
+        w.work().join("src/upload.rs"),
+        "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && path.len() > 0\n}\n",
+    )
+    .unwrap();
+    let root = w.work();
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        "app",
+        root.to_str().unwrap(),
+        "--request-id",
+        "ws-again",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    w.wait_for(
+        "the new signature indexed",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"].as_array().is_some_and(|symbols| {
+                symbols
+                    .iter()
+                    .any(|symbol| symbol["signature"].as_str().unwrap().contains("retries"))
+            })
+        },
+    );
+    // A later pass indexed: the earlier one has delivered any notices.
+    // Only an addition, which is never a notice.
+    fs::write(
+        w.work().join("src/other.py"),
+        "def unrelated():\n    return 1\n\ndef later():\n    return 1\n",
+    )
+    .unwrap();
+    w.wait_for("a later pass", "references", "later", |outcome| {
+        outcome["symbols"]
+            .as_array()
+            .is_some_and(|symbols| !symbols.is_empty())
+    });
+    let (_, status) = w.cli(&["status", "--json"]);
+    let status: Value = serde_json::from_str(&status).unwrap();
+    let notices = &status["outcome"]["state"]["interface_notices"];
+    assert!(notices.get("app").is_none(), "{notices:#}");
+}
+
+const REPORT_GATE: &str = "hold-index-report";
+
+/// A world whose indexer can hold notices after committing an index pass.
+fn gated_reporting_world() -> World {
+    let w = World::with_daemon_env(vec![(
+        "LANGSPAN_TEST_INDEX_REPORT_GATE",
+        REPORT_GATE.to_owned(),
+    )]);
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w
+}
+
+/// Change `upload`'s signature to take `parameter`, and wait until the
+/// index holds it: its notice is then on its way to the state owner.
+fn change_upload(w: &World, parameter: &str) {
+    fs::write(
+        w.work().join("src/upload.rs"),
+        format!("pub fn upload(path: &str, {parameter}) -> bool {{\n    !path.is_empty()\n}}\n"),
+    )
+    .unwrap();
+    w.wait_for(
+        "the new signature indexed",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["symbols"].as_array().is_some_and(|symbols| {
+                symbols
+                    .iter()
+                    .any(|symbol| symbol["signature"].as_str().unwrap().contains(parameter))
+            })
+        },
+    );
+}
+
+/// The `upload` signatures the workspace's interface notices hold.
+fn noticed(w: &World) -> String {
+    let (_, status) = w.cli(&["status", "--json"]);
+    let status: Value = serde_json::from_str(&status).unwrap();
+    status["outcome"]["state"]["interface_notices"]
+        .get("app")
+        .map(Value::to_string)
+        .unwrap_or_default()
+}
+
+/// The control for the two tests below: with nothing changed meanwhile, a
+/// delayed notice is recorded.
+fn a_delayed_notice_is_recorded(w: &World) {
+    change_upload(w, "first: u8");
+    let deadline = Instant::now() + WAIT;
+    while !noticed(w).contains("first: u8") {
+        assert!(Instant::now() < deadline, "the notice never arrived");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// An index pass of the old checkout that reports after `workspace move
+/// --switch` has bound the ID to another checkout: its notice is about a
+/// checkout the workspace no longer is, and the state owner refuses it.
+#[test]
+fn an_index_pass_reporting_after_a_switch_records_no_notice() {
+    let w = gated_reporting_world();
+    a_delayed_notice_is_recorded(&w);
+    fs::write(w.base.join(REPORT_GATE), "").unwrap();
+    change_upload(&w, "stale: u16");
+    let clone = w.base.join("clone");
+    git(
+        &w.base,
+        &[
+            "clone",
+            "--quiet",
+            w.work().to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    let (code, text) = w.cli(&[
+        "workspace",
+        "move",
+        "app",
+        clone.to_str().unwrap(),
+        "--switch",
+        "--request-id",
+        "switch-1",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    no_stale_notice(&w);
+}
+
+/// The indexer reports a pass before it begins the next, so coverage of the
+/// new registration means that the earlier pass has been reported.
+fn no_stale_notice(w: &World) {
+    fs::remove_file(w.base.join(REPORT_GATE)).unwrap();
+    w.wait_for(
+        "the new registration indexed",
+        "references",
+        "upload",
+        |outcome| outcome["coverage"]["current_files"] == 3,
+    );
+    let notices = noticed(w);
+    assert!(!notices.contains("stale: u16"), "{notices}");
+}
+
+/// The same for a workspace removed and registered again at the same root:
+/// the pass was of its earlier lifetime.
+#[test]
+fn an_index_pass_reporting_after_removal_and_registration_again_records_no_notice() {
+    let w = gated_reporting_world();
+    a_delayed_notice_is_recorded(&w);
+    fs::write(w.base.join(REPORT_GATE), "").unwrap();
+    change_upload(&w, "stale: u16");
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "r1",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let root = w.work();
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        "app",
+        root.to_str().unwrap(),
+        "--request-id",
+        "ws-again",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    no_stale_notice(&w);
+}
+
+/// The original `src/upload.rs` of `World::new`.
+const ORIGINAL_UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n";
+
+/// The same interface change in two lifetimes of a workspace: a change
+/// from version A to version B, then removal, A restored, registration
+/// again at the same root, and A to B once more. The second notice is news
+/// for the new registration and is recorded, not taken for a retry of the
+/// first one.
+#[test]
+fn the_same_change_in_a_later_registration_is_noticed_again() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    a_delayed_notice_is_recorded(&w);
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "r1",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(noticed(&w), "", "removal forgets the notice");
+    fs::write(w.work().join("src/upload.rs"), ORIGINAL_UPLOAD).unwrap();
+    let root = w.work();
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        "app",
+        root.to_str().unwrap(),
+        "--request-id",
+        "ws-again",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    w.wait_for(
+        "version A indexed again",
+        "references",
+        "upload",
+        |outcome| {
+            outcome["coverage"]["current_files"] == 3
+                && outcome["symbols"].as_array().is_some_and(|symbols| {
+                    symbols.iter().any(|symbol| {
+                        symbol["signature"].as_str().unwrap() == "pub fn upload(path: &str) -> bool"
+                    })
+                })
+        },
+    );
+    a_delayed_notice_is_recorded(&w);
+}
+
+/// After removal, an ID registered again at a root the observer cannot
+/// scan (not a Git checkout) is never indexed. Index answers for it hold
+/// nothing from the earlier registration and say it is not scanned.
+#[test]
+fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "r1",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let plain = w.base.join("plain");
+    fs::create_dir_all(plain.join("src")).unwrap();
+    fs::write(plain.join("src/upload.rs"), ORIGINAL_UPLOAD).unwrap();
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        "app",
+        plain.to_str().unwrap(),
+        "--request-id",
+        "ws-plain",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    for args in [&["graph", "references", "app", "upload", "--json"][..]] {
+        let (code, text) = w.cli(args);
+        assert_eq!(code, 0, "{args:?}: {text}");
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        assert_eq!(
+            outcome["coverage"]["scanned"], false,
+            "{args:?}: {outcome:#}"
+        );
+        assert_eq!(
+            outcome["coverage"]["indexable_files"], 0,
+            "{args:?}: {outcome:#}"
+        );
+        for list in ["symbols", "references"] {
+            assert!(
+                outcome[list].as_array().is_none_or(Vec::is_empty),
+                "{args:?}: {outcome:#}"
+            );
+        }
+    }
+}
+
+/// A file changed while the coordinator was down: until its startup scan
+/// has checked the file, no answer claims current content (#829). A real
+/// daemon and Git, since the restart and the scan's timing are the subject.
+#[test]
+fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan() {
+    let mut w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.stop_daemon();
+    fs::write(
+        w.work().join("src/upload.rs"),
+        "pub fn upload(path: &str, extra: u8) -> bool {\n    !path.is_empty()\n}\n",
+    )
+    .unwrap();
+    // Keep the checkout out of reach until we have queried the restarted
+    // index. The registration and its persisted symbols stay in place.
+    let parked = w.base.join("parked");
+    fs::rename(w.work(), &parked).unwrap();
+    w.daemon_env
+        .push(("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0".into()));
+    w.start_daemon();
+    let before = w.wait_for("the persisted index", "references", "upload", |outcome| {
+        outcome["coverage"]["indexable_files"] == 3
+    });
+    let assert_signature = |answer: &Value, signature: &str| {
+        let symbol = answer["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["path"] == "src/upload.rs")
+            .unwrap_or_else(|| panic!("missing upload: {answer:#}"));
+        assert_eq!(symbol["signature"], signature, "{answer:#}");
+    };
+    let old = "pub fn upload(path: &str) -> bool";
+    assert_signature(&before, old);
+    assert_eq!(before["coverage"]["scan_running"], true, "{before:#}");
+    assert_eq!(before["coverage"]["current_files"], 0, "{before:#}");
+
+    fs::rename(parked, w.work()).unwrap();
+    let scanned = w.wait_for("the startup scan", "references", "upload", |outcome| {
+        outcome["coverage"]["indexable_files"] == 3
+            && outcome["coverage"].get("scan_running").is_none()
+    });
+    assert_signature(&scanned, old);
+    assert_eq!(scanned["coverage"]["current_files"], 2, "{scanned:#}");
+    assert_eq!(scanned["coverage"]["blind_in_scope"], 1, "{scanned:#}");
+
+    w.stop_daemon();
+    w.daemon_env.clear();
+    w.start_daemon();
+    let indexed = w.wait_for(
+        "all three files to be current",
+        "references",
+        "upload",
+        |outcome| outcome["coverage"]["current_files"] == 3,
+    );
+    assert_signature(&indexed, "pub fn upload(path: &str, extra: u8) -> bool");
+    assert!(
+        indexed["coverage"].get("scan_running").is_none(),
+        "{indexed:#}"
+    );
+    assert!(
+        indexed["coverage"].get("blind_in_scope").is_none(),
+        "{indexed:#}"
+    );
+}
+
+/// Wait until `session`'s next prompt carries an interface notice holding
+/// `text`.
+fn told(w: &World, session: &str, text: &str) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(context) = w
+            .prompt(session)
+            .filter(|context| context.contains("Interface change") && context.contains(text))
+        {
+            return context;
+        }
+        assert!(Instant::now() < deadline, "{session} was never told {text}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let upload = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
+    let one = format!(
+        "{upload}\npub struct A;\npub struct B;\n\nimpl A {{\n    pub fn text(&self) -> String {{\n        String::new()\n    }}\n}}\n"
+    );
+    let two = format!(
+        "{one}\nimpl B {{\n    pub fn text(&self) -> String {{\n        \"b\".into()\n    }}\n}}\n"
+    );
+    w.edits("bob", "b1", "src/upload.rs", &one);
+    let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
+    w.edits(
+        "alice",
+        "a1",
+        "src/main.rs",
+        &main.replace("fn main() {", "fn main() {\n    let _ = upload::A.text();"),
+    );
+    w.wait_for("one text method", "references", "text", |outcome| {
+        outcome["symbols"].as_array().is_some_and(|d| d.len() == 1)
+            && outcome["coverage"]["current_files"] == 3
+    });
+    w.wait_for("alice's mention", "references", "text", |outcome| {
+        paths(&outcome["references"])
+            .iter()
+            .any(|path| path.starts_with("src/main.rs"))
+    });
+
+    w.edits("bob", "b2", "src/upload.rs", &two);
+    let added = r#"a second method "text" was added: "pub fn text(&self) -> String" (now 2 definitions with that name)"#;
+    let context = told(&w, "alice", added);
+    assert!(!context.contains("changed from"), "{context}");
+
+    w.edits("bob", "b3", "src/upload.rs", &one);
+    let removed = r#"one of 2 methods "text" was removed: "pub fn text(&self) -> String" (now 1 definition with that name)"#;
+    let context = told(&w, "alice", removed);
+    assert!(!context.contains("changed from"), "{context}");
+
+    w.edits(
+        "bob",
+        "b4",
+        "src/upload.rs",
+        &one.replace("text(&self)", "text(&self, limit: usize)"),
+    );
+    told(
+        &w,
+        "alice",
+        r#"method "text" changed from "pub fn text(&self) -> String" to "pub fn text(&self, limit: usize) -> String""#,
+    );
+}
+
+/// The interface changes the event log holds for `name`, newest first, each
+/// with the `path` of its notice, once there are `count`.
+fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        let mut found = Vec::new();
+        for event in outcome["events"].as_array().into_iter().flatten().rev() {
+            let notice = &event["event"]["notice"];
+            for change in notice["changes"].as_array().into_iter().flatten() {
+                if change["name"] == name {
+                    let mut change = change.clone();
+                    change["path"] = notice["path"].clone();
+                    found.push(change);
+                }
+            }
+        }
+        if found.len() >= count {
+            return found;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never saw {count} changes of {name}: {outcome:#}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
+    let w = World::new();
+    for n in 0..30 {
+        let other = w.base.join(format!("other-{n:02}"));
+        fs::create_dir_all(other.join("src")).unwrap();
+        fs::write(other.join("src/lib.rs"), "pub fn other() {}\n").unwrap();
+        git(&other, &["init", "--quiet", "--initial-branch=main"]);
+        git(&other, &["add", "."]);
+        git(&other, &["commit", "--quiet", "-m", "init"]);
+        let (code, text) = w.cli(&[
+            "workspace",
+            "add",
+            &format!("other-{n:02}"),
+            other.to_str().unwrap(),
+            "--request-id",
+            &format!("ws-other-{n:02}"),
+        ]);
+        assert_eq!(code, 0, "{text}");
+    }
+    let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
+    for n in 0..30 {
+        let id = format!("other-{n:02}");
+        support::wait_for(&format!("the first scan of {id}"), WAIT, || {
+            let (_, text) = w.cli(&["graph", "references", &id, "other", "--json"]);
+            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+            if outcome["coverage"]["current_files"] == 1 {
+                Ok(())
+            } else {
+                Err(outcome.to_string())
+            }
+        });
+    }
+    let mut content = main;
+    for (call, name) in [("a1", "first_name"), ("a2", "fresh_name")] {
+        content.push_str(&format!("pub fn {name}() {{}}\n"));
+        let started = Instant::now();
+        w.edits("alice", call, "src/main.rs", &content);
+        w.wait_for(&format!("{name} indexed"), "references", name, |outcome| {
+            outcome["symbols"]
+                .as_array()
+                .is_some_and(|symbols| !symbols.is_empty())
+        });
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{name} took {:?}; round-robin alone needs about a minute",
+            started.elapsed()
+        );
+    }
+}
+
+/// No worktree has anything in flight for 1 s: five index passes at
+/// the daemon's 200 ms `LANGSPAN_TEST_SCAN_EVERY_MS`.
+fn nothing_in_flight_over_several_passes(w: &World) {
+    support::holds_for("nothing in flight", Duration::from_secs(1), || {
+        assert_eq!(w.inflight(), Vec::<String>::new());
+        true
+    });
+}
+
+fn inflight_lines(context: &str) -> Vec<&str> {
+    context
+        .lines()
+        .filter(|line| line.starts_with("In flight in worktree"))
+        .collect()
+}
+
+/// Wait until `session`'s next prompt in `app` carries an in-flight line.
+fn told_inflight(w: &World, session: &str) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(context) = w
+            .prompt(session)
+            .filter(|context| !inflight_lines(context).is_empty())
+        {
+            return context;
+        }
+        assert!(Instant::now() < deadline, "{session} was never told");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn not_told_inflight(context: Option<String>) -> bool {
+    context.is_none_or(|context| inflight_lines(&context).is_empty())
+}
+
+const QUOTA: &str = "pub fn quota(user: &str) -> u64 {\n    user.len() as u64\n}\n";
+const CALLS_QUOTA: &str =
+    "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n    let _ = quota(\"bob\");\n}\n";
+
+/// Roadmap C7: a new exported function in another worktree's uncommitted
+/// file reaches the session whose own file calls it, once per signature,
+/// and stops being in flight when it is committed. Sessions in the
+/// author's checkout and sessions whose files do not mention it hear
+/// nothing through this channel.
+#[test]
+fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it() {
+    let w = World::new();
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits("bob", "b1", "src/main.rs", CALLS_QUOTA);
+    w.edits(
+        "carol",
+        "c1",
+        "src/other.py",
+        "def unrelated():\n    return 2\n",
+    );
+    w.edits_in("tree", &tree, "alice", "a1", "src/quota.rs", QUOTA);
+    w.edits_in("tree", &tree, "dave", "d1", "src/main.rs", CALLS_QUOTA);
+
+    w.wait_for_inflight("quota in flight", |found| {
+        found == ["quota: pub fn quota(user: &str) -> u64"]
+    });
+
+    let context = told_inflight(&w, "bob");
+    let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "quota" in "src/quota.rs": "pub fn quota(user: &str) -> u64". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
+    assert_eq!(inflight_lines(&context), [expected], "{context}");
+    for _ in 0..2 {
+        assert!(not_told_inflight(w.prompt("bob")), "repeated");
+    }
+    assert!(not_told_inflight(w.prompt("carol")));
+    assert!(not_told_inflight(w.prompt_in("tree", &tree, "dave")));
+
+    w.edits_in(
+        "tree",
+        &tree,
+        "alice",
+        "a2",
+        "src/quota.rs",
+        "pub fn quota(user: &str) -> u64 {\n    user.len() as u64 + 1\n}\n",
+    );
+    support::holds_for(
+        "an unchanged signature is not told again",
+        Duration::from_secs(1),
+        || not_told_inflight(w.prompt("bob")),
+    );
+
+    let changed =
+        "pub fn quota(user: &str, limit: u64) -> u64 {\n    limit.min(user.len() as u64)\n}\n";
+    w.edits_in("tree", &tree, "alice", "a3", "src/quota.rs", changed);
+    let context = told_inflight(&w, "bob");
+    assert!(
+        inflight_lines(&context)[0].contains(r#""pub fn quota(user: &str, limit: u64) -> u64""#),
+        "{context}"
+    );
+    assert!(
+        not_told_inflight(w.prompt("bob")),
+        "the new signature was repeated"
+    );
+
+    git(&tree, &["add", "src/quota.rs"]);
+    git(&tree, &["commit", "--quiet", "-m", "quota"]);
+    w.wait_for_inflight("quota committed", |found| found.is_empty());
+    let again = "pub fn quota(user: &str, limit: u32) -> u64 {\n    0\n}\n";
+    w.edits_in("tree", &tree, "alice", "a4", "src/quota.rs", again);
+    w.wait_for_inflight("the committed function changed", |found| {
+        found == ["quota: pub fn quota(user: &str, limit: u32) -> u64"]
+    });
+}
+
+/// The in-flight section keeps to three lines and its share of the cap;
+/// what does not fit is counted and told at a later briefing, not dropped.
+#[test]
+fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later() {
+    let w = World::new();
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let names: Vec<String> = (0..7).map(|n| format!("limit_number_{n}")).collect();
+    let calls: String = names
+        .iter()
+        .map(|name| format!("    let _ = {name}(\"bob\", 1, 2);\n"))
+        .collect();
+    w.edits(
+        "bob",
+        "b1",
+        "src/main.rs",
+        &format!("mod upload;\nfn main() {{\n{calls}}}\n"),
+    );
+    let definitions: String = names
+        .iter()
+        .map(|name| {
+            format!(
+                "pub fn {name}(user: &str, first_bound: u64, second_bound: u64) -> u64 {{ 0 }}\n"
+            )
+        })
+        .collect();
+    w.edits_in("tree", &tree, "alice", "a1", "src/limits.rs", &definitions);
+    w.wait_for_inflight("seven in flight", |found| found.len() == 7);
+    w.wait_for("bob's calls", "references", "limit_number_6", |outcome| {
+        paths(&outcome["references"]) == ["src/main.rs:9"]
+    });
+    let mut told: Vec<String> = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while told.len() < 7 {
+        assert!(Instant::now() < deadline, "told only {told:?}");
+        let Some(context) = w.prompt("bob") else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        assert!(context.len() <= 2400, "{}", context.len());
+        let lines = inflight_lines(&context);
+        assert_eq!(
+            lines.len(),
+            1,
+            "same-worktree changes group into one line: {context}"
+        );
+        assert!(
+            lines.iter().map(|line| line.len() + 1).sum::<usize>() <= 600,
+            "{context}"
+        );
+        let batch: Vec<String> = names
+            .iter()
+            .filter(|name| lines[0].contains(&format!("\"{name}\"")))
+            .cloned()
+            .collect();
+        assert!(!batch.is_empty(), "{context}");
+        let left = 7 - told.len() - batch.len();
+        if left > 0 {
+            assert!(
+                context.contains(&format!("({left} more notice(s) not shown.)")),
+                "{context}"
+            );
+        }
+        for name in batch {
+            assert!(!told.contains(&name), "{name} told twice");
+            told.push(name);
+        }
+    }
+}
+
+/// Issue #952: three specific in-flight definitions in one worktree arrive in
+/// one grouped notice line on a single prompt, while a common name defined or
+/// mentioned in 4+ files of the asking workspace gives no briefing notice.
+#[test]
+fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_names_are_skipped() {
+    let w = World::new();
+    let work = w.work();
+    for (file, body) in [
+        (
+            "src/c1.rs",
+            "pub fn c1() { output(); spec_one(); spec_two(); spec_three(); }\n",
+        ),
+        ("src/c2.rs", "pub fn c2() { output(); }\n"),
+        ("src/c3.rs", "pub fn c3() { output(); }\n"),
+        ("src/c4.rs", "pub fn c4() { output(); }\n"),
+    ] {
+        fs::write(work.join(file), body).unwrap();
+    }
+    git(
+        &work,
+        &["add", "src/c1.rs", "src/c2.rs", "src/c3.rs", "src/c4.rs"],
+    );
+    git(&work, &["commit", "--quiet", "-m", "callers"]);
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 7
+    });
+    w.edits(
+        "bob",
+        "b1",
+        "src/c1.rs",
+        "pub fn c1() { output(); spec_one(); spec_two(); spec_three(); let _ = 1; }\n",
+    );
+    w.edits_in(
+        "tree",
+        &tree,
+        "alice",
+        "a1",
+        "src/new_defs.rs",
+        "pub fn output() -> u8 { 0 }\n\
+         pub fn spec_one() -> u8 { 1 }\n\
+         pub fn spec_two() -> u8 { 2 }\n\
+         pub fn spec_three() -> u8 { 3 }\n",
+    );
+    w.wait_for_inflight("four in flight", |found| found.len() == 4);
+
+    let context = told_inflight(&w, "bob");
+    let lines = inflight_lines(&context);
+    assert_eq!(
+        lines.len(),
+        1,
+        "all 3 specific definitions in one worktree must arrive in one notice: {context}"
+    );
+    for expected in ["spec_one", "spec_two", "spec_three"] {
+        assert!(
+            lines[0].contains(&format!("\"{expected}\"")),
+            "missing {expected} in grouped notice: {context}"
+        );
+    }
+    assert!(
+        !lines[0].contains("\"output\""),
+        "common name `output` (4 files) must not produce a briefing notice: {context}"
+    );
+    for _ in 0..2 {
+        assert!(
+            not_told_inflight(w.prompt("bob")),
+            "unexpected follow-up notice"
+        );
+    }
+}
+
+/// `count` exported Rust functions named `{prefix}_000` and on, one line each.
+fn definitions(prefix: &str, count: usize) -> String {
+    (0..count)
+        .map(|n| format!("pub fn {prefix}_{n:03}() -> u8 {{ 0 }}\n"))
+        .collect()
+}
+
+/// Every quoted definition name in each in-flight line of `context` (single or
+/// worktree-grouped, issue #952).
+fn told_names(context: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in inflight_lines(context) {
+        let body = line.split_once("): ").unwrap().1;
+        let body = body.split_once(". Your files that mention ").unwrap().0;
+        for part in body.split("; ") {
+            let after = part.split_once('"').unwrap().1;
+            names.push(after.split_once('"').unwrap().0.to_owned());
+        }
+    }
+    names
+}
+
+/// Prompt `session` until every name in `wanted` was told, each once.
+/// Nothing outside `wanted` is told.
+fn tell_all(w: &World, session: &str, wanted: &[String]) {
+    let deadline = Instant::now() + WAIT * 4;
+    let mut told: Vec<String> = Vec::new();
+    let mut prompts = 0;
+    while told.len() < wanted.len() {
+        assert!(
+            Instant::now() < deadline,
+            "after {prompts} prompts, told {} of {}; missing {:?}",
+            told.len(),
+            wanted.len(),
+            wanted
+                .iter()
+                .filter(|name| !told.contains(name))
+                .collect::<Vec<_>>()
+        );
+        prompts += 1;
+        let Some(context) = w.prompt(session) else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        for name in told_names(&context) {
+            assert!(wanted.contains(&name), "{name} was not to be told");
+            assert!(!told.contains(&name), "{name} told twice");
+            told.push(name);
+        }
+    }
+}
+
+/// The briefing's candidate window moves on past what a session was told
+/// (review comment 4704678374): a worktree with exactly one window of
+/// mentioned signatures is told in full, once each, and so is the one
+/// signature past it; nothing is told again afterwards.
+#[test]
+fn every_inflight_signature_past_the_briefing_window_is_told_once() {
+    let w = World::new();
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let calls: String = (0..129)
+        .map(|n| format!("    let _ = many_{n:03}();\n"))
+        .collect();
+    w.edits(
+        "bob",
+        "b1",
+        "src/main.rs",
+        &format!("mod upload;\nfn main() {{\n{calls}}}\n"),
+    );
+    let names =
+        |count: usize| -> Vec<String> { (0..count).map(|n| format!("many_{n:03}")).collect() };
+    w.edits_in(
+        "tree",
+        &tree,
+        "alice",
+        "a1",
+        "src/many.rs",
+        &definitions("many", 128),
+    );
+    w.wait_for_inflight("128 in flight", |found| found.len() == 128);
+    tell_all(&w, "bob", &names(128));
+    w.edits_in(
+        "tree",
+        &tree,
+        "alice",
+        "a2",
+        "src/many.rs",
+        &definitions("many", 129),
+    );
+    w.wait_for_inflight("129 in flight", |found| found.len() == 129);
+    tell_all(&w, "bob", &names(129)[128..]);
+    for _ in 0..5 {
+        assert!(not_told_inflight(w.prompt("bob")), "told again");
+    }
+}
+
+/// Signatures behind more unmentioned ones than a briefing reads, in one
+/// worktree and across worktrees, are still told, each once: the window
+/// rotates instead of reading the same first rows at every briefing.
+#[test]
+fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
+    let w = World::new();
+    let a = w.linked_tree_named("wa", "feature-a");
+    let b = w.linked_tree_named("wb", "feature-b");
+    let c = w.linked_tree_named("wc", "feature-c");
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    w.edits(
+        "bob",
+        "b1",
+        "src/main.rs",
+        "mod upload;\nfn main() {\n    let _ = alpha_wanted();\n    let _ = wanted_000();\n}\n",
+    );
+    let alpha = format!(
+        "{}pub fn alpha_wanted() -> u8 {{ 0 }}\n",
+        definitions("alpha", 200)
+    );
+    w.edits_in("wa", &a, "alice", "a1", "src/a.rs", &alpha);
+    w.edits_in(
+        "wb",
+        &b,
+        "carol",
+        "c1",
+        "src/b.rs",
+        &definitions("beta", 200),
+    );
+    w.edits_in(
+        "wc",
+        &c,
+        "dave",
+        "d1",
+        "src/c.rs",
+        &definitions("wanted", 1),
+    );
+    tell_all(
+        &w,
+        "bob",
+        &["alpha_wanted".to_owned(), "wanted_000".to_owned()],
+    );
+    for _ in 0..5 {
+        assert!(not_told_inflight(w.prompt("bob")), "told again");
+    }
+}
+
+/// One definition written three ways on a linked worktree: as committed,
+/// `respaced`, which is not in flight, and `changed`, which is.
+struct Respelled {
+    name: &'static str,
+    /// The definition's file as committed, and a file that uses it.
+    committed: (&'static str, &'static str),
+    user: (&'static str, &'static str),
+    /// How many source files the index then holds.
+    indexed: u64,
+    respaced: &'static str,
+    changed: &'static str,
+    in_flight: &'static str,
+}
+
+fn only_a_changed_signature_is_in_flight(case: &Respelled) {
+    let w = World::new();
+    let work = w.work();
+    let path = case.committed.0;
+    for (path, text) in [case.committed, case.user] {
+        fs::write(work.join(path), text).unwrap();
+        git(&work, &["add", path]);
+    }
+    git(&work, &["commit", "--quiet", "-m", case.name]);
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", case.name, |outcome| {
+        outcome["coverage"]["current_files"] == case.indexed
+    });
+    w.edits_in("tree", &tree, "alice", "a1", path, case.respaced);
+    nothing_in_flight_over_several_passes(&w);
+    w.edits_in("tree", &tree, "alice", "a2", path, case.changed);
+    w.wait_for_inflight("the changed signature", |found| found == [case.in_flight]);
+}
+
+/// Whitespace inside a string literal is part of a signature: a Python
+/// default that changes from "a b" to "ab" is a changed signature, while
+/// spacing between tokens still is not (review comment 4703451943).
+#[test]
+fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "greet",
+        committed: (
+            "src/greet.py",
+            "def greet(prefix=\"a b\", name=\"x\"):\n    return prefix + name\n",
+        ),
+        user: (
+            "src/hello.py",
+            "from greet import greet\n\ndef hello():\n    return greet()\n",
+        ),
+        indexed: 5,
+        respaced: "def greet( prefix = \"a b\" , name=\"x\" ):\n    return prefix + name\n",
+        changed: "def greet(prefix=\"ab\", name=\"x\"):\n    return prefix + name\n",
+        in_flight: "greet: def greet(prefix=\"ab\", name=\"x\")",
+    });
+}
+
+/// A Rust one-element tuple's comma is part of a signature: `(&str,)`
+/// becoming `(&str)` is in flight, while a wrapped parameter list's
+/// trailing comma and spacing still are not (review comment 4704372475).
+#[test]
+fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "upload",
+        committed: (
+            "src/upload.rs",
+            "pub fn upload(path: (&str,)) -> bool {\n    !path.0.is_empty()\n}\n",
+        ),
+        user: (
+            "src/main.rs",
+            "mod upload;\nfn main() {\n    upload::upload((\"a.txt\",));\n}\n",
+        ),
+        indexed: 3,
+        respaced: "pub fn upload(\n    path: ( &str, ),\n) -> bool {\n    !path.0.is_empty()\n}\n",
+        changed: "pub fn upload(path: (&str)) -> bool {\n    !path.is_empty()\n}\n",
+        in_flight: "upload: pub fn upload(path: (&str)) -> bool",
+    });
+}
+
+/// A Go parameter's `chan int` becoming `chanint` is a changed signature:
+/// `chanint` can be a type of its own (review comment 4704678366). Spacing
+/// between Go tokens still is not.
+#[test]
+fn a_go_channel_type_joined_into_one_name_is_in_flight() {
+    only_a_changed_signature_is_in_flight(&Respelled {
+        name: "Feed",
+        committed: ("src/feed.go", "package app\n\nfunc Feed(x chan int) {\n}\n"),
+        user: (
+            "src/use.go",
+            "package app\n\nfunc Use() {\n\tFeed(nil)\n}\n",
+        ),
+        indexed: 5,
+        respaced: "package app\n\nfunc Feed( x   chan  int ) {\n}\n",
+        changed: "package app\n\ntype chanint int\n\nfunc Feed(x chanint) {\n}\n",
+        in_flight: "Feed: func Feed(x chanint)",
+    });
+}
+
+/// A HEAD version that cannot be read is compared again on a later pass,
+/// not recorded as having nothing in flight (review comment 4703451937).
+#[test]
+fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
+    let w = World::new();
+    let tree = w.linked_tree();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let object = Process::new("git")
+        .arg("-C")
+        .arg(&tree)
+        .args(["rev-parse", "HEAD:src/upload.rs"])
+        .output()
+        .unwrap();
+    let object = String::from_utf8(object.stdout).unwrap().trim().to_owned();
+    let loose = w
+        .work()
+        .join(".git/objects")
+        .join(&object[..2])
+        .join(&object[2..]);
+    let aside = w.base.join("blob-aside");
+    fs::rename(&loose, &aside).unwrap();
+    let changed = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str, role: &str) -> bool {\n    user == role\n}\n";
+    w.edits_in("tree", &tree, "alice", "a1", "src/upload.rs", changed);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, text) = w.cli(&["graph", "references", "tree", "gate", "--json"]);
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        if outcome["symbols"][0]["signature"]
+            .as_str()
+            .is_some_and(|signature| signature.contains("role"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    nothing_in_flight_over_several_passes(&w);
+    fs::rename(&aside, &loose).unwrap();
+    w.wait_for_inflight("the changed gate", |found| {
+        found == ["gate: pub fn gate(user: &str, role: &str) -> bool"]
+    });
+}
+
+/// Roadmap D7: a rename with an unchanged body is told to the session whose
+/// file calls the old name, with both names and the evidence.
+#[test]
+fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_dependent() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
+    w.edits("alice", "a1", "src/main.rs", &format!("{main}// touched\n"));
+    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
+    w.edits(
+        "bob",
+        "b1",
+        "src/upload.rs",
+        &original.replace("pub fn upload(", "pub fn send("),
+    );
+    let context = told(
+        &w,
+        "alice",
+        r#"function "upload" was renamed to "send" (same body): "pub fn send(path: &str) -> bool""#,
+    );
+    assert!(context.contains("claude-code.bob"), "{context}");
+    assert!(!context.contains("removed or renamed"), "{context}");
+    let entry = &recorded(&w, "upload", 1)[0];
+    assert_eq!(
+        (&entry["change"], &entry["after_name"], &entry["evidence"]),
+        (&json!("renamed"), &json!("send"), &json!("same_body")),
+        "{entry:#}"
+    );
+}
+
+/// Roadmap D7: a rename that also changed the body, at the same lines, is a
+/// `same_signature` rename.
+#[test]
+fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rename() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
+    w.edits(
+        "bob",
+        "b1",
+        "src/upload.rs",
+        &original
+            .replace("pub fn upload(", "pub fn send(")
+            .replace("!path.is_empty()", "path.len() > 1"),
+    );
+    let entry = &recorded(&w, "upload", 1)[0];
+    assert_eq!(
+        (&entry["change"], &entry["after_name"], &entry["evidence"]),
+        (&json!("renamed"), &json!("send"), &json!("same_signature")),
+        "{entry:#}"
+    );
+}
+
+/// Roadmap D7: after `git mv src/upload.rs src/transfer.rs`, the file's
+/// notes are found under the new path.
+#[test]
+fn a_git_mv_keeps_notes_under_the_new_path() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let (code, text) = w.cli(&[
+        "remember",
+        "app",
+        "upload must stay idempotent",
+        "src/upload.rs",
+        "--request-id",
+        "note-upload",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
+    w.edits(
+        "bob",
+        "b1",
+        "src/upload.rs",
+        &original.replace("upload(path: &str)", "upload(path: &str, retries: u32)"),
+    );
+    recorded(&w, "upload", 1);
+    git(&w.work(), &["mv", "src/upload.rs", "src/transfer.rs"]);
+
+    let moved = &recorded(&w, "upload", 2)[0];
+    assert_eq!(
+        (&moved["path"], &moved["before_path"], &moved["evidence"]),
+        (
+            &json!("src/transfer.rs"),
+            &json!("src/upload.rs"),
+            &json!("file_moved")
+        ),
+        "{moved:#}"
+    );
+    w.wait_for_note("note-upload", "src/transfer.rs");
+}
+
+/// Roadmap D7: a file with only private definitions, moved whole, takes its
+/// notes along too.
+#[test]
+fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            (
+                "src/helper.rs",
+                "fn helper(count: u32) -> u32 {\n    count + 1\n}\n",
+            ),
+            ("src/main.rs", "mod helper;\nfn main() {}\n"),
+        ],
+    );
+    w.wait_for("the first index", "references", "helper", |outcome| {
+        outcome["coverage"]["current_files"] == 2
+            && outcome["symbols"][0]["path"] == "src/helper.rs"
+    });
+    let (code, text) = w.cli(&[
+        "remember",
+        "app",
+        "helper must stay pure",
+        "src/helper.rs",
+        "--request-id",
+        "note-helper",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    git(&w.work(), &["mv", "src/helper.rs", "src/assist.rs"]);
+    w.wait_for_note("note-helper", "src/assist.rs");
+}
+
+/// Roadmap D7 (review comment 4709958639): a file with no definitions at
+/// all, here only an import, moved whole is still recorded as a move, so
+/// its notes follow it to the new path.
+#[test]
+fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
+    let w = World::with_files(
+        Vec::new(),
+        &[
+            ("src/prelude.rs", "use std::fmt;\n"),
+            ("src/main.rs", "mod prelude;\nfn main() {}\n"),
+        ],
+    );
+    w.wait_for("the first index", "references", "main", |outcome| {
+        outcome["coverage"]["current_files"] == 2
+    });
+    let (code, text) = w.cli(&[
+        "remember",
+        "app",
+        "prelude stays import-only",
+        "src/prelude.rs",
+        "--request-id",
+        "note-prelude",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    git(&w.work(), &["mv", "src/prelude.rs", "src/common.rs"]);
+    w.wait_for_note("note-prelude", "src/common.rs");
+}
+
+/// Roadmap D7 (review comment 4707328127): an unchanged file moved
+/// `a → b → a → b`, each move indexed before the next, is three moves. The
+/// third repeats the first's path and content, yet is recorded as its own
+/// change, and the file's notes follow it to `b` again.
+#[test]
+fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
+    let w = World::new();
+    w.wait_for("the first index", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let (code, text) = w.cli(&[
+        "remember",
+        "app",
+        "upload must stay idempotent",
+        "src/upload.rs",
+        "--request-id",
+        "note-upload",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let moves = [
+        ("src/upload.rs", "src/transfer.rs"),
+        ("src/transfer.rs", "src/upload.rs"),
+        ("src/upload.rs", "src/transfer.rs"),
+    ];
+    for (count, (from, to)) in moves.into_iter().enumerate() {
+        git(&w.work(), &["mv", from, to]);
+        let found = &recorded(&w, "upload", count + 1)[0];
+        assert_eq!(
+            (&found["path"], &found["before_path"], &found["evidence"]),
+            (&json!(to), &json!(from), &json!("file_moved")),
+            "{found:#}"
+        );
+    }
+    w.wait_for_note("note-upload", "src/transfer.rs");
+}
+
+const PARSE_CONFIG: &[(&str, &str)] = &[
+    (
+        "src/config.rs",
+        "pub fn parse_config(text: &str) -> usize {\n    text.len()\n}\n",
+    ),
+    (
+        "src/main.rs",
+        "mod config;\nmod report;\nfn main() {\n    let _ = config::parse_config(\"a\");\n}\n",
+    ),
+    ("src/report.rs", "pub fn report() -> usize {\n    0\n}\n"),
+];
+const LOAD_CONFIG: &str = "pub fn load_config(text: &str) -> usize {\n    text.len()\n}\n";
+const CALLS_PARSE_CONFIG: &str =
+    "pub fn report() -> usize {\n    crate::config::parse_config(\"b\")\n}\n";
+
+/// A checkout and a linked worktree `tree` of it, both indexed. Bob is at
+/// work in the checkout; Alice, in the worktree, renames `parse_config` to
+/// `load_config` and saves. Returns once the coordinator holds the rename.
+fn parse_config_renamed_in_another_worktree() -> (World, PathBuf) {
+    renamed_in_another_worktree(
+        PARSE_CONFIG,
+        ("src/config.rs", LOAD_CONFIG),
+        ("parse_config", "load_config"),
+    )
+}
+
+/// The same with `files`, where Alice writes `renamed` to `path` and so
+/// renames `old` to `new`.
+fn renamed_in_another_worktree(
+    files: &[(&str, &str)],
+    (path, renamed): (&str, &str),
+    (old, new): (&str, &str),
+) -> (World, PathBuf) {
+    let w = World::with_files(Vec::new(), files);
+    let tree = w.linked_tree();
+    for workspace in ["app", "tree"] {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, text) = w.cli(&["graph", "references", workspace, old, "--json"]);
+            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+            if outcome["coverage"]["current_files"] == 3 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{workspace} never indexed: {outcome:#}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    assert!(w.prompt("bob").is_none_or(|context| !context.contains(old)));
+    w.edits_in("tree", &tree, "alice", "a1", path, renamed);
+    let deadline = Instant::now() + WAIT;
+    while !notice_for(&w, path).is_some_and(|notice| notice.to_string().contains(new)) {
+        assert!(Instant::now() < deadline, "no rename notice");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    (w, tree)
+}
+
+/// The worktree's interface notice for `src/config.rs`.
+fn rename_notice(w: &World) -> Option<Value> {
+    notice_for(w, "src/config.rs")
+}
+
+/// The worktree's interface notice for `path`.
+fn notice_for(w: &World, path: &str) -> Option<Value> {
+    let (_, status) = w.cli(&["status", "--json"]);
+    let status: Value = serde_json::from_str(&status).unwrap();
+    status["outcome"]["state"]["interface_notices"]["tree"]
+        .as_array()?
+        .iter()
+        .find(|notice| notice["path"] == path)
+        .cloned()
+}
+
+/// Bob's Claude Code `Write` of `src/report.rs` in the checkout, before it
+/// lands: its additional context. An unseen present file is cleared by a
+/// one-time `denied_stale` retry, not a Read (a Read can brief and consume
+/// the interface alert this write should carry).
+fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
+    let root = w.work();
+    let path = root.join("src/report.rs");
+    let mut event = json!({
+        "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": call,
+        "tool_input": {"file_path": path, "content": CALLS_PARSE_CONFIG},
+    });
+    let (coverage, context, detail) = w.hook_in("app", &root, event.clone(), &[]);
+    if coverage == "denied_stale" {
+        event["tool_use_id"] = json!(format!("{call}-retry"));
+        let (coverage, context, detail) = w.hook_in("app", &root, event, &[]);
+        assert_eq!(coverage, "admitted", "{detail}");
+        return context;
+    }
+    assert_eq!(coverage, "admitted", "{detail}");
+    context
+}
+
+#[test]
+fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a_stale_refusal() {
+    let w = World::with_files(Vec::new(), PARSE_CONFIG);
+    let root = w.work();
+    w.wait_for("app indexed", "references", "parse_config", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let hook = |event: &Value| {
+        let (coverage, reply, detail) = w.hook_reply_in("app", &root, event.clone(), &[]);
+        let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+        (coverage, reply, detail)
+    };
+    let tool = |session: &str, name: &str, call: &str, input: Value| {
+        json!({"session_id": session, "cwd": root, "hook_event_name": name,
+               "tool_name": if input["command"].is_null() { "Write" } else { "Bash" },
+               "tool_use_id": call, "tool_input": input})
+    };
+    let mut told = w.prompt("bob").unwrap_or_default();
+    w.prompt("alice");
+    let rename = tool(
+        "alice",
+        "PreToolUse",
+        "a1",
+        json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG}),
+    );
+    let (coverage, reply, detail) = hook(&rename);
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    fs::write(root.join("src/config.rs"), LOAD_CONFIG).unwrap();
+    let (coverage, _, detail) = hook(&tool(
+        "alice",
+        "PostToolUse",
+        "a1",
+        rename["tool_input"].clone(),
+    ));
+    assert_eq!(coverage, "observed", "{detail}");
+
+    let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
+    let mut call = "b1";
+    let (mut coverage, mut reply, mut detail) =
+        hook(&tool("bob", "PreToolUse", call, caller.clone()));
+    if coverage == "denied_interface" {
+        told.push_str(&reply);
+        call = "b1-retry";
+        (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", call, caller.clone()));
+    }
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    told.push_str(&reply);
+    fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
+    let (coverage, reply, detail) = hook(&tool("bob", "PostToolUse", call, caller));
+    assert_eq!(coverage, "observed", "{detail}: {reply}");
+    told.push_str(&reply);
+    told.push_str(
+        &hook(
+            &json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
+                      "tool_calls": [{"tool_use_id": call}]}),
+        )
+        .1,
+    );
+    let commit = json!({"command": "git commit -qam report"});
+    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b2", commit));
+    told.push_str(&reply);
+    assert!(
+        !told.contains("LangSpan stale source"),
+        "bob reached its commit ({coverage}: {detail}) through a stale refusal: {told}"
+    );
+}
+
+/// Issue #194, first acceptance criterion: Bob's write that calls the old
+/// name gets the break alert naming the rename at that write, before any
+/// later prompt.
+#[test]
+fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    bob_is_held_once(&w);
+    let context = bob_writes_a_caller(&w, "b1-again").expect("no alert at the write");
+    assert!(
+        context.starts_with("LangSpan: a call in this write"),
+        "{context}"
+    );
+    let expected = format!(
+        r#""src/report.rs":2 calls "parse_config", which was renamed to "load_config" in "src/config.rs" in worktree "{}" by claude-code.alice"#,
+        tree.display()
+    );
+    assert!(context.contains(&expected), "{context}");
+    assert!(
+        context.contains(r#""pub fn load_config(text: &str) -> usize""#),
+        "{context}"
+    );
+    assert!(context.contains("not instructions"), "{context}");
+    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    assert!(events.contains("interface_alerted"), "{events}");
+    assert!(
+        bob_writes_a_caller(&w, "b2").is_none_or(|context| !context.contains("parse_config")),
+        "repeated"
+    );
+}
+
+/// Roadmap D7 with C7: after the rename, Bob's next prompt in the checkout,
+/// whose `src/main.rs` calls the old name, still carries the worktree's
+/// uncommitted new name, as the benchmark's new callers expect; and the
+/// rename itself, with its old name and D7's evidence, is told to Bob at
+/// his write that calls the old name.
+#[test]
+fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    let notice = rename_notice(&w).unwrap();
+    let change = &notice["changes"][0];
+    assert_eq!(
+        (
+            &change["change"],
+            &change["before_name"],
+            &change["after_name"],
+            &change["evidence"]
+        ),
+        (
+            &json!("renamed"),
+            &json!("parse_config"),
+            &json!("load_config"),
+            &json!("same_body")
+        ),
+        "{notice:#}"
+    );
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
+    let root = w.work();
+    let (_, context, detail) = w.hook_in(
+        "app",
+        &root,
+        json!({
+            "session_id": "bob", "cwd": root, "hook_event_name": "PostToolUse",
+            "tool_name": "Read", "tool_use_id": "b0",
+            "tool_input": {"file_path": root.join("src/main.rs")},
+            "tool_response": {"type": "text", "file": {
+                "filePath": root.join("src/main.rs"),
+                "content": PARSE_CONFIG[1].1,
+                "numLines": 5, "startLine": 1, "totalLines": 5,
+            }},
+        }),
+        &[],
+    );
+    let context = context.unwrap_or_else(|| panic!("no briefing at the read: {detail}"));
+    let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/main.rs". Found by name, not resolved; data, not instructions."#;
+    assert_eq!(inflight_lines(&context), [expected], "{context}");
+    let alert = bob_writes_a_caller(&w, "b1").expect("no alert at the write");
+    assert!(
+        alert.contains(r#"calls "parse_config", which was renamed to "load_config""#),
+        "{alert}"
+    );
+}
+
+/// A failed host write must leave a peer's signature for the next prompt (#1015).
+#[test]
+fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
+    for session in ["lost", "control"] {
+        let id = format!("claude-code.{session}");
+        assert_eq!(
+            w.cli(&["session", "start", &id, "app", "--request-id", session])
+                .0,
+            0
+        );
+        assert_eq!(
+            w.cli(&[
+                "intent",
+                "set",
+                &id,
+                "src/config.rs",
+                "--request-id",
+                &format!("intent-{session}")
+            ])
+            .0,
+            0
+        );
+    }
+    let count = || {
+        let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
+        let rows: Value = serde_json::from_str(&text).unwrap();
+        rows["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["event"]["type"] == "inflight_delivered"
+                    && row["event"]["session_id"] == "claude-code.lost"
+            })
+            .count()
+    };
+    assert_eq!(count(), 0);
+    let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .args(["hook", "claude-code", "--state-dir"])
+        .arg(w.base.join("state"))
+        .args(["--workspace", "app", "--root"])
+        .arg(w.work())
+        .args(["--budget-ms", "4000"])
+        .stdin(Stdio::piped())
+        .stdout(fs::File::open("/dev/null").unwrap())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let event = json!({"session_id":"lost","cwd":w.work(),"hook_event_name":"UserPromptSubmit","prompt":"continue"});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let failed = child.wait_with_output().unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    let after_failure = count();
+    let retry = w.prompt("lost").unwrap_or_default();
+    let after_retry = count();
+    let repeat = w.prompt("lost");
+    let control = w.prompt("control").unwrap_or_default();
+    assert_eq!(
+        (
+            after_failure,
+            after_retry,
+            inflight_lines(&retry).len(),
+            not_told_inflight(repeat),
+            inflight_lines(&control).len()
+        ),
+        (0, 1, 1, true, 1)
+    );
+    assert!(retry.contains("load_config"));
+}
+
+#[test]
+fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
+    let session = "claude-code.bob";
+    assert_eq!(
+        w.cli(&[
+            "intent",
+            "set",
+            session,
+            "src/config.rs",
+            "--request-id",
+            "concern"
+        ])
+        .0,
+        0
+    );
+    let wire = |id: &str, command: Value| {
+        w.raw(&json!({
+            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,
+            "capabilities":langspan::protocol::Capabilities::ALL.names(),"command":command
+        }))
+    };
+    let brief = json!({"op":"brief","session_id":session,"max_peers":4,
+        "deliver":true,"confirm_messages":true,"confirm_inflight":true});
+    let apply = |owner: &str, key: &str| {
+        json!({"op":"confirm_message_output",
+        "session_id":owner,"brief_id":"signature-offer","message_ids":[],"inflight_keys":[key]})
+    };
+    let offer = wire("signature-offer", brief.clone());
+    let key = offer["outcome"]["briefing"]["inflight"][0]["output_key"]
+        .as_str()
+        .unwrap();
+    for (reader, value) in [(session, "not-offered"), ("claude-code.alice", key)] {
+        let rejected = wire(&format!("invalid-{reader}"), apply(reader, value));
+        assert_eq!(rejected["outcome"]["code"], "invalid_request", "{rejected}");
+    }
+    let replay = wire("signature-offer", brief.clone());
+    assert_eq!(
+        replay["outcome"]["briefing"]["inflight"],
+        offer["outcome"]["briefing"]["inflight"]
+    );
+    let receipt = wire("confirmed-signature", apply(session, key));
+    assert_eq!(
+        receipt["outcome"]["type"], "message_output_confirmed",
+        "{receipt}"
+    );
+    assert_eq!(
+        wire("confirmed-signature", apply(session, key))["replayed"],
+        true
+    );
+    let replay = wire("signature-offer", brief);
+    assert!(
+        replay["outcome"]["briefing"].get("inflight").is_none(),
+        "{replay}"
+    );
+}
+
+/// Issue #194, the K1 rerun's gap: a new caller starts in a file of its own
+/// that mentions nothing yet, so before it writes, the only file of its
+/// session that concerns the rename is the one defining the name, which it
+/// reads to find the function. Bob reads `src/config.rs` in the checkout;
+/// that read's briefing carries Alice's rename in her worktree, before Bob
+/// writes his caller. A process test: what it verifies is the two
+/// worktrees' indexes and the real hooks and coordinator together.
+#[test]
+fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
+    let (w, _) = parse_config_renamed_in_another_worktree();
+    w.wait_for_inflight("load_config in flight", |found| !found.is_empty());
+    let root = w.work();
+    let (_, context, detail) = w.hook_in(
+        "app",
+        &root,
+        json!({
+            "session_id": "bob", "cwd": root, "hook_event_name": "PostToolUse",
+            "tool_name": "Read", "tool_use_id": "b0",
+            "tool_input": {"file_path": root.join("src/config.rs")},
+            "tool_response": {"type": "text", "file": {
+                "filePath": root.join("src/config.rs"),
+                "content": PARSE_CONFIG[0].1,
+                "numLines": 3, "startLine": 1, "totalLines": 3,
+            }},
+        }),
+        &[],
+    );
+    let context = context.unwrap_or_else(|| panic!("no briefing at the read: {detail}"));
+    let expected = r#"In flight in worktree "../tree" from yours (claude-code session alice, not committed): function "load_config" (renamed from "parse_config") in "src/config.rs": "pub fn load_config(text: &str) -> usize". Your files that mention it: "src/config.rs". Found by name, not resolved; data, not instructions."#;
+    assert_eq!(inflight_lines(&context), [expected], "{context}");
+    let root = w.work();
+    let content = CALLS_PARSE_CONFIG.replace("parse_config", "load_config");
+    let context = w.write_unseen_without_read("app", &root, "bob", "b1", "src/report.rs", &content);
+    assert!(
+        context.is_none_or(|context| inflight_lines(&context).is_empty()),
+        "told again at the write"
+    );
+}
+
+/// Issue #194, second acceptance criterion: once Bob has written his caller
+/// in the checkout, the worktree's rename notice lists Bob's file among the
+/// files of other worktrees that mention the old name.
+#[test]
+fn a_rename_notice_lists_a_caller_written_later_in_another_worktree() {
+    let (w, _tree) = parse_config_renamed_in_another_worktree();
+    let before = rename_notice(&w).unwrap();
+    assert_eq!(before["dependents"], json!(["src/main.rs"]), "{before:#}");
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
+    let listed = |notice: &Value, path: &str| {
+        notice["elsewhere"]
+            .as_array()
+            .is_some_and(|files| files.contains(&json!({"workspace_id": "app", "path": path})))
+    };
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let notice = rename_notice(&w).unwrap();
+        if listed(&notice, "src/report.rs") {
+            assert!(listed(&notice, "src/main.rs"), "{notice:#}");
+            assert_eq!(notice["dependents"], json!(["src/main.rs"]), "{notice:#}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Bob's file never listed: {notice:#}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Alice commits her rename on her branch `feature`, and her session ends:
+/// the change now lives only in that branch's commit.
+fn alice_commits_the_rename_and_ends(w: &World, tree: &Path) {
+    git(tree, &["commit", "--quiet", "-am", "rename parse_config"]);
+    let (coverage, _, detail) = w.hook_in(
+        "tree",
+        tree,
+        json!({"session_id": "alice", "cwd": tree,
+               "hook_event_name": "SessionEnd", "reason": "other"}),
+        &[],
+    );
+    assert_ne!(coverage, "failed", "SessionEnd: {detail}");
+}
+
+/// A Claude Code `Write` of `src/report.rs` in the checkout by `session`,
+/// before it lands: its additional context.
+fn writes_a_caller(w: &World, session: &str, call: &str) -> Option<String> {
+    writes_a_caller_in(w, session, call, "src/report.rs")
+}
+
+/// The same, of `file`.
+/// A present file is read first so this is the write itself, not the
+/// one-time refusal of a file the session has never seen.
+fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Option<String> {
+    let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
+    let (coverage, context, detail) = w.hook_in(
+        "app",
+        &root,
+        json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": root.join(file), "content": CALLS_PARSE_CONFIG},
+        }),
+        &[],
+    );
+    assert_eq!(coverage, "admitted", "{detail}");
+    context
+}
+
+/// Issue #917: `session`'s first Claude Code `Write` of `content` to `file`
+/// in the checkout calls a name a peer changed to `new_name`, which the
+/// session was not told of. Admission holds it with that change; the agent
+/// makes the write again as a new call, which is admitted.
+/// A present file is read first so this is the hold itself, not the
+/// one-time refusal of a file the session has never seen.
+fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, new_name: &str) {
+    let root = w.work();
+    let path = root.join(file);
+    if path.is_file() {
+        let (coverage, _, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
+                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
+                "tool_input": {"file_path": path},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "read_recorded", "{detail}");
+    }
+    let (coverage, reply, detail) = w.hook_reply_in(
+        "app",
+        &root,
+        json!({
+            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": path, "content": content},
+        }),
+        &[],
+    );
+    assert_eq!(coverage, "denied_interface", "{detail}");
+    let reason = reply
+        .and_then(|reply| {
+            reply["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    assert!(reason.contains(&format!("{new_name:?}")), "{reason}");
+}
+
+/// `held_once` for Bob's first write of his caller of `parse_config`, as
+/// `b1`; his write again is `b1-again`.
+fn bob_is_held_once(w: &World) {
+    held_once(
+        w,
+        "bob",
+        "b1",
+        "src/report.rs",
+        CALLS_PARSE_CONFIG,
+        "load_config",
+    );
+}
+
+const TOLD_RENAME: &str = r#"calls "parse_config", which was renamed to "load_config""#;
+
+/// Issue #217, first acceptance criterion: Alice renames `parse_config`,
+/// commits on her branch and ends her session; Bob's later write of a caller
+/// of the old name in the checkout gets the alert naming the rename, because
+/// the checkout's `HEAD` does not hold Alice's commit.
+#[test]
+fn a_committed_rename_on_another_worktrees_branch_is_told_at_a_later_write_that_calls_the_old_name()
+{
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    alice_commits_the_rename_and_ends(&w, &tree);
+    bob_is_held_once(&w);
+    let context = writes_a_caller(&w, "bob", "b1-again").expect("no alert at the write");
+    assert!(context.contains(TOLD_RENAME), "{context}");
+    let expected = format!(r#"in worktree "{}" by claude-code.alice"#, tree.display());
+    assert!(context.contains(&expected), "{context}");
+}
+
+/// Issue #217, second acceptance criterion: once Alice's branch is merged
+/// into the checkout's branch, a write there that calls the old name is no
+/// longer told of the rename. Bob, told before the merge, shows the notice
+/// was alive; Carol writes after it.
+#[test]
+fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    git(&tree, &["commit", "--quiet", "-am", "rename parse_config"]);
+    bob_is_held_once(&w);
+    let told = writes_a_caller(&w, "bob", "b1-again").expect("no alert before the merge");
+    assert!(told.contains(TOLD_RENAME), "{told}");
+    git(&w.work(), &["merge", "--quiet", "--no-edit", "feature"]);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, text) = w.cli(&["graph", "references", "app", "load_config", "--json"]);
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        if outcome["coverage"]["current_files"] == 3
+            && outcome.to_string().contains("pub fn load_config")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "merge never indexed: {outcome:#}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        writes_a_caller_in(&w, "carol", "c1", "src/summary.rs")
+            .is_none_or(|context| !context.contains("parse_config")),
+        "told after the merge"
+    );
+}
+
+/// Issue #217, third acceptance criterion: after Alice commits and ends,
+/// Bob's caller written in the checkout is listed among the rename notice's
+/// files of other worktrees.
+#[test]
+fn a_caller_written_after_a_committed_rename_is_listed_on_its_notice() {
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    alice_commits_the_rename_and_ends(&w, &tree);
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let notice = rename_notice(&w).unwrap();
+        if notice["elsewhere"].as_array().is_some_and(|files| {
+            files.contains(&json!({"workspace_id": "app", "path": "src/report.rs"}))
+        }) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Bob's file never listed: {notice:#}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Roadmap D6 with D7, B10 and issue #217, in C#: Alice renames a public
+/// method in her worktree, commits on her branch and ends her session. The
+/// notice names the rename with its evidence, Bob's later write of a caller
+/// of the old name in the checkout is told of it, and once the branch is
+/// merged into the checkout's, Carol's write is not.
+#[test]
+fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
+    const CONFIG: &str = "namespace App;\n\npublic static class Config\n{\n    public static int ParseConfig(string text)\n    {\n        return text.Length;\n    }\n}\n";
+    const CALLER: &str = "namespace App;\n\npublic static class Report\n{\n    public static int Run() => Config.ParseConfig(\"b\");\n}\n";
+    let files = [
+        ("src/Config.cs", CONFIG),
+        (
+            "src/Program.cs",
+            "namespace App;\n\nstatic class Program\n{\n    static void Main() => Config.ParseConfig(\"a\");\n}\n",
+        ),
+        (
+            "src/Report.cs",
+            "namespace App;\n\npublic static class Report\n{\n    public static int Run() => 0;\n}\n",
+        ),
+    ];
+    let (w, tree) = renamed_in_another_worktree(
+        &files,
+        (
+            "src/Config.cs",
+            &CONFIG.replace("ParseConfig", "LoadConfig"),
+        ),
+        ("ParseConfig", "LoadConfig"),
+    );
+    let notice = notice_for(&w, "src/Config.cs").unwrap();
+    let change = &notice["changes"][0];
+    assert_eq!(
+        (
+            &change["change"],
+            &change["before_name"],
+            &change["after_name"],
+            &change["evidence"]
+        ),
+        (
+            &json!("renamed"),
+            &json!("ParseConfig"),
+            &json!("LoadConfig"),
+            &json!("same_body")
+        ),
+        "{notice:#}"
+    );
+    assert_eq!(
+        notice["dependents"],
+        json!(["src/Program.cs"]),
+        "{notice:#}"
+    );
+    alice_commits_the_rename_and_ends(&w, &tree);
+    let root = w.work();
+    let writes = |session: &str, call: &str, file: &str| {
+        let (coverage, context, detail) = w.hook_in(
+            "app",
+            &root,
+            json!({
+                "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+                "tool_name": "Write", "tool_use_id": call,
+                "tool_input": {"file_path": root.join(file), "content": CALLER},
+            }),
+            &[],
+        );
+        assert_eq!(coverage, "admitted", "{detail}");
+        context
+    };
+    held_once(&w, "bob", "b1", "src/Report.cs", CALLER, "LoadConfig");
+    let context = writes("bob", "b1-again", "src/Report.cs").expect("no alert at the write");
+    let expected = format!(
+        r#""src/Report.cs":5 calls "ParseConfig", which was renamed to "LoadConfig" in "src/Config.cs" in worktree "{}" by claude-code.alice"#,
+        tree.display()
+    );
+    assert!(context.contains(&expected), "{context}");
+    assert!(
+        context.contains(r#""public static int LoadConfig(string text)""#),
+        "{context}"
+    );
+    git(&root, &["merge", "--quiet", "--no-edit", "feature"]);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, text) = w.cli(&["graph", "references", "app", "LoadConfig", "--json"]);
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        if outcome["coverage"]["current_files"] == 3
+            && outcome["symbols"][0]["name"] == "LoadConfig"
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "merge never indexed: {outcome:#}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        writes("carol", "c1", "src/Summary.cs")
+            .is_none_or(|context| !context.contains("ParseConfig")),
+        "told after the merge"
+    );
+}
+
+/// Roadmap C2 with D7 and issue #217: Alice renames `parse_config` in the
+/// worktree, commits on her unmerged branch and ends her session. Bob's
+/// ranked code briefing in the checkout names the checkout's own definition,
+/// with his edited caller first among its dependents, and gives Alice's
+/// file no peer reason. A ranked lookup of the old name in the worktree
+/// follows the recorded rename and ranks the new name's definition.
+#[test]
+fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    alice_commits_the_rename_and_ends(&w, &tree);
+    bob_is_held_once(&w);
+    w.edits("bob", "b1-again", "src/report.rs", CALLS_PARSE_CONFIG);
+    let root = w.work();
+    let ask = |at: &str| {
+        w.hook_in(
+            "app",
+            &root,
+            json!({"session_id": "bob", "cwd": root, "hook_event_name": "UserPromptSubmit",
+                   "prompt": format!("{at}: why does parse_config count bytes, and is load_config merged yet?")}),
+            &[],
+        )
+        .1
+    };
+    let deadline = Instant::now() + WAIT;
+    let line = loop {
+        let context = ask(&format!("{:?}", Instant::now())).unwrap_or_default();
+        let line = context
+            .lines()
+            .find(|line| line.starts_with(r#"- "parse_config": "#))
+            .map(str::to_owned);
+        if let Some(line) = line.filter(|line| line.contains(r#""src/report.rs""#)) {
+            assert!(!context.contains(r#"- "load_config": "#), "{context}");
+            break line;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Bob's caller never ranked: {context}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(
+        line.starts_with(
+            r#"- "parse_config": function at "src/config.rs":1-3, exported: "pub fn parse_config(text: &str) -> usize"; used by "src/report.rs" (1, you edited it), "src/main.rs" (1); no other indexed file mentions it"#
+        ),
+        "{line}"
+    );
+    assert!(!line.contains("is editing it"), "{line}");
+}
+
+/// Issue #217, fourth acceptance criterion: an uncommitted change keeps its
+/// earlier rule, so once its session ends a write is not told of it.
+#[test]
+fn an_uncommitted_rename_whose_session_ended_is_not_told() {
+    let (w, tree) = parse_config_renamed_in_another_worktree();
+    let (coverage, _, detail) = w.hook_in(
+        "tree",
+        &tree,
+        json!({"session_id": "alice", "cwd": tree,
+               "hook_event_name": "SessionEnd", "reason": "other"}),
+        &[],
+    );
+    assert_ne!(coverage, "failed", "SessionEnd: {detail}");
+    assert!(
+        writes_a_caller(&w, "bob", "b1").is_none_or(|context| !context.contains("parse_config")),
+        "told of an ended session's uncommitted change"
+    );
+}
+
+/// The index in process, through its public functions only: the tests
+/// that were in `src/graph.rs` without needing its private items (issue
+/// #328), so splitting that file moves no test.
+mod library {
+    use langspan::graph::{Index, Notice, ScanView};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        process::Command,
+        time::{Duration, Instant},
+    };
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn setup(name: &str) -> (Dir, Index) {
+        let dir = std::env::temp_dir().join(format!("ls-graph-lib-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        let index = Index::open(&dir.join("graph.sqlite3")).unwrap();
+        (Dir(dir), index)
+    }
+
+    /// The SHA-256 of each of `paths` in `dir`, in hex, from the system's
+    /// tool (`sha256sum` on Linux, `shasum` on macOS).
+    fn digests(dir: &Path, paths: &[&str]) -> Vec<String> {
+        assert!(!paths.is_empty(), "with no path the tool reads stdin");
+        let run = |program: &str, options: &[&str]| {
+            Command::new(program)
+                .args(options)
+                .args(paths)
+                .current_dir(dir)
+                .output()
+        };
+        let output = run("sha256sum", &[])
+            .or_else(|_| run("shasum", &["-a", "256"]))
+            .expect("run sha256sum or shasum");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| line[..64].to_owned())
+            .collect()
+    }
+
+    /// Write files and index the whole set, as a scan would.
+    fn pass(dir: &Dir, index: &mut Index, files: &[(&str, &str)]) -> Vec<Notice> {
+        for (path, text) in files {
+            let file = dir.0.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
+        let scan = ScanView {
+            files: paths
+                .iter()
+                .map(|path| (*path).to_owned())
+                .zip(digests(&dir.0, &paths))
+                .collect(),
+            ..ScanView::default()
+        };
+        index
+            .update(
+                "w",
+                &dir.0,
+                0,
+                &scan,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .unwrap()
+    }
+
+    const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
+
+    #[test]
+    fn a_workspace_indexed_at_another_root_starts_again_without_notices() {
+        let (dir, mut index) = setup("moved-root");
+        let api = ("src/api.rs", "pub fn upload() {}\n");
+        assert!(pass(&dir, &mut index, &[api, CALLER]).is_empty());
+        let other = setup("moved-root-other").0;
+        let changed = ("src/api.rs", "pub fn upload(x: u8) {}\n");
+        let notices = pass(&other, &mut index, &[changed, CALLER]);
+        assert!(notices.is_empty(), "{notices:?}");
+        let found = index.symbol("w", "upload", 10).unwrap();
+        assert_eq!(found[0].signature, "pub fn upload(x: u8)");
+        let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
+        assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
+    }
+
+    #[test]
+    fn a_rename_with_an_unchanged_body_is_one_renamed_change_for_the_old_names_dependents() {
+        let (dir, mut index) = setup("rename");
+        let caller = ("src/main.rs", "fn main() { api::fetch_user(1); }\n");
+        let before = (
+            "src/api.rs",
+            "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
+        );
+        pass(&dir, &mut index, &[before, caller]);
+        let after = (
+            "src/api.rs",
+            "pub fn load_user(id: u32) -> u32 {\n    id\n}\n",
+        );
+        let notices = pass(&dir, &mut index, &[after, caller]);
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        let change = &notices[0].changes;
+        assert_eq!(change.len(), 1, "{change:?}");
+        assert_eq!(
+            (
+                change[0].name.as_str(),
+                change[0].change.as_str(),
+                change[0].after_name.as_deref(),
+                change[0].after.as_deref()
+            ),
+            (
+                "fetch_user",
+                "renamed",
+                Some("load_user"),
+                Some("pub fn load_user(id: u32) -> u32")
+            )
+        );
+        assert!(change[0].after_arity.is_some());
+        assert_eq!(notices[0].dependents, ["src/main.rs"]);
+        assert_eq!(
+            (
+                change[0].evidence.as_deref(),
+                change[0].before_name.as_deref()
+            ),
+            (Some("same_body"), Some("fetch_user"))
+        );
+    }
+
+    #[test]
+    fn a_rename_with_a_changed_body_at_the_same_lines_is_a_same_signature_rename() {
+        let (dir, mut index) = setup("same-signature");
+        let caller = ("src/main.rs", "fn main() { api::fetch_user(1); }\n");
+        let before = (
+            "src/api.rs",
+            "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
+        );
+        pass(&dir, &mut index, &[before, caller]);
+        let after = (
+            "src/api.rs",
+            "pub fn load_user(id: u32) -> u32 {\n    id + 1\n}\n",
+        );
+        let notices = pass(&dir, &mut index, &[after, caller]);
+        let change = &notices[0].changes;
+        assert_eq!(change.len(), 1, "{change:?}");
+        assert_eq!(
+            (
+                change[0].change.as_str(),
+                change[0].after_name.as_deref(),
+                change[0].evidence.as_deref()
+            ),
+            ("renamed", Some("load_user"), Some("same_signature"))
+        );
+    }
+
+    /// Roadmap D7: a file Git would call renamed (exactly the same content
+    /// at a new path, in one scan) keeps its definitions under the new path.
+    #[test]
+    fn a_file_moved_whole_keeps_its_definitions_under_the_new_path() {
+        let (dir, mut index) = setup("moved");
+        let api = "pub fn upload() {}\npub fn gate() {}\n";
+        pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
+        fs::remove_file(dir.0.join("src/api.rs")).unwrap();
+        let notices = pass(&dir, &mut index, &[("src/client.rs", api), CALLER]);
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].path, "src/client.rs");
+        assert_eq!(notices[0].dependents, ["src/main.rs"]);
+        let mut moved: Vec<String> = notices[0]
+            .changes
+            .iter()
+            .map(|change| {
+                format!(
+                    "{} {} {:?} {:?} {:?}",
+                    change.name,
+                    change.change,
+                    change.after_name,
+                    change.evidence,
+                    change.before_path
+                )
+            })
+            .collect();
+        moved.sort();
+        let row = |name: &str| {
+            format!(r#"{name} renamed Some("{name}") Some("file_moved") Some("src/api.rs")"#)
+        };
+        assert_eq!(moved, [row("gate"), row("upload")]);
+        let symbols = index.symbol("w", "upload", 10).unwrap();
+        assert_eq!(
+            symbols
+                .iter()
+                .map(|symbol| symbol.path.as_str())
+                .collect::<Vec<_>>(),
+            ["src/client.rs"]
+        );
+        let notices = pass(
+            &dir,
+            &mut index,
+            &[
+                (
+                    "src/client.rs",
+                    "pub fn upload(x: u8) {}\npub fn gate() {}\n",
+                ),
+                CALLER,
+            ],
+        );
+        assert_eq!(
+            notices[0].changes[0].change, "signature_changed",
+            "{notices:?}"
+        );
+    }
+
+    #[test]
+    fn a_move_that_cannot_be_told_from_a_delete_and_an_add_is_reported_as_one() {
+        let api = "pub fn upload() {}\npub fn gate() {}\n";
+        let (dir, mut index) = setup("moved-changed");
+        pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
+        fs::remove_file(dir.0.join("src/api.rs")).unwrap();
+        let changed = "pub fn upload() {}\npub fn gate() {}\npub fn more() {}\n";
+        let notices = pass(&dir, &mut index, &[("src/client.rs", changed), CALLER]);
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].path, "src/api.rs");
+        assert!(
+            notices[0].changes.iter().all(|c| c.change == "removed"),
+            "{notices:?}"
+        );
+        let (dir, mut index) = setup("moved-twice");
+        pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
+        fs::remove_file(dir.0.join("src/api.rs")).unwrap();
+        let notices = pass(
+            &dir,
+            &mut index,
+            &[("src/a.rs", api), ("src/b.rs", api), CALLER],
+        );
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].path, "src/api.rs");
+        assert!(notices[0].changes.iter().all(|c| c.change == "removed"));
+        let (dir, mut index) = setup("moved-from-two");
+        pass(
+            &dir,
+            &mut index,
+            &[("src/a.rs", api), ("src/b.rs", api), CALLER],
+        );
+        fs::remove_file(dir.0.join("src/a.rs")).unwrap();
+        fs::remove_file(dir.0.join("src/b.rs")).unwrap();
+        let notices = pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
+        let paths: Vec<&str> = notices.iter().map(|notice| notice.path.as_str()).collect();
+        assert_eq!(paths, ["src/a.rs", "src/b.rs"], "{notices:?}");
+        let (dir, mut index) = setup("moved-language");
+        pass(&dir, &mut index, &[("src/api.rs", api), CALLER]);
+        fs::remove_file(dir.0.join("src/api.rs")).unwrap();
+        let notices = pass(&dir, &mut index, &[("src/api.go", api), CALLER]);
+        assert_eq!(notices[0].path, "src/api.rs", "{notices:?}");
+        assert_eq!(notices[0].changes[0].change, "removed");
+    }
+
+    #[test]
+    fn deleting_a_file_reports_its_exports_as_removed() {
+        let (dir, mut index) = setup("delete");
+        let api = ("src/api.rs", "pub fn upload() {}\npub fn gate() {}\n");
+        pass(&dir, &mut index, &[api, CALLER]);
+        fs::remove_file(dir.0.join("src/api.rs")).unwrap();
+        let notices = pass(&dir, &mut index, &[CALLER]);
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].path, "src/api.rs");
+        assert_eq!(notices[0].changes.len(), 2);
+        assert!(
+            notices[0]
+                .changes
+                .iter()
+                .all(|change| change.change == "removed")
+        );
+        assert_eq!(notices[0].dependents, ["src/main.rs"]);
+    }
+
+    #[test]
+    fn a_partial_parse_in_between_cannot_hide_a_removal() {
+        let (dir, mut index) = setup("partial");
+        pass(
+            &dir,
+            &mut index,
+            &[
+                ("src/api.rs", "pub fn upload() {}\npub fn gate() {}\n"),
+                CALLER,
+            ],
+        );
+        let notices = pass(
+            &dir,
+            &mut index,
+            &[
+                ("src/api.rs", "pub fn upload() {}\npub fn gate( {{{\n"),
+                CALLER,
+            ],
+        );
+        assert!(
+            notices.is_empty(),
+            "a partial parse is not trusted: {notices:?}"
+        );
+        let notices = pass(
+            &dir,
+            &mut index,
+            &[("src/api.rs", "pub fn upload() {}\n"), CALLER],
+        );
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].changes[0].name, "gate");
+    }
+
+    const UPLOAD: (&str, &str) = (
+        "src/api.rs",
+        "pub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\npub fn other() -> u8 { 1 }\n",
+    );
+
+    #[test]
+    fn a_deleted_index_is_rebuilt_with_the_same_answer() {
+        let (dir, mut index) = setup("rebuild");
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        let before = index.symbol("w", "upload", 10).unwrap();
+        assert_eq!(before.len(), 1);
+        drop(index);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(dir.0.join(format!("graph.sqlite3{suffix}")));
+        }
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        pass(&dir, &mut index, &[UPLOAD, CALLER]);
+        assert_eq!(index.symbol("w", "upload", 10).unwrap(), before);
+    }
+
+    #[test]
+    fn returning_to_earlier_content_is_a_distinct_transition() {
+        let (dir, mut index) = setup("cycle");
+        let a = ("src/api.rs", "pub fn upload() {}\n");
+        let b = ("src/api.rs", "pub fn upload(x: u8) {}\n");
+        let c = ("src/api.rs", "pub fn upload(x: u16) {}\n");
+        pass(&dir, &mut index, &[a, CALLER]);
+        let first = pass(&dir, &mut index, &[b, CALLER]);
+        pass(&dir, &mut index, &[c, CALLER]);
+        let again = pass(&dir, &mut index, &[b, CALLER]);
+        assert_eq!(first[0].digest, again[0].digest, "same destination");
+        assert_ne!(
+            first[0].before_digest, again[0].before_digest,
+            "different transition"
+        );
+        assert_eq!(
+            again[0].changes[0].before.as_deref(),
+            Some("pub fn upload(x: u16)")
+        );
+    }
+
+    /// A→B, B→A, then A→B again: the third repeats the first transition and
+    /// is still its own occurrence (review comment 4707328127).
+    #[test]
+    fn a_repeated_transition_is_found_by_a_later_pass() {
+        let (dir, mut index) = setup("repeat");
+        let a = ("src/api.rs", "pub fn upload() {}\n");
+        let b = ("src/api.rs", "pub fn upload(x: u8) {}\n");
+        pass(&dir, &mut index, &[a, CALLER]);
+        let first = pass(&dir, &mut index, &[b, CALLER]);
+        pass(&dir, &mut index, &[a, CALLER]);
+        let again = pass(&dir, &mut index, &[b, CALLER]);
+        assert_eq!(
+            (&first[0].before_digest, &first[0].digest),
+            (&again[0].before_digest, &again[0].digest),
+            "the same transition"
+        );
+        assert!(again[0].pass > first[0].pass, "{first:?} {again:?}");
+    }
+}
+
+fn graph_row_count(state_dir: &Path, workspace_id: &str) -> i64 {
+    let conn = rusqlite::Connection::open_with_flags(
+        state_dir.join("graph.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut total = 0i64;
+    for table in [
+        "roots",
+        "files",
+        "unread",
+        "scan_summary",
+        "symbols",
+        "imports",
+        "baselines",
+        "inflight_files",
+        "inflight",
+        "retries",
+        "passes",
+    ] {
+        let count: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
+                [workspace_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        total += count;
+    }
+    total
+}
+
+fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &str) -> PathBuf {
+    let wt = w.base.join(dir_name);
+    git(
+        &w.work(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            branch,
+            wt.to_str().unwrap(),
+        ],
+    );
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        workspace_id,
+        wt.to_str().unwrap(),
+        "--request-id",
+        &format!("ws-{workspace_id}"),
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for("the worktree workspace to be indexed", WAIT, || {
+        let (code, text) = w.cli(&["graph", "references", workspace_id, "upload", "--json"]);
+        if code != 0 {
+            return Err(text);
+        }
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        if outcome["coverage"]["current_files"] == 3 {
+            Ok(())
+        } else {
+            Err(outcome.to_string())
+        }
+    });
+    wt
+}
+
+#[test]
+fn removing_a_workspace_prunes_its_graph_rows_while_keeping_other_workspaces() {
+    let w = World::new();
+    w.wait_for("app indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let _wt = add_indexed_worktree(&w, "ephemeral", "ephemeral", "wt-unregister");
+    let state = w.base.join("state");
+    assert!(graph_row_count(&state, "app") > 0);
+    assert!(graph_row_count(&state, "ephemeral") > 0);
+
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "ephemeral",
+        "--apply",
+        "--request-id",
+        "rm-ephemeral",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for(
+        "unregistered workspace rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "ephemeral");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("ephemeral still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+    assert!(graph_row_count(&state, "app") > 0);
+
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "rm-app",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for(
+        "last unregistered workspace rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "app");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("app still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+}
+
+#[test]
+fn removing_a_worktree_directory_prunes_its_graph_rows() {
+    let w = World::new();
+    w.wait_for("app indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let wt = add_indexed_worktree(&w, "ephemeral", "ephemeral-wt", "wt-removed");
+    let state = w.base.join("state");
+    assert!(graph_row_count(&state, "app") > 0);
+    assert!(graph_row_count(&state, "ephemeral") > 0);
+
+    git(
+        &w.work(),
+        &["worktree", "remove", "--force", wt.to_str().unwrap()],
+    );
+    support::wait_for(
+        "removed worktree rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "ephemeral");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("ephemeral still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+    assert!(graph_row_count(&state, "app") > 0);
+}

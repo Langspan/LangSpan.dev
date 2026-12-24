@@ -1,16 +1,12 @@
-//! One client connection, on the owner-only local endpoint (a Unix socket,
-//! or a named pipe on Windows: `endpoint`) or the WebSocket (ADR 0043,
-//! "Transport"). A socket connection carries one request and its
-//! answer, as every hook sends. One whose request is `subscribe`, and
-//! every WebSocket connection, is held: it carries requests, their
-//! answers and the frames pushed to its subscriptions until the client
+//! One client connection, on the owner-only Unix socket (`endpoint`; ADR 0043,
+//! "Transport"). A connection carries one request and its answer, as every
+//! hook sends. One whose request is `subscribe` is held: it carries requests,
+//! their answers and the frames pushed to its subscriptions until the client
 //! closes it.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
-use super::websocket;
 use crate::protocol::{
     self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
     SubscribeCommand, SubscribeRequest,
@@ -35,14 +31,12 @@ use tokio::{
     time::timeout,
 };
 
-/// Held connections, on either listener. Each holds one of these instead
+/// Held connections. Each holds one of these instead
 /// of a request slot, so subscribers never crowd out the hooks; `held` in
 /// `Context` starts with this many.
 pub(super) const MAX_HELD: usize = 64;
 /// Subscriptions on one held connection.
 pub(super) const PER_CONNECTION: usize = 64;
-/// Files watched as one subscription's dependents.
-const MAX_DEPENDENTS: usize = 256;
 
 /// What every connection needs, cloned into each.
 #[derive(Clone)]
@@ -54,7 +48,6 @@ pub(super) struct Context {
     pub(super) slots: Arc<Semaphore>,
     pub(super) held: Arc<Semaphore>,
     pub(super) activity: Activity,
-    pub(super) semantic_blocking: bool,
 }
 
 impl Context {
@@ -74,7 +67,6 @@ impl Context {
             slots,
             held,
             activity,
-            semantic_blocking: false,
         }
     }
 }
@@ -84,6 +76,7 @@ pub(super) async fn accept_socket(
     mut listener: Listener,
     context: Context,
 ) -> Result<(), crate::Error> {
+    crate::ipc::autostart::became_ready(&context.directory);
     loop {
         let accepted = listener.accept().await?;
         context.activity.touch();
@@ -147,12 +140,6 @@ async fn serve_socket(
         Err(_) => Err(ReadFailure::Timeout),
     };
     if let Ok(bytes) = &read
-        && crate::protocol::wcp::is_frame(bytes)
-    {
-        super::wcp::serve_socket(reader, writer, permit, bytes.clone(), context).await;
-        return;
-    }
-    if let Ok(bytes) = &read
         && is_subscribe(bytes)
     {
         drop(permit);
@@ -162,8 +149,7 @@ async fn serve_socket(
             let _ = timeout(io_timeout, writer.write_all(&full)).await;
             return;
         };
-        let frames = (Reader::Socket(reader), Writer::Socket(writer));
-        hold(frames, held, Some(first), context).await;
+        hold((reader, writer), held, first, context).await;
         return;
     }
     if let Ok(bytes) = &read
@@ -205,8 +191,7 @@ fn is_subscribe(bytes: &[u8]) -> bool {
 /// Why a request that does not parse as a typed request is refused.
 fn invalid_request() -> String {
     format!(
-        "expected a typed request of protocol version {} to {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines",
-        protocol::OLDEST_PROTOCOL_VERSION
+        "expected a typed request of protocol version {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines"
     )
 }
 
@@ -291,7 +276,6 @@ pub(super) fn owner_grant_refusal(
         Ok(Config {
             owner_grants: true, ..
         }) => None,
-        #[cfg(unix)]
         Ok(_) if matches!(path.try_exists(), Ok(false)) => Some(format!(
             "Owner: create the missing file with mode 0600.\n{display}\n\
              From its directory, run:\n\
@@ -302,7 +286,6 @@ pub(super) fn owner_grant_refusal(
         Ok(_) => Some(format!(
             "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {display}, run the command again, then set it back to false"
         )),
-        #[cfg(unix)]
         Err(error)
             if let Some(mode) = error
                 .downcast_ref::<crate::fs::local::StatePermissions>()
@@ -328,18 +311,12 @@ pub(super) fn owner_grant_refusal(
 /// The answer frame to one request frame, from the state owner.
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
-    // Answered in the version the client asked in, and in that
-    // version's shape; a request that does not parse, in the version it
-    // names when the daemon answers that one.
-    // So are the capabilities it named, of a request that does not
-    // parse too, so that its client can ask again with those granted
-    // (ADR 0037).
-    let mut asked = PROTOCOL_VERSION;
+    // Read of a request that does not parse too, so that its client learns
+    // which this build lacks (ADR 0037).
     let mut named: Option<Vec<String>> = None;
     let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
-                asked = request.version;
                 named.clone_from(&request.capabilities);
                 let id = request.request_id.clone();
                 let refusal = owner_grant_refusal(directory, &id, &request.command);
@@ -354,16 +331,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     request.command,
                     Command::Status | Command::StatusRecords { .. }
                 );
-                let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
                 match sender.try_send(Job::new(request, tx)) {
                     Ok(()) => {
-                        let wait = if transfer {
-                            TRANSFER_WAIT
-                        } else {
-                            Duration::from_millis(config.request_timeout_ms)
-                        };
+                        let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
                             outcome => {
@@ -402,12 +374,6 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             Err(_) => {
                 let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
                 let field = |key| request.as_ref().and_then(|request| request.get(key));
-                if let Some(version) = field("version")
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|version| u16::try_from(version).ok())
-                {
-                    asked = version;
-                }
                 named = field("capabilities")
                     .and_then(|names| serde_json::from_value(names.clone()).ok());
                 error(
@@ -428,11 +394,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
-    if !protocol::answers(asked) {
-        asked = PROTOCOL_VERSION;
-    }
-    reply.version = asked;
-    let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
+    let granted = Capabilities::negotiate(named.as_deref());
     let links = match chain_links(directory, granted, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {
@@ -445,18 +407,16 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 ErrorCode::StorageError,
                 message,
             );
-            reply.version = asked;
             BTreeMap::new()
         }
     };
-    let bytes = protocol::encode_chained(granted, named.as_deref(), &reply, &links).or_else(|_| {
-        let mut too_large = error(
+    let bytes = protocol::encode_answer(named.as_deref(), &reply, &links).or_else(|_| {
+        let too_large = error(
             reply.request_id,
             reply.generation,
             ErrorCode::ResponseTooLarge,
             "response exceeds 64 KiB; reduce the event page size, or page the state with `status --all`",
         );
-        too_large.version = asked;
         protocol::encode(&too_large)
     });
     bytes.unwrap_or_default()
@@ -465,7 +425,8 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
 /// The chain's link of each event of `outcome`'s page, for a client
 /// granted `chained_events` (ADR 0043, "The audit log"), read beside the
 /// state owner as a subscription's events are: a row is never changed once
-/// chained, so a read after the page's sees the same links.
+/// chained, so a read after the page's sees the same links, but for the rows
+/// a compaction deleted in between, which have none.
 async fn chain_links(
     directory: &Path,
     granted: Capabilities,
@@ -485,69 +446,19 @@ async fn chain_links(
     read.await?
 }
 
-/// A frame read from a held connection.
-pub(super) enum Incoming {
-    Text(Vec<u8>),
-    Ping(Vec<u8>),
-    Closed,
-}
-
-/// A frame for a held connection: one line, or a WebSocket pong.
-pub(super) enum Outgoing {
-    Text(Vec<u8>),
-    Pong(Vec<u8>),
-}
-
-pub(super) enum Reader {
-    Socket(BufReader<EndpointReader>),
-    Web(websocket::Reader),
-}
-
-impl Reader {
-    async fn next(&mut self) -> io::Result<Incoming> {
-        match self {
-            Self::Socket(reader) => Ok(read_line(reader)
-                .await?
-                .map_or(Incoming::Closed, Incoming::Text)),
-            Self::Web(reader) => reader.next().await,
-        }
-    }
-}
-
-pub(super) enum Writer {
-    Socket(EndpointWriter),
-    Web(websocket::Sender),
-}
-
-impl Writer {
-    async fn send(&mut self, frame: &Outgoing) -> io::Result<()> {
-        match (self, frame) {
-            (Self::Socket(writer), Outgoing::Text(line)) => writer.write_all(line).await,
-            (Self::Socket(_), Outgoing::Pong(_)) => Ok(()),
-            (Self::Web(writer), frame) => writer.send(frame).await,
-        }
-    }
-
-    async fn close(&mut self) {
-        if let Self::Web(writer) = self {
-            writer.close().await;
-        }
-    }
-}
-
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
 /// Serves a held connection until the client closes it, a write misses
 /// the I/O timeout or the fan-out ends its stream with a resync.
 pub(super) async fn hold(
-    (mut reader, mut writer): (Reader, Writer),
+    (mut reader, mut writer): (BufReader<EndpointReader>, EndpointWriter),
     _held: OwnedSemaphorePermit,
-    first: Option<Vec<u8>>,
+    first: Vec<u8>,
     context: &Context,
 ) {
     let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (answers, mut answered) = queue::channel::<Outgoing>(4);
+    let (answers, mut answered) = queue::channel::<Vec<u8>>(4);
     let (frames, mut queued) = queue::channel::<Vec<u8>>(QUEUE_FRAMES);
     let (resync, resynced) = oneshot::channel();
     let mut stream = Stream {
@@ -556,26 +467,8 @@ pub(super) async fn hold(
         subscriptions: 0,
     };
     let read = async {
-        let mut next = first;
+        let mut bytes = first;
         loop {
-            let bytes = match next.take() {
-                Some(bytes) => bytes,
-                None => match reader.next().await {
-                    Ok(Incoming::Text(bytes)) => bytes,
-                    Ok(Incoming::Ping(payload)) => {
-                        if answers.send(Outgoing::Pong(payload)).await.is_err() {
-                            break;
-                        }
-                        continue;
-                    }
-                    Ok(Incoming::Closed) => break,
-                    Err(e) => {
-                        let line = answer(Err(ReadFailure::Frame(e)), context).await;
-                        let _ = answers.send(Outgoing::Text(line)).await;
-                        break;
-                    }
-                },
-            };
             context.activity.touch();
             let line = if is_subscribe(&bytes) {
                 subscribe(&bytes, &mut stream, context).await
@@ -583,10 +476,19 @@ pub(super) async fn hold(
                 Some(answer(Ok(bytes), context).await)
             };
             if let Some(line) = line
-                && answers.send(Outgoing::Text(line)).await.is_err()
+                && answers.send(line).await.is_err()
             {
                 break;
             }
+            bytes = match read_line(&mut reader).await {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => break,
+                Err(e) => {
+                    let line = answer(Err(ReadFailure::Frame(e)), context).await;
+                    let _ = answers.send(line).await;
+                    break;
+                }
+            };
         }
     };
     let write = async {
@@ -595,21 +497,24 @@ pub(super) async fn hold(
                 biased;
                 Some(frame) = answered.recv() => frame,
                 line = queued.recv() => match line {
-                    Some(line) => Outgoing::Text(line),
+                    Some(line) => line,
                     None => break,
                 },
             };
             // A write cut off by the timeout may have left part of a frame,
             // so nothing more is written: the client resumes from the last
             // `seq` it read, as after a restart.
-            if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
+            if !matches!(
+                timeout(io_timeout, writer.write_all(&frame)).await,
+                Ok(Ok(()))
+            ) {
                 return;
             }
             context.activity.touch();
         }
         if let Ok((last_seq, reason)) = resynced.await {
             let line = resync_line(last_seq, reason);
-            let _ = timeout(io_timeout, writer.send(&Outgoing::Text(line))).await;
+            let _ = timeout(io_timeout, writer.write_all(&line)).await;
         }
     };
     let read_ended = tokio::select! {
@@ -617,11 +522,13 @@ pub(super) async fn hold(
         () = write => false,
     };
     while read_ended && let Ok(frame) = answered.try_recv() {
-        if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
+        if !matches!(
+            timeout(io_timeout, writer.write_all(&frame)).await,
+            Ok(Ok(()))
+        ) {
             break;
         }
     }
-    let _ = timeout(io_timeout, writer.close()).await;
 }
 
 /// A held connection's part in its subscriptions: the queue and resync
@@ -632,8 +539,8 @@ struct Stream {
     subscriptions: usize,
 }
 
-/// An error answer to a frame that asked to subscribe, in the version and
-/// under the request ID it names when it names them.
+/// An error answer to a frame that asked to subscribe, under the request ID
+/// it names when it names one.
 fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) -> Vec<u8> {
     let frame = serde_json::from_slice::<serde_json::Value>(bytes).ok();
     let field = |key| frame.as_ref().and_then(|frame| frame.get(key));
@@ -641,12 +548,7 @@ fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) ->
         .and_then(serde_json::Value::as_str)
         .filter(|id| validate_request_id(id).is_ok())
         .unwrap_or_default();
-    let mut reply = relayed(id.into(), 0, code.into(), message.into());
-    reply.version = field("version")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|version| u16::try_from(version).ok())
-        .filter(|version| protocol::answers(*version))
-        .unwrap_or(PROTOCOL_VERSION);
+    let reply = relayed(id.into(), 0, code.into(), message.into());
     protocol::encode(&reply).unwrap_or_default()
 }
 
@@ -666,7 +568,7 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             );
         }
     };
-    if !protocol::answers(request.version) {
+    if request.version != PROTOCOL_VERSION {
         return refuse(ErrorCode::UnsupportedVersion, unsupported_version());
     }
     if let Err(e) = validate_request_id(&request.request_id) {
@@ -694,7 +596,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         workspace_id,
         session_id,
         keys,
-        dependents: depth,
         after_seq,
     } = request.command;
     if after_seq.is_some() && stream.open.is_none() {
@@ -703,23 +604,15 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             "after_seq is for a connection's first subscription; open another connection to resume from another event".into(),
         );
     }
-    let mut subscription = Subscription {
+    let subscription = Subscription {
         workspace_id,
         session_id,
         keys,
-        dependents: Vec::new(),
     };
-    if let Err(e) = subscription.validate(depth) {
+    if let Err(e) = subscription.validate() {
         return Some(refusal(bytes, e.code, e.message));
     }
-    let truncated = match dependents(&context.directory, &subscription, depth).await {
-        Ok((files, truncated)) => {
-            subscription.dependents = files;
-            truncated
-        }
-        Err(e) => return refuse(ErrorCode::IndexUnavailable, e.to_string()),
-    };
-    let granted = Capabilities::negotiate(request.version, Some(&request.capabilities));
+    let granted = Capabilities::negotiate(Some(&request.capabilities));
     let (reply, replied) = oneshot::channel();
     let open = stream.open.take();
     let opened = open.is_some();
@@ -728,7 +621,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         request_id: request.request_id,
         version: request.version,
         subscription,
-        truncated,
         after_seq,
         granted,
         open,
@@ -752,56 +644,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
                 .into(),
         ),
     }
-}
-
-/// The files that depend on `subscription`'s keys through the source index,
-/// up to `depth` edges, and whether a bound cut them.
-async fn dependents(
-    directory: &Path,
-    subscription: &Subscription,
-    depth: u8,
-) -> Result<(Vec<String>, bool), crate::Error> {
-    if depth == 0 {
-        return Ok((Vec::new(), false));
-    }
-    let path = directory.join("graph.sqlite3");
-    let workspace_id = subscription.workspace_id.clone();
-    let mut paths: Vec<String> = subscription
-        .keys
-        .iter()
-        .map(|pattern| pattern.key.path().to_owned())
-        .collect();
-    paths.sort_unstable();
-    paths.dedup();
-    let unavailable = |e: &dyn std::fmt::Display| -> crate::Error {
-        format!(
-            "the source index could not be read for dependents ({e}); subscribe with \"dependents\": 0, or once `langspan graph status` shows the workspace indexed"
-        )
-        .into()
-    };
-    tokio::task::spawn_blocking(move || {
-        let index = crate::graph::Index::open_reader(&path).map_err(|e| unavailable(&e))?;
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let (mut files, mut truncated) = (Vec::<String>::new(), false);
-        for from in &paths {
-            let levels = index
-                .impact_levels(&workspace_id, from, u32::from(depth), deadline)
-                .map_err(|e| unavailable(&e))?;
-            for level in levels {
-                truncated |= level.truncated;
-                for file in level.files {
-                    if !paths.contains(&file.path) && !files.contains(&file.path) {
-                        files.push(file.path);
-                    }
-                }
-            }
-        }
-        truncated |= files.len() > MAX_DEPENDENTS;
-        files.truncate(MAX_DEPENDENTS);
-        Ok((files, truncated))
-    })
-    .await
-    .map_err(|e| unavailable(&e))?
 }
 
 #[cfg(all(test, unix))]

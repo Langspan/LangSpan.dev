@@ -12,18 +12,30 @@ mod baseline;
 mod batch;
 mod checkout;
 pub mod commit_gate;
-mod deferred;
-pub mod follow;
 mod full_result;
 mod turn;
 pub use turn::QueueView;
-use turn::{Held, with_turn};
-use turn::{Run, land_batched};
+use turn::with_turn;
+use turn::{Run, Waiter, land_batched};
+#[cfg(unix)]
+mod folder_move;
+#[cfg(unix)]
+mod found_check;
 pub mod gate;
 mod gate_log;
 mod hold;
+#[cfg(unix)]
+mod included;
+#[cfg(unix)]
 mod line;
-pub mod promote;
+#[cfg(unix)]
+mod line_keeper;
+#[cfg(unix)]
+mod own_folder;
+#[cfg(unix)]
+pub use line::line;
+#[cfg(unix)]
+pub(crate) use line_keeper::Keeper;
 mod quarantine;
 mod ready;
 mod retention;
@@ -58,7 +70,7 @@ const SETTLE_BUDGET: Duration = Duration::from_secs(30);
 /// can make a slow push run out without waiting two minutes. Not a setting:
 /// it is undocumented for users and can only shorten the budget.
 fn push_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_PUSH_BUDGET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_PUSH_BUDGET_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map(|ms| Duration::from_millis(ms.clamp(100, GIT_BUDGET.as_millis() as u64)))
@@ -329,19 +341,6 @@ pub enum Landed {
         target_oid: String,
         attempts: Vec<LandingAttempt>,
     },
-    /// The line is stopped (issue #739): the newest promotion of the
-    /// integration branch failed at `red`, and `undeclared` don't declare
-    /// they fix it. Nothing was pushed and the turn was not taken. They land
-    /// once a promotion passes, or once each has the line `fix_line`.
-    LineStopped {
-        target_oid: String,
-        red: String,
-        undeclared: Vec<String>,
-        fix_line: String,
-        /// The landing was queued for its session (issue #814): it runs when
-        /// a promotion passes, and the session is told how it ended.
-        queued: bool,
-    },
     /// No passing check for exactly the combined tree. `moved` is true when
     /// the target moved during this landing.
     NotReady {
@@ -466,8 +465,7 @@ impl Landed {
     /// finish and pushed nothing; 5 the check was
     /// inconclusive; 6 no current evidence; 7 this landing did not get the
     /// push turn (another holds it and it did not wait, the line was full,
-    /// its wait ran out, or it was canceled while waiting), or it is held
-    /// while the line is stopped;
+    /// its wait ran out, or it was canceled while waiting);
     /// 8 pushed but not recorded; 9 whether the push happened is not known.
     pub fn exit_code(&self) -> u8 {
         match self {
@@ -483,7 +481,7 @@ impl Landed {
             | Self::GaveUp { .. }
             | Self::NotPushed { .. } => 2,
             Self::NotReady { .. } => 6,
-            Self::Busy { .. } | Self::LineStopped { .. } => 7,
+            Self::Busy { .. } => 7,
         }
     }
 }
@@ -688,7 +686,7 @@ fn with_rename_hint(reason: String, notes: &Notes) -> String {
         .collect();
     names.dedup();
     format!(
-        "{reason}; the target renamed {}, which this branch still calls: land again with --adapt-renames --check-again -- <command> (through MCP: langspan_integrate_check, then langspan_land, each with adapt_renames)",
+        "{reason}; the target renamed {}, which this branch still calls: land again with --adapt-renames --check-again -- <command>",
         names.join(", ")
     )
 }
@@ -967,9 +965,10 @@ pub fn land(
     target: &Target,
     apply: bool,
     check_again: Option<&Check>,
-    session_id: Option<&str>,
+    sender: &crate::shell::sender::Sender,
     wait_s: u64,
 ) -> Result<Landed, crate::Error> {
+    let session_id = sender.session();
     validate(request_id, target, check_again)?;
     if wait_s > MAX_TURN_WAIT_MS / 1000 {
         return Err(format!(
@@ -1033,12 +1032,7 @@ pub fn land(
         return Ok(landed);
     }
     if let Some(recovered) = receipt.recover(state_dir, &root, target)? {
-        return promote::repair::finish_turned(
-            state_dir,
-            target,
-            session_id,
-            Ok((Ok(recovered), 0)),
-        );
+        return Ok(recovered);
     }
     let batch = submission::BatchRun::direct(receipt);
     let turned = with_turn(
@@ -1049,7 +1043,7 @@ pub fn land(
         session_id,
         wait_s,
         1,
-        None,
+        Waiter::Named,
         |root, turn, ttl_ms, attempts| match read_state(state_dir).map(|state| replayed(&state)) {
             Ok(Some(landed)) => Ok(landed),
             Ok(None) => attempt(
@@ -1067,7 +1061,15 @@ pub fn land(
             Err(error) => Err(error),
         },
     )?;
-    promote::repair::finish_turned(state_dir, target, session_id, turned)
+    let (result, waited) = match turned {
+        Ok(turned) => turned,
+        Err(busy) => return Ok(busy),
+    };
+    let mut landed = result?;
+    if let Landed::Landed { waited_ms, .. } = &mut landed {
+        *waited_ms = waited;
+    }
+    Ok(landed)
 }
 
 /// Take the push turn, waiting in line for it for at most `wait` (zero: not
@@ -1079,7 +1081,7 @@ fn wait_for_turn(
     session_id: Option<&str>,
     ttl_ms: u64,
     wait: Duration,
-    held: Held,
+    waiter: Waiter,
 ) -> Result<Result<Turn, Box<Landed>>, crate::Error> {
     let started = Instant::now();
     let busy = |reason, holder, held_ms, waiting| {
@@ -1118,9 +1120,6 @@ fn wait_for_turn(
     let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(MAX_TURN_WAIT_MS);
     let (mut joined, mut told) = (false, None);
     loop {
-        if let Some(landed) = turn::held_out(state_dir, request_id, target, joined, held)? {
-            return Ok(Err(landed));
-        }
         let queueing = TurnQueueing {
             ticket: request_id.into(),
             wait_ms,
@@ -1134,6 +1133,9 @@ fn wait_for_turn(
                     "message": format!("asking for the push turn failed; asking again: {error}"),
                 }));
                 std::thread::sleep(WAIT_POLL.min(deadline - Instant::now()));
+                if waiter != Waiter::Named {
+                    crate::ipc::client::status_from(state_dir, &["checks"])?;
+                }
                 continue;
             }
             Err(error) => return Err(error),
@@ -1172,7 +1174,7 @@ fn wait_for_turn(
                 }
             }
             Outcome::TurnUnavailable { .. }
-                if held.is_some_and(|w| w.overflow) && Instant::now() < deadline =>
+                if waiter == Waiter::Submitted && Instant::now() < deadline =>
             {
                 std::thread::sleep(
                     WAIT_POLL.min(deadline.saturating_duration_since(Instant::now())),
@@ -1304,7 +1306,7 @@ fn attempt(
             });
         }
         let commit = Some(merged.commit.clone());
-        let policy = gate::for_attempt(root, &tip, check_again)?;
+        let policy = gate::for_attempt(root, &tip, &merged.commit, check_again)?;
         let check_again = policy.as_ref().or(check_again);
         let check = match (
             gate::current_proof(state_dir, root, target, &merged, policy.as_ref())?,
@@ -1360,14 +1362,7 @@ fn attempt(
                 .map(|adapted| adapted.commit.clone())
                 .collect(),
         };
-        let version = renew(format!("{number}-push"))?;
-        if !crate::protocol::fits(version, &record_landing) {
-            return Err(format!(
-                "{}; nothing was pushed",
-                crate::protocol::older_daemon(version)
-            )
-            .into());
-        }
+        renew(format!("{number}-push"))?;
         let verify = format!(
             "git -C {} ls-remote {} refs/heads/{}",
             shell_word(&root.to_string_lossy()),
@@ -1375,10 +1370,7 @@ fn attempt(
             target.onto
         );
         let mut unfinished_push = None;
-        if let Some(held) = batch.held(state_dir, root, target, &tip)? {
-            return Ok(held);
-        }
-        let push = batch.pushing(root, &tip, &merged.commit, request_id, record_landing)?;
+        let push = batch.pushing(&tip, &merged.commit, request_id, record_landing)?;
         let refusal = match integrate::push_candidate(
             root,
             &target.remote,
@@ -1460,7 +1452,7 @@ fn attempt(
             unfinished_push = Some(error);
         }
         record(attempts, &tip, commit, AttemptResult::Landed {});
-        let recorded = batch.confirmed(state_dir, root, &push);
+        let recorded = batch.confirmed(state_dir, &push);
         return Ok(match recorded {
             Ok(landing) => Landed::Landed {
                 landing,

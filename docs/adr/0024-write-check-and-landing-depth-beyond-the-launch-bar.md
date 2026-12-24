@@ -2,7 +2,9 @@
 
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the rule in row F8 that a promotion waits for every
-check reported on its head. The other rows stand.
+check reported on its head. The other rows stand. Row F8's `promote` was removed
+on 23 December 2026
+([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)).
 Not now. Decided 25 November 2026.
 
 ## Context
@@ -22,7 +24,7 @@ further Missing and Partial rows in the same area.
 | B8 | A Git pre-commit hook against in-flight collisions | None | Built 28 November 2026 when the owner took up issue #27: `langspan git-hook install --apply` adds a `pre-commit` hook that holds a commit once when its staged lines are a live session's, and fails open. It is installed only on request, and refuses to replace a hook LangSpan did not write. The real-host run (a terminal commit while a Claude Code session has uncommitted lines) is still to be retained |
 | B21 | Compare-and-swap on expected file hashes over MCP | Leases from `langspan_admit` and `langspan_complete` | Built on 28 November 2026 (issue #37): `langspan_admit` takes `expected` versions and answers `stale_base` once with the current version; `langspan_complete` takes `written` versions. Advisory: the host writes the file. A hookless host run is pending |
 | B25 | Opt-in continuous fast-forward of the checkout | None | Not now. It changes the owner's working tree on a timer |
-| B26 | `check_collisions`: an agent-called check before a write, per symbol, with the kind of change, author and freshness (added by the second review) | `langspan_admit` and `langspan_status` say whether a path is held; briefings carry peers' recent changes | Built on 26 November 2026 (issue #39), when the owner took it up for hosts without hooks ([ADR 0018](0018-other-hosts-after-launch.md)): `langspan check-write` and MCP `langspan_check_write` report per path the holder, other sessions' recent journaled lines and whether it is stale, and per symbol a peer's recent signature change, removal or body lines with session, age and intents, matched by name ([ADR 0042](0042-semantic-layer.md)). Read-only: it records and refuses nothing. On the hooked hosts the hook still checks every write. A hookless host run is pending |
+| B26 | `check_collisions`: an agent-called check before a write, per symbol, with the kind of change, author and freshness (added by the second review) | `langspan_admit` and `langspan_status` say whether a path is held; briefings carry peers' recent changes | Built on 26 November 2026 (issue #39), when the owner took it up for hosts without hooks ([ADR 0018](0018-other-hosts-after-launch.md)): `langspan check-write` and MCP `langspan_check_write` report per path the holder, other sessions' recent journaled lines and whether it is stale, and per symbol a peer's recent signature change, removal or body lines with session, age and intents, matched by name ([ADR 0042](0042-semantic-layer.md)). Read-only: it records and refuses nothing. On the hooked hosts the hook still checks every write. Removed on 24 December 2026 (0.71.0): every supported host has hooks, and `langspan_admit` refuses a stale write where this only advised |
 | B27 | `status --mine`: this session's uncommitted written lines (added by the second review) | Built (issue #40): `langspan status --mine` and MCP `langspan_my_changes` list this session's files and hunks with the attribution of `commit --mine`, read-only ([ADR 0026](0026-commit-guard-and-commit-mine.md), section 3) | Built after launch as the first candidate; a real-host run is pending |
 | F2 | Flaky-test learning shared with the team | None | Built on 25 November 2026, local to each machine: tests that flip on unchanged code are learned from reruns of quick failing automatic checks and from repeated `check run`s, and a failure of one is labeled in the briefing ([ADR 0030](0030-automatic-checks-after-write-batches.md)). Sharing the list with teammates is not built: it would widen the remote payload of ADR 0006. No real-host run yet |
 | F3 | Dependents' tests run after an interface change, and the change graded | None | Built on 25 November 2026 (issue #71): an automatic check can carry the owner's wider command, run whole on the same tree after the regular one when a session's writes changed an indexed export that other files mention, graded `kept` or `broke` and told to the sessions on the mentioning files ([ADR 0030](0030-automatic-checks-after-write-batches.md)). Tests are not chosen from the index. No real-host run yet |
@@ -45,7 +47,7 @@ required to merge changes.
 - At launch, a shell script's writes are found after it runs, not decided
   before. The README's shell-command row keeps saying so.
 - No Git hook, timer or pull request is added to the owner's repository by
-  LangSpan, except the one pull request `promote` opens when it is run.
+  LangSpan, except the pull request `ship --pr` opens when it is run.
 
 ## Roadmap
 

@@ -11,13 +11,12 @@ wait works and the events it records.
 
 Each kind of coordination case has one policy
 ([ADR 0036](../adr/0036-coordination-policies.md)). `langspan policy WORKSPACE`
-prints the table in effect, `--json` prints it as rows, and the MCP tool
-`langspan_policy` reads it:
+prints the table in effect, and `--json` prints it as rows:
 
 | Case | Policy | Configurable |
 | --- | --- | --- |
-| `advisory`: briefings, peer notices, interface notices, break alerts, remote awareness | Advisory: informs, never holds a write | No |
-| `conflict`: another session holds the file, an overlapping region or an exported symbol the file directly imports and uses | `refuse` (default) or `wait` | Yes, and the wait's bound |
+| `advisory`: briefings, peer notices, interface notices, break alerts | Advisory: informs, never holds a write | No |
+| `conflict`: another session holds the file or an overlapping region | `refuse` (default) or `wait` | Yes, and the wait's bound |
 | `stale_base`: the file changed after this session last read it | Refuse | No |
 | `unread_lines`: the edit would change lines another live session wrote, unread | Refuse | No |
 | `commit_held`: a commit would take another live session's changes | Refuse | No |
@@ -25,9 +24,8 @@ prints the table in effect, `--json` prints it as rows, and the MCP tool
 
 ## The rename hold
 
-One more pause is not in the table yet: a rename held once
-([issue #213](https://github.com/Langspan/LangSpan.dev/issues/213),
-[ADR 0042](../adr/0042-semantic-layer.md)). It is not configurable.
+One more pause is not in the table: a rename held once
+([ADR 0042](../adr/0042-semantic-layer.md)). It is not configurable.
 
 ```mermaid
 flowchart LR
@@ -162,13 +160,6 @@ agent asked its person is not inferred.
 | `moved_on` | The next admitted write names other paths only. |
 | `stopped` | The turn stopped or the session ended first. |
 
-## Compare refuse and wait
-
-`benchmarks/coordination/holder_wait.py` compares `refuse` with `wait` on the
-`same-file-current-holder` scenario as two arms, `langspan_refuse` and
-`langspan_wait`. It keeps every run in `runs.jsonl`. `--summarize DIR` prints
-the stop rate, retries and elapsed time per arm, with sample sizes.
-
 ## Check that it worked
 
 Run `langspan policy WORKSPACE`. The `conflict` row shows the policy you set
@@ -177,5 +168,3 @@ and, for `wait`, its bound.
 ## Next steps
 
 - [Retries and recovery](retries-and-recovery.md)
-- [Refusals this month](refusals-this-month.md)
-- [Desktop notices](desktop-notices.md)

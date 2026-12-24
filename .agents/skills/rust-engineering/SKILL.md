@@ -23,7 +23,7 @@ Pick a caller that must distinguish two outcomes. Record how it can observe each
 ## Examples
 
 - A lost acknowledgment can follow a successful mutation. Preserve the original identity on retry, as `src/mcp.rs::ask` does.
-- A lease omitted from a bounded status response could be expired, completed, invalidated or never granted. Consult an authoritative observation for that specific lease before reporting its disposition. Exercise both a real transition and a never-granted ID. [Historical independent review](../../../benchmarks/skills/history/qualified/verification-review.md)
+- A lease omitted from a bounded status response could be expired, completed, invalidated or never granted. Consult an authoritative observation for that specific lease before reporting its disposition. Exercise both a real transition and a never-granted ID.
 
 ## Evidence and acceptance
 

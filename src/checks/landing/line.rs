@@ -1,252 +1,707 @@
-//! Stop the line (issue #739, ADR 0054): while the integration branch is
-//! red, `langspan land` holds every commit that doesn't declare it fixes
-//! the failure.
-//!
-//! Red and green are what `langspan promote` last read from GitHub on the
-//! integration branch's head: every check failed or passed there. It
-//! records that verdict with the coordinator as the check
-//! [`PROMOTION_CHECK`] on that commit, so the line is kept by the single
-//! writer and shown wherever checks are. A landing reads the newest verdict
-//! on the history of the branch it lands on, from any workspace of this
-//! coordinator; one about another branch or repository is not on that
-//! history. Red holds until a newer verdict passes. A commit lets itself
-//! through by naming the red commit in a `Fixes-promotion:` line of its
-//! message. Messages are repository text: only that line's hexadecimal
-//! digits are read, and only to compare with the red commit's ID.
-
-use super::{Landed, ask, fresh_id};
-use langspan_core::{CheckResult, Command, PROMOTION_CHECK, RefusalKind, State};
+use super::batch::TELL_BUDGET;
+use super::found_check::{self, Packages};
+use super::included::{commit_checks_left_out, copy_included, persons};
+use super::own_folder::{back, follow, make, set_hook, settle};
+use super::{Check, GIT_BUDGET, Target, checkout, gate, gate_log};
+use crate::{
+    Error,
+    checks::integrate::{NOTED, Ran, Shape, is_ancestor, push_candidate, remote_tip},
+    fs::local,
+    git::{
+        self,
+        landing_policy::CONFIG_PATH,
+        line_writer::{Answer, LineWriter},
+    },
+    install::user_install::{
+        detect::UserHome,
+        own_folders::{ALLOWED, allow, not_allowed},
+    },
+    ownership::own_folder::{
+        CALLED, LANDS, ON, folders_of, made_for, own_place, retention_days, sender_of, unfinished,
+    },
+    process::{
+        bounded::{poll_until, wait_for_deadline},
+        group::{end_noted, noted},
+    },
+};
 use std::{
-    path::Path,
-    time::{Duration, Instant},
+    fs::File,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
 };
 
-/// The line a fix carries, with at least `MIN_PREFIX` digits of the red
-/// commit's ID.
-const TRAILER: &str = "Fixes-promotion";
-const MIN_PREFIX: usize = 7;
+pub(super) const LINE: &str = "refs/langspan/line";
+const TURN: Duration = Duration::from_secs(120);
+const POLL: Duration = Duration::from_millis(20);
+const WATCH: Duration = Duration::from_secs(1);
+const WATCH_AT_MOST: Duration = Duration::from_secs(60);
+const TIMES_A_FAILED_ROUND: u32 = 5;
+const STOPPED: [i32; 2] = [128 + 9, 128 + 15];
+pub(super) const LAND_AS_LONG_AS: [&str; 3] = ["line", "land", "waiting"];
+const CHECK: &str = "check.process";
+const UNSIGNED: &str = "unsigned";
+const REFUSED: &str = "refused";
+const STUCK: &str = "stuck";
+const LISTED: usize = 64 << 20;
 
-/// The line that lets a commit fixing `red` land while the line is stopped.
-pub(super) fn fix_line(red: &str) -> String {
-    format!("{TRAILER}: {red}")
+pub(super) struct Place {
+    state_dir: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) own: PathBuf,
+    remote: String,
+    onto: String,
+    main: String,
+    was_on: bool,
 }
-/// The largest commit message, or list of a commit's files, read.
-const MESSAGE_LIMIT: usize = 64 * 1024;
-/// Reading a held landing's files and reporting it; and the most files
-/// reported, the coordinator's own bound.
-const REPORT_BUDGET: Duration = Duration::from_secs(10);
-const MAX_PATHS: usize = 64;
 
-/// Record what `promote` read on the integration branch's `head`: every
-/// check passed, or one failed.
-pub(super) fn record(
+pub(super) struct Turn {
+    pub(super) writer: LineWriter,
+    _lock: File,
+}
+
+pub(super) fn soon() -> Instant {
+    Instant::now() + GIT_BUDGET
+}
+
+pub(super) fn run(at: &Path, args: &[&str]) -> Result<String, Error> {
+    let plain = [&["-c", "log.showSignature=false"], args].concat();
+    let (status, output, errors) = git::run_with_errors(at, &plain, &[], soon(), LISTED)?;
+    if !status.success() {
+        let what = args.first().copied().unwrap_or_default();
+        return Err(format!("git {what} failed: {}", git::said(&errors)).into());
+    }
+    Ok(String::from_utf8(output)?.trim_end().to_owned())
+}
+
+pub(super) fn commit_at(at: &Path, name: &str) -> Option<String> {
+    let name = format!("{name}^{{commit}}");
+    run(at, &["rev-parse", "--verify", "--quiet", &name]).ok()
+}
+
+pub(super) fn named(at: &Path, commit: &str) -> String {
+    let ask = ["log", "-1", "--format=%h \"%s\" by %an", commit];
+    let named = run(at, &ask).unwrap_or_else(|_| commit.to_owned());
+    crate::text::clean(&named, 200)
+}
+
+fn from_head(root: &Path) -> Result<(String, String), Error> {
+    if !found_check::has(root, "HEAD", CONFIG_PATH) {
+        return found_check::target_the_remote_names(root);
+    }
+    let config = gate::read(root, "HEAD", soon())?;
+    Ok((config.remote, config.onto))
+}
+
+fn saved(own: &Path) -> Option<(String, String)> {
+    let saved = std::fs::read_to_string(own.join(LANDS)).ok()?;
+    let (remote, onto) = saved.split_once('\n')?;
+    Some((remote.into(), onto.into()))
+}
+
+impl Place {
+    pub(super) fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
+        Self::with(state_dir, cwd, |own, root| {
+            let on = own.join(ON).exists() || !found_check::has(root, "HEAD", CONFIG_PATH);
+            let saved = on.then(|| saved(own)).flatten();
+            saved.map_or_else(|| from_head(root), Ok)
+        })
+    }
+
+    fn with(
+        state_dir: &Path,
+        cwd: &Path,
+        lands: impl FnOnce(&Path, &Path) -> Result<(String, String), Error>,
+    ) -> Result<Self, Error> {
+        let found = git::identity(cwd, soon())?;
+        let state_dir = std::path::absolute(state_dir)?;
+        let own = own_place(&state_dir, &found.common_dir);
+        local::private_directory(&own)?;
+        let (remote, onto) = lands(&own, &found.root)?;
+        Ok(Self {
+            state_dir,
+            root: found.root,
+            main: format!("refs/langspan/land/{remote}/{onto}"),
+            remote,
+            onto,
+            was_on: own.join(ON).exists(),
+            own,
+        })
+    }
+
+    fn signs(&self, unsigned: bool) -> Result<&'static str, Error> {
+        let note = self.own.join(UNSIGNED);
+        let tried = self.turn()?.writer.unsigned(false).try_to_sign();
+        match tried {
+            None => {}
+            Some(Ok(())) if !unsigned => {}
+            Some(_) if unsigned => {
+                std::fs::write(note, "")?;
+                return Ok("\nWhat goes to main through the line is not signed, as you asked.");
+            }
+            Some(tried) => {
+                let why = tried.err().unwrap_or_default();
+                return Err(format!("your commits are signed (commit.gpgsign), and LangSpan could not sign one without asking you: {why}. Load the key into its agent and try again. Or run `langspan line on unsigned`: what goes to main through the line is then not signed.").into());
+            }
+        }
+        if note.exists() {
+            std::fs::remove_file(note)?;
+        }
+        Ok("")
+    }
+
+    fn waits_for(&self, main: &str) -> Result<String, Error> {
+        if commit_at(&self.root, LINE).is_none() {
+            return Ok(String::new());
+        }
+        let range = format!("{main}..{LINE}^1");
+        let how = ["log", "--first-parent", "--reverse", "--format=%h \"%s\""];
+        let waits = run(&self.root, &[how.as_slice(), &[&range]].concat())?;
+        let waits: Vec<_> = waits
+            .lines()
+            .map(|one| crate::text::clean(one, 200))
+            .collect();
+        Ok(waits.join(", "))
+    }
+
+    /// The line of the old target keeps a name, so that no piece that was taken off is lost.
+    fn leaves_nothing_behind(&self) -> Result<(), Error> {
+        let Some((remote, onto)) = saved(&self.own) else {
+            return Ok(());
+        };
+        if (&remote, &onto) == (&self.remote, &self.onto) {
+            return Ok(());
+        }
+        let _lock = self.lock()?;
+        let waits = self.waits_for(&format!("refs/langspan/land/{remote}/{onto}"))?;
+        if !waits.is_empty() {
+            return Err(format!("pieces on the line still wait for {onto} of {remote}, and the branch you have checked out lands on {} of {}: {waits}. Check out a branch that lands on {onto} and run `langspan line on` there first.", self.onto, self.remote).into());
+        }
+        if let Some(line) = commit_at(&self.root, LINE) {
+            let kept = format!("refs/langspan/line-before/{line}");
+            run(&self.root, &["update-ref", &kept, &line])?;
+            run(&self.root, &["update-ref", "-d", LINE, &line])?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn stuck(&self) -> Option<String> {
+        let read = |file| std::fs::read_to_string(self.own.join(file)).ok();
+        let stuck = || read(STUCK).map(|why| format!("nothing lands now: {why}"));
+        let why = crate::text::clean(&read(REFUSED).or_else(stuck)?, 400);
+        Some(format!("langspan: {why} Tell the person."))
+    }
+
+    pub(super) fn is_off(&self) -> bool {
+        let target = saved(&self.own);
+        target.is_some_and(|(remote, onto)| {
+            !self.own.join(ON).exists()
+                || (remote, onto) != (self.remote.clone(), self.onto.clone())
+        })
+    }
+
+    pub(super) fn fetch(&self) -> Result<String, Error> {
+        remote_tip(&self.root, &self.remote, &self.onto, soon())
+    }
+
+    pub(super) fn lock(&self) -> Result<File, Error> {
+        let lock = local::private_file(&self.own.join("lock"), true)?;
+        let free = || Ok(lock.try_lock().is_ok().then_some(()));
+        poll_until(Instant::now() + TURN, POLL, free)?.ok_or("others are using the line")?;
+        Ok(lock)
+    }
+
+    pub(super) fn turn(&self) -> Result<Turn, Error> {
+        let lock = self.lock()?;
+        let writer = LineWriter::open(&self.root, &self.main, &self.own.join("writer"))?;
+        let writer = writer.unsigned(self.own.join(UNSIGNED).exists());
+        Ok(Turn {
+            writer,
+            _lock: lock,
+        })
+    }
+
+    pub(super) fn tip(&self) -> Result<String, Error> {
+        commit_at(&self.root, &format!("{LINE}^1"))
+            .or_else(|| commit_at(&self.root, &self.main))
+            .ok_or_else(|| format!("there is no {} yet", self.main).into())
+    }
+
+    pub(super) fn mains(&self) -> impl Iterator<Item = String> {
+        let seen = format!("refs/remotes/{}/{}", self.remote, self.onto);
+        let names = [self.main.clone(), seen].into_iter();
+        names.filter_map(|name| commit_at(&self.root, &name))
+    }
+
+    pub(super) fn log_of(&self, piece: &str) -> PathBuf {
+        self.own.join(format!("{piece}.log"))
+    }
+
+    pub(super) fn call(&self) -> Result<(), Error> {
+        Ok(std::fs::write(self.own.join(CALLED), "")?)
+    }
+
+    pub(super) fn is_called(&self) -> bool {
+        self.called().is_some()
+    }
+
+    fn called(&self) -> Option<SystemTime> {
+        self.own.join(CALLED).metadata().ok()?.modified().ok()
+    }
+
+    fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
+        let config = found_check::check_of(&self.root, &self.own, main)?;
+        let log = self.own.join("check.log");
+        let check = Check {
+            argv: config.gate,
+            timeout_s: config.timeout_s,
+            symbols: false,
+            log: Some(log.clone()),
+            baseline: true,
+        };
+        let target = Target {
+            workspace_id: "line".into(),
+            remote: self.remote.clone(),
+            onto: self.onto.clone(),
+            name: "line".into(),
+            branches: Vec::new(),
+            shape: Shape::default(),
+        };
+        let limit = Duration::from_secs(check.timeout_s);
+        let process = self.own.join(CHECK);
+        let env = [(NOTED, process.as_path())];
+        let run = |dir: &Path| {
+            let log = local::private_file(&log, true)?;
+            log.set_len(0)?;
+            copy_included(&persons(&self.root)?, dir)?;
+            let mut argv = check.argv.clone();
+            let packages = Packages::put_back(&self.own, dir, &mut argv);
+            let ran = checkout::run_policy(dir, main, &argv, limit, &log, &env)?;
+            if matches!(ran.0, Ran::Exited(0)) {
+                packages.keep(dir)?;
+            }
+            Ok(ran)
+        };
+        let (ran, _) = checkout::run(&self.own, &self.root, &target, commit, &check, run)?;
+        match ran {
+            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned()))),
+            Ran::Exited(code) if !STOPPED.contains(&code) => Ok(None),
+            _ => {
+                let limit = limit.as_secs();
+                let why = format!("the check gave no result: it was killed or took over {limit} s");
+                Err(format!(
+                    "{why}. Nobody is blamed and nothing lands: {}",
+                    log.display()
+                )
+                .into())
+            }
+        }
+    }
+
+    fn push(&self, Passed(commit): Passed) -> Result<bool, Error> {
+        if self.was_on && self.is_off() {
+            return Err("the line is off: nothing is pushed".into());
+        }
+        let _ = std::fs::remove_file(self.own.join(STUCK));
+        let (remote, onto) = (&self.remote, &self.onto);
+        match push_candidate(&self.root, remote, onto, &commit, soon())? {
+            None => {}
+            Some(refusal) if refusal.stale() => return Ok(false),
+            Some(refusal) if refusal.is_final() => {
+                let why = format!(
+                    "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
+                    refusal.cause
+                );
+                std::fs::write(self.own.join(REFUSED), &why)?;
+                return Err(why.into());
+            }
+            Some(refusal) => return Err(refusal.cause.into()),
+        }
+        let main = self.fetch()?;
+        Ok(is_ancestor(&self.root, &commit, &main, soon())?)
+    }
+}
+
+fn first_error(log: &Path) -> String {
+    let lines = gate_log::failure_lines(log).unwrap_or_default();
+    lines.into_iter().next().unwrap_or_default()
+}
+
+enum Came {
+    Failing(String),
+    Clashing(String),
+    Held(String),
+}
+
+impl Place {
+    fn tell(&self, id: &str, kind: &str, came: &Came) {
+        let subject = run(&self.root, &["log", "-1", "--format=%s", id]).unwrap_or_default();
+        let piece = format!("Your piece \"{}\"", crate::text::clean(&subject, 40));
+        let back = format!("Run `langspan line back {id:.10}` in your folder, repair it, commit.");
+        let text = match came {
+            Came::Failing(error) => {
+                format!("{piece} fails the check and is off the line: {error:.80}. {back}")
+            }
+            Came::Clashing(files) => {
+                format!("{piece} is off the line, it clashes in {files:.80}. {back}")
+            }
+            Came::Held(error) => format!(
+                "{piece} fails like the one before it, so nothing lands: {error:.80}. If it is yours, commit a repair in your folder; else tell the person."
+            ),
+        };
+        let Some((folder, session)) = sender_of(&self.root, id) else {
+            return;
+        };
+        let workspace = crate::ids::user_workspace_id(&folder);
+        let there = session.split_once('.').and_then(|(tool, host)| {
+            let there = crate::ids::workspace_session(host, &workspace)?;
+            Some((workspace, format!("{tool}.{there}")))
+        });
+        let here = (crate::ids::user_workspace_id(&self.root), session);
+        let (mut heard, mut answers) = (false, Vec::new());
+        for (workspace, to) in there.into_iter().chain([here]) {
+            let (fields, to) = ([id, kind, &to], (&*workspace, &*to));
+            let notice = crate::shell::sender::notice(("line", &fields), to, text.clone(), vec![]);
+            let answer = poll_until(Instant::now() + TELL_BUDGET, WATCH, || {
+                Ok(crate::ipc::client::call(&self.state_dir, &notice).ok())
+            });
+            let answer = answer.ok().flatten().map(|answer| answer.outcome);
+            heard |= matches!(answer, Some(langspan_core::Outcome::MessageSent { .. }));
+            answers.push((to.1.to_owned(), answer));
+        }
+        if heard {
+            return;
+        }
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn", "event": "author_not_told", "piece": id,
+            "detail": format!("{answers:?}"),
+        }));
+    }
+}
+
+struct Passed(String);
+
+struct Waiting {
+    id: String,
+    commit: String,
+}
+
+pub fn line(
     state_dir: &Path,
-    root: &Path,
-    head: &str,
-    passed: bool,
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"])?;
-    let (_, workspace_id) = super::gate::registered(&state, root, deadline)?;
-    let tree = crate::git::output(
-        root,
-        &["rev-parse", &format!("{head}^{{tree}}")],
-        deadline,
-        128,
-    )?;
-    let tree_oid = String::from_utf8_lossy(&tree).trim().to_owned();
-    let result = match passed {
-        true => CheckResult::Passed {},
-        false => CheckResult::Failed { exit_code: 1 },
-    };
-    let command = Command::RecordCheck {
-        workspace_id,
-        name: PROMOTION_CHECK.into(),
-        command: "langspan promote: every check GitHub reports on the head".into(),
-        tree_oid,
-        head_oid: Some(head.to_owned()),
-        inputs: vec![head.to_owned()],
-        result,
-        duration_ms: 0,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
-        symbol_findings: None,
-    };
-    ask(
-        state_dir,
-        fresh_id("promote", "promotion", &[head]),
-        command,
-    )?;
-    Ok(())
-}
-
-/// The commit at which the newest promotion verdict on `base`'s history
-/// failed, if it did. Git failing to answer is an error, so a landing is
-/// never let through because the question went unanswered.
-pub(super) fn red(
-    state: &State,
-    root: &Path,
-    base: &str,
-    deadline: Instant,
-) -> Result<Option<String>, crate::Error> {
-    let mut newest = None;
-    for record in state
-        .checks()
-        .values()
-        .filter_map(|records| records.iter().find(|r| r.name == PROMOTION_CHECK))
+    cwd: &Path,
+    form: &[&str],
+    say: &mut dyn FnMut(String),
+) -> Result<u8, Error> {
+    if let ["on" | "off", ..] = form
+        && (crate::process::marker() || crate::process::started_by_agent() != Some(false))
     {
-        let Some(head) = &record.head_oid else {
-            continue;
-        };
-        let args = ["merge-base", "--is-ancestor", head, base];
-        let (status, _) = crate::git::run_with_env(root, &args, &[], deadline, 64)?;
-        let order = (record.generation, record.recorded_ms);
-        if status.success() && newest.as_ref().is_none_or(|(at, _)| order > *at) {
-            newest = Some((order, record));
-        }
+        return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
     }
-    Ok(newest
-        .filter(|(_, record)| matches!(record.result, CheckResult::Failed { .. }))
-        .and_then(|(_, record)| record.head_oid.clone()))
-}
-
-/// Whether `message` has a `Fixes-promotion: COMMIT` line whose COMMIT is
-/// at least `MIN_PREFIX` hexadecimal digits of `red`.
-pub(super) fn declares_fix(message: &str, red: &str) -> bool {
-    message.lines().any(|line| {
-        let Some((key, value)) = line.split_once(':') else {
-            return false;
-        };
-        let value = value.trim().to_ascii_lowercase();
-        key.trim().eq_ignore_ascii_case(TRAILER)
-            && (MIN_PREFIX..=40).contains(&value.len())
-            && value.bytes().all(|b| b.is_ascii_hexdigit())
-            && red.starts_with(&value)
-    })
-}
-
-/// The hold on landing `commits` onto `base`, when the line is stopped and
-/// one of them doesn't declare it fixes the failure.
-pub(super) fn held(
-    state: &State,
-    root: &Path,
-    base: &str,
-    commits: &[String],
-    deadline: Instant,
-) -> Result<Option<Landed>, crate::Error> {
-    let Some(red) = red(state, root, base, deadline)? else {
-        return Ok(None);
-    };
-    let mut undeclared = Vec::new();
-    for commit in commits {
-        let args = ["log", "-1", "--format=%B", commit, "--"];
-        let message = crate::git::output(root, &args, deadline, MESSAGE_LIMIT)?;
-        if !declares_fix(&String::from_utf8_lossy(&message), &red) {
-            undeclared.push(commit.clone());
+    match form {
+        ["on"] => say(on(state_dir, cwd, false)?),
+        ["on", "unsigned"] => say(on(state_dir, cwd, true)?),
+        ["off"] => say(off(state_dir, cwd)?),
+        ["folder", path] => say(make(state_dir, cwd, path.as_ref(), None)?),
+        ["folder", path, session] => say(make(state_dir, cwd, path.as_ref(), Some(session))?),
+        ["settle"] => settle(state_dir, cwd)?,
+        ["follow"] => {
+            let (done, said) = follow(state_dir, cwd)?;
+            say(said);
+            return Ok(u8::from(!done));
         }
-    }
-    Ok((!undeclared.is_empty()).then(|| Landed::LineStopped {
-        target_oid: base.to_owned(),
-        fix_line: fix_line(&red),
-        queued: false,
-        red,
-        undeclared,
-    }))
-}
-
-/// The hold on landing `commits` now, read again from the coordinator on
-/// the newest tip of `remote`'s `onto` that a landing here fetched (`base`
-/// when none has), without fetching: a landing asks before each request for
-/// the push turn, and the turn holder before each batch.
-pub(super) fn held_now(
-    state_dir: &Path,
-    root: &Path,
-    remote: &str,
-    onto: &str,
-    base: &str,
-    commits: &[String],
-) -> Result<Option<Landed>, crate::Error> {
-    let deadline = Instant::now() + REPORT_BUDGET;
-    let (state, _) = crate::ipc::client::status_from(state_dir, &["checks"])?;
-    let fetched = format!("refs/langspan/land/{remote}/{onto}");
-    let args = ["rev-parse", "--verify", "--quiet", &fetched];
-    let tip = crate::git::output(root, &args, deadline, 128)
-        .map(|tip| String::from_utf8_lossy(&tip).trim().to_owned())
-        .ok()
-        .filter(|tip| !tip.is_empty())
-        .unwrap_or_else(|| base.to_owned());
-    held(&state, root, &tip, commits, deadline)
-}
-
-/// Tell the coordinator `session`'s landing of `commits` was held, with the
-/// files they change, so its lane in the Live view shows the hold. The hold
-/// stands whatever this does; a failure is only logged.
-pub(super) fn report(state_dir: &Path, root: &Path, session: &str, commits: &[String]) {
-    let deadline = Instant::now() + REPORT_BUDGET;
-    let mut paths = std::collections::BTreeSet::new();
-    for commit in commits {
-        let args = [
-            "diff-tree",
-            "-r",
-            "-z",
-            "--name-only",
-            "--no-commit-id",
-            commit,
-        ];
-        if let Ok(names) = crate::git::output(root, &args, deadline, MESSAGE_LIMIT) {
-            let names = String::from_utf8_lossy(&names);
-            paths.extend(
-                names
-                    .split('\0')
-                    .filter(|n| !n.is_empty())
-                    .map(str::to_owned),
+        ["back", commit] => say(back(state_dir, cwd, commit)?),
+        ["land"] => land(&Place::at(state_dir, cwd)?, Until::Tried, say)?,
+        ["land", "waiting"] => land(&Place::at(state_dir, cwd)?, Until::NothingWaits, say)?,
+        ["land", "watch"] => land(&Place::at(state_dir, cwd)?, Until::Stopped, say)?,
+        _ => {
+            return Err(
+                "usage: langspan line on [unsigned] | off | folder PATH | follow | back COMMIT | land [watch]"
+                    .into(),
             );
         }
     }
-    let command = Command::RecordRefusal {
-        session_id: session.to_owned(),
-        kind: RefusalKind::LandingHeld,
-        paths: paths.into_iter().take(MAX_PATHS).collect(),
-        peer_session_id: None,
-        renamed: Vec::new(),
-    };
-    if let Err(error) = ask(
-        state_dir,
-        fresh_id("land", "line-stopped", &[session]),
-        command,
-    ) {
-        let message = format!("could not record the held landing with the coordinator: {error}");
-        crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message": message}));
+    Ok(0)
+}
+
+fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
+    let place = Place::with(state_dir, cwd, |_, root| from_head(root))?;
+    if !place.root.join(".git").is_dir() {
+        return Err("run this in the repository's main checkout".into());
+    }
+    let main = place.fetch()?;
+    if found_check::has(&place.root, &main, ".gitmodules") {
+        return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
+    }
+    let target = (&*place.remote, &*place.onto);
+    let check = found_check::look(&place.root, &place.own, &main, target)?;
+    place.leaves_nothing_behind()?;
+    let signs = place.signs(unsigned)?;
+    set_hook(state_dir, &place.root, &place.own)?;
+    let left_out = commit_checks_left_out(&place.root)?.unwrap_or_default();
+    let root = place.root.to_str().ok_or("the path is not UTF-8")?;
+    let folders = folders_of(&place.state_dir, &place.root, &place.own);
+    local::private_directory(&folders)?;
+    let home = UserHome::new(None)?;
+    let planned = allow(&home, &folders, true, false)?;
+    if planned.is_some() {
+        let note = folders.as_os_str().as_encoded_bytes();
+        std::fs::write(place.own.join(ALLOWED), note)?;
+        allow(&home, &folders, true, true)?;
+    }
+    let folders = folders.display();
+    let allowed = planned.map_or_else(String::new, |file| {
+        format!(
+            "\nClaude Code may now also write in {folders}: that is a new entry under permissions.additionalDirectories in {}, and `langspan line off` takes it out again.",
+            file.display()
+        )
+    });
+    std::fs::write(
+        place.own.join(LANDS),
+        format!("{}\n{}", place.remote, place.onto),
+    )?;
+    std::fs::write(place.own.join(ON), root)?;
+    for old in [REFUSED, STUCK] {
+        let _ = std::fs::remove_file(place.own.join(old));
+    }
+    place.call()?;
+    let how_long = retention_days(state_dir).map_or("until you delete them".into(), |days| {
+        format!("for {days} days")
+    });
+    Ok(format!(
+        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{check}{left_out}{signs}{allowed}",
+        place.onto
+    ))
+}
+
+fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
+    let place = Place::with(state_dir, cwd, |own, root| {
+        saved(own).map_or_else(|| from_head(root), Ok)
+    });
+    let place = place.map_err(|why| format!("the line is not on here: {why}"))?;
+    let on = place.own.join(ON);
+    let root = std::fs::read_to_string(&on).map_or(place.root.clone(), PathBuf::from);
+    if on.exists() {
+        std::fs::remove_file(on)?;
+    }
+    not_allowed(&UserHome::new(None)?, &place.own, true)?;
+    let mut said = format!(
+        "Off for {}. What agents commit from now on stays in their folders.",
+        root.display()
+    );
+    let waits = place.waits_for(&place.main).unwrap_or_default();
+    if !waits.is_empty() {
+        said += &format!(
+            "\nOn the line and not on {} until it is on again: {waits}",
+            place.onto
+        );
+    }
+    for folder in unfinished(made_for(&root).map(|(_, folder, _)| folder)) {
+        said += &format!("\nUnfinished work: {}", folder.display());
+    }
+    Ok(said)
+}
+
+#[derive(PartialEq)]
+enum Until {
+    Tried,
+    NothingWaits,
+    Stopped,
+}
+
+fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), Error> {
+    let lock = place.own.join("land.lock");
+    let only = local::private_file(&lock, true)?;
+    if only.try_lock().is_err() {
+        return Err("another lander is at work on this repository".into());
+    }
+    only.set_len(0)?;
+    std::io::Write::write_all(&mut &only, std::process::id().to_string().as_bytes())?;
+    if let Some(check) = noted(&place.own.join(CHECK)) {
+        end_noted(&check);
+    }
+    if until != Until::Tried {
+        place.end_checks_with_the_project(lock.clone())?;
+    }
+    let (mut taken, mut wait, mut last) = (false, WATCH, String::new());
+    let is_gone = || !lock.exists() || !place.root.exists();
+    let is_off = || place.is_off() && (place.was_on || until == Until::NothingWaits);
+    loop {
+        if is_off() {
+            say("the line is off: the lander ends".into());
+            return Ok(());
+        }
+        if until != Until::Tried && place.own.join(REFUSED).exists() {
+            let _ = std::fs::remove_file(place.own.join(CALLED));
+            return Ok(());
+        }
+        let (started, called) = (Instant::now(), place.called());
+        let landed = loop {
+            if is_off() {
+                break Ok(());
+            }
+            match place.round(&mut taken, say) {
+                Ok(true) => {}
+                Ok(false) => break Ok(()),
+                Err(why) => break Err(why),
+            }
+        };
+        if until == Until::Tried || is_gone() {
+            return landed;
+        }
+        if landed.is_ok() {
+            let _ = std::fs::remove_file(place.own.join(STUCK));
+        }
+        let is_idle = || {
+            let _lock = place.lock().ok()?;
+            let waits = place.waits_for(&place.main).ok()?;
+            (until == Until::NothingWaits && waits.is_empty()).then_some(())
+        };
+        match landed.or_else(|why| is_idle().ok_or(why)) {
+            _ if is_off() => continue,
+            Ok(()) if until == Until::NothingWaits => {
+                if called.is_none() {
+                    return Ok(());
+                }
+                let _ = std::fs::remove_file(place.own.join(CALLED));
+                continue;
+            }
+            Ok(()) => (wait, last) = (WATCH, String::new()),
+            Err(why) if place.own.join(REFUSED).exists() => {
+                say(why.to_string());
+                continue;
+            }
+            Err(why) => {
+                let why = why.to_string();
+                std::fs::write(place.own.join(STUCK), &why)?;
+                if why != last {
+                    say(format!("{why}\nThe lander goes on trying."));
+                }
+                last = why;
+            }
+        }
+        let long = wait.max(started.elapsed() * TIMES_A_FAILED_ROUND);
+        let more = || Ok((place.called() != called || is_off() || is_gone()).then_some(()));
+        poll_until(Instant::now() + long, WATCH, more)?;
+        if !last.is_empty() {
+            wait = WATCH_AT_MOST.min(wait * 2);
+        }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl Place {
+    fn end_checks_with_the_project(&self, lock: PathBuf) -> Result<(), Error> {
+        let (root, note) = (self.root.clone(), self.own.join(CHECK));
+        let watch = move || {
+            let mut check = None;
+            loop {
+                check = noted(&note).or(check);
+                if let Some(check) = check.as_ref().filter(|_| !lock.exists() || !root.exists()) {
+                    end_noted(check);
+                }
+                wait_for_deadline(Instant::now() + WATCH);
+            }
+        };
+        let thread = std::thread::Builder::new().name("langspan-line-end".into());
+        Ok(thread.spawn(watch).map(drop)?)
+    }
 
-    #[test]
-    fn only_a_fixes_promotion_line_naming_the_red_commit_declares_a_fix() {
-        let red = "0123456789abcdef0123456789abcdef01234567";
-        for message in [
-            "fix: x\n\nFixes-promotion: 0123456",
-            "fix: x\n\nfixes-promotion:0123456789ABCDEF\nFixes #3",
-            &format!("fix: x\n\n  Fixes-promotion: {red}  "),
-        ] {
-            assert!(declares_fix(message, red), "{message}");
+    fn waiting(
+        &self,
+        main: &str,
+        bad: &[String],
+        say: &mut dyn FnMut(String),
+    ) -> Result<Vec<Waiting>, Error> {
+        let turn = self.turn()?;
+        if commit_at(&self.root, LINE).is_none() {
+            return Ok(Vec::new());
         }
-        for message in [
-            "fix: x",
-            "fix: x\n\nFixes-promotion: 012345",
-            "fix: x\n\nFixes-promotion: 1123456",
-            "fix: x\n\nFixes-promotion: 0123456 and more",
-            "fix: x\n\nRefs-promotion: 0123456",
-            "fix: x Fixes-promotion 0123456",
-            "fix: x\n\nFixes-promotion: g123456",
-        ] {
-            assert!(!declares_fix(message, red), "{message}");
+        let back = turn.writer.remake(bad);
+        for (id, why) in back.map_err(|why| format!("the line stays as it was: {why:?}"))? {
+            let piece = named(&self.root, &id);
+            say(format!("{piece} went back to its author: {why:?}"));
+            if let Answer::Clash(files) = why {
+                self.tell(&id, "clashed", &Came::Clashing(files.join(", ")));
+            }
         }
+        let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
+        let range = format!("{main}..{}", self.tip()?);
+        let ask = ["log", "--reverse", "--first-parent", format, &range];
+        let listed = run(&self.root, &ask)?;
+        let read = |line: &str| {
+            let (commit, ids) = line.split_once(' ').unwrap_or((line, ""));
+            let id = ids.split(' ').next_back().filter(|id| !id.is_empty());
+            Waiting {
+                id: id.unwrap_or(commit).to_owned(),
+                commit: commit.to_owned(),
+            }
+        };
+        Ok(listed.lines().map(read).collect())
+    }
+
+    fn round(&self, taken: &mut bool, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
+        let main = self.fetch()?;
+        let pieces = self.waiting(&main, &[], say)?;
+        let Some(last) = pieces.last() else {
+            return Ok(false);
+        };
+        let mut push = |passed: Passed, count: usize| {
+            let onto = &self.onto;
+            let commit = passed.0.clone();
+            let moved = self.push(passed)?;
+            *taken &= !moved;
+            say(match moved {
+                true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),
+                false => format!("{onto} moved during the check: the line is made again"),
+            });
+            Ok::<_, Error>(moved)
+        };
+        if let Some(passed) = self.check(&main, &last.commit)? {
+            push(passed, pieces.len())?;
+            return Ok(true);
+        }
+        let at = |nth: usize| pieces.get(nth - 1).ok_or("no such piece");
+        let (mut good, mut low, mut high) = (None, 0, pieces.len());
+        while high - low > 1 {
+            let middle = usize::midpoint(low, high);
+            match self.check(&main, &at(middle)?.commit)? {
+                Some(passed) => (good, low) = (Some(passed), middle),
+                None => high = middle,
+            }
+        }
+        if let Some(passed) = good {
+            if !push(passed, low)? {
+                return Ok(true);
+            }
+        } else if self.check(&main, &main)?.is_none() {
+            let (onto, log) = (&self.onto, self.own.join("check.log"));
+            let why = "itself fails its check, so nobody is blamed and nothing lands";
+            return Err(format!("{onto} {why}: {}", log.display()).into());
+        }
+        let suspect = at(high)?;
+        if let Some(passed) = self.check(&main, &suspect.commit)? {
+            push(passed, high - low)?;
+            return Ok(true);
+        }
+        let checked = self.own.join("check.log");
+        if std::mem::replace(taken, true) {
+            let (piece, onto) = (named(&self.root, &suspect.commit), &self.onto);
+            gate_log::record_failure(&checked, onto)?;
+            self.tell(&suspect.id, "held", &Came::Held(first_error(&checked)));
+            let why = format!(
+                "{piece} fails the check too, and nothing landed since the last piece was taken out. So {onto} or this machine is suspect, and no more pieces are taken out"
+            );
+            return Err(format!("{why}: {}", checked.display()).into());
+        }
+        let log = self.log_of(&suspect.id);
+        std::fs::copy(checked, &log)?;
+        gate_log::record_failure(&log, &self.onto)?;
+        let piece = named(&self.root, &suspect.commit);
+        let main = self.fetch()?;
+        self.waiting(&main, std::slice::from_ref(&suspect.id), say)?;
+        self.tell(&suspect.id, "failed", &Came::Failing(first_error(&log)));
+        say(format!(
+            "{piece} fails the check twice and is taken out; {}",
+            gate_log::failure(&log)?
+        ));
+        Ok(true)
     }
 }

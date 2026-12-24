@@ -85,7 +85,7 @@ class Langspan < Formula
   end
 
   def caveats
-    "To connect your coding agents, run: langspan"
+    "To connect your coding agents, run: langspan setup"
   end
 
   test do

@@ -3,7 +3,8 @@ use super::commit_mine::MineReport;
 use super::liveness::live_in;
 use crate::ids::is_own;
 use crate::protocol::Request;
-use langspan_core::{Command, Outcome};
+use crate::shell::sender::{Sender, message};
+use langspan_core::Outcome;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 pub(super) fn notify_writers(
@@ -12,7 +13,7 @@ pub(super) fn notify_writers(
     head: &str,
     entries: &[crate::ownership::journal::Entry],
     report: &mut MineReport,
-    sender_source: &str,
+    sender: &Sender,
     deadline: Instant,
 ) {
     let writers: BTreeSet<_> = report
@@ -25,23 +26,20 @@ pub(super) fn notify_writers(
     }
     let recipients = workspace_at(state_dir, root, deadline).and_then(|id| {
         let workspace = id.ok_or("checkout has no registered workspace")?;
-        let live = live_in(state_dir, &workspace, deadline)?;
+        let asked = writers.iter().map(String::as_str);
+        let live = live_in(state_dir, &workspace, asked, deadline)?;
         Ok((workspace, live))
     });
-    for writer in writers {
+    for writer in &writers {
         let affected: Vec<_> = report
             .refused
             .iter_mut()
-            .filter(|r| r.sessions.contains(&writer))
+            .filter(|r| r.sessions.contains(writer))
             .collect();
         let outcome = match &recipients {
             Err(error) => format!("Could not queue a notice for {writer}: {error}."),
             Ok((workspace, live)) => {
-                let recipient = live
-                    .iter()
-                    .filter(|s| is_own(s, &writer))
-                    .max_by_key(|s| s.len());
-                if let Some(to) = recipient {
+                if let Some(to) = live.nearest(writer) {
                     let locations: Vec<_> = affected
                         .iter()
                         .map(|r| format!("{:?} ({})", r.path, r.lines))
@@ -57,7 +55,7 @@ pub(super) fn notify_writers(
                         state_dir,
                         workspace,
                         &format!("{head}:{latest}"),
-                        (&report.session_id, sender_source),
+                        sender,
                         to,
                         &locations,
                         deadline,
@@ -80,11 +78,12 @@ fn queue_notice(
     state_dir: &Path,
     workspace: &str,
     revision: &str,
-    (from, sender_source): (&str, &str),
+    sender: &Sender,
     to: &str,
     locations: &[String],
     deadline: Instant,
 ) -> Result<(), crate::Error> {
+    let (from, sender_source) = sender.named()?;
     let locations = locations.join(", ");
     let id = crate::ids::wire_id(
         "commit-overlap",
@@ -98,18 +97,8 @@ fn queue_notice(
         .checked_sub(recovery.len() + 1)
         .ok_or("session ID is too long for a commit notice")?;
     let prefix = crate::text::clean(&prefix, available);
-    let command = Command::SendMessage {
-        workspace_id: workspace.into(),
-        from: Some(from.into()),
-        to: Some(to.into()),
-        text: format!("{prefix} {recovery}"),
-        paths: Vec::new(),
-        to_paths: Vec::new(),
-        to_symbol: None,
-        sender_source: Some(sender_source.into()),
-        remote: false,
-        now: false,
-    };
+    let text = format!("{prefix} {recovery}");
+    let command = message(workspace, sender, to, text, Vec::new());
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(()),
@@ -125,11 +114,11 @@ pub fn hand_off(
     state_dir: &Path,
     root: &Path,
     report: &MineReport,
-    (sender_source, to): (&str, &str),
+    (sender, to): (&Sender, &str),
     report_path: Option<&str>,
     deadline: Instant,
 ) -> Result<String, crate::Error> {
-    let me = report.session_id.as_str();
+    let (me, _) = sender.named()?;
     let mine = super::status_mine::status_mine(state_dir, root, me)?;
     let mut leftovers: BTreeSet<&str> = report.refused.iter().map(|r| r.path.as_str()).collect();
     leftovers.extend(
@@ -176,18 +165,7 @@ pub fn hand_off(
             &text,
         ],
     );
-    let command = Command::SendMessage {
-        workspace_id: workspace,
-        from: Some(me.into()),
-        to: Some(to.into()),
-        text,
-        paths,
-        to_paths: Vec::new(),
-        to_symbol: None,
-        sender_source: Some(sender_source.into()),
-        remote: false,
-        now: false,
-    };
+    let command = message(&workspace, sender, to, text, paths);
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(format!("Handed off to {to}.")),

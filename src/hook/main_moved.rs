@@ -58,52 +58,49 @@ struct DeadlineExceeded;
 type MovedTo<'a> =
     dyn Fn(&str, SymbolKind) -> Result<Option<(String, String)>, DeadlineExceeded> + 'a;
 
-/// The section for `session_id` placed after `before`, the reply's section
-/// ahead of it, within `room` bytes: the section, the text of both, and the
-/// room left after them.
-pub(super) fn after(
-    before: Option<String>,
-    config: &super::Config,
-    session_id: &str,
-    room: usize,
+pub(super) struct Looked {
+    base: std::thread::JoinHandle<Option<Base>>,
     deadline: Instant,
-) -> (Option<Upstream>, Option<String>, usize) {
-    let Some(upstream) = section(config, session_id, room.saturating_sub(2), deadline) else {
-        return (None, before, room);
-    };
-    let room = room.saturating_sub(upstream.text.len() + 2);
-    let text = match before {
-        Some(before) => format!("{before}\n\n{}", upstream.text),
-        None => upstream.text.clone(),
-    };
-    (Some(upstream), Some(text), room)
+}
+
+type Base = (String, String, String);
+
+pub(super) fn look(config: &super::Config, deadline: Instant) -> Looked {
+    let now = Instant::now();
+    let deadline = now + deadline.saturating_duration_since(now) / 4;
+    let root = config.root.clone();
+    let base =
+        std::thread::spawn(move || upstream_base(&|args: &[&str]| git(&root, args, deadline)));
+    Looked { base, deadline }
 }
 
 /// The section for `session_id`, within `room` bytes and a quarter of the
-/// time left before `deadline`, or `None` when the target has nothing new
-/// under its work or all of it was told before.
-fn section(
+/// time left before `deadline`, and the room left after it; `None` when the
+/// target has nothing new under its work or all of it was told before.
+pub(super) fn section(
     config: &super::Config,
     session_id: &str,
     room: usize,
-    deadline: Instant,
-) -> Option<Upstream> {
-    section_before_deadline(config, session_id, room, deadline)
+    looked: Looked,
+) -> (Option<Upstream>, usize) {
+    let upstream = section_before_deadline(config, session_id, room.saturating_sub(2), looked)
         .ok()
-        .flatten()
+        .flatten();
+    let room = upstream.as_ref().map_or(room, |upstream| {
+        room.saturating_sub(upstream.text.len() + 2)
+    });
+    (upstream, room)
 }
 
 fn section_before_deadline(
     config: &super::Config,
     session_id: &str,
     room: usize,
-    deadline: Instant,
+    Looked { base, deadline }: Looked,
 ) -> Result<Option<Upstream>, DeadlineExceeded> {
     let (state_dir, root) = (config.state_dir.as_path(), config.root.as_path());
-    let now = Instant::now();
-    let deadline = now + deadline.saturating_duration_since(now) / 4;
     let git = |args: &[&str]| git(root, args, deadline);
-    let Some((name, tip, base)) = upstream_base(&git) else {
+    let Some((name, tip, base)) = base.join().ok().flatten() else {
         return Ok(None);
     };
     let journaled = worktree::session_paths(state_dir, root, session_id, deadline);
@@ -303,7 +300,7 @@ fn retain_differences(
 }
 
 /// The preferred target and its merge base when upstream has work HEAD lacks.
-fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<(String, String, String)> {
+fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<Base> {
     let short_name = |target: &str| git(&["rev-parse", "--abbrev-ref", target]);
     let merge_base = |tip: &str| git(&["merge-base", "HEAD", tip]);
     let [default, remote_main, local_main] = TARGETS;

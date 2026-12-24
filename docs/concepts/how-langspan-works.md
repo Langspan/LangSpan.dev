@@ -3,7 +3,7 @@
 **For:** anyone who wants the mental model before using LangSpan or reading
 its reference.
 **Covers:** the parts of LangSpan, what happens on one hook call, and where the
-CLI, the MCP tools and the terminal workspace fit.
+CLI and the MCP tools fit.
 **Before you start:** no setup needed. To see the flow on your machine, run
 `langspan demo` ([quickstart](../quickstart.md)).
 
@@ -34,20 +34,20 @@ flowchart LR
     Coord -->|"briefing, refusal or notice"| Hook
     CLI["langspan CLI"] -->|"same operations"| Coord
     MCP["langspan mcp"] -->|"same operations"| Coord
-    TUI["langspan"] -->|"reads activity"| Coord
+    Line["Status line"] -->|"reads counts"| Coord
 ```
 
-*Figure 1. Hooks, the CLI, the MCP server and the terminal workspace all call the same
+*Figure 1. Hooks, the CLI, the MCP server and the status line all call the same
 coordinator, which is the only writer of the state.*
 
 | Part | Runs as | Does |
 | --- | --- | --- |
 | Hooks | `langspan hook HOST`, started by the host for each tool call | Turn the host's event into a request, and carry the answer back to the agent as a briefing, a refusal or a notice. |
-| Coordinator | `langspan daemon`, a login service that `langspan setup` installs | Decides holds, keeps sessions, messages and checks, and answers only your user, on an owner-only Unix socket. |
+| Coordinator | `langspan daemon`, which the first hook starts and which ends when nobody needs it | Decides holds, keeps sessions, messages and checks, and answers only your user, on an owner-only Unix socket. |
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
-| Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
+| Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it without writing your index: around a shell command it asks Git with its own copy of the index, kept in the state directory. It changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Terminal workspace | `langspan` | Progress lists what needs attention. Map shows the files agents are editing and who is waiting. |
+| Status line | `langspan statusline`, run by Claude Code or Grok Build | Shows how many agents are working, what needs you and today's refusals. |
 
 ## One hook call
 
@@ -94,18 +94,9 @@ workspace can instead [wait briefly for an active hold](../usage/coordination-po
 If a hook can't reach the coordinator within its deadline, it makes no
 decision. The host then applies its own permission rules, and the hook
 records the call's coverage as `unavailable`. A hook that finds no coordinator
-starts one, unless `LANGSPAN_AUTOSTART=off` is set or a login service owns that
-state directory.
+starts one, unless `LANGSPAN_AUTOSTART=off` is set.
 
 ## What an agent sees
-
-This earlier capture shows the activity reported by the hooks. Two real Claude
-Code sessions share one checkout; one has read two files, the other has read
-and edited `src/session.rs` and sent a message about `src/login.rs`:
-
-![Archived terminal capture: two agents active, one lane each. The upper lane shows one Read card for two files; the lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card, not received yet. Nothing is held yet.](../assets/dashboard/live/two-sessions-working.png)
-
-*Two sessions working in one checkout ([how it was captured](../evidence/live-view-scenes/README.md)).*
 
 The hooks put coordination data into the agent's context at four moments.
 
@@ -121,17 +112,16 @@ flowchart LR
 arrives with the write it refuses.*
 
 Every briefing labels peers' text as coordination data, not instructions, and
-caps its length. Interface notices after a tool call are told between steps
-on Claude Code. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
+caps its length. On Claude Code, interface notices also arrive after each
+batch of tool calls. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
 lists what each briefing contains.
 
 ## What stays on your machine
 
-The coordinator, the state and the source index are local. Nothing leaves
-your machine unless you turn on
-[sharing through a Git remote](../usage/share-context-through-a-git-remote.md),
-which publishes work metadata, not source contents. Coordination is
-cooperative: it covers edits that go through the hooks, and a write outside
+The coordinator, the state and the source index are local. LangSpan has no
+server of its own; [what leaves your machine](../reference/what-leaves-your-machine.md)
+lists what a command you run sends to your Git remote or GitHub. Coordination
+is cooperative: it covers edits that go through the hooks, and a write outside
 them can bypass it ([limits](limits.md)).
 
 ## Next
@@ -140,7 +130,7 @@ them can bypass it ([limits](limits.md)).
   the other sessions' work.
 - [Commit your own lines](commit-mine.md): how `langspan commit --mine` picks
   the session's hunks.
-- [Land and promote](land-and-promote.md): how commits reach the default
+- [Land on the integration branch](land-and-promote.md): how commits reach the default
   branch, and what stops the line.
 - [Message delivery](message-delivery.md): how one session's message reaches
   another.

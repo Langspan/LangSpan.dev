@@ -1,24 +1,13 @@
-#![allow(dead_code)]
-
 /// Creates `path` as a directory only this user can use, as the coordinator
-/// requires of its state directory: mode 0700 on Unix, an owner-only access
-/// list on Windows.
+/// requires of its state directory: mode 0700.
 pub fn private_dir(path: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        std::fs::create_dir(path).unwrap();
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-        std::fs::set_permissions(path, mode).unwrap();
-    }
-    #[cfg(windows)]
-    langspan_windows::create_private_directory(path).unwrap();
+    std::fs::create_dir(path).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(path, mode).unwrap();
 }
 
 pub fn scratch_dir(prefix: &str) -> std::path::PathBuf {
-    #[cfg(unix)]
     let parent = scratch_root(std::env::var_os(SCRATCH_ROOT).as_deref());
-    #[cfg(not(unix))]
-    let parent = std::env::temp_dir();
     scratch_dir_in(&parent, prefix)
 }
 
@@ -27,7 +16,6 @@ static SHORT_ROOTS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex
 pub const SCRATCH_ROOT: &str = "LANGSPAN_TEST_SCRATCH_ROOT";
 pub const SCRATCH_ROOT_NAME_MAX: usize = 4;
 
-#[cfg(unix)]
 pub fn scratch_root(given: Option<&std::ffi::OsStr>) -> std::path::PathBuf {
     let tmp = std::fs::canonicalize("/tmp").unwrap();
     given
@@ -42,7 +30,6 @@ pub fn scratch_root(given: Option<&std::ffi::OsStr>) -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
 }
 
-#[cfg(unix)]
 fn under_tmp_or_scratch_root(parent: Option<&std::path::Path>) -> bool {
     let Some(parent) = parent else { return false };
     let tmp = std::fs::canonicalize("/tmp").ok();
@@ -50,7 +37,6 @@ fn under_tmp_or_scratch_root(parent: Option<&std::path::Path>) -> bool {
         || tmp.is_some_and(|tmp| scratch_root(Some(parent.as_os_str())) == parent && parent != tmp)
 }
 
-#[cfg(unix)]
 pub fn adopt_scratch_dir(path: &std::path::Path) {
     let path = std::fs::canonicalize(path).unwrap();
     if under_tmp_or_scratch_root(path.parent()) {
@@ -66,16 +52,12 @@ pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::Path
     for _ in 0..ATTEMPTS {
         let suffix = RandomState::new().hash_one(()) as u32;
         let path = parent.join(format!("{prefix}-{suffix:08x}"));
-        #[cfg(unix)]
         let created = {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&path)
         };
-        #[cfg(windows)]
-        let created = langspan_windows::create_private_directory(&path);
         match created {
             Ok(()) => {
-                #[cfg(unix)]
                 if under_tmp_or_scratch_root(Some(&parent)) {
                     SHORT_ROOTS.lock().unwrap().push(path.clone());
                 }
@@ -110,7 +92,6 @@ pub const MACOS_TEMP_ROOT: usize = 56;
 
 #[track_caller]
 pub fn socket_fits<P: AsRef<std::path::Path>>(state_dir: P) -> P {
-    #[cfg(unix)]
     {
         let socket = resolved_socket(state_dir.as_ref());
         let in_short = SHORT_ROOTS
@@ -137,7 +118,6 @@ pub fn socket_fits<P: AsRef<std::path::Path>>(state_dir: P) -> P {
     state_dir
 }
 
-#[cfg(unix)]
 fn resolved_socket(state_dir: &std::path::Path) -> std::path::PathBuf {
     let mut existing = std::path::absolute(state_dir).unwrap();
     let mut rest = Vec::new();
@@ -157,7 +137,6 @@ fn resolved_socket(state_dir: &std::path::Path) -> std::path::PathBuf {
         .join("daemon.sock")
 }
 
-#[cfg(unix)]
 pub fn socket_length_on_macos(state_dir: &std::path::Path) -> usize {
     let socket = resolved_socket(state_dir);
     let short = SHORT_ROOTS.lock().unwrap().clone();

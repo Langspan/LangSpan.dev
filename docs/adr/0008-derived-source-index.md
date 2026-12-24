@@ -4,6 +4,9 @@
 24 November 2026. The earlier build contract made symbol work conditional on
 the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
+**Removed on 24 December 2026:** every query below but `graph references`, which
+now answers with the definitions first, and every index tool in MCP. What the
+index tells a session unasked stays.
 
 ## Context
 
@@ -43,10 +46,10 @@ import is recorded as written after `import` or `import static`, with any
 `.*`. References are identifiers and type names. Calls are method calls,
 member calls (`a.f(x)`, `this.f()`, `super.f()`) and constructor calls
 (`new T(x)`, named by the type's last identifier); `this(x)` and `super(x)`
-are not. Tests: the Java tests in `crates/langspan-graph/tests/extract.rs`
+are not. Tests: the Java tests in `crates/langspan-graph/tests/languages/extract.rs`
 and `calls.rs`, and
 `a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-in `tests/graph.rs`.
+in `tests/awareness/graph.rs`.
 
 **C#** (`.cs`, added 26 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Classes,
@@ -76,15 +79,12 @@ an alias's `=`. References are identifiers. Calls are method calls, member
 calls (`a.F(x)`, `a?.F(x)`, `F<T>(x)`) and constructor calls (`new T(x)`,
 named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
-Tests: the C# tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`
-and `renames.rs`; in `tests/graph.rs`,
-`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-and
-`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`;
+Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
+and `renames.rs`; in `tests/awareness/graph.rs`,
+`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`,
+`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`; and
 `a_csharp_method_call_that_no_longer_fits_is_told_at_the_write` in
-`tests/break_alerts.rs`; and
-`stdio_check_write_reports_a_peers_csharp_signature_and_body_changes` in
-`tests/mcp.rs`.
+`tests/awareness/break_alerts.rs`.
 
 **C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function
@@ -111,10 +111,10 @@ including file's directory; an include path (`-I`) is a build setting and is
 not read. References are identifiers, type names and field names. Calls are
 calls by name and through a struct (`s.f(x)`, `p->f(x)`, both member calls);
 a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
-the C tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`,
+the C tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`,
 `renames.rs` and `resolve.rs`, and
 `a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
-in `tests/graph.rs`.
+in `tests/awareness/graph.rs`.
 
 **Everything is a name match.** Nothing resolves scopes, types, modules or
 imports. A mention of `open` matches every symbol called `open`. Every
@@ -124,40 +124,53 @@ type checker knows, and it over-reports rather than under-reports.
 
 **Storage.** A second SQLite file, `graph.sqlite3`, beside the event store.
 It is derived: deleting it loses nothing, and a file from another schema
-version is dropped and rebuilt. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from. Each worktree is
+version is emptied, with its log, and built again before the first request is
+answered. Rows are keyed by workspace and path and
+carry the digest of the exact content they came from, except mentions and
+calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
+**Mentions and calls once per content (24 December 2026).** `contents` has a
+row for each distinct pair of file digest and language, and `files` names the
+content of each file of each workspace. `mentions` has one row for a name in a
+content, with the lines it is mentioned on and the lines it is called on, as
+JSON lists. A second checkout of the same commit therefore adds a row per file
+and nothing more. The views `mentioned` and `called` join them back to
+workspace and path, so an answer names only files of the workspace asked
+about. A trigger on `files` deletes a content with its mentions when the last
+file that has it is changed or removed, in the same transaction. The number in
+`user_version` (`SCHEMA`) covers the extractor too: raise it when the same
+bytes would give other rows. A build with schema 5 or 6 that finds a newer file
+drops the tables it knows, starts its own and leaves `mentions` and `contents`
+unread; the next newer build replaces the file again.
+
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs
 on its own thread, removes files that are gone, and parses files whose digest
-differs from the indexed one: at most 200 per pass, within 2 s, only if the
-file on disk still has exactly the scanned digest. The rest wait for the next
-scan.
+differs from the indexed one: at most 1,000 per pass, within 2 s, only if the
+file on disk still has exactly the scanned digest. The next pass, which starts
+at once with the same scan unless a newer one waits, takes the rest.
 
 **Queries**, all read-only and bounded to 200 results, with index coverage in
 every answer:
 
-| CLI | MCP | Returns |
-| --- | --- | --- |
-| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | `langspan_symbol` (`detail`, `rank`, `session_id`) | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
-| `graph references WORKSPACE NAME` | `langspan_references` | Mentions of that name |
-| `graph impact WORKSPACE PATH [--depth N]` | `langspan_impact` (`depth`) | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
-| `graph blind-spots WORKSPACE` | `langspan_blind_spots` | The files the index cannot answer for, by reason (below) |
-| `graph history WORKSPACE NAME` | `langspan_history` | The recorded interface changes of that name, from the event log (below) |
+| CLI | Returns |
+| --- | --- |
+| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
+| `graph references WORKSPACE NAME` | Mentions of that name |
+| `graph impact WORKSPACE PATH [--depth N]` | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
+| `graph blind-spots WORKSPACE` | The files the index cannot answer for, by reason (below) |
+| `graph history WORKSPACE NAME` | The recorded interface changes of that name, from the event log (below) |
 
 **Symbol lookup with detail (added 25 November 2026, roadmap D1).** The
 indexer also stores, per definition, `body_digest`: the SHA-256 of the
 definition's own bytes (its Tree-sitter node, without leading comments or
 attributes), so an edit elsewhere in the file changes the file's `digest`
-but not this one. It stores every call site `calls()` finds (ADR 0029) in a
-`calls` table: workspace, path, the innermost definition whose lines hold
-the call, callee name, line and argument count, replaced with the file's
-other rows. The schema marker went from 2 to 3, so an older file is dropped
-and rebuilt. A lookup with `detail` adds to each definition:
+but not this one. It stores the name and line of every call site `calls()`
+finds (ADR 0029). A lookup with `detail` adds to each definition:
 
 - `calls`: the distinct names called within its lines, with a count and the
   first line, first call first, at most 32;
@@ -179,9 +192,9 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v3.json`; test
+`fixtures/graph-symbol-detail-*-v10.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
-in `tests/graph.rs`).
+in `tests/awareness/graph.rs`).
 
 Coverage is: supported files in the last scan, how many are indexed at their
 current content, how many only partly parsed, and whether any scan exists.
@@ -206,7 +219,7 @@ counts in `totals`:
   baseline and no notice can come from it;
 - `waiting`: its scanned content is not indexed yet;
 - `too_large`: over the index's 1 MiB bound, or over the scan's 4 MiB bound;
-- `unscanned`: left out by the scan's file, byte or time bound;
+- `unscanned`: not read yet by the scan;
 - `unsupported_languages`: other source files the scan listed, by extension,
   from a fixed list of about 40 programming-language extensions
   (documentation, data and images are not counted).
@@ -214,33 +227,25 @@ counts in `totals`:
 After a coordinator restart, the index still holds the previous run's rows,
 and a file may have changed while the coordinator was down. Until the first
 scan of a workspace since the start has listed its files, coverage reports
-`current_files` as zero and `scan_running: true` (omitted when false, and
-sent under the same `blind_in_scope` request flag, for the same reason), and
+`current_files` as zero and `scan_running: true` (omitted when false), and
 the CLI says the startup scan is still running. The indexer empties
 each workspace's scan summary at start and the next scan rewrites it; no
 summary means no scan yet. Test:
 `an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan`
-(`tests/graph.rs`), which failed before the change.
+(`tests/awareness/graph.rs`), which failed before the change.
 
 Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
 Every query matches names across the whole workspace, so each of those files
 could hold a match the answer lacks; the field is the count of them, omitted
-when zero. Earlier builds read coverage with `deny_unknown_fields`, and the
-protocol has no negotiation, so an older CLI or a long-running MCP adapter
-would fail to read any answer that carried the field. As with symbol
-`detail`, the client asks: `graph_symbol`, `graph_references` and
-`graph_impact` take `blind_in_scope: true` (sent by this build's CLI and MCP
-tools), and `graph_blind_spots` always gets it. Every other answer that
-carries coverage (code context, call breaks, the dashboard) and every request
-without the flag gets the shape earlier builds know, the field absent; the
-daemon applies this in one place before it replies. Bumping the protocol
-version instead would have broken every command of an older client against
-this daemon, not only these. A request with the flag sent to an earlier
-daemon is refused as an unknown field, like `detail`; restart the daemon
-after upgrading. Test: `blind_spots_name_the_files_the_index_cannot_answer_for`
-(`tests/graph.rs`) reads every such answer with a strict copy of the earlier
-coverage, over the daemon's socket; it failed before the change. Paths only; nothing
+when zero. Every answer that carries coverage says it, also the names in a
+prompt and after a search: while a first map is being built those had said
+"complete", because the field went only to a client that asked for it. The
+request flag of that time is still read and changes nothing. Tests:
+`a_prompt_is_told_when_supported_files_are_not_read`
+(`tests/awareness/code_briefing.rs`) and
+`a_partial_index_is_called_partial_next_to_a_name`
+(`src/hook/code_briefing_text.rs`). Paths only; nothing
 guesses what a blind file contains. With no complete scan of the workspace's
 current registration ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md))
 the answer has `scanned: false`, and the last scan failure, if one is recorded, is in
@@ -252,8 +257,8 @@ not read: up to 4,096 such supported-language paths with the reason, the full
 counts, and the language counts (tables `unread` and `scan_summary`; the paths
 are rewritten only when they change). A file between 1 and 4 MiB is marked
 too large for its scanned digest, so it is not retried every pass and no
-longer takes one of a pass's 200 places, which could stall indexing behind
-200 such files. The mark is set only after the file's bytes, read up to the
+longer takes one of a pass's 1,000 places, which could stall indexing behind
+1,000 such files. The mark is set only after the file's bytes, read up to the
 scan's 4 MiB bound, are confirmed to be that digest: a file scanned small that
 grew before the pass ran is left for the next scan, so its scanned version is
 not skipped if it returns (`a_small_scanned_version_is_not_marked_too_large_by_a_later_large_file`). A complete scan with no supported file now counts as
@@ -266,8 +271,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v3.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -300,15 +304,14 @@ is the one earlier builds send. Nothing is stored. Tests:
 `impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so` in
 `src/daemon.rs`;
 `impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged`
-in `tests/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` in
-`tests/mcp.rs`; the request vectors in `tests/protocol.rs`.
+in `tests/awareness/graph.rs`; the request vectors in `tests/quick/protocol.rs`.
 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
 `resolution`. The kinds are `defines` (file to symbol), `calls` (a
-definition to the names called within its lines, from the `calls` table),
-`imports` (file to target as written) and `mentions` (file to name, the
-`refs` table that the earlier queries use).
+definition to the names called within its lines),
+`imports` (file to target as written) and `mentions` (file to name, which the
+earlier queries use).
 
 - **Import resolution.** `langspan_graph::resolve_import` resolves an import
   to a workspace file by path alone: the target as written, the importing
@@ -372,7 +375,7 @@ Both queries read one snapshot with their coverage (`with_coverage`), so a
 workspace without a complete scan answers `coverage.scanned: false`. Both
 always send `blind_in_scope`. Neither type-checks, resolves a receiver, or
 sees dynamic dispatch, macros or generated code. Tests: the resolution tests
-in `crates/langspan-graph/tests/resolve.rs`;
+in `crates/langspan-graph/tests/languages/resolve.rs`;
 `more_shortest_chains_than_the_limit_are_cut_and_said_to_be`,
 `a_cycle_is_visited_once_and_the_start_can_be_the_end`,
 `a_chain_longer_than_the_hops_asked_for_is_not_found` and
@@ -383,9 +386,8 @@ in `crates/langspan-graph/tests/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v4.json` and
-`fixtures/graph-map-*-v4.json`. Not yet called on a host.
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
@@ -438,33 +440,6 @@ again, and a redelivery of one notice is still a replay.
 `graph symbol OLD --renamed` follows recorded renames of one kind to the
 newest name. A
 rename across files other than such a move is never inferred.
-Earlier builds read interface changes and history entries with
-`deny_unknown_fields`, and status, briefings, recaps, history and the
-dashboard all carry them, so a per-command flag like `blind_in_scope` would
-not cover every answer. The wire protocol is version 4 instead: version 3
-with `before_name`, `evidence`, `before_path` and `private` in interface
-changes and `after_name`, `evidence` and `before_path` in history entries.
-Requests are the same in both. The daemon answers a version 3 request in
-version 3, without those fields and without private changes. The shape is
-chosen in one place, the protocol adapter, as the reply is encoded, so the
-pure core keeps one serialized form. A client of this build sends
-version 4, and when a daemon of an earlier build refuses it with
-`unsupported_version`, which that build does before reading the command, it
-sends the same request once in version 3. Tests:
-`a_protocol_3_client_reads_answers_after_a_rename_and_a_file_move`
-(`tests/graph.rs`) reads status, a briefing, two histories, a recap and the
-dashboard over the daemon's socket with strict copies of the earlier
-structures (it failed before the change);
-`v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors`
-and `a_version_3_reply_leaves_out_rename_fields_and_private_changes`
-(`tests/protocol.rs`). Version 5 (roadmap H9) later added `refusal_outcomes` to
-a report's counts in the same way
-([ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md)). A client
-asked a daemon of an earlier build again in the version it answered in until
-8 December 2026; every daemon since 0.5.0 speaks version 10, so a client now
-tells such a daemon to restart after upgrading instead
-(`a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again`,
-`src/ipc/client.rs`).
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
@@ -483,7 +458,7 @@ tuple: Python's `(1,)` and `(1)`, or Rust's `(u32,)` and `(u32)`, differ.
 Tests:
 `a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_change_is`
 and `a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_is_not`
-in `crates/langspan-graph/tests/extract.rs`.
+in `crates/langspan-graph/tests/languages/extract.rs`.
 
 Several definitions can share a name and kind in one file, such as a `text`
 method on each of two types; the comparison takes their signatures as a set
@@ -502,9 +477,9 @@ notices have no counts and read as they did. A store holding one of these
 changes does not open in an earlier build
 ([ADR 0015](0015-version-tolerance.md)); the protocol stays at version 3.
 Tests: `a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal`
-in `crates/langspan-graph/tests/extract.rs`,
+in `crates/langspan-graph/tests/languages/extract.rs`,
 `a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed`
-in `tests/graph.rs`, and `crates/langspan-core/tests/interface_counts.rs`.
+in `tests/awareness/graph.rs`, and `crates/langspan-core/tests/core/interface_counts.rs`.
 
 **A definition's history (added 25 November 2026, roadmap D4).** The index
 keeps only a file's current version and baseline, but every notice is an
@@ -566,10 +541,10 @@ as recall does), or when the log holds older events than those read. Events
 have no retention policy; when one is set, history follows it. Body-only
 changes, changes before LangSpan watched the repository and commit messages
 are out of scope, and Git is not read. Tests: the history tests at the end
-of `crates/langspan-core/tests/recap.rs` over constructed logs, and
+of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v3.json`) in `tests/graph.rs`, with a real daemon,
+(`fixtures/history-request-v10.json`) in `tests/awareness/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and
@@ -727,8 +702,7 @@ comparison met such a worktree, or whose own workspace has none, says in one
 line that the index has not finished scanning every worktree yet, instead of
 saying nothing (issue #262); the line is not news by itself, so it rides with
 a briefing delivered for another reason. It is the briefing's
-`inflight_partial`, which protocol version 8 added; clients of version 7
-or earlier are not sent it. Its answer keeps the
+`inflight_partial`. Its answer keeps the
 leading items that fit one response frame and is marked `truncated` when any
 are left out. Tests:
 `another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it`,
@@ -740,15 +714,15 @@ are left out. Tests:
 `inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing`,
 `many_long_inflight_notices_are_trimmed_to_one_response_frame` and
 `a_head_version_that_could_not_be_read_is_compared_on_a_later_pass`
-in `tests/graph.rs`, the read-outcome and starvation tests after
+in `tests/awareness/graph.rs`, the read-outcome and starvation tests after
 `an_oversized_head_blob_is_remembered_for_that_version_and_not_read_again`
 in `src/graph.rs`,
 `a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_worktree`
-in `tests/briefing.rs`, the in-flight tests in
-`crates/langspan-core/tests/briefing.rs`, and for a partial index
+in `tests/awareness/briefing.rs`, the in-flight tests in
+`crates/langspan-core/tests/core/briefing.rs`, and for a partial index
 `a_worktree_without_a_first_scan_makes_the_briefing_partial` (`src/daemon.rs`),
 `a_partial_index_is_one_line_inside_the_cap` (`src/hook.rs`) and
-`a_version_4_reply_leaves_out_a_partial_index` (`tests/protocol.rs`).
+`a_version_4_reply_leaves_out_a_partial_index` (`tests/quick/protocol.rs`).
 
 A hook requesting `confirm_inflight` with `confirm_messages` receives a
 delivery key for each offered signature (issue #1015). The coordinator saves
@@ -766,7 +740,7 @@ the rename from the next prompt. With #1015 the failed write exited 1 and
 recorded zero deliveries. The first writable retry showed the rename and
 recorded one delivery. The following prompt omitted it. A separate writable
 reader saw the rename on both builds. Repeat the check with
-`cargo test --test graph inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
+`cargo test --test awareness graph::inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
 
 **Dependents in other worktrees (added later, issue #194).** A notice's
 `dependents` are files of its own workspace, fixed when the notice is
@@ -788,10 +762,10 @@ store written by this build does not open in an earlier one
 ([ADR 0015](0015-version-tolerance.md)), earlier stores open in this one, and
 the protocol stays at version 3. Tests:
 `a_rename_notice_lists_a_caller_written_later_in_another_worktree` in
-`tests/graph.rs`, and
+`tests/awareness/graph.rs`, and
 `another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap`
 and `files_found_for_a_replaced_notice_change_nothing_when_replayed` in
-`crates/langspan-core/tests/elsewhere.rs`. A file written after the change
+`crates/langspan-core/tests/core/elsewhere.rs`. A file written after the change
 was committed on its worktree's branch is listed the same way (issue #217,
 `a_caller_written_after_a_committed_rename_is_listed_on_its_notice`); how
 long such a change alerts at write time is in
@@ -799,15 +773,15 @@ long such a change alerts at write time is in
 
 A session in another worktree is also briefed of the change once it has read
 or edited one of the files its worktree's scan listed in `elsewhere` (issue
-#881), through the same briefing and between-step delivery as a notice of its
+#881), through the same briefing as a notice of its
 own worktree. Before this, only a write that held a call to the changed name
 told it. Test:
-`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`. A live
-run showed no gain in the share told before its first write, because the
-dependents wrote before the change existed
-([evidence](../evidence/k1-notice-on-read/README.md)).
+`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`.
+It helps only when the change exists before the dependent file is written. The
+evidence of the live run was removed on 23 December 2026 and is in the Git
+history.
 
-A briefing or a between-step delivery can still come after the write, and a
+A briefing can still come after the write, and a
 write-time alert reaches the agent with the write it is about. So admission
 holds a host's write to a file that a notice lists (its `dependents`, or its
 `elsewhere` files of the writer's worktree) when the writing session was not
@@ -830,58 +804,9 @@ names only the older one changed and every file it listed. Another session's
 notice for the file stays beside it. A session told of the older notice is
 held once more for the newer one, which also says what changed since.
 
-**Export and import (added later, roadmap D5).** `langspan graph export
-WORKSPACE --out FILE` writes what the index holds for the workspace's
-current registration as JSON Lines; `langspan graph import WORKSPACE --in
-FILE [--apply]` reads one back, as a dry run unless `--apply` is given. Both
-are CLI-only, with no MCP tool, because they read or write a file the owner
-chose. The format is `crate::graph::index_file`: a header (`format`
-`langspan-source-index`, `schema` 5, `workspace_root` as the root's last
-component, `created_at` in Unix milliseconds) and one line per file indexed
-at some version (`path`, `digest`, `partial`, `symbols`, `refs`, `imports`
-and `calls`, rows in stored order). `calls` is in the line because detailed
-lookups (D1) answer from it, so an imported index gives the same
-`graph symbol --detail` answers. The state owner hands both
-commands to the indexer thread, which stays the index's only writer and
-replies itself; a connection waits up to 120 s for one, and the indexer
-stops after 100 s. Export creates the file with `O_EXCL` and `O_NOFOLLOW` at
-mode `0600`, and removes it on failure. Import refuses a header of another
-format or schema and changes nothing. Each later line is parsed into typed
-structures with the extractor's bounds (`MAX_SYMBOLS`, `MAX_REFERENCES`,
-`MAX_IMPORTS`, `MAX_CALLS`, `NAME_BYTES`, `SIGNATURE_BYTES`); one over a bound
-counts as `over_limits`, any other bad line, or a second line for one path,
-as `malformed`. A file's rows load only when all of these hold: the SHA-256
-of the file on disk equals the exported `digest`; the workspace's last
-complete scan, which the indexer keeps per registration, lists the path; and
-the index holds no version of the file yet. The first rule means an imported
-row never describes content the checkout does not have. The second means the
-next pass cannot report a loaded file's exports removed. The third means an
-import never replaces what the local indexer parsed, so a change between two
-local versions is still compared and noticed. A loaded file is written as a
-first indexing would write it: its rows, its digest as both indexed and
-scanned version, and for a clean parse the interface baseline, so the next
-change to it is compared with the imported version. An import records no
-interface notice. All loads commit in one transaction at the end, so an
-error or the time limit leaves the index unchanged. An imported row is
-trusted as far as its digest goes: a crafted export can claim other names
-for content whose digest it knows, which misleads answers until the file
-changes (see the threat model). Tests: `src/text/bounded_line.rs` (bounded line reading),
-`src/graph/index_file.rs` (bounds, field rules, header refusal and a
-20,000-case property test of the parser), `an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline`
-and `a_path_missing_from_the_scan_is_not_imported` in `src/graph.rs`, and
-`an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse`
-and `only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_from_disk`
-in `tests/graph.rs`. The second daemon there parses nothing
-(`LANGSPAN_TEST_INDEX_FILES_PER_PASS=0`, a test-only variable), so its
-answers can only come from the import.
-Measured on 26 November 2026 with a release build, on a 4-CPU Intel Xeon at
-2.10 GHz with 15 GiB of memory, Linux, Git 2.43.0: a repository of 4,050 Rust
-files (three definitions each) reached full coverage 41.7, 41.9 and 41.8 s
-after registration without an import (3 runs). Its export took 0.24 to
-0.30 s and was 4,848,601 bytes. In a fresh state directory on the same
-checkout, `graph import --apply`, retried until the first scan was in,
-finished 0.9 s after registration in each run, with 4,050 of 4,050 files
-current: 3,850 loaded, and 200 kept that the first pass had already parsed.
+**Export and import (roadmap D5) are gone, 24 December 2026.** They carried an
+index to another computer; LangSpan coordinates one computer, and an index
+builds itself in seconds.
 
 **Amended 4 December 2026.** Use the source index to explain affected names and
 the dependencies it can miss. Under the adopted landing policy, paths and runtime
@@ -894,16 +819,20 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
 
 - **Dependencies.** Tree-sitter and four grammars are compiled C, linked into
   the binary. Rows are in [the dependency notes](../dependencies.md).
-- The index lags the working tree by one scan plus one indexing pass. With N
-  workspaces a scan comes round about every N × 2 s. A workspace where a
+- The index lags the working tree by one scan plus one indexing pass. How often
+  a checkout is scanned follows what a scan of it takes and whether it changed
+  (ADR 0003). A workspace where a
   session acts (a registration, a prompt, a tool call) is scanned ahead of
-  that order: at once, or 5 s after its last scan if that was sooner, so a
-  busy workspace does not take every scan. That bound does not grow with N
-  (issue #146).
-- The scan versions at most 4,096 files per workspace. A larger repository is
-  scanned partially (ADR 0003): changed files first, then clean ones in path
-  order. The index holds the files the scan versioned; a file a partial scan
-  left out keeps what was last indexed for it and is not reported removed.
+  that order, in the order they asked, whatever N is (issue #146). These scans
+  share one allowance: after each, the next waits five times as long as it
+  took, or twice as long while other workspaces wait too, and 5 s at most. One
+  busy workspace so takes about a fifth of a core, and any number of them
+  about half. A turn that is due goes between two such scans, so a busy
+  workspace does not take every scan.
+- The scan versions every file, over several scans in a large repository (ADR
+  0003): changed files first, then the others in path order. Until then the
+  index holds the files versioned so far; a file a partial scan left out keeps
+  what was last indexed for it and is not reported removed.
 - Impact is one level by default: files mentioning the names a file exports.
   With `--depth` it follows up to three levels of such name matches; each
   level compounds the false positives of the one before, and nothing is
@@ -945,8 +874,9 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
   retries before the next batch and defers that batch while the WAL is busy.
   Rename checks read dirty paths in batches of at most 32 and verify callers
   between batches, with no SQLite reader held during Git or file reads.
-  Each worktree's results use one SQLite data version. If it changes during
-  lookup or the standing budget expires, the check keeps callers already verified.
+  The index may change during the lookup: each file it proposes is read on disk
+  before it is named (#1873). If the standing budget expires, the check keeps
+  callers already verified.
   The 64 MiB journal size limit applies when SQLite reuses the WAL. A single
   batch can exceed it. The index can be deleted with the coordinator stopped
   and rebuilt from the working trees.
@@ -957,10 +887,8 @@ Rust enum variants are definitions of kind `variant`. Their signatures identify 
 
 The Rust grammar treats macro inputs as token trees. The extractor parses the comparison operands of `assert_eq!`, `assert_ne!` and their debug forms, and the condition of `assert!` and `debug_assert!`, as Rust expressions. It recognizes ordinary spellings and explicit `std::` or `core::` paths. It records written call sites by name, including receiver calls. The extractor does not resolve methods, macro shadowing or expansions. Other macro inputs and assertion message operands remain opaque.
 
-The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
+### Nested definitions (13 December 2026)
 
-### Public Rust definitions and nested definitions (13 December 2026)
+A Rust definition is still exported when it carries any visibility modifier, because `pub(crate)`, `pub(super)` and `pub(in path)` all reach callers in other files. Rename holds and interface notices depend on that. A TypeScript declaration inside a function or namespace body is exported only when it has its own `export`. A `private` or `#private` class member is never exported, and neither is a Python definition inside a function.
 
-A Rust definition is still exported when it carries any visibility modifier, because `pub(crate)`, `pub(super)` and `pub(in path)` all reach callers in other files. Rename holds and interface notices depend on that. The extractor also reports a separate `public` flag, set only by a bare `pub`, which is what another crate can reach. The index does not store it yet. In every other language, `public` equals `exported`. A TypeScript declaration inside a function or namespace body is exported only when it has its own `export`. A `private` or `#private` class member is never exported, and neither is a Python definition inside a function.
-
-The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, later scans re-parse the index's Rust, Python and TypeScript files even when their content is unchanged. Their baselines are dropped first, so the re-parse raises no notices. An imported index file keeps its `exported` flags as written until the file's content changes.
+An index of an earlier extractor is replaced like one of another schema. Its files are read again without a baseline, so that raises no notices.

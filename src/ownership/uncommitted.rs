@@ -86,6 +86,16 @@ pub(crate) fn sessions_with_changes(
     .ok()
     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
     .filter(|head| !head.is_empty());
+    let peers: BTreeSet<&str> = writers
+        .iter()
+        .filter(|(session, _)| !crate::ids::is_own(me, session))
+        .flat_map(|(_, paths)| paths.iter().copied())
+        .take(path_limit)
+        .collect();
+    let peers: Vec<&str> = peers.into_iter().collect();
+    let committed = head.as_deref().map_or_else(BTreeMap::new, |head| {
+        super::head_files::contents(root, &peers, head, deadline)
+    });
     let mut changes: BTreeMap<&str, Option<Lines>> = BTreeMap::new();
     let mut left: BTreeSet<String> = BTreeSet::new();
     for (session, paths) in &writers {
@@ -97,7 +107,12 @@ pub(crate) fn sessions_with_changes(
                 if changes.len() >= path_limit || Instant::now() >= deadline {
                     break;
                 }
-                let lines = journal::uncommitted_lines(root, path, head.as_deref(), deadline);
+                let lines = match committed.get(*path) {
+                    Some(before) => before
+                        .as_ref()
+                        .and_then(|before| journal::lines_since(root, path, before)),
+                    None => journal::uncommitted_lines(root, path, head.as_deref(), deadline),
+                };
                 changes.insert(path, lines);
             }
             let changed = changes.get(path).and_then(Option::as_ref);
@@ -124,6 +139,8 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
+const LISTING_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DeadlineExceeded;
 
@@ -135,7 +152,8 @@ pub(crate) fn remaining_paths<'a>(
     deadline: Instant,
 ) -> impl FnMut(&str, &str) -> Result<bool, DeadlineExceeded> + 'a {
     let entries = journal::entries_for(state_dir, root, paths);
-    let mut differs = BTreeMap::new();
+    let paths = paths.to_vec();
+    let mut differing = None;
     let mut changes = BTreeMap::new();
     move |session, path| {
         if Instant::now() >= deadline {
@@ -147,17 +165,15 @@ pub(crate) fn remaining_paths<'a>(
         {
             return Ok(false);
         }
-        let differs_now = if let Some(&cached) = differs.get(path) {
-            cached
-        } else {
-            let value = differs_from_head(root, path, deadline);
-            if Instant::now() >= deadline {
-                return Err(DeadlineExceeded);
-            }
-            differs.insert(path.to_owned(), value);
-            value
-        };
-        if !differs_now {
+        let differing =
+            differing.get_or_insert_with(|| differing_from_head(root, &paths, deadline));
+        if Instant::now() >= deadline {
+            return Err(DeadlineExceeded);
+        }
+        if !differing
+            .iter()
+            .any(|entry| Path::new(entry).starts_with(path))
+        {
             return Ok(false);
         }
         if !changes.contains_key(path) {
@@ -177,25 +193,24 @@ pub(crate) fn remaining_paths<'a>(
     }
 }
 
-/// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
-fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
-    let pathspec = format!(":(literal){path}");
-    crate::git::output(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--no-renames",
-            "--",
-            &pathspec,
-        ],
-        deadline,
-        4096,
-    )
-    .is_ok_and(|listing| !listing.is_empty())
+/// Which of `paths` differ from `HEAD` (untracked included); none if Git times out or errors.
+fn differing_from_head(root: &Path, paths: &[String], deadline: Instant) -> Vec<String> {
+    let mut args = vec![
+        "--literal-pathspecs",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+        "--no-renames",
+        "--",
+    ];
+    args.extend(paths.iter().map(String::as_str));
+    let listing = crate::git::output(root, &args, deadline, LISTING_BYTES).unwrap_or_default();
+    listing
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| Some(String::from_utf8_lossy(entry.get(3..)?).into_owned()))
+        .collect()
 }
 
 #[cfg(test)]

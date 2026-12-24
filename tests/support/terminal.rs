@@ -24,6 +24,13 @@ pub fn pair(rows: u16, cols: u16) -> (File, OwnedFd) {
     (File::from(master), slave)
 }
 
+/// Runs `command` as a person does: standard input is a terminal of their own,
+/// and no agent's process is above it.
+pub fn person(command: &mut Command) -> std::process::Output {
+    let (_master, slave) = pair(24, 80);
+    super::no_real_host(command).stdin(slave).output().unwrap()
+}
+
 pub fn resize(slave: &impl AsFd, rows: u16, cols: u16) {
     let size = termios::Winsize {
         ws_row: rows,

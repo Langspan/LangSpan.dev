@@ -1,5 +1,9 @@
 # ADR 0054: The landing gate is declared in the repository
 
+**Amended 23 December 2026.** Promotion and "Stop the line" were removed: see
+[Promotion removed](#promotion-removed-23-december-2026). The gate and landing
+sections stand.
+
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the strict gate with full pull request parity
 before the push, a gate script taken from the candidate, the single
@@ -115,7 +119,7 @@ under the gate the repository declares in `.langspan/land.json`.**
   fails safe when ignored: without `quarantine` no flaky test is excused,
   and the promotion keys only change what `promote` does. Releases up to
   0.56.0 still refuse a key they don't know. Tests:
-  `tests/land_gate/land_json.rs`.
+  `tests/land/land_gate/land_json.rs`.
 - **Read from the integration branch.** `onto` and `remote` are read from
   the checkout's `HEAD` commit. The gate is read from the integration branch
   as fetched, never from the commits being landed, so a commit can't change
@@ -209,6 +213,9 @@ verification to the promotion boundary.
 
 ## Promotion
 
+**Superseded** by [Promotion removed](#promotion-removed-23-december-2026); kept as
+the record of what was built.
+
 Decided 29 November 2026 ([issue #727](https://github.com/Langspan/LangSpan.dev/issues/727)),
 replacing the dogfood setup's script that kept one pull request from `trunk`
 to `main`. This changes [ADR 0024](0024-write-check-and-landing-depth-beyond-the-launch-bar.md)'s
@@ -297,6 +304,9 @@ doesn't merge the default branch back into the integration branch.
 
 ## Stop the line
 
+**Superseded** by [Promotion removed](#promotion-removed-23-december-2026); kept as
+the record of what was built.
+
 Decided 29 November 2026 ([issue #739](https://github.com/Langspan/LangSpan.dev/issues/739),
 part of #738).
 
@@ -336,7 +346,7 @@ work, an omitted test reaches `main`, or a landing can narrow its own checks.
   the commits not declared and both ways forward: a passing promotion, or
   the line. With a session, it is recorded as a `landing_held` refusal of
   the files the held commits change, so it shows in that session's lane in
-  the Live view, in `today` and in `count`, and the dashboard's records show
+  the Live view and in `today`, and the dashboard's records show
   the promotion's verdict. A frozen protocol version reads no such refusal
   (capability `landing_held`).
 
@@ -379,8 +389,8 @@ gates them. A plain `land` is refused while any is ready, naming them and
 the `--ready` command; `--alone`, already the deliberate way past an
 unnamed unlanded parent, also lands past ready handoffs. Refusing rather
 than warning makes serial gating take a typed flag. Ready handoffs are read
-from the `commit-handoff` messages the coordinator keeps (the latest 64 per
-workspace), so no record or wire format changed; an older handoff is not
+from the `commit-handoff` messages the coordinator keeps (since 24 December 2026 in
+its event log), so no record or wire format changed; an older handoff is not
 counted and is landed by name.
 
 ## Snapshots and release titles
@@ -471,3 +481,35 @@ when promoting. On a push to `main`, report a feature change that bypassed
 `trunk`, identify its tree and link the remedy. Exclude the authorized release
 workflow. This report detects an out-of-band merge after it happens. Reopen the
 branch-protection choice with the owner if a feature bypass recurs.
+
+## Promotion removed, 23 December 2026
+
+The owner removed promotion. LangSpan lands on the branch `.langspan/land.json`
+names and does nothing after the push. What stopped the line was the newest
+`promotion` check record: `promote` wrote it, and so could a person's
+`langspan check run --name promotion`. No landing onto the branch wrote one
+without them, so stop the line, `Fixes-promotion:` and the deferred landing
+queue went too. A check named `promotion` is now a check like any other.
+
+Why: the feature carried one branch to another, which a repository that lands
+on its default branch doesn't need, and this repository stopped needing it on
+11 December ([ADR 0065](0065-delivery-pipeline.md#amendment-one-branch-11-december-2026)).
+It was one of the largest parts of the landing code.
+
+- `"promote": true` refuses every landing except one whose result sets it to
+  `false`. `false` and an absent key behave as before. `snapshot`,
+  `commit_override`, `max_batch` and `repair_checks` are ignored.
+- `langspan promote` exits 1 and says it was removed. It never needed
+  `"promote": true`: that key only made a landing start it. A repository
+  without the key that ran the command by hand keeps landing on its branch,
+  and must bring that branch to the default one itself.
+- A `promotion` check record an earlier version kept stays readable and holds
+  nothing. A landing an earlier version held keeps its file in `land-queue/`,
+  and nothing reads it: no session waits for it, and no command lists or clears
+  it. Land its commits again. `promote-follow/` and `promote-repair/` are left
+  alone too.
+- `ship` is gone: the line is the way to land. The full verifier in `.langspan/promotion.json` still explains a landing's
+  failed tests.
+
+Revisit if users whose default branch takes only pull requests ask for a way
+to open them.

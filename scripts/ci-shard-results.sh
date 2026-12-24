@@ -10,23 +10,45 @@
 #
 # Environment: EVENT (github.event_name), CODE (the build job's `code`
 # output), BUILD and TESTS (the build job's and the shard matrix's result:
-# success, failure, cancelled or skipped), and LINT, the lint job's result
-# where lint has a job of its own (Linux); when LINT is set, only success
-# passes. That job decides what the change touches for itself, so it
-# succeeds without linting when nothing is code. DIR holds the shards' JUnit
-# reports, one directory each (missing when no shard ran). Under GitHub
-# Actions it writes the step outputs `flaky` and `failed`, the tests every
-# shard names (`gate-checks flaky-tests`, scripts/ci-failed-tests.sh), for
-# the issues check.yml opens on main. The reports are this run's own output.
+# success, failure, cancelled or skipped), and LINT, the result of the lint
+# job and on Linux the gate-checks job's after it; when set, each must be
+# success. The lint job succeeds without linting when nothing is code. DIR
+# holds the shards' JUnit reports, one directory each (missing when no shard
+# ran). Under GitHub Actions it writes the step outputs `flaky` and `failed`,
+# the tests every shard names (`gate-checks flaky-tests` and failed_tests),
+# for the issues opened on main. The reports are this run's own output.
 set -euo pipefail
 dir=${1:?usage: ci-shard-results.sh DIR}
 here=$(dirname "$0")
+
+# Each test that failed every try as "binary test", at most 50 a report.
+failed_tests() {
+  python3 -I -B - "$1" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ElementTree
+
+path = sys.argv[1]
+size = os.path.getsize(path)
+if size > 64 * 1024 * 1024:
+    sys.exit(f"{path} is {size} bytes, over the 64 MiB bound; check what wrote it")
+failed = [
+    f"{case.get('classname')} {case.get('name')}"
+    for case in ElementTree.parse(path).getroot().iter("testcase")
+    if case.find("failure") is not None or case.find("error") is not None
+]
+for name in failed[:50]:
+    print(name)
+if len(failed) > 50:
+    print(f"and {len(failed) - 50} more; the run's JUnit report lists them all")
+PY
+}
 
 flaky="" failed=""
 for junit in "$dir"/*/junit.xml; do
   [ -e "$junit" ] || continue
   flaky+=$(env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY bash "$here/gate-checks.sh" flaky-tests "$junit")$'\n'
-  failed+=$(env -u GITHUB_OUTPUT bash "$here/ci-failed-tests.sh" "$junit")$'\n'
+  failed+=$(failed_tests "$junit")$'\n'
 done
 flaky=$(printf '%s' "$flaky" | sed '/^$/d')
 failed=$(printf '%s' "$failed" | sed '/^$/d')
@@ -39,11 +61,11 @@ fi
 
 if [ "${BUILD:-}" != success ]; then
   verdict="the build job ended with '${BUILD:-}', so no shard's result counts; its log says what failed"
-elif [ -n "${LINT+set}" ] && [ "$LINT" != success ]; then
-  verdict="the lint job ended with '$LINT'; its log says what failed"
+elif [ -n "${LINT+set}" ] && [[ ! "$LINT" =~ ^success( success)*$ ]]; then
+  verdict="the lint or gate-checks job ended with '$LINT'; its log says what failed"
 elif [ "${TESTS:-}" = success ]; then
   verdict=""
-elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" != true ]; }; then
+elif [ "${TESTS:-}" = skipped ] && { [[ "${EVENT:-}" == pull_request || "${EVENT:-}" == land ]] || [ "${CODE:-}" = false ]; }; then
   verdict=""
 else
   verdict="the test shards ended with '${TESTS:-}'; open the failed shard's log, or the failed tests below"

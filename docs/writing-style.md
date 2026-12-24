@@ -63,7 +63,7 @@ Put the information in a name, a type, a test or a check's diagnostic instead.
 ### CLI output and error messages
 
 [Engineering practice](engineering.md#design) owns the error rule and the
-output streams. `tests/writing_style.rs` refuses "successfully", exclamation
+output streams. `tests/quick/writing_style.rs` refuses "successfully", exclamation
 marks and "an error occurred" in Rust messages.
 
 - Name what failed and the value involved, then the cause: "cannot create a
@@ -75,7 +75,7 @@ marks and "an error occurred" in Rust messages.
   match the code and people can read the words.
 - Don't blame the reader or suggest a retry that can't succeed.
 - Status lines give a state, a count or a time. Use the same word for a state
-  on every surface: CLI, MCP, hooks and the dashboard.
+  on every surface: CLI, MCP and hooks.
 
 ### Commit messages, pull requests and issues
 
@@ -127,7 +127,7 @@ When you move text out of the root file, move it intact and leave a link.
 
 ## Word choices
 
-`tests/writing_style.rs` refuses its listed words. Judge these yourself:
+`tests/quick/writing_style.rs` refuses its listed words. Judge these yourself:
 
 | Use | Instead of |
 | --- | --- |

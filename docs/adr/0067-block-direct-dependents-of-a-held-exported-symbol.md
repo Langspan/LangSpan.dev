@@ -1,11 +1,38 @@
 # ADR 0067: Block a write to a direct dependent of a held exported symbol
 
-**Status:** Accepted (13 December 2026, by the owner). Supersedes in part
-[ADR 0029](0029-break-alerts-at-write-time.md): its rule that a write is
-never refused for a break, for the one case below. ADR 0029's write-time
-alerts, argument counts and every other clause stand. Extends the interface
-hold of [ADR 0008](0008-derived-source-index.md) (issue #881) and works
-beside the rename hold (issue #213).
+**Status:** Withdrawn (23 December 2026). Accepted on 13 December 2026 as a
+partial replacement of [ADR 0029](0029-break-alerts-at-write-time.md), whose
+rule that a write is never refused for a break stands again.
+
+## Why it was withdrawn
+
+No client could trigger it. The block needs a holder that names the symbol it
+changes in the `keys` of its admission. The hook sends an empty list, and the
+MCP tools, the CLI and WCP send admissions that have no such field. The store
+of the machine LangSpan is developed on held 4,530,835 answered requests on
+23 December 2026: 5,091 were tool admissions, none of them named a symbol, and
+none was refused with `semantic_conflict`. The code, its outcome, its
+capability `semantic_status` and the index columns only it read were removed.
+
+What protects this case is unchanged and tested:
+
+- An edit that overlaps another session's lines, symbol or file is refused
+  while that session holds them.
+- A rename or removal of an exported name that another worktree's uncommitted
+  files use is held once.
+- A session whose write touches a file that uses a changed signature is held
+  once with the change, and admitted when it tries again.
+
+So a dependent is told, not blocked.
+
+**An idea for later.** Feed the block from what the hook already knows of the
+edit, and only if an experiment shows that a notice alone is not enough.
+The hook would hand over the path, the symbol and the kind of change, found by
+comparing the declaration before and after the edit.
+Each write would cost a parse of the old and the new text, and each admission
+up to 50 ms of questions to the index.
+
+The record below is the decision as it was made.
 
 ## Context
 
@@ -62,12 +89,14 @@ blocked.
   blocks, even when a name matches.
 - B's own claims and writes never block B.
 
-**A cold graph.** When the workspace's graph hasn't been built, no import
+**A cold graph.** Until the first indexing pass of the workspace's current
+registration has committed, no import
 can be resolved, so nothing is blocked semantically. Literal scope locks
 (file, directory, glob) still apply as before. Status and the refusal
 report `semantic_status: "cold"` so that agents and the terminal view can
 say that semantic blocking is off for now, not that it found nothing. Once
-the graph is built, the status is `"warm"`.
+that pass has committed, the status is `"warm"`. A refusal also reports
+`"cold"` when one of its questions to the graph failed or ran out of time.
 
 **No human approval path.** A blocked agent backs off, works on something
 else, or waits. It resumes on its own when the holder releases or hands
@@ -76,13 +105,12 @@ off. The hook's existing wait for a holder (policy `wait`,
 for this refusal. Nobody is asked to approve or override it.
 
 **Where the rule lives.** The decision is made in `langspan-core`'s pure
-admission. Core has no graph dependency. The daemon keeps an in-memory
-index per workspace (each exported symbol's module, and the files whose
-imports resolve to it). It is loaded from the graph database, refreshed
-from indexer passes on touched files, and passed to admission as facts. The
-check stays within the refusal latency cap. The index for an ended
-session's worktree is dropped when the session unregisters or the worktree
-is removed.
+admission. Core has no graph dependency. The daemon answers its questions
+(is this symbol exported from this module, does this file use it) from the
+graph database, one file at a time and only when another session holds a
+claim. The check stays within the refusal latency cap. Until 23 December
+2026 the daemon instead kept an in-memory index per workspace, loaded in full
+at every start; see "Daemon integration".
 
 **The outcome and the error code.** Core answers with a new string-coded
 outcome, `semantic_conflict`. Its data names the holder session, the
@@ -127,10 +155,18 @@ deterministic simulation tests show that:
 
 ## Daemon integration
 
-The indexer signals a separate graph reader after a pass or an applied import.
-The reader coalesces updates per registration, shares immutable snapshots
-with admission and discards a completed refresh if its registration has
-retired. Status reports the temperature for each workspace. A conflict
+Admission reads the graph database through its own read-only connection. Each
+question is one short transaction over the rows of the files it names, checked
+against the workspace's current registration, so its cost does not grow with
+the repository or the number of worktrees. While a pass is still to parse a
+file, the version before it stays the evidence, so a held file's edit does not
+lift its block in between. A version the pass could not read is none.
+
+A question that fails is asked once more on a new connection, then logged
+(`semantic_question_failed`) and left unanswered, which blocks nothing. All
+questions of one admission share 50 ms; those left over are unanswered too. A
+symbol whose question fails when its claim is granted counts as exported, and
+the block asks again before it refuses anyone. Status reports the temperature for each workspace. A conflict
 receipt carries the temperature at the original decision. The dashboard
 lists recent semantic refusals in `semantic_conflicts`, apart from literal
 conflicts, each with its symbol, edge, holder scope, requested scope and
@@ -147,18 +183,20 @@ matches the file's base digest to the locally parsed symbol row. A named
 symbol replacement claims the symbol. Signature changes, renames and
 removals qualify, and body edits do not. Imported and older symbol rows
 have unknown narrow visibility until a local parse. A daemon restart
-invalidates leases and reads the graph for the recovered registrations.
+invalidates leases; the graph is read only when an admission asks.
 The production daemon enforces this rule by default and advertises
 `conflicts.semantic` at initialization. The `Holders` poll uses the same facts as
 the refusal, so the hook's wait sees the semantic holder and resumes on
 release or handoff.
 
-The reader shares unchanged per-file evidence between snapshots. Its budget
-for retained names and import targets is 16 MiB per root and 128 MiB across
-roots, charging each string its length plus 64 bytes. Path inventories,
-resolved paths and temporary SQLite allocations are additional. Files over
-budget contribute no semantic refusal evidence and are reconsidered on a
-later pass. A warm status means the registered graph has been built.
+The in-memory index this replaced read every file of every registered
+worktree after a start, in one transaction per worktree. With 12 worktrees
+those transactions were open for 10 to 18 s in all, and the indexer's log
+checkpoint found the log busy meanwhile. It also left out files over 16 MiB
+of names per root, which are now evidence like any other, and it was cold
+after every start until it had loaded. Now an index left behind by changes made
+while the daemon was stopped is evidence from the start: until the first pass
+has parsed a changed file, the version before it counts and can hold a write.
 
 ## Consequences
 

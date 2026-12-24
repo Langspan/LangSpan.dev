@@ -65,8 +65,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--prompt-summary",
     "--presence",
     "--presence-minutes",
-    "--outline-reads",
-    "--usage",
     "--statusline",
     "--mcp-tools",
     "--accept-push",
@@ -76,27 +74,6 @@ const INSTALL_VALUES: &[&str] = &[
 /// `--tag` matches the words exactly as the command's dispatch in `run`
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
-    Flags {
-        form: |words, _| words == ["swarm", "end"],
-        values: &["--session", "--summary"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "add"],
-        values: &["--session", "--host"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "join"],
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "start"],
-        switches: &["--headless"],
-        values: &["--lead", "--with", "--goal"],
-        ..Flags::NONE
-    },
     Flags {
         form: |words, _| matches!(words, ["session", "start", _, _]),
         switches: &["--headless"],
@@ -133,7 +110,6 @@ const COMMANDS: &[Flags] = &[
             "--event",
             "--workspace",
             "--root",
-            "--mode",
             "--caller",
             "--ttl-ms",
             "--budget-ms",
@@ -141,8 +117,6 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
-            "--usage",
         ],
         ..Flags::NONE
     },
@@ -163,8 +137,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| {
             matches!(words, ["hooks", "install" | "remove", host]
-                if langspan::install::Vendor::from_name(host).is_some()
-                    || langspan::install::is_gemini(host))
+                if langspan::install::Vendor::from_name(host).is_some())
         },
         switches: &["--skill"],
         values: &[
@@ -175,16 +148,31 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
-            "--usage",
         ],
         apply: true,
         ..Flags::NONE
     },
     Flags {
         form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose", "--interactive"],
-        values: INSTALL_VALUES,
+        switches: &["--yes", "--skill", "--verbose"],
+        values: &[
+            "--home",
+            "--hosts",
+            "--grok",
+            "--prompt-summary",
+            "--presence",
+            "--presence-minutes",
+            "--statusline",
+            "--mcp-tools",
+            "--accept-push",
+            "--trust-codex-hooks",
+        ],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words == ["setup", "repository"],
+        switches: &["--yes", "--quarantine", "--release-branch"],
+        values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },
     Flags {
@@ -196,13 +184,8 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["doctor"],
+        switches: &["--all"],
         values: &["--root", "--home"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.first() == Some(&"doctor") && before.get(1) == Some(&"restore"),
-        values: &["--root"],
-        apply: true,
         ..Flags::NONE
     },
     Flags {
@@ -214,11 +197,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| matches!(before, ["check", "auto", _]),
         switches: &["--off"],
         values: &["--name", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["wake", "enable", _]),
-        values: &["--host", "--after-s", "--max-per-day", "--run-limit-s"],
         ..Flags::NONE
     },
     Flags {
@@ -260,59 +238,9 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["ship", _, ..]),
-        switches: &["--sync", "--pr"],
-        values: &["--remote", "--root", "--title", "--body-file", "--base"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.starts_with(&["dispatch", "record-failure"]),
-        values: &["--check", "--definition", "--tree", "--cause"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["dispatch", "run"],
-        switches: &["--once", "--dry-run"],
-        values: &[
-            "--queue",
-            "--max",
-            "--parked",
-            "--prompt",
-            "--host",
-            "--host-settings",
-            "--model",
-            "--strong-model",
-            "--refill",
-            "--every-s",
-            "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| {
-            matches!(
-                before,
-                ["dispatch", "worker-commit", "enable" | "disable" | "status"]
-            )
-        },
-        values: &["--root", "--branch"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.starts_with(&["dispatch", "worker-commit", "request"]),
-        values: &["--message", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["promote"],
-        switches: &["--merge", "--dry-run", "--follow"],
-        values: &["--root"],
         ..Flags::NONE
     },
     Flags {
@@ -321,49 +249,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["watch"],
-        switches: &["--ndjson"],
-        values: &["--root", "--max-lines"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["statusline"],
         values: &["--root", "--deadline-ms", "--width"],
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["count"],
-        values: &["--month"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["collisions", _]),
-        switches: &["--open"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            matches!(
-                words,
-                ["collision", "resolve", _, _] | ["session", "end", _]
-            )
-        },
+        form: |words, _| matches!(words, ["session", "end", _]),
         values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["git-trouble", _]),
-        values: &["--weeks"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["tokens"],
-        values: &["--onto", "--days", "--root"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["notify", _]),
-        values: &["--sound"],
         ..Flags::NONE
     },
     Flags {
@@ -381,13 +273,13 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["git-hook", "install" | "remove"]),
+        form: |_, before| matches!(before, ["git-hook", "install" | "remove", ..]),
         values: &["--root"],
         apply: true,
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["git-hook", "run", "pre-commit"],
+        form: |_, before| matches!(before, ["git-hook", "run", ..]),
         values: &["--root"],
         ..Flags::NONE
     },
@@ -400,11 +292,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| before == ["status"],
         switches: &["--mine", "--all"],
         values: &["--root", "--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["dashboard"],
-        switches: &["--open"],
         ..Flags::NONE
     },
     Flags {
@@ -429,31 +316,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &[
-            "--summary",
-            "--changes",
-            "--reads",
-            "--kind",
-            "--to",
-            "--ttl-ms",
-        ],
-        symbol: Repeat::Once("an intent's typed part names one symbol: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["gate", "status"]),
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"release"),
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"claim"),
-        switches: &["--shared"],
-        values: &["--session", "--ttl-ms"],
+        values: &["--summary", "--ttl-ms"],
         ..Flags::NONE
     },
     Flags {
@@ -463,114 +326,13 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent", "--wait"],
+        switches: &["--recent"],
         values: &["--max-peers"],
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["remote", "enable"]),
-        switches: &["--publish-as-branch"],
-        values: &[
-            "--root",
-            "--remote",
-            "--name",
-            "--share-task",
-            "--share-messages",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["remote", "sent"]),
+        form: |words, _| words.starts_with(&["graph", "references"]),
         values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "symbol"]),
-        switches: &["--detail", "--rank", "--renamed"],
-        values: &["--limit", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            words.starts_with(&["graph", "references"])
-                || words.starts_with(&["graph", "blind-spots"])
-        },
-        values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "impact"]),
-        values: &["--limit", "--depth"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "path"]),
-        values: &["--max-hops"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "map"]),
-        values: &["--depth"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "export"]),
-        values: &["--out"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["plan"]),
-        values: &["--units"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["graph", "import", _]),
-        values: &["--in"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "history"]),
-        values: &["--path", "--limit", "--before"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "rename", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a rename names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "add-parameter", _]),
-        values: &["--parameter", "--default", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a parameter is added to one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "move", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a move names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "recipe", _]),
-        values: &["--name", "--session"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"check-write"),
-        symbol: Repeat::Any,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"recap"),
-        switches: &["--since-away"],
-        values: &["--since-seq"],
-        tag: Repeat::Once("recap filters by one tag: give --tag once"),
         ..Flags::NONE
     },
     Flags {
@@ -587,32 +349,8 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| {
-            matches!(
-                words.first(),
-                Some(&"trail" | &"events" | &"changes" | &"recall")
-            )
-        },
+        form: |words, _| matches!(words.first(), Some(&"events" | &"changes" | &"recall")),
         values: &["--after", "--limit", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["report", "ledger"],
-        values: &[
-            "--since", "--until", "--rev", "--runs", "--junit", "--issues", "--out", "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["report", "touches"],
-        values: &[
-            "--repo", "--from", "--person", "--since", "--limit", "--save",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
-        values: &["--since"],
         ..Flags::NONE
     },
     Flags {
@@ -622,7 +360,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--remote", "--to-symbol"],
+        values: &["--from", "--to", "--to-symbol"],
         switches: &["--to-path", "--now"],
         ..Flags::NONE
     },
@@ -643,30 +381,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| before == ["compact"],
         values: &["--keep-days"],
         apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["review"],
-        values: &["--since", "--to", "--root", "--workspace"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["review", "handoff"],
-        switches: &["--submit"],
-        values: &[
-            "--session",
-            "--summary",
-            "--checking-for",
-            "--unverified",
-            "--concern",
-            "--rev",
-            "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["review", "resolve", _]),
-        values: &["--disposition", "--evidence", "--note", "--root"],
         ..Flags::NONE
     },
 ];
@@ -694,6 +408,20 @@ pub(crate) fn takes_value(name: &str) -> Option<bool> {
     }
 }
 
+/// A hook's words without each option `hook` does not take and the word
+/// after it: a setup of another version may have written it, and an error
+/// here would end every event unprotected. `doctor` names it.
+pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
+    let hook = flags_of(&["hook"], &[]).values;
+    let takes = |name: &str| EVERY_COMMAND.contains(&name) || hook.contains(&name);
+    let mut keep = true;
+    input.retain(|word| {
+        keep = takes(word) || keep && !word.starts_with("--");
+        keep
+    });
+    input
+}
+
 pub(crate) struct ParsedOptions {
     pub(crate) args: Vec<String>,
     /// Everything after a literal `--`: a check's command line.
@@ -702,7 +430,7 @@ pub(crate) struct ParsedOptions {
     /// Each `--symbol NAME`, in order: one of the two options that may
     /// repeat.
     pub(crate) symbols: Vec<String>,
-    /// Each `--tag TAG`, in order (`remember`; `recap` takes one).
+    /// Each `--tag TAG`, in order (`remember`).
     pub(crate) tags: Vec<String>,
     pub(crate) json: bool,
     pub(crate) apply: bool,
@@ -742,13 +470,13 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if matches!(arg.as_str(), "--concern" | "--path") && value.contains('\n') {
+                if arg == "--path" && value.contains('\n') {
                     return Err(format!("{arg} must not contain a line break").into());
                 }
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--concern" | "--path" | "--person" => "\n",
+                        "--keep" | "--avoid" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);
@@ -776,51 +504,6 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
         apply,
     })
 }
-/// A required file option as an absolute path, so the daemon, which runs
-/// in another directory, opens the file the owner named.
-pub(crate) fn absolute_option(
-    options: &mut BTreeMap<String, String>,
-    name: &str,
-) -> Result<String, langspan::Error> {
-    let value = options
-        .remove(name)
-        .ok_or_else(|| format!("{name} FILE is required"))?;
-    let path = std::path::absolute(&value).map_err(|e| format!("cannot resolve {name}: {e}"))?;
-    path.into_os_string()
-        .into_string()
-        .map_err(|_| format!("{name} must be a UTF-8 path").into())
-}
-
-/// The planned units of `plan --units FILE`: a JSON array of units, or an
-/// object holding it as `units`. Read here, in the caller's directory, and
-/// bounded before it is read.
-pub(crate) fn plan_units(
-    options: &mut BTreeMap<String, String>,
-) -> Result<Vec<langspan_core::PlanUnit>, langspan::Error> {
-    use std::io::Read;
-    const MAX_BYTES: u64 = 1 << 20;
-    let name = options
-        .remove("--units")
-        .ok_or("--units FILE.json is required")?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&name)
-        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("cannot read --units {name}: {e}"))?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(format!("--units {name} is over 1 MiB; split the plan").into());
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum Units {
-        List(Vec<langspan_core::PlanUnit>),
-        Wrapped { units: Vec<langspan_core::PlanUnit> },
-    }
-    match serde_json::from_slice(&bytes)
-        .map_err(|e| format!("--units {name} is not a list of units: {e}"))?
-    {
-        Units::List(units) | Units::Wrapped { units } => Ok(units),
-    }
-}
 
 pub(crate) fn number(
     options: &mut BTreeMap<String, String>,
@@ -838,17 +521,12 @@ pub(crate) fn number(
 pub(crate) fn state_dir(
     options: &mut BTreeMap<String, String>,
 ) -> Result<PathBuf, langspan::Error> {
-    state_dir_from(
-        options.remove("--state-dir"),
-        |name| std::env::var_os(name),
-        cfg!(windows),
-    )
+    state_dir_from(options.remove("--state-dir"), |name| std::env::var_os(name))
 }
 
 fn state_dir_from(
     option: Option<String>,
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
-    windows: bool,
 ) -> Result<PathBuf, langspan::Error> {
     option
         .map(PathBuf::from)
@@ -857,7 +535,7 @@ fn state_dir_from(
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         })
-        .or_else(|| langspan::install::default_state_dir_from(&env, windows))
+        .or_else(|| langspan::install::default_state_dir_from(&env))
         .ok_or_else(|| "choose --state-dir; no state directory environment is available".into())
 }
 
@@ -872,22 +550,9 @@ mod option_tests {
     }
 
     #[test]
-    fn worker_commit_request_joins_message_paragraphs_and_preserves_paths() {
-        let options = parsed(&[
-            "dispatch",
-            "worker-commit",
-            "request",
-            "-m",
-            "A",
-            "--path",
-            "one",
-            "--message",
-            "B",
-            "--path",
-            "two",
-        ]);
+    fn a_commit_message_joins_its_paragraphs_in_order() {
+        let options = parsed(&["commit", "--mine", "-m", "A", "--message", "B"]);
         assert_eq!(options["--message"], "A\n\nB");
-        assert_eq!(options["--path"], "one\ntwo");
     }
 
     #[test]
@@ -897,6 +562,15 @@ mod option_tests {
             .err()
             .expect("duplicate --session must fail");
         assert_eq!(error.to_string(), "duplicate option --session");
+    }
+
+    #[test]
+    fn a_repeated_path_is_refused_as_a_duplicate() {
+        let args = ["recall", "w", "x", "--path", "one", "--path", "two"];
+        let error = super::parse_options(args.into_iter().map(String::from).collect())
+            .err()
+            .expect("duplicate --path must fail");
+        assert_eq!(error.to_string(), "duplicate option --path");
     }
 
     #[test]
@@ -910,56 +584,30 @@ mod option_tests {
             }
         }
         assert_eq!(
-            super::state_dir_from(Some("/opt/s".into()), lookup(&[("HOME", "/h")]), false).unwrap(),
+            super::state_dir_from(Some("/opt/s".into()), lookup(&[("HOME", "/h")])).unwrap(),
             PathBuf::from("/opt/s")
         );
         assert_eq!(
-            super::state_dir_from(
-                None,
-                lookup(&[("HOME", "/h"), ("LOCALAPPDATA", "/la")]),
-                true
-            )
-            .unwrap(),
+            super::state_dir_from(None, lookup(&[("HOME", "/h")])).unwrap(),
             PathBuf::from("/h").join(".local/state/langspan")
         );
-        assert_eq!(
-            super::state_dir_from(
-                None,
-                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
-                true,
-            )
-            .unwrap(),
-            PathBuf::from(r"C:\Users\u\AppData\Local").join("langspan")
-        );
-        assert_eq!(
-            super::state_dir_from(None, lookup(&[("USERPROFILE", r"C:\Users\u")]), true).unwrap(),
-            PathBuf::from(r"C:\Users\u").join(".local/state/langspan")
-        );
-        assert!(
-            super::state_dir_from(
-                None,
-                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
-                false,
-            )
-            .is_err()
-        );
-        assert!(super::state_dir_from(None, lookup(&[]), true).is_err());
-        let swarm = [
+        assert!(super::state_dir_from(None, lookup(&[])).is_err());
+        let named_env = [
             ("HOME", "/h"),
-            ("LANGSPAN_STATE_DIR", "/swarm"),
+            ("LANGSPAN_STATE_DIR", "/named"),
             ("XDG_STATE_HOME", "/x"),
         ];
         for named in ["/h/.local/state/langspan", "/x/langspan", "/opt/s"] {
-            for env in [&swarm[..2], &swarm[..]] {
+            for env in [&named_env[..2], &named_env[..]] {
                 assert_eq!(
-                    super::state_dir_from(Some(named.into()), lookup(env), false).unwrap(),
+                    super::state_dir_from(Some(named.into()), lookup(env)).unwrap(),
                     PathBuf::from(named)
                 );
             }
         }
         assert_eq!(
-            super::state_dir_from(None, lookup(&swarm), false).unwrap(),
-            PathBuf::from("/swarm")
+            super::state_dir_from(None, lookup(&named_env)).unwrap(),
+            PathBuf::from("/named")
         );
     }
 
@@ -972,12 +620,10 @@ mod option_tests {
             "--create",
             "--event",
             "e",
-            "--before",
+            "--path",
             "b",
             "--keep-days",
             "7",
-            "--month",
-            "2026-11",
             "--format",
             "cursor",
             "--file",
@@ -990,9 +636,8 @@ mod option_tests {
         }
         for (key, value) in [
             ("--event", "e"),
-            ("--before", "b"),
+            ("--path", "b"),
             ("--keep-days", "7"),
-            ("--month", "2026-11"),
             ("--format", "cursor"),
             ("--file", "AGENTS.md"),
             ("--wait-ms", "300"),

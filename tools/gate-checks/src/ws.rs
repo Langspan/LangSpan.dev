@@ -398,9 +398,6 @@ impl Workspace {
         if comp.get(a) == comp.get(b) {
             return some("cycle");
         }
-        if a == "graph::index_file" && lb.as_deref() == Some("infrastructure") {
-            return some("index format boundary (keep storage and adapter calls in the caller)");
-        }
         let ownership = [
             "adopt",
             "commit",
@@ -681,21 +678,6 @@ impl Workspace {
                     ));
                 }
             }
-        }
-        if module.first().is_some_and(|m| m == "swarm") && re!(r"\.\s*exec\s*\(").is_match(&text) {
-            failures.push(format!("{path}: move interactive exec to the tmux adapter"));
-        }
-        if [
-            "src/cli/swarm.rs",
-            "src/cli/setup/native.rs",
-            "src/cli/swarm_control/swarm.rs",
-        ]
-        .contains(&path)
-            && named_paths(&text, Some(&module), &[], &["crate", "langspan"], 2)
-                .iter()
-                .any(|p| p[0] == "tmux")
-        {
-            failures.push(format!("{path}: request terminal handoff through swarm"));
         }
         if hook
             && re!(r"\b(SwarmGet|ObserveSwarm|SwarmMemberState|SwarmMemberRebound)\b")

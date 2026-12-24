@@ -43,7 +43,7 @@
 {"type":"interface_alerted","session_id":"erin","notice_ids":["iface"]}
 {"type":"interface_notices_told","session_id":"erin","notice_ids":["iface"],"via":"briefing"}
 {"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"between_steps"}
-{"type":"briefing_delivered","session_id":"bob","signature":"32913a5f3dc1f239","told":[9637209271403916208,16092222621797301036,8433694078030019342,2398305748137872996],"told_at_ms":90,"paths":["src/api.rs"]}
+{"type":"briefing_delivered","session_id":"bob","signature":"32913a5f3dc1f239","told":[9637209271403916208,16092222621797301036,8433694078030019342,2398305748137872996],"told_at_ms":90}
 {"type":"inflight_delivered","session_id":"erin","keys":["d9fe8ae0e686acb5"]}
 {"type":"context_added","session_id":"bob","bytes":512,"turn":true,"generation":1}
 {"type":"message_sent","message":{"message_id":"msg-1","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"upload takes a stream now","paths":["src/api.rs"]},"at_ms":100,"generation":1}
@@ -70,7 +70,7 @@
 {"type":"tests_recorded","workspace_id":"work","check_id":"auto-1","name":"fast","tree_oid":"1111111111111111111111111111111111111111","command":"cargo test","command_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","results":{"passed":["api::uploads","net::times_out"],"all_passed":true},"rerun":true,"at_ms":132}
 {"type":"check_reported","session_ids":["alice"],"notice":{"check_id":"auto-1","name":"fast","tree_oid":"1111111111111111111111111111111111111111","result":{"type":"failed","exit_code":101},"duration_ms":900,"tail":"test net::times_out ... FAILED","failures":[{"test":"net::times_out"}]}}
 {"type":"flaky_test_forgotten","workspace_id":"work","test":"net::times_out"}
-{"type":"briefing_delivered","session_id":"alice","signature":"e570324e363bbf76+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698],"told_at_ms":134,"paths":["src/api.rs","src/client.rs","src/other.rs"]}
+{"type":"briefing_delivered","session_id":"alice","signature":"e570324e363bbf76+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698],"told_at_ms":134}
 {"type":"check_delivered","session_id":"alice","check_id":"auto-1"}
 {"type":"auto_check_disabled","workspace_id":"work"}
 {"type":"turn_taken","turn":{"turn_id":"turn-alice","workspace_id":"work","onto":"main","session_id":"alice","taken_ms":140,"expires_at_ms":60140,"generation":1}}
@@ -88,7 +88,7 @@
 {"type":"checkout_changed","change":{"change_id":"checkout","workspace_id":"work","from_branch":"refs/heads/main","to_branch":"refs/heads/main","from_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","to_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","files":2,"at_ms":10202,"generation":1}}
 {"type":"checkout_run_observed","run":{"run_id":"checkout-run","workspace_id":"work","session_id":"alice","command":"git pull","to_branch":"refs/heads/main","to_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","started_ms":10193,"finished_ms":10203,"generation":1}}
 {"type":"uncoordinated_changed","change":{"change_id":"unreported","workspace_id":"work","sessions":["codex.0198c0de-0000-7000-8000-000000000001"],"files":[{"path":"src/upload.rs","state":{"type":"present","digest":"4444444444444444444444444444444444444444444444444444444444444444"}}],"at_ms":10204,"generation":1}}
-{"type":"briefing_delivered","session_id":"codex.0198c0de-0000-7000-8000-000000000001","signature":"2dfeca274ee17b00+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,9637209271403916208,16092222621797301036,8433694078030019342,2398305748137872996],"told_at_ms":10205,"paths":["src/api.rs","src/client.rs","src/other.rs"]}
+{"type":"briefing_delivered","session_id":"codex.0198c0de-0000-7000-8000-000000000001","signature":"2dfeca274ee17b00+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,9637209271403916208,16092222621797301036,8433694078030019342,2398305748137872996],"told_at_ms":10205}
 {"type":"uncoordinated_delivered","workspace_id":"work","change_id":"unreported","session_id":"codex.0198c0de-0000-7000-8000-000000000001"}
 {"type":"told_forgotten","session_id":"bob","keys":[2398305748137872996]}
 {"type":"intent_ended","session_id":"alice"}
@@ -108,9 +108,9 @@
 {"type":"reserved","reservation":{"scope":"repo","key":"adr","number":40,"session_id":"bob","workspace_id":"work","at_ms":12}}
 {"type":"keys_recorded","workspace_id":"work","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"hash":"1111111111111111111111111111111111111111111111111111111111111111","version":1,"kind":"body_edit"}]}
 {"type":"remote_enabled","link":{"workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"sequence":1,"signature":"","enabled":true,"withdrawn":false,"share_messages":true}}
-{"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[],"remote":true},"at_ms":13,"generation":2}
+{"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[]},"at_ms":13,"generation":2}
 {"type":"remote_observed","peer":{"workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":4,"work":[],"messages":[{"message_id":"m-bob","text":"Hold off on the upload API."}]},"received_ms":14,"generation":2}}
-{"type":"message_acknowledged","workspace_id":"work","message_id":"m-remote","session_id":"bob","via":"briefing","at_ms":16,"generation":2}
+{"type":"messages_read","session_id":"bob","messages":["m-remote"],"via":"briefing","at_ms":16,"generation":2}
 {"type":"remote_message_delivered","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","message_id":"m-bob","session_id":"bob","text":"Hold off on the upload API."}
 {"type":"conflict_table_loaded","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
 {"type":"example_recorded","example":{"example_id":"example-1","workspace_id":"work","session_id":"dana","task":"Add the invoices endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}
@@ -137,7 +137,6 @@
 {"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}
 {"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}
 {"type":"wake_disabled","workspace_id":"quiet"}
-{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}
 {"type":"message_sent","message":{"message_id":"handoff-output","workspace_id":"work","from":"woken","to":{"kind":"next_session"},"text":"Review the hook output","paths":[]},"at_ms":60301,"generation":2}
 {"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}
 {"type":"swarm_started","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}],"at":{"at_ms":60400,"generation":2}}
