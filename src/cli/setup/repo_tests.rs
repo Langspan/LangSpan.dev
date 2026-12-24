@@ -108,7 +108,6 @@ fn new_policy_preserves_an_existing_policy_and_rejects_directory_symlinks() {
     case.git(&["commit", "-q", "-m", "set policy"]);
     let config = inspect::policy_at(&case.0, "HEAD").unwrap().unwrap();
     assert_eq!(config.onto, "trunk");
-    assert!(!config.promote);
     {
         let other = Checkout::new();
         fs::remove_dir_all(case.0.join(".langspan")).unwrap();
@@ -116,39 +115,6 @@ fn new_policy_preserves_an_existing_policy_and_rejects_directory_symlinks() {
         assert!(create::policy(&case.0, b"unexpected").is_err());
         assert!(!other.0.join("land.json").exists());
     }
-}
-
-#[test]
-fn an_accepted_quarantine_offer_names_the_file_and_creates_an_empty_list() {
-    let case = Checkout::new();
-    let gate = ["make".to_owned(), "check".to_owned()];
-    let bytes = policy_bytes("trunk", "origin", &gate, true).unwrap();
-    let config = gate::parse(&bytes).unwrap();
-    assert_eq!(config.quarantine.as_deref(), Some(QUARANTINE));
-    create::policy(&case.0, &bytes).unwrap();
-    assert!(create::quarantine(&case.0).unwrap());
-    let list: serde_json::Value =
-        serde_json::from_slice(&fs::read(case.0.join(QUARANTINE)).unwrap()).unwrap();
-    assert_eq!(list, serde_json::json!({"version": 1, "tests": []}));
-    let kept = br#"{"version":1,"tests":[{"test":"a","issue":1,"expires":"2026-12-20"}]}"#;
-    fs::write(case.0.join(QUARANTINE), kept).unwrap();
-    assert!(!create::quarantine(&case.0).unwrap());
-    assert_eq!(fs::read(case.0.join(QUARANTINE)).unwrap(), kept);
-    let mut left: Vec<_> = fs::read_dir(case.0.join(".langspan"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    left.sort();
-    assert_eq!(left, ["land.json", "quarantine.json"]);
-}
-
-#[test]
-fn a_declined_quarantine_offer_leaves_the_policy_without_one() {
-    let gate = ["make".to_owned()];
-    let bytes = policy_bytes("trunk", "origin", &gate, false).unwrap();
-    assert!(gate::parse(&bytes).unwrap().quarantine.is_none());
-    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(value.get("quarantine").is_none());
 }
 
 #[test]

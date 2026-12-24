@@ -84,21 +84,15 @@ only. The official Rust SDK handles initialization and stdio transport.
 
 | Rule | Detail |
 | --- | --- |
-| Request ID | Every mutation tool requires a caller-owned `request_id` (for `langspan_land_cancel`, it names the waiting landing). |
+| Request ID | Every mutation tool requires a caller-owned `request_id`. |
 | Conflicts | Normal results. |
 | Errors | Unavailable coordination and domain errors are explicit tool errors. |
 | Briefing | The MCP briefing tool counts as delivery; the terminal `brief` command is a peek. |
 | Limits | No tool launches agents, reads credentials, or changes workspace files. |
 
-Three tools act as you. Deny any of them in your host's permission settings if
-agents should not do this.
-
-- `langspan_integrate_check` runs the given command in a temporary checkout,
-  inside the `langspan mcp` process rather than the daemon; its output goes to
-  that process's standard error.
-- `langspan_land` with `apply` pushes as you, and needs your `session_id`, as
-  `langspan_remember` does.
-- `langspan_commit_mine` commits as you, running your Git hooks.
+`langspan_commit_mine` commits as you, running your Git hooks. Deny it in your
+host's permission settings if agents should not do this. Landing has no tool: an
+agent runs `langspan land COMMIT...`, as a check can outlast a tool call.
 
 ## Example calls
 

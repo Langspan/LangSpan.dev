@@ -95,8 +95,6 @@ const DENY: &[&str] = &[
     "remote",
     "catch-up",
     "land",
-    "land-queue",
-    "land-cancel",
 ];
 const PLACEHOLDERS: &[(&str, &str)] = &[
     ("ROOT", "ROOT"),
@@ -517,7 +515,7 @@ fn denied(words: &[String]) -> bool {
                 || value.split('/').any(|part| part == "..")
                 || matches!(
                     w.split('=').next().unwrap(),
-                    "--" | "--apply" | "--allow-network" | "--submit" | "--open" | "--follow"
+                    "--" | "--apply" | "--allow-network" | "--open" | "--follow"
                 )
         })
 }

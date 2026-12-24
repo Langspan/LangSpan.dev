@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 7 | 7 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
+| [Verified delivery](#verified-delivery) | 6 | 6 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -318,27 +318,16 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Tests:** `tests/awareness/auto_checks.rs`, `tests/awareness/wider_checks.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
 
-### Combined check
+### Landing
 
-`combined-check`: Combine branches onto the remote's target outside your checkout and run a command on that exact result.
-
-- **Status:** released
-- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
-- **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
-- **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/land/landing.rs`
-- **Verify:** langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result
-
-### Landing and the landing queue
-
-`landing`: Push the combined result only if its check passed on exactly that tree, taking the push turn first come first served; never forced.
+`landing`: Put commits onto the newest state of the branch and push only what passes the declared check; never forced.
 
 - **Status:** released
-- **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`
+- **Where you meet it:** `langspan land COMMIT...`
 - **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/land/landing.rs`, `tests/land/land_gate.rs`
-- **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
+- **Tests:** `tests/land/line_commits.rs`, `tests/land/check_run.rs`
+- **Verify:** langspan land COMMIT says for each commit whether it is on the branch
 
 ### Catch up
 

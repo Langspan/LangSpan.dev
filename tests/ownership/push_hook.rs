@@ -234,8 +234,7 @@ const REFUSED: &str = "LangSpan: push refused.";
 #[test]
 fn an_agents_push_is_judged_by_the_refs_git_would_update_and_a_persons_never() {
     let f = Fixture::new();
-    let lands =
-        "--onto main --name CHECK refs/heads/feat --apply --rebase --check-again -- TEST_COMMAND`";
+    let lands = "Run `langspan land COMMIT...` with your commits";
     for (arguments, says) in [
         (&["origin", "feat:main"][..], &[ROUTED, lands][..]),
         (&["origin", "HEAD:refs/heads/main"], &[ROUTED, lands]),

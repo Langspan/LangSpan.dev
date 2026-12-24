@@ -165,20 +165,12 @@ fn help_on_one_command_prints_only_that_command() {
             .collect()
     };
     let land = shown("land --help");
-    assert_eq!(
-        usages(&land),
-        ["land WORKSPACE", "land [COMMIT...]"],
-        "{land}"
-    );
+    assert_eq!(usages(&land), ["land COMMIT..."], "{land}");
     assert!(
-        land.contains("--submit") && land.lines().count() < 60,
+        land.contains("--root DIR") && land.lines().count() < 60,
         "{land}"
     );
-    for line in [
-        "help land",
-        "land w b --onto main -h",
-        "--state-dir x land --help",
-    ] {
+    for line in ["help land", "land b -h", "--state-dir x land --help"] {
         assert_eq!(shown(line), land, "{line}");
     }
     assert_eq!(usages(&shown("help swarm stop")), ["swarm stop"]);
@@ -306,11 +298,8 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["statusline", "--deadline-ms", "1"],
     &["check", "auto", "w", "--off", "--name", "n"],
     &["check", "flaky", "w", "--forget", "t1"],
-    &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
-    &[
-        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
-    ],
-    &["land-cancel", "w", "--onto", "main"],
+    &["land"],
+    &["land", "b", "--onto", "main"],
     &["commit", "--mine", "--json"],
     &["commit"],
     &["install", "--hosts", "nothing"],
@@ -420,8 +409,7 @@ const FAMILIES: &[&str] = &[
     "check run w --name n -- true",
     "check auto w",
     "check flaky w",
-    "integrate check w --onto main --name n b -- true",
-    "land-cancel w --onto main --request-id r1",
+    "land HEAD",
     "commit --mine -m text",
     "adopt s2",
     "status --mine",

@@ -1,5 +1,11 @@
 # ADR 0054: The landing gate is declared in the repository
 
+**Amended 24 December 2026.** `langspan land COMMIT...` is the only landing.
+Batches in files, baselines, quarantine, `--submit`,
+`--ready`, `--alone`, `close_issue` and `issue_ci` were removed. The gate read
+from the integration branch, its checkout and its environment stand. See
+[checks and landing](../usage/checks-and-landing.md#land-commits).
+
 **Amended 23 December 2026.** Promotion and "Stop the line" were removed: see
 [Promotion removed](#promotion-removed-23-december-2026). The gate and landing
 sections stand.

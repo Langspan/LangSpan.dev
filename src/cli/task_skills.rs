@@ -27,7 +27,7 @@ pub struct TaskSkill {
 pub const SKILLS: [TaskSkill; 4] = [
     TaskSkill {
         name: "langspan-land",
-        description: "Use when asked to land commits on the configured integration branch, land named branches on an explicit target, inspect the push queue, or cancel a waiting landing in a LangSpan workspace.",
+        description: "Use when asked to land commits on the project's main branch in a LangSpan workspace.",
         body: include_str!("task_skills/land.md"),
     },
     TaskSkill {

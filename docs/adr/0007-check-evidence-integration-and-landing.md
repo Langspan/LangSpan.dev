@@ -1,5 +1,12 @@
 # ADR 0007: Check evidence, combined checks and landing
 
+**Amended 24 December 2026.** `langspan land COMMIT...` is the only landing.
+The push turn and its queue, `integrate check`, `land --onto`, rename
+adaptation, recorded landings and the MCP tools for them were removed. The
+exact-tree check, the push without force and the retry when the branch moved
+stand. See
+[checks and landing](../usage/checks-and-landing.md#land-commits).
+
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the fresh temporary worktree in "Combining without
 a checkout" and "What is touched", and the landing queue that holds eight and

@@ -83,7 +83,7 @@ take over an ended session's work.
 | [How LangSpan works](concepts/how-langspan-works.md) | The parts, and what happens when an agent writes |
 | [The shared checkout](concepts/shared-checkout.md) | Many agents in one working tree, and the checks a write passes |
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
-| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, the gate and the push turn |
+| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, and the check on the way |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
 | [Security model](security/threat-model.md) | Trust boundaries and threats |

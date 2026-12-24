@@ -20,7 +20,7 @@ Usage: langspan --help
                                  --trust-codex-hooks approves exactly the set shown
                                  under that name; if the hooks differ, none
   setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--quarantine] [--release-branch] [--yes]
+        [--release-branch] [--yes]
                                  Show this checkout's landing policy, or the one it
                                  would write. Asks once; without a terminal it needs
                                  --yes, which also registers the workspace. Landing on
@@ -142,60 +142,12 @@ Usage: langspan --help
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one
-  integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
-       -- COMMAND...
-                                 Combine branches onto the remote's BRANCH without
-                                 touching your checkout, run the command on that exact
-                                 result, and record it. Reports conflicts instead,
-                                 and functions BRANCH renamed that a branch still
-                                 calls. [--rebase] [--adapt-renames]: as for land.
-                                 --symbols also names definitions the branches changed
-                                 in ways that disagree (advisory; never the result)
-  land WORKSPACE --onto BRANCH --name NAME BRANCH... [--apply] [--session ID]
-       [--wait-s N] [--rebase] [--adapt-renames] [--check-again -- COMMAND...]
-                                 Push that combined result, only if check NAME passed
-                                 on exactly its tree. Never forced. Dry run unless --apply.
-                                 --apply takes the push turn for BRANCH first; if another
-                                 landing has it, waits in line for it, first come first
-                                 served, up to --wait-s (default 240, at most 3600; 0: do
-                                 not wait; exit 7 if it does not get the turn). It then
-                                 fetches, and if the push is refused because BRANCH
-                                 moved, combines again and retries (3 attempts). A new
-                                 tree lands only with its own passing check;
-                                 --check-again runs COMMAND on it to get one. Conflicts
-                                 are shown as hunks; renames that landed are followed.
-                                 --rebase replays the branch's commits onto BRANCH
-                                 instead of merging (linear history). --adapt-renames
-                                 rewrites the branch's uses of names BRANCH renamed in
-                                 one new commit on top of it, only when that is
-                                 certain. Your branches are never changed.
-                                 Optional --remote (default origin), --request-id
-  land [COMMIT...] [--session ID] [--wait-s N] [--root DIR] [--submit] [--alone]
-       [--ready]
-                                 Without --onto: land your own commits (oldest first)
-                                 on the integration branch that .langspan/land.json
-                                 names, cherry-picked in memory onto its newest tip,
-                                 only if the gate that file declares on that branch
-                                 passes on exactly the result. Lands when run. Waits
-                                 for the push turn, then pushes and retries as above.
-                                 A failing gate prints the end of its output first.
-                                 Landings that wait while a gate runs are gated
-                                 together, up to 8 in one run: start several lands
-                                 at once rather than one after another.
-                                 With no COMMIT, the session's commit --mine commits
-                                 on HEAD that the branch has no copy of. Runs the
-                                 file's close_issue for each issue they fix.
-                                 A COMMIT that builds on an unlanded commit of yours,
-                                 or one no session made, that isn't named is refused;
-                                 --alone lands it without that commit.
-                                 --ready also lands every commit other sessions
-                                 handed to this one (commit --mine --handoff) that
-                                 the branch lacks, oldest first, in one batch. While
-                                 any is ready, land without --ready is refused and
-                                 names them; --alone lands only your commits.
-                                 --submit hands reviewed commit IDs to a supervised
-                                 landing and prints its durable receipt path.
-                                 No landing without the coordinator (ADR 0054)
+  land COMMIT... [--root DIR]
+                                 Put your commits (oldest first) onto the newest state
+                                 of the branch that .langspan/land.json names, run the
+                                 check it declares on exactly that, and push what
+                                 passes. Never forced. Exit 1: some did not land; the
+                                 answer says which and why
   catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
@@ -209,12 +161,6 @@ Usage: langspan --help
                                  with `land` are on BRANCH as they landed).
                                  --timeout-s: the fetch and every Git step together
                                  (default 600, at most 3600)
-  land-queue WORKSPACE --onto BRANCH
-                                 Who holds BRANCH's push turn and who waits for it,
-                                 and landings an earlier version left held
-  land-cancel WORKSPACE --onto BRANCH --request-id ID
-                                 Stop the waiting landing ID; it pushes nothing.
-                                 Clears a landing an earlier version left held
   graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
@@ -539,12 +485,9 @@ Admission is cooperative and does not fence filesystem writes.
 State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langspan
 or $HOME/.local/state/langspan. Optional owner-only config.json in that directory.
 Use --json for the complete response, including replayed, generation, lease_valid.
-Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict, a refused
-push or a target that kept moving, 3 inactive historical grant or partial commit, 4 stale source (a file
-changed since the session read it), 5 inconclusive check, 6 not ready to land (no
-current evidence), 7 the landing pushed nothing: the turn was busy, the line was full
-or stopped, or the wait timed out or was canceled, 8 pushed
-but the landing not recorded, 9 whether a push happened is not known (see its output).
+Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict,
+3 inactive historical grant or partial commit, 4 stale source (a file
+changed since the session read it), 5 inconclusive check.
 "#;
 
 pub(crate) fn of_command(words: &[&str]) -> Option<String> {

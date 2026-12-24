@@ -219,7 +219,6 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
                 | "langspan_message_status"
                 | "langspan_recall"
                 | "langspan_history"
-                | "langspan_land_queue"
                 | "langspan_doctor"
                 | "langspan_collisions"
                 | "langspan_flaky_tests"
@@ -1771,13 +1770,7 @@ async fn stdio_decide_records_replays_lists_and_refuses_as_the_cli_does() {
         "text":"t", "paths":["src/types.ts"], "avoid":["a"]});
     let note = json!({"request_id":"n-2", "workspace_id":"workspace",
         "text":"t", "paths":[]});
-    let landing = json!({"request_id":"l-2", "workspace_id":"workspace", "onto":"main",
-        "name":"test", "branches":["b"], "apply":false});
-    for (tool, unsigned) in [
-        ("langspan_decide", unsigned),
-        ("langspan_remember", note),
-        ("langspan_land", landing),
-    ] {
+    for (tool, unsigned) in [("langspan_decide", unsigned), ("langspan_remember", note)] {
         let refused = call_tool(&client, tool, unsigned).await;
         assert_eq!(refused.is_error, Some(true), "{refused:?}");
         let said = format!("{refused:?}");

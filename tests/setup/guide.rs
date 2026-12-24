@@ -422,42 +422,20 @@ fn bare_langspan_leaves_a_coordinator_that_never_answers() {
 }
 
 #[test]
-fn an_adopted_policy_shows_its_quarantine_or_how_to_add_one() {
+fn an_adopted_policy_is_shown_and_left_alone() {
     let base = Base::new();
     let root = &base.0;
     support::git(root, &["init", "-q", "-b", "trunk"]);
     fs::write(root.join(".gitignore"), "home/\n").unwrap();
     fs::create_dir(root.join(".langspan")).unwrap();
-    let policy = root.join(".langspan/land.json");
-    fs::write(&policy, r#"{"version":1,"onto":"trunk","gate":["make"]}"#).unwrap();
+    let policy = r#"{"version":1,"onto":"trunk","gate":["make"]}"#;
+    fs::write(root.join(".langspan/land.json"), policy).unwrap();
     support::git(root, &["add", "."]);
     support::git(root, &["commit", "-q", "-m", "policy"]);
     let shown = terminal_output(&base, &["setup", "repository"]);
     assert!(shown.contains("already has a landing policy"), "{shown}");
-    assert!(shown.contains("Quarantine     Off"), "{shown}");
-    assert!(
-        shown.contains(r#""quarantine": ".langspan/quarantine.json""#),
-        "{shown}"
-    );
-    assert!(
-        shown
-            .lines()
-            .any(|line| line.trim() == r#"{"version": 1, "tests": []}"#),
-        "{shown}"
-    );
-
-    fs::write(
-        &policy,
-        r#"{"version":1,"onto":"trunk","gate":["make"],"quarantine":".langspan/flaky.json"}"#,
-    )
-    .unwrap();
-    support::git(root, &["commit", "-q", "-am", "quarantine"]);
-    let shown = terminal_output(&base, &["setup", "repository"]);
-    assert!(
-        shown.contains("Quarantine     .langspan/flaky.json"),
-        "{shown}"
-    );
-    assert!(!shown.contains(r#""quarantine": "#), "{shown}");
+    let kept = fs::read_to_string(root.join(".langspan/land.json")).unwrap();
+    assert_eq!(kept, policy);
 }
 
 fn repository(base: &Base, args: &[&str]) -> std::process::Output {

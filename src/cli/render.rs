@@ -3,7 +3,6 @@
 mod decisions;
 mod graph;
 mod intents;
-mod landing;
 mod messages;
 mod recall;
 mod retention;
@@ -15,10 +14,6 @@ use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
     print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
-};
-pub use landing::{
-    print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
-    print_renames, print_replay_conflict,
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};

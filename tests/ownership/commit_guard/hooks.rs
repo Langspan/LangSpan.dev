@@ -28,7 +28,7 @@ fn a_landing_error_keeps_the_recovery_in_plain_text_unless_json_is_requested() {
         cmd.current_dir(f.work())
             .arg("--state-dir")
             .arg(f.state())
-            .args(["land", "--submit"]);
+            .args(["land"]);
         if json {
             cmd.arg("--json");
         }
@@ -39,12 +39,15 @@ fn a_landing_error_keeps_the_recovery_in_plain_text_unless_json_is_requested() {
             let record: Value = serde_json::from_str(&error).unwrap();
             assert_eq!(record["level"], "error");
             assert!(
-                record["message"].as_str().unwrap().contains("--session"),
+                record["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("name the commits"),
                 "{record}"
             );
         } else {
             assert!(error.starts_with("langspan land: "), "{error}");
-            assert!(error.contains("--session"), "{error}");
+            assert!(error.contains("name the commits"), "{error}");
         }
     }
 }

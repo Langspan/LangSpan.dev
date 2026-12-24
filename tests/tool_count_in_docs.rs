@@ -149,7 +149,7 @@ fn the_count_finder_catches_the_forms_documents_have_used() {
         "Both tools need a timeout.",
         "Session was asked, with tools forbidden, whether",
         "The MCP briefing tool counts as delivery",
-        "a new MCP tool, `langspan_land_cancel`",
+        "a new MCP tool, `langspan_adopt`",
         "exit code 2 tells the agent",
         "13%, tool errors rose to six times",
         "fell by 13% tool calls",
@@ -263,7 +263,7 @@ fn command_names(forms: &[String]) -> BTreeSet<String> {
 }
 
 /// Whether `page` names `langspan NAME` as a whole command, not as the start
-/// of a longer one (`langspan land` in `langspan land-queue`).
+/// of a longer one (`langspan check` in `langspan check-in`).
 fn names_command(page: &str, name: &str) -> bool {
     let needle = format!("langspan {name}");
     page.match_indices(&needle).any(|(at, _)| {
@@ -283,7 +283,7 @@ fn the_command_name_reader_groups_subcommands_only() {
         "policy set w conflict refuse --request-id r1",
         "status --mine",
         "status --all",
-        "land w --onto main --name n b",
+        "land COMMIT",
         "land",
     ]
     .map(str::to_owned)

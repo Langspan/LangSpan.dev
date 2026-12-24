@@ -1,5 +1,10 @@
 # ADR 0060: Queue ready landings and batch current waiters
 
+**Amended 24 December 2026.** `langspan land COMMIT...` is the only landing.
+The push turn and the batches described here were removed;
+waiting commits are checked together by the line itself. See
+[checks and landing](../usage/checks-and-landing.md#land-commits).
+
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: packing landings into each turn of a fat gate, the
 remote-tip handoff to a land session and the long waits. One push turn,
@@ -43,7 +48,7 @@ Two different "batch" ideas collide in the docs:
 The product already amortizes the gate when landings wait together: the holder
 of the turn gates recorded waiters in one run, oldest first, and bisects a
 failing batch
-([landings in batches](../usage/checks-and-landing.md#landings-in-batches)).
+(landings in batches).
 What it does not do is invent work that nobody queued, push a tip that exists
 only in a private worktree, or merge a GitHub pull request onto the default
 branch in place of `langspan land`.

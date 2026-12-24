@@ -19,8 +19,6 @@ mod claude_headless;
 mod claude_heredoc;
 #[path = "live/claude_interface_calls.rs"]
 mod claude_interface_calls;
-#[path = "live/claude_land_skill.rs"]
-mod claude_land_skill;
 #[path = "live/claude_languages.rs"]
 mod claude_languages;
 #[path = "live/claude_message_paths.rs"]

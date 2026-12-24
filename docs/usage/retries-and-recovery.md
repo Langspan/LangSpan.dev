@@ -194,10 +194,6 @@ session.
 | `3` | An inactive historical admission, or a partial `commit --mine`. For a partial commit, read the reason for each refused hunk. |
 | `4` | Stale source or unread lines. |
 | `5` | Inconclusive check. |
-| `6` | Not ready to land. |
-| `7` | The landing pushed nothing. The push turn was busy, the line was full or stopped, or the wait timed out or was canceled. If the line stopped, the result says whether your commits were queued. |
-| `8` | Pushed but not recorded. |
-| `9` | Whether a push happened is not known. |
 
 The stale result applies to versioned hook requests, including those sent
 through `request JSON`; the plain `admit` command does not compare versions.

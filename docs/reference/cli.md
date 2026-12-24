@@ -48,10 +48,6 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 | 3 | An inactive historical grant. For `commit --mine`: committed, with some of the session's hunks left out. |
 | 4 | Stale source: a file changed since the session read it. |
 | 5 | An inconclusive check. |
-| 6 | Not ready to land: no current passing check. |
-| 7 | The landing didn't get the push turn; nothing was done. |
-| 8 | Pushed, but the landing wasn't recorded. |
-| 9 | Whether a push happened isn't known; read the output. |
 
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
@@ -134,11 +130,8 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- | --- |
 | `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
 | `langspan check --mine -- COMMAND...` | Runs a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leaves the checkout untouched. | [Check only this session's lines](../usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines) |
-| `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land on the integration branch](../concepts/land-and-promote.md) |
-| `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
+| `langspan land COMMIT...` | Lands commits on the integration branch, behind the check the repository declares. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
-| `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check status WORKSPACE` | Which recorded results apply to the tree as it is now. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |

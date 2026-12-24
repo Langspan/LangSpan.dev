@@ -1,15 +1,14 @@
-use super::batch::TELL_BUDGET;
 use super::found_check::{self, Packages};
 use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
-use super::{Check, GIT_BUDGET, Target, checkout, gate, gate_log};
+use super::{GIT_BUDGET, checkout, gate_log};
 use crate::{
     Error,
-    checks::integrate::{NOTED, Ran, Shape, is_ancestor, push_candidate, remote_tip},
+    checks::integrate::{NOTED, Ran, is_ancestor, push_candidate, remote_tip},
     fs::local,
     git::{
         self,
-        landing_policy::CONFIG_PATH,
+        landing_policy::{CONFIG_PATH, Policy},
         line_writer::{Answer, LineWriter},
     },
     install::user_install::{
@@ -39,6 +38,8 @@ const TIMES_A_FAILED_ROUND: u32 = 5;
 const STOPPED: [i32; 2] = [128 + 9, 128 + 15];
 pub(super) const LAND_AS_LONG_AS: [&str; 3] = ["line", "land", "waiting"];
 const CHECK: &str = "check.process";
+const TELL_BUDGET: Duration = Duration::from_secs(10);
+const LOCK: &str = "land.lock";
 const UNSIGNED: &str = "unsigned";
 const REFUSED: &str = "refused";
 const STUCK: &str = "stuck";
@@ -48,8 +49,8 @@ pub(super) struct Place {
     state_dir: PathBuf,
     pub(super) root: PathBuf,
     pub(super) own: PathBuf,
-    remote: String,
-    onto: String,
+    pub(super) remote: String,
+    pub(super) onto: String,
     main: String,
     was_on: bool,
 }
@@ -88,11 +89,11 @@ fn from_head(root: &Path) -> Result<(String, String), Error> {
     if !found_check::has(root, "HEAD", CONFIG_PATH) {
         return found_check::target_the_remote_names(root);
     }
-    let config = gate::read(root, "HEAD", soon())?;
+    let config = Policy::read(root, "HEAD", soon())?;
     Ok((config.remote, config.onto))
 }
 
-fn saved(own: &Path) -> Option<(String, String)> {
+pub(super) fn saved(own: &Path) -> Option<(String, String)> {
     let saved = std::fs::read_to_string(own.join(LANDS)).ok()?;
     let (remote, onto) = saved.split_once('\n')?;
     Some((remote.into(), onto.into()))
@@ -251,38 +252,22 @@ impl Place {
     fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
         let config = found_check::check_of(&self.root, &self.own, main)?;
         let log = self.own.join("check.log");
-        let check = Check {
-            argv: config.gate,
-            timeout_s: config.timeout_s,
-            symbols: false,
-            log: Some(log.clone()),
-            baseline: true,
-        };
-        let target = Target {
-            workspace_id: "line".into(),
-            remote: self.remote.clone(),
-            onto: self.onto.clone(),
-            name: "line".into(),
-            branches: Vec::new(),
-            shape: Shape::default(),
-        };
-        let limit = Duration::from_secs(check.timeout_s);
+        let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
         let env = [(NOTED, process.as_path())];
         let run = |dir: &Path| {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
             copy_included(&persons(&self.root)?, dir)?;
-            let mut argv = check.argv.clone();
+            let mut argv = config.gate.clone();
             let packages = Packages::put_back(&self.own, dir, &mut argv);
             let ran = checkout::run_policy(dir, main, &argv, limit, &log, &env)?;
-            if matches!(ran.0, Ran::Exited(0)) {
+            if ran == Ran::Exited(0) {
                 packages.keep(dir)?;
             }
             Ok(ran)
         };
-        let (ran, _) = checkout::run(&self.own, &self.root, &target, commit, &check, run)?;
-        match ran {
+        match checkout::run(&self.own, &self.root, commit, run)? {
             Ran::Exited(0) => Ok(Some(Passed(commit.to_owned()))),
             Ran::Exited(code) if !STOPPED.contains(&code) => Ok(None),
             _ => {
@@ -308,7 +293,7 @@ impl Place {
             Some(refusal) if refusal.stale() => return Ok(false),
             Some(refusal) if refusal.is_final() => {
                 let why = format!(
-                    "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
+                    "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. If it takes only pull requests, push the commits to a branch of their own and open one with `gh pr create`. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
                     refusal.cause
                 );
                 std::fs::write(self.own.join(REFUSED), &why)?;
@@ -322,7 +307,7 @@ impl Place {
 }
 
 fn first_error(log: &Path) -> String {
-    let lines = gate_log::failure_lines(log).unwrap_or_default();
+    let lines = gate_log::failure_lines(log);
     lines.into_iter().next().unwrap_or_default()
 }
 
@@ -427,6 +412,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     if !place.root.join(".git").is_dir() {
         return Err("run this in the repository's main checkout".into());
     }
+    place.has_its_line()?;
     let main = place.fetch()?;
     if found_check::has(&place.root, &main, ".gitmodules") {
         return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
@@ -454,11 +440,14 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
             file.display()
         )
     });
+    let lock = place.lock()?;
+    place.is_whole()?;
     std::fs::write(
         place.own.join(LANDS),
         format!("{}\n{}", place.remote, place.onto),
     )?;
     std::fs::write(place.own.join(ON), root)?;
+    drop(lock);
     for old in [REFUSED, STUCK] {
         let _ = std::fs::remove_file(place.own.join(old));
     }
@@ -508,22 +497,14 @@ enum Until {
 }
 
 fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), Error> {
-    let lock = place.own.join("land.lock");
-    let only = local::private_file(&lock, true)?;
-    if only.try_lock().is_err() {
-        return Err("another lander is at work on this repository".into());
-    }
-    only.set_len(0)?;
-    std::io::Write::write_all(&mut &only, std::process::id().to_string().as_bytes())?;
-    if let Some(check) = noted(&place.own.join(CHECK)) {
-        end_noted(&check);
-    }
+    let lock = place.own.join(LOCK);
+    let _lander = place.lander()?;
     if until != Until::Tried {
         place.end_checks_with_the_project(lock.clone())?;
     }
     let (mut taken, mut wait, mut last) = (false, WATCH, String::new());
     let is_gone = || !lock.exists() || !place.root.exists();
-    let is_off = || place.is_off() && (place.was_on || until == Until::NothingWaits);
+    let is_off = || place.is_off();
     loop {
         if is_off() {
             say("the line is off: the lander ends".into());
@@ -534,16 +515,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             return Ok(());
         }
         let (started, called) = (Instant::now(), place.called());
-        let landed = loop {
-            if is_off() {
-                break Ok(());
-            }
-            match place.round(&mut taken, say) {
-                Ok(true) => {}
-                Ok(false) => break Ok(()),
-                Err(why) => break Err(why),
-            }
-        };
+        let landed = place.rounds(&mut taken, &is_off, say);
         if until == Until::Tried || is_gone() {
             return landed;
         }
@@ -583,6 +555,29 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
 }
 
 impl Place {
+    pub(super) fn lander(&self) -> Result<File, Error> {
+        let only = local::private_file(&self.own.join(LOCK), true)?;
+        if only.try_lock().is_err() {
+            return Err("another lander is at work on this repository".into());
+        }
+        only.set_len(0)?;
+        std::io::Write::write_all(&mut &only, std::process::id().to_string().as_bytes())?;
+        if let Some(check) = noted(&self.own.join(CHECK)) {
+            end_noted(&check);
+        }
+        Ok(only)
+    }
+
+    pub(super) fn rounds(
+        &self,
+        taken: &mut bool,
+        is_off: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) -> Result<(), Error> {
+        while !is_off() && self.round(taken, say)? {}
+        Ok(())
+    }
+
     fn end_checks_with_the_project(&self, lock: PathBuf) -> Result<(), Error> {
         let (root, note) = (self.root.clone(), self.own.join(CHECK));
         let watch = move || {
@@ -679,7 +674,6 @@ impl Place {
         let checked = self.own.join("check.log");
         if std::mem::replace(taken, true) {
             let (piece, onto) = (named(&self.root, &suspect.commit), &self.onto);
-            gate_log::record_failure(&checked, onto)?;
             self.tell(&suspect.id, "held", &Came::Held(first_error(&checked)));
             let why = format!(
                 "{piece} fails the check too, and nothing landed since the last piece was taken out. So {onto} or this machine is suspect, and no more pieces are taken out"
@@ -688,14 +682,13 @@ impl Place {
         }
         let log = self.log_of(&suspect.id);
         std::fs::copy(checked, &log)?;
-        gate_log::record_failure(&log, &self.onto)?;
         let piece = named(&self.root, &suspect.commit);
         let main = self.fetch()?;
         self.waiting(&main, std::slice::from_ref(&suspect.id), say)?;
         self.tell(&suspect.id, "failed", &Came::Failing(first_error(&log)));
         say(format!(
             "{piece} fails the check twice and is taken out; {}",
-            gate_log::failure(&log)?
+            gate_log::failure(&log)
         ));
         Ok(true)
     }
