@@ -206,7 +206,7 @@ pub enum Command {
         /// on disk, is refused once as `stale_base`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         whole_file: Vec<String>,
-        /// The names the written text calls, at most `MAX_CALL_SITES`. A
+        /// The names the written text calls. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
         /// lists the file (issue #917).

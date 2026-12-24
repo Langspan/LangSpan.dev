@@ -8,6 +8,9 @@ intents ([ADR 0004](0004-automatic-peer-briefing.md)), reserved numbers
 [ADR 0042](0042-semantic-layer.md) that LangSpan does not assign, sequence or
 run agent work.
 
+**Amended 24 December 2026, subscriptions.** `subscribe` is removed: nothing used it. The feed
+of intents went with it.
+
 **Amended 4 December 2026.** A session's intent remains advisory. The project
 chooses priorities and review policy. With the owner's opt-in, dispatch selects
 eligible issues and starts workers within its limits (removed on 23 December

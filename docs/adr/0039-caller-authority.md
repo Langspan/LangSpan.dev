@@ -100,7 +100,7 @@ also edit `config.json`, so this grants it nothing new.
 | Tampering | Coordination commands can record false facts, as before; an owner grant can't change what runs, what leaves the machine or what is deleted without the owner's setting or confirmation. |
 | Repudiation | A refused peer is logged with its user ID. Owner grants carried out are recorded as before. |
 | Information disclosure | Unchanged: any same-user client reads the coordination state. Index export, the one command that writes it to a path, is an owner grant. |
-| Denial of service | A refused peer is closed at once and holds no client slot past the check. A same-user client can still fill the slots. |
+| Denial of service | A refused peer is closed at once. A same-user client can still open connections until the coordinator runs out of files; the rest wait. |
 | Elevation of privilege | A confined same-user caller is limited to coordination until the owner's setting allows owner grants, or the owner confirms one request at a terminal. Both need a write to the state directory, which a confined caller can't make. A same-user caller that can write there is the owner as far as LangSpan can tell, with or without a pseudo-terminal. |
 
 ## Consequences

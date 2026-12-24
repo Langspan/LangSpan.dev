@@ -1,95 +1,67 @@
 //! One client connection, on the owner-only Unix socket (`endpoint`; ADR 0043,
 //! "Transport"). A connection carries one request and its answer, as every
-//! hook sends. One whose request is `subscribe` is held: it carries requests,
-//! their answers and the frames pushed to its subscriptions until the client
-//! closes it.
+//! hook sends.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
-use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
-use crate::protocol::{
-    self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SubscribeCommand, SubscribeRequest,
-};
-use crate::store::EventReader;
-use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
+use super::unix::{Activity, Config, Job, error};
+use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request};
+use crate::store::chain::read_links;
+use langspan_core::{Command, ErrorCode, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc as queue, oneshot},
+    sync::oneshot,
     time::timeout,
 };
-
-/// Held connections. Each holds one of these instead
-/// of a request slot, so subscribers never crowd out the hooks; `held` in
-/// `Context` starts with this many.
-pub(super) const MAX_HELD: usize = 64;
-/// Subscriptions on one held connection.
-pub(super) const PER_CONNECTION: usize = 64;
 
 /// What every connection needs, cloned into each.
 #[derive(Clone)]
 pub(super) struct Context {
-    pub(super) sender: mpsc::SyncSender<Job>,
+    pub(super) sender: mpsc::Sender<Job>,
     pub(super) config: Config,
     pub(super) directory: PathBuf,
-    pub(super) hub: Hub,
-    pub(super) slots: Arc<Semaphore>,
-    pub(super) held: Arc<Semaphore>,
     pub(super) activity: Activity,
-}
-
-impl Context {
-    pub(super) fn new(
-        sender: mpsc::SyncSender<Job>,
-        config: Config,
-        directory: PathBuf,
-        hub: Hub,
-        (slots, held): (Arc<Semaphore>, Arc<Semaphore>),
-        activity: Activity,
-    ) -> Self {
-        Self {
-            sender,
-            config,
-            directory,
-            hub,
-            slots,
-            held,
-            activity,
-        }
-    }
 }
 
 /// Accepts the owner's connections on the local endpoint for ever.
 pub(super) async fn accept_socket(
     mut listener: Listener,
     context: Context,
+    connected: Arc<()>,
 ) -> Result<(), crate::Error> {
     crate::ipc::autostart::became_ready(&context.directory);
+    let mut served = tokio::task::JoinSet::new();
     loop {
-        let accepted = listener.accept().await?;
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            Some(_) = served.join_next() => continue,
+        };
         context.activity.touch();
-        let Some(stream) = accepted else {
-            continue;
+        let stream = match accepted {
+            Ok(Some(stream)) => stream,
+            Ok(None) => continue,
+            Err(error) => {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"accept_failed","detail":error.to_string()}),
+                );
+                if served.join_next().await.is_none() {
+                    return Err(error.into());
+                }
+                continue;
+            }
         };
-        let Ok(permit) = context.slots.clone().try_acquire_owned() else {
-            drop(stream);
-            continue;
-        };
-        let context = context.clone();
-        tokio::spawn(async move {
-            serve_socket(stream, permit, &context).await;
+        let (context, connected) = (context.clone(), connected.clone());
+        served.spawn(async move {
+            serve_socket(stream, &context).await;
             context.activity.touch();
+            drop(connected);
         });
     }
 }
@@ -122,9 +94,8 @@ pub(super) async fn read_line(
     Ok(Some(bytes))
 }
 
-async fn serve_socket(
+pub(super) async fn serve_socket(
     (reader, mut writer): (EndpointReader, EndpointWriter),
-    permit: OwnedSemaphorePermit,
     context: &Context,
 ) {
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
@@ -138,40 +109,23 @@ async fn serve_socket(
         Ok(Err(e)) => Err(ReadFailure::Frame(e)),
         Err(_) => Err(ReadFailure::Timeout),
     };
-    if let Ok(bytes) = &read
-        && is_subscribe(bytes)
-    {
-        drop(permit);
-        let first = bytes.clone();
-        let Ok(held) = context.held.clone().try_acquire_owned() else {
-            let full = refusal(&first, ErrorCode::SubscriptionsFull, full_message());
-            let _ = timeout(io_timeout, writer.write_all(&full)).await;
-            return;
-        };
-        hold((reader, writer), held, first, context).await;
-        return;
-    }
-    let bytes = answer(read, context).await;
+    let bytes = tokio::select! {
+        biased;
+        bytes = answer(read, context) => bytes,
+        () = caller_closed(&mut reader, &writer) => return,
+    };
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
 
-fn full_message() -> String {
-    format!(
-        "the coordinator holds {MAX_HELD} open connections already; close one, or read events with `events --after` instead"
-    )
-}
-
-/// Whether a frame asks to subscribe. Only its `op` is read here.
-fn is_subscribe(bytes: &[u8]) -> bool {
-    #[derive(Deserialize)]
-    struct Op {
-        op: String,
+async fn caller_closed(reader: &mut BufReader<EndpointReader>, writer: &EndpointWriter) {
+    while matches!(reader.fill_buf().await, Ok(more) if !more.is_empty()) {
+        let sent = reader.buffer().len();
+        reader.consume(sent);
     }
-    #[derive(Deserialize)]
-    struct Envelope {
-        command: Op,
+    let closed = writer.ready(tokio::io::Interest::WRITABLE).await;
+    if !closed.is_ok_and(|ready| ready.is_write_closed()) {
+        std::future::pending::<()>().await;
     }
-    serde_json::from_slice::<Envelope>(bytes).is_ok_and(|frame| frame.command.op == "subscribe")
 }
 
 /// Why a request that does not parse as a typed request is refused.
@@ -317,7 +271,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 );
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
-                match sender.try_send(Job::new(request, tx)) {
+                match sender.send(Job::new(request, tx)) {
                     Ok(()) => {
                         let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {
@@ -401,7 +355,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
 
 /// The chain's link of each event of `outcome`'s page, for a
 /// request with `chained` (ADR 0043, "The audit log"), read beside the
-/// state owner as a subscription's events are: a row is never changed once
+/// state owner: a row is never changed once
 /// chained, so a read after the page's sees the same links, but for the rows
 /// a compaction deleted in between, which have none.
 async fn chain_links(
@@ -419,200 +373,13 @@ async fn chain_links(
         return Ok(BTreeMap::new());
     }
     let (first, last, path) = (first.seq, last.seq, directory.join("state.sqlite3"));
-    let read = tokio::task::spawn_blocking(move || EventReader::open(&path)?.links(first, last));
+    let read = tokio::task::spawn_blocking(move || read_links(&path, first, last));
     read.await?
-}
-
-static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-
-/// Serves a held connection until the client closes it, a write misses
-/// the I/O timeout or the fan-out ends its stream with a resync.
-pub(super) async fn hold(
-    (mut reader, mut writer): (BufReader<EndpointReader>, EndpointWriter),
-    _held: OwnedSemaphorePermit,
-    first: Vec<u8>,
-    context: &Context,
-) {
-    let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
-    let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (answers, mut answered) = queue::channel::<Vec<u8>>(4);
-    let (frames, mut queued) = queue::channel::<Vec<u8>>(QUEUE_FRAMES);
-    let (resync, resynced) = oneshot::channel();
-    let mut stream = Stream {
-        connection,
-        open: Some((frames, resync)),
-        subscriptions: 0,
-    };
-    let read = async {
-        let mut bytes = first;
-        loop {
-            context.activity.touch();
-            let line = if is_subscribe(&bytes) {
-                subscribe(&bytes, &mut stream, context).await
-            } else {
-                Some(answer(Ok(bytes), context).await)
-            };
-            if let Some(line) = line
-                && answers.send(line).await.is_err()
-            {
-                break;
-            }
-            bytes = match read_line(&mut reader).await {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => break,
-                Err(e) => {
-                    let line = answer(Err(ReadFailure::Frame(e)), context).await;
-                    let _ = answers.send(line).await;
-                    break;
-                }
-            };
-        }
-    };
-    let write = async {
-        loop {
-            let frame = tokio::select! {
-                biased;
-                Some(frame) = answered.recv() => frame,
-                line = queued.recv() => match line {
-                    Some(line) => line,
-                    None => break,
-                },
-            };
-            // A write cut off by the timeout may have left part of a frame,
-            // so nothing more is written: the client resumes from the last
-            // `seq` it read, as after a restart.
-            if !matches!(
-                timeout(io_timeout, writer.write_all(&frame)).await,
-                Ok(Ok(()))
-            ) {
-                return;
-            }
-            context.activity.touch();
-        }
-        if let Ok((last_seq, reason)) = resynced.await {
-            let line = resync_line(last_seq, reason);
-            let _ = timeout(io_timeout, writer.write_all(&line)).await;
-        }
-    };
-    let read_ended = tokio::select! {
-        () = read => true,
-        () = write => false,
-    };
-    while read_ended && let Ok(frame) = answered.try_recv() {
-        if !matches!(
-            timeout(io_timeout, writer.write_all(&frame)).await,
-            Ok(Ok(()))
-        ) {
-            break;
-        }
-    }
-}
-
-/// A held connection's part in its subscriptions: the queue and resync
-/// channel, until its first subscription hands them to the fan-out.
-struct Stream {
-    connection: u64,
-    open: Option<Open>,
-    subscriptions: usize,
-}
-
-/// An error answer to a frame that asked to subscribe, under the request ID
-/// it names when it names one.
-fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) -> Vec<u8> {
-    let frame = serde_json::from_slice::<serde_json::Value>(bytes).ok();
-    let field = |key| frame.as_ref().and_then(|frame| frame.get(key));
-    let id = field("request_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| validate_request_id(id).is_ok())
-        .unwrap_or_default();
-    let reply = relayed(id.into(), 0, code.into(), message.into());
-    protocol::encode(&reply).unwrap_or_default()
-}
-
-/// Opens a subscription on `stream`: `None` once the fan-out has queued
-/// its `subscribed` frame, or the refusal to answer.
-async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Option<Vec<u8>> {
-    let refuse = |code: ErrorCode, message: String| Some(refusal(bytes, code, message));
-    let request: SubscribeRequest = match serde_json::from_slice(bytes) {
-        Ok(request) => request,
-        Err(e) => {
-            return refuse(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "the subscribe request does not read ({e}); {}",
-                    invalid_request()
-                ),
-            );
-        }
-    };
-    if request.version != PROTOCOL_VERSION {
-        return refuse(ErrorCode::UnsupportedVersion, unsupported_version());
-    }
-    if let Err(e) = validate_request_id(&request.request_id) {
-        return refuse(ErrorCode::InvalidRequestId, e.message);
-    }
-    if stream.subscriptions == PER_CONNECTION {
-        return refuse(
-            ErrorCode::SubscriptionsFull,
-            format!(
-                "this connection holds {PER_CONNECTION} subscriptions already; open another connection"
-            ),
-        );
-    }
-    let SubscribeCommand::Subscribe {
-        workspace_id,
-        session_id,
-        keys,
-        after_seq,
-    } = request.command;
-    if after_seq.is_some() && stream.open.is_none() {
-        return refuse(
-            ErrorCode::InvalidSubscription,
-            "after_seq is for a connection's first subscription; open another connection to resume from another event".into(),
-        );
-    }
-    let subscription = Subscription {
-        workspace_id,
-        session_id,
-        keys,
-    };
-    if let Err(e) = subscription.validate() {
-        return Some(refusal(bytes, e.code, e.message));
-    }
-    let (reply, replied) = oneshot::channel();
-    let open = stream.open.take();
-    let opened = open.is_some();
-    let sent = context.hub.subscribe(Subscribe {
-        connection: stream.connection,
-        request_id: request.request_id,
-        version: request.version,
-        subscription,
-        after_seq,
-        chained: request.chained,
-        intents: request.intents,
-        open,
-        reply,
-    });
-    let wait = Duration::from_millis(context.config.request_timeout_ms);
-    match (sent, timeout(wait, replied).await) {
-        (Ok(()), Ok(Ok(Ok(())))) => {
-            stream.subscriptions += 1;
-            None
-        }
-        (Ok(()), Ok(Ok(Err(refused)))) => {
-            if opened {
-                stream.open = refused.open;
-            }
-            refuse(refused.code, refused.message)
-        }
-        _ => refuse(
-            ErrorCode::CoordinationUnavailable,
-            "the subscriptions' fan-out did not answer; open a new connection and subscribe again"
-                .into(),
-        ),
-    }
 }
 
 #[cfg(all(test, unix))]
 #[path = "../../tests/properties/core_owner_grant.rs"]
 mod core_properties;
+
+#[cfg(test)]
+mod caller_closed_tests;

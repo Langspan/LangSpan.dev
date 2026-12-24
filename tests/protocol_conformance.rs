@@ -348,7 +348,7 @@ fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {
     let adr = std::fs::read_to_string(adr).unwrap();
     let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
     let protocol_1 = table_names(&adr, "### Versioning", "### Clients");
-    assert_eq!(protocol_1, ["chained", "subscribe"]);
+    assert_eq!(protocol_1, ["chained"]);
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
 }
 

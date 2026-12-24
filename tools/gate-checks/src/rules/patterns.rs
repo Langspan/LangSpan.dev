@@ -26,7 +26,7 @@ const PATTERNS: [Pattern; 7] = [
     },
     Pattern {
         what: "sleep",
-        owners: &["src/process/bounded.rs"],
+        owners: &["src/time/pause.rs"],
         banned: None,
     },
     Pattern {

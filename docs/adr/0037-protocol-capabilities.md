@@ -3,7 +3,8 @@
 **Status:** Implementation decision for
 [issue #283](https://github.com/Langspan/LangSpan.dev/issues/283),
 26 November 2026. The capabilities were removed on 24 December 2026: nobody runs
-a client and a daemon of different builds.
+a client and a daemon of different builds. `subscribe` and its `intents` field
+were removed the same day: nothing used them.
 
 ## Context
 
@@ -30,8 +31,7 @@ no version and no name. The daemon sends every client the whole answer.
 
 | Field | On | Asks for |
 | --- | --- | --- |
-| `chained` | `events`, `subscribe` | each event's `digest`, `prev_digest` and `stored` ([ADR 0043](0043-coordination-protocol.md), "The audit log"; issue #631); a page then holds fewer events |
-| `intents` | `subscribe` | the `intent_set` and `intent_ended` events as frames, for files the subscription watches ([ADR 0047](0047-coordinating-planned-work.md), issue #717) |
+| `chained` | `events` | each event's `digest`, `prev_digest` and `stored` ([ADR 0043](0043-coordination-protocol.md), "The audit log"; issue #631); a page then holds fewer events |
 
 **A daemon of another build is named, not worked with.** After an upgrade the
 old process may still run. It answers a request it cannot read with

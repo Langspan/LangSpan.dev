@@ -116,27 +116,46 @@ fn replay(name: &str, vector: &Value) {
     );
 }
 
-/// The golden subscription frames meet their schema. In-process: these are
-/// files, read without a coordinator.
+fn checks_its_link(entry: &Value) -> &str {
+    let digest = entry["digest"].as_str().unwrap();
+    let (prev, stored) = (
+        entry["prev_digest"].as_str().unwrap(),
+        entry["stored"].as_str().unwrap(),
+    );
+    assert_eq!(
+        langspan::store::chain::link(prev, stored),
+        digest,
+        "{entry}"
+    );
+    let event: Value = serde_json::from_str(stored).unwrap();
+    assert_eq!(event, entry["event"], "{entry}");
+    digest
+}
+
 #[test]
-fn the_golden_subscription_frames_meet_the_schema() {
-    let schemas = json_schema::Schemas::at(&protocol_dir().join("schema"));
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    for (file, reference) in [
-        (
-            "subscribe-frame-v10.json",
-            "subscription.schema.json#/$defs/request",
-        ),
-        ("subscribed-frame-v10.json", "subscription.schema.json"),
-        ("event-frame-v10.json", "subscription.schema.json"),
-        ("intent-event-frame-v10.json", "subscription.schema.json"),
-        ("resync-frame-v10.json", "subscription.schema.json"),
-    ] {
-        let value: Value =
-            serde_json::from_str(&std::fs::read_to_string(fixtures.join(file)).unwrap()).unwrap();
-        if let Err(why) = schemas.check(reference, &value) {
-            panic!("{file} does not meet {reference}: {why}");
-        }
+fn a_chained_page_links_each_event_to_the_one_before_it() {
+    let coordinator = Coordinator::start(json!({}));
+    coordinator.workspace("app", &["src/a.rs", "src/b.rs"]);
+    coordinator.session("alice", "app");
+    let first = coordinator.edit("e-1", "alice", "src/a.rs");
+    coordinator.edit("e-2", "alice", "src/b.rs");
+    let mut asked = request(
+        "page",
+        json!({"op":"events","after":first - 1,"limit":1000}),
+    );
+    let plain = coordinator.call(&asked);
+    assert!(
+        plain["outcome"]["events"][0].get("stored").is_none(),
+        "{plain}"
+    );
+    asked["chained"] = true.into();
+    let page = coordinator.call(&asked);
+    let entries = page["outcome"]["events"].as_array().unwrap();
+    assert!(entries.len() >= 4, "{page}");
+    let mut head = checks_its_link(&entries[0]);
+    for entry in &entries[1..] {
+        assert_eq!(entry["prev_digest"], head, "{entry}");
+        head = checks_its_link(entry);
     }
 }
 

@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::oneshot;
 
 pub(super) struct ManualClock {
     base: Instant,
@@ -90,7 +90,7 @@ impl Harness {
         let generation = store.state().generation();
         let graph_path = directory.join("graph.sqlite3");
         let (index, _ready) = open_index(&graph_path);
-        let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
+        let (owner_tx, owner_rx) = mpsc::channel::<Job>();
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
@@ -99,9 +99,7 @@ impl Harness {
             index_worker(index_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
-        let max_clients = 8;
         let parts = Parts {
-            hub: Hub::start(&directory, &store).unwrap(),
             liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
             workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
             store,
@@ -114,9 +112,7 @@ impl Harness {
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor_path).unwrap(),
             idle_limit: None,
-            slots: Arc::new(Semaphore::new(max_clients)),
-            held: Arc::new(Semaphore::new(MAX_HELD)),
-            max_clients,
+            clients: Default::default(),
             activity: Activity::new(),
             is_landing: Arc::default(),
             retention_days: langspan_core::MIN_RETENTION_DAYS,
@@ -217,7 +213,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.owner.take();
-        self.owner_rx = mpsc::sync_channel(1).1;
+        self.owner_rx = mpsc::channel().1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }

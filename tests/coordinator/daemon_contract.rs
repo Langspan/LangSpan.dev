@@ -36,6 +36,10 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
+        Self::start_by(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
+    }
+
+    fn start_by(program: &mut Process) -> Self {
         let base = support::scratch_dir("ls-contract");
         let state = base.join("state");
         fs::create_dir_all(&state).unwrap();
@@ -45,7 +49,7 @@ impl Daemon {
         let config = state.join("config.json");
         fs::write(&config, r#"{"io_timeout_ms":100,"owner_grants":true}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let child = program
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(&state))
@@ -203,6 +207,27 @@ fn steady_len_counts_each_varying_number_as_one_digit() {
     let short = at("1", "123456");
     assert_eq!(steady_len(&short), short.len() - 5);
     assert_eq!(steady_len(&at("12", "1795521906123")), steady_len(&short));
+}
+
+#[test]
+fn a_coordinator_out_of_open_files_goes_on_once_connections_end() {
+    let mut program = Process::new("/bin/sh");
+    let limited = r#"ulimit -n 64 && exec "$0" "$@""#;
+    program.args(["-c", limited, env!("CARGO_BIN_EXE_langspan")]);
+    let daemon = Daemon::start_by(&mut program);
+    let socket = fs::canonicalize(daemon.state())
+        .unwrap()
+        .join("daemon.sock");
+    let connect = |_| loop {
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            break stream;
+        }
+        std::thread::yield_now();
+    };
+    let open: Vec<_> = (0..120).map(connect).collect();
+    let status = daemon.call("while-full", Command::Status);
+    assert!(matches!(status, Outcome::Status { .. }), "{status:?}");
+    drop(open);
 }
 
 fn error_code(outcome: &Outcome) -> &str {

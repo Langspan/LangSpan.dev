@@ -9,7 +9,6 @@ use std::sync::{
 };
 
 const SEEDS: u64 = 24;
-const QUEUE: usize = 16;
 const STEP_BUDGET_MS: u64 = 100;
 const STOP_WAIT: Duration = Duration::from_secs(1);
 const HANG_GUARD: Duration = Duration::from_secs(10);
@@ -216,7 +215,7 @@ fn refused(response: &Response) -> bool {
 
 struct Reach {
     ending: Ending,
-    refused: bool,
+    many: bool,
     probed: bool,
     rescanned: bool,
 }
@@ -276,16 +275,14 @@ fn run_seed(seed: u64) -> Reach {
         virtual_ms,
         ended: agents_ended.clone(),
     });
-    let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
+    let (owner_tx, owner_rx) = mpsc::channel::<Job>();
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
     let asked_to_stop = AskedToStop::default();
-    let max_clients = 8;
-    let slots = Arc::new(Semaphore::new(max_clients));
+    let clients = Arc::new(());
     let activity = Activity(Arc::new(std::sync::Mutex::new(clock.at(0))));
     let parts = Parts {
-        hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), table).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
         store,
@@ -298,14 +295,12 @@ fn run_seed(seed: u64) -> Reach {
         asked_to_stop: asked_to_stop.clone(),
         anchor: StateAnchor::of(&anchor_path).unwrap(),
         idle_limit: (ending == Ending::Idle).then_some(idle_limit),
-        slots: slots.clone(),
-        held: Arc::new(Semaphore::new(MAX_HELD)),
-        max_clients,
+        clients: Arc::downgrade(&clients),
         activity: activity.clone(),
         is_landing: Arc::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
-    let connected = slots.clone().try_acquire_owned().unwrap();
+    let connected = clients.clone();
     let mut sim = Sim {
         seed,
         rng,
@@ -335,7 +330,7 @@ fn run_seed(seed: u64) -> Reach {
         .unwrap_or_else(|error| panic!("seed {seed}: periodic probe never started: {error}"));
 
     let mut pending = Vec::new();
-    let (mut statuses, mut probes, mut refusals, mut answers) = (0, 0usize, 0, 0);
+    let (mut statuses, mut probes, mut answers) = (0, 0, 0);
     for index in 0..8 + sim.rng.below(48) {
         let pick = sim.rng.below(4);
         let job = if pick == 0 {
@@ -368,19 +363,10 @@ fn run_seed(seed: u64) -> Reach {
     }
     let mut queued = Vec::new();
     for mut answer in pending {
-        match answer.try_recv() {
-            Ok(response) => {
-                assert!(
-                    refused(&response),
-                    "seed {seed}: answered past a held probe"
-                );
-                refusals += 1;
-            }
-            Err(oneshot::error::TryRecvError::Empty) => queued.push(answer),
-            Err(error) => panic!("seed {seed}: a probe request was dropped: {error}"),
-        }
+        let waits = matches!(answer.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+        assert!(waits, "seed {seed}: a probe request did not wait");
+        queued.push(answer);
     }
-    assert_eq!(refusals, probes.saturating_sub(QUEUE), "seed {seed}");
 
     drop(release);
     for _ in 0..queued.len() {
@@ -396,7 +382,7 @@ fn run_seed(seed: u64) -> Reach {
         assert!(!refused(&response), "seed {seed}: refused after its probe");
         answers += 1;
     }
-    assert_eq!(answers, statuses + probes - refusals, "seed {seed}");
+    assert_eq!(answers, statuses + probes, "seed {seed}");
 
     drop(connected);
     agents_ended.store(true, Ordering::SeqCst);
@@ -449,8 +435,8 @@ fn run_seed(seed: u64) -> Reach {
             assert_eq!(flow, expected, "seed {seed}: at {now} ms");
             return Reach {
                 ending,
-                refused: refusals > 0,
-                probed: probes > refusals,
+                many: probes > 16,
+                probed: probes > 0,
                 rescanned: sim.scans > 1,
             };
         }
@@ -479,8 +465,8 @@ fn owner_steps_never_block_on_probes_and_stop_for_the_logged_reason() {
         );
     }
     assert!(
-        reach.iter().any(|seed| seed.refused),
-        "no seed filled the queue"
+        reach.iter().any(|seed| seed.many),
+        "no seed had many probes waiting"
     );
     assert!(
         reach.iter().any(|seed| seed.probed),

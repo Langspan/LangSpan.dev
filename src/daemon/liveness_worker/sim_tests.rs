@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 const SEEDS: u64 = 24;
-const QUEUE: usize = 16;
 const STOP_WAIT: Duration = Duration::from_secs(1);
 const HANG_GUARD: Duration = Duration::from_secs(10);
 
@@ -98,7 +97,7 @@ impl Drop for TempDir {
 
 struct Reach {
     newer: bool,
-    refused: bool,
+    many: bool,
 }
 
 fn run_seed(seed: u64) -> Reach {
@@ -140,7 +139,7 @@ fn run_seed(seed: u64) -> Reach {
         owner_stall_ms: AtomicU64::new(0),
         answers: Mutex::new(BTreeMap::new()),
     });
-    let (owner_tx, owner_rx) = mpsc::sync_channel(64);
+    let (owner_tx, owner_rx) = mpsc::channel();
     let mut worker = Worker::start(owner_tx, table.clone()).unwrap();
 
     let mut after = None;
@@ -162,8 +161,7 @@ fn run_seed(seed: u64) -> Reach {
     }
 
     let requests = 1 + rng.below(40) as usize;
-    let refusal: String = ErrorCode::CoordinationUnavailable.into();
-    let (mut refused, mut answered, mut queued) = (0, 0, Vec::new());
+    let (mut answered, mut queued) = (0, Vec::new());
     for index in 0..requests {
         let (reply, mut reply_rx) = oneshot::channel();
         let command = observe(
@@ -175,18 +173,14 @@ fn run_seed(seed: u64) -> Reach {
         match worker.dispatch(&mut store, job) {
             Some((_, Some(_))) => answered += 1,
             Some((_, None)) => panic!("seed {seed}: request {index} not prepared"),
-            None => match reply_rx.try_recv() {
-                Ok(response) => {
-                    assert!(
-                        matches!(&response.outcome, Outcome::Error { code, .. } if *code == refusal),
-                        "seed {seed}: request {index} got {:?}",
-                        response.outcome
-                    );
-                    refused += 1;
-                }
-                Err(oneshot::error::TryRecvError::Empty) => queued.push(reply_rx),
-                Err(error) => panic!("seed {seed}: request {index} dropped: {error}"),
-            },
+            None => {
+                let waits = matches!(
+                    reply_rx.try_recv(),
+                    Err(oneshot::error::TryRecvError::Empty)
+                );
+                assert!(waits, "seed {seed}: request {index} did not wait");
+                queued.push(reply_rx);
+            }
         }
     }
     assert_eq!(
@@ -194,7 +188,6 @@ fn run_seed(seed: u64) -> Reach {
         0,
         "seed {seed}: a slow probe ran on the owner thread"
     );
-    assert_eq!(refused, requests.saturating_sub(QUEUE), "seed {seed}");
 
     drop(release);
     for _ in 0..queued.len() {
@@ -207,9 +200,8 @@ fn run_seed(seed: u64) -> Reach {
         }
     }
     assert_eq!(
-        answered + refused,
-        requests,
-        "seed {seed}: a request was neither answered nor refused"
+        answered, requests,
+        "seed {seed}: a request was not answered"
     );
 
     let deadline = Instant::now() + HANG_GUARD;
@@ -235,7 +227,7 @@ fn run_seed(seed: u64) -> Reach {
     }
     Reach {
         newer: !newer.is_empty(),
-        refused: refused > 0,
+        many: requests > 16,
     }
 }
 
@@ -248,7 +240,7 @@ fn slow_probe_never_stalls_owner_and_stale_batch_never_wins() {
         "no seed raced newer evidence"
     );
     assert!(
-        reach.iter().any(|seed| seed.refused),
-        "no seed filled the queue"
+        reach.iter().any(|seed| seed.many),
+        "no seed had many requests waiting"
     );
 }

@@ -41,7 +41,7 @@ fn verified_process_exit_completes_the_session_admission() {
     }
     child.kill().unwrap();
     child.wait().unwrap();
-    let (owner_tx, _owner_rx) = mpsc::sync_channel(4);
+    let (owner_tx, _owner_rx) = mpsc::channel();
     let mut worker = LivenessWorker::start(
         owner_tx,
         std::sync::Arc::new(crate::process::HostProcessTable),

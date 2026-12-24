@@ -13,7 +13,7 @@ use std::{
 };
 
 pub(super) fn start_line_workers(
-    sender: mpsc::SyncSender<Job>,
+    sender: mpsc::Sender<Job>,
     directory: PathBuf,
     is_landing: Arc<AtomicBool>,
 ) -> std::io::Result<()> {

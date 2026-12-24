@@ -15,7 +15,6 @@ fn tier1_selects_the_contracts_that_read_each_path() {
             false,
         ),
         ("src/protocol.rs", true, false),
-        ("src/protocol/subscribe.rs", true, false),
         ("fixtures/booted-event-v10.json", true, false),
         (
             "crates/langspan-core/tests/core/event_vectors.rs",
