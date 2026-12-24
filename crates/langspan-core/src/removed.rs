@@ -1,9 +1,9 @@
-//! What features that were removed logged: read, shown and never acted on.
+//! What removed features logged, read and never acted on, and what 0.70.0 asks.
 
 use serde::{Deserialize, Serialize};
 
 use crate::{CheckResult, CoreError, Decision, LineRange, LivenessStatus, Outcome, Stamp, State};
-use crate::{UnitKey, is_false, is_zero};
+use crate::{UnitKey, WorkspaceId, is_false, is_zero};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -179,7 +179,6 @@ pub struct RecordedKey {
     pub kind: Option<ChangeKind>,
 }
 
-/// The live sessions of a workspace, and what else 0.70.0 needs of a recap.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Recap {
     pub workspace_id: String,
@@ -202,13 +201,14 @@ pub struct RecapSession {
     pub recent: [(); 0],
 }
 
-pub(crate) fn decide_recap(state: &State, workspace_id: &str) -> Result<Decision, CoreError> {
-    crate::shared::validate_known_workspace(state, workspace_id)?;
+pub(crate) fn decide_recap(state: &State, id: &WorkspaceId) -> Result<Decision, CoreError> {
+    crate::shared::validate_known_workspace(state, id.as_str())?;
+    let root = state.workspaces.get(id).map(|w| w.root.clone());
     let live = state.sessions.values().filter(|session| {
-        let id = &session.session_id;
-        let gone = state.activity.get(id).is_some_and(|a| a.ended)
-            || state.session_liveness.get(id).map(|l| l.status) == Some(LivenessStatus::Exited);
-        session.workspace_id == workspace_id && !gone
+        let name = &session.session_id;
+        let gone = state.activity.get(name).is_some_and(|a| a.ended)
+            || state.session_liveness.get(name).map(|l| l.status) == Some(LivenessStatus::Exited);
+        session.workspace_id == id.as_str() && !gone
     });
     let sessions = live.map(|session| RecapSession {
         session_id: session.session_id.clone(),
@@ -216,8 +216,8 @@ pub(crate) fn decide_recap(state: &State, workspace_id: &str) -> Result<Decision
         ..RecapSession::default()
     });
     let recap = Recap {
-        workspace_id: workspace_id.into(),
-        root: state.workspaces[workspace_id].root.clone(),
+        workspace_id: id.as_str().into(),
+        root: root.unwrap_or_default(),
         sessions: sessions.collect(),
         ..Recap::default()
     };

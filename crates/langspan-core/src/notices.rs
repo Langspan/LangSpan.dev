@@ -717,7 +717,7 @@ fn follow_renames(state: &mut State, notice: &InterfaceNotice) {
 }
 
 /// What links a rename's two names (roadmap D7).
-pub const RENAME_EVIDENCE: [&str; 3] = ["same_body", "same_signature", FILE_MOVED];
+const RENAME_EVIDENCE: [&str; 3] = ["same_body", "same_signature", FILE_MOVED];
 /// The evidence of a definition that moved with its whole file.
 pub const FILE_MOVED: &str = "file_moved";
 

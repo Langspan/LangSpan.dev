@@ -957,8 +957,6 @@ const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble observ
     record_usage report report_keys retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 
-/// `fixtures/requests/0.70.0.jsonl` holds a frame of each request a process
-/// of that release sends. One this build stops reading has to be named above.
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
     let refused: BTreeSet<_> = include_str!("../fixtures/requests/0.70.0.jsonl")
@@ -966,7 +964,8 @@ fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
         .filter(|frame| read_request(frame.as_bytes()).is_err())
         .filter_map(|frame| frame.split(r#""op":""#).nth(1)?.split('"').next())
         .collect();
-    assert_eq!(refused, REFUSED_OF_0_70_0.split(' ').collect());
+    let named = REFUSED_OF_0_70_0.split(' ').collect();
+    assert_eq!(refused, named, "name a request 0.70.0 sends to refuse it");
 }
 
 #[test]

@@ -23,7 +23,7 @@ pub const DEADLINE_RANGE_MS: std::ops::RangeInclusive<u64> = 100..=5000;
 /// The most status-line input read from the host.
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// What is printed when the coordinator cannot answer.
-pub const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
+const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {

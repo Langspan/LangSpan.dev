@@ -43,7 +43,7 @@ const BRIEF_BYTES: usize = 40 * 1024;
 
 pub const MAX_TOUCHED: usize = 32;
 pub const MAX_KNOWN: usize = 128;
-pub const MAX_BRIEF_PEERS: u32 = 16;
+const MAX_BRIEF_PEERS: u32 = 16;
 pub const BRIEF_PATHS: usize = 8;
 /// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;

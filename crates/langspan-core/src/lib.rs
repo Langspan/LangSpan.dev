@@ -847,13 +847,11 @@ fn decide_checked(
             },
         }),
         Command::Status => {
-            let (view, summary) = status_view(state, now_ms);
+            let (state, summary) = status_view(state, now_ms);
+            let summary = Some(summary);
             Ok(Decision {
                 events: Vec::new(),
-                outcome: Outcome::Status {
-                    state: view,
-                    summary: Some(summary),
-                },
+                outcome: Outcome::Status { state, summary },
             })
         }
         Command::StatusLine { root, from_ms } => {

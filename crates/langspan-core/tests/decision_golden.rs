@@ -393,7 +393,7 @@ cases! {
     ],
     "messages" => [
         SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
-        RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
+        RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
         Decide, Decisions,
     ],
     "remote" => [

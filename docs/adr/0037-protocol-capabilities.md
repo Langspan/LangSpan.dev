@@ -144,7 +144,8 @@ and response vector must encode to its own bytes.
   outlives the update may rest a guard on the answer, so
   `REFUSED_OF_0_70_0` in `tests/protocol.rs` names each request of the last
   release that is refused on purpose, and `recap` is still answered with the
-  live sessions for one release. `briefing_outcomes`, `git_trouble`,
+  live sessions for one release, as the state summary still carries three
+  counts of removed features, always 0, which 0.70.0 needs to read it. `briefing_outcomes`, `git_trouble`,
   `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
   `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart

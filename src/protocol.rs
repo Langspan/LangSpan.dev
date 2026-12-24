@@ -110,8 +110,7 @@ pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, crate::Error> {
     Ok(bytes)
 }
 
-/// The request one frame holds. A hook of 0.70.0 ends its session with a
-/// `trail`, which nothing reads any more.
+/// The request one frame holds, without the `trail` 0.70.0 ends a session with.
 pub fn read_request(frame: &[u8]) -> serde_json::Result<Request> {
     serde_json::from_slice(frame).or_else(|error| {
         let mut request: Value = serde_json::from_slice(frame)?;

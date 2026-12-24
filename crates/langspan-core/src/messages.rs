@@ -1,6 +1,5 @@
-//! Messages and notes: messages, handoff, retraction, notes and anchors:
-//! their records, rules, decisions and state changes. `decide` and
-//! `apply` in `lib.rs` call the `decide_*` and `apply_*` functions here.
+//! Messages, handoff, retraction, notes and anchors: their records, rules,
+//! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
 use crate::*;
 mod output;

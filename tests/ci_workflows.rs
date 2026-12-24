@@ -626,8 +626,7 @@ printf '%s\n' "$json" | jq -r "$4"
 "##;
 
 /// Runs release.yml's `policy` step on a release that changed `path` since
-/// v1.0.0, in a run of a later commit that changed `later`: whether it
-/// passed, and what it answered.
+/// v1.0.0, in a run whose commit changed `later`: if it passed, and its answer.
 fn policy_since_the_last_release(path: &str, later: &str, review: &str) -> (bool, String) {
     let dir = temp_dir("release-policy");
     let git = |args: &[&str]| {

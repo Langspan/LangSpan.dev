@@ -13,7 +13,6 @@ pub struct StateSummary {
     /// Refusals since the asked wall time.
     #[serde(default)]
     pub refusals_today: u32,
-    /// Always 0: 0.70.0 cannot read a summary without these three.
     #[serde(default)]
     pub collisions_avoided_today: u32,
     #[serde(default)]
