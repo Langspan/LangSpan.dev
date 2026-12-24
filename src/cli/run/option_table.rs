@@ -70,7 +70,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "graph references w name",
     "graph impact w a.rs",
     "plan w --units ROOT/units.json",
-    "graph blind-spots w",
     "graph inflight w",
     "graph history w name",
     "collisions w",

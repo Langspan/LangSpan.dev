@@ -1,8 +1,8 @@
 //! The source graph.
 
 use langspan_core::{
-    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, NameRef, PlanEdge, PlanLive,
-    RankReason, Rename, ScanFailure, SymbolRef,
+    GraphCoverage, ImpactLevel, InflightNotice, NameRef, PlanEdge, PlanLive, RankReason, Rename,
+    SymbolRef,
 };
 
 fn index_incomplete(coverage: &GraphCoverage) -> bool {
@@ -26,7 +26,7 @@ fn print_index_caveat(coverage: &GraphCoverage) {
         println!("Nothing is indexed for this workspace yet; an empty answer means nothing.");
     } else if index_incomplete(coverage) {
         println!(
-            "Index: {} of {} supported files at their current content; `langspan graph blind-spots` names the rest.{}",
+            "Index: {} of {} supported files at their current content.{}",
             coverage.current_files,
             coverage.indexable_files,
             scan_note(coverage)
@@ -70,87 +70,6 @@ fn print_impact_levels(levels: &[ImpactLevel], coverage: &GraphCoverage) {
             ""
         };
         println!("{heading}: {found}{cut}");
-    }
-}
-
-/// `graph blind-spots`: one line per non-empty list, paths quoted, with the
-/// full count in parentheses.
-pub(super) fn print_blind_spots(
-    spots: &BlindSpots,
-    coverage: &GraphCoverage,
-    failure: Option<&ScanFailure>,
-    truncated: bool,
-) {
-    if let Some(failure) = failure {
-        println!(
-            "The last scan failed ({:?}); this is as of the last complete one.",
-            failure.detail
-        );
-    }
-    if !coverage.scanned {
-        println!("No complete scan of this workspace yet: nothing is known.");
-        return;
-    }
-    let now = crate::time::clock::now_ms();
-    let since = |at: u64| match now.saturating_sub(at) / 1000 {
-        s @ 0..=89 => format!("{s}s"),
-        s @ 90..=5399 => format!("{}m", s / 60),
-        s @ 5400..=129_599 => format!("{}h", s / 3600),
-        s => format!("{}d", s / 86_400),
-    };
-    let line = |label: &str, total: u32, paths: Vec<String>| {
-        if total > 0 {
-            let more = (total as usize).saturating_sub(paths.len());
-            let tail = if more > 0 {
-                format!(" and {more} more")
-            } else {
-                String::new()
-            };
-            println!("{label} ({total}): {}{tail}", paths.join(", "));
-        }
-    };
-    let totals = &spots.totals;
-    line(
-        "partial",
-        totals.partial,
-        spots
-            .partial
-            .iter()
-            .map(|file| format!("{:?} (since {})", file.path, since(file.since_ms)))
-            .collect(),
-    );
-    for (label, total, paths) in [
-        (
-            "never parsed cleanly",
-            totals.never_clean,
-            &spots.never_clean,
-        ),
-        ("waiting", totals.waiting, &spots.waiting),
-        ("too large", totals.too_large, &spots.too_large),
-        ("left out of the scan", totals.unscanned, &spots.unscanned),
-    ] {
-        line(
-            label,
-            total,
-            paths.iter().map(|p| format!("{p:?}")).collect(),
-        );
-    }
-    if !spots.unsupported_languages.is_empty() {
-        let langs: Vec<String> = spots
-            .unsupported_languages
-            .iter()
-            .map(|c| format!("{} {}", c.extension, c.files))
-            .collect();
-        println!("not indexed, other languages: {}", langs.join(", "));
-    }
-    if coverage.blind_in_scope == 0
-        && !coverage.scan_running
-        && spots.unsupported_languages.is_empty()
-    {
-        println!("The index reads every supported file at its current content.");
-    }
-    if truncated {
-        println!("More paths exist than the limit allows.");
     }
 }
 
@@ -325,7 +244,7 @@ pub(super) fn print_graph(
         );
         if coverage.blind_in_scope > 0 {
             println!(
-                "{} supported file(s) cannot be read in full, so an empty answer is weak; `langspan graph blind-spots` names them.",
+                "{} supported file(s) cannot be read in full, so an empty answer is weak.",
                 coverage.blind_in_scope
             );
         }

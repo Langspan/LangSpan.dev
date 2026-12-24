@@ -28,7 +28,7 @@ pub struct Snapshot {
     #[serde(skip)]
     pub unobserved: BTreeSet<String>,
     /// The working-tree files among `unobserved` that this scan did not
-    /// read, and why: for the index's blind-spots answer. Not persisted.
+    /// read, and why: for the index's coverage. Not persisted.
     #[serde(skip)]
     pub unread: BTreeMap<String, Unread>,
     /// The blob at `head` of each dirty regular file that `head` holds, for

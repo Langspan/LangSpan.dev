@@ -200,12 +200,11 @@ impl Index {
             [workspace_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
-        let unread: Option<(u32, u32)> = self.query_opt(
-            "SELECT too_large, unscanned FROM scan_summary WHERE workspace_id = ?1",
+        let unread: Option<u32> = self.query_opt(
+            "SELECT unread FROM scan_summary WHERE workspace_id = ?1",
             [workspace_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )?;
-        let (too_large, unscanned) = unread.unwrap_or_default();
         // `Index::open` clears the summaries, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
@@ -214,114 +213,7 @@ impl Index {
             scan_running,
             partial_files: partial,
             scanned: indexable > 0 || unread.is_some(),
-            blind_in_scope: blind_indexed
-                .saturating_add(too_large)
-                .saturating_add(unscanned),
-        })
-    }
-
-    /// Where the index is blind, at most `limit` paths per list in path order.
-    pub(crate) fn blind_spots(
-        &self,
-        workspace_id: &str,
-        limit: u32,
-    ) -> Result<langspan_core::BlindSpots, Failure> {
-        let paths = |sql: &str| -> Result<(Vec<String>, u32), Failure> {
-            let listed = self.query_all(
-                &format!("SELECT path FROM ({sql}) ORDER BY path LIMIT ?2"),
-                params![workspace_id, limit],
-                |r| r.get(0),
-            )?;
-            let count = self.query_one(
-                &format!("SELECT count(*) FROM ({sql})"),
-                [workspace_id],
-                |r| r.get(0),
-            )?;
-            Ok((listed, count))
-        };
-        const READ: &str = "workspace_id = ?1 AND path NOT IN
-            (SELECT path FROM unread WHERE workspace_id = ?1)";
-        let (never_clean, never_clean_count) = paths(&format!(
-            "SELECT path FROM files WHERE {READ} AND digest IS NOT NULL AND baseline_digest IS NULL"
-        ))?;
-        let (waiting, waiting_count) = paths(&format!(
-            "SELECT path FROM files WHERE {READ} AND digest IS NOT scan_digest
-             AND oversize_digest IS NOT scan_digest"
-        ))?;
-        let (too_large, too_large_count) = paths(&format!(
-            "SELECT path FROM files WHERE {READ} AND oversize_digest IS scan_digest
-             AND digest IS NOT scan_digest
-             UNION ALL SELECT path FROM unread WHERE workspace_id = ?1 AND reason = 'too_large'"
-        ))?;
-        let unscanned = self.query_all(
-            "SELECT path FROM unread WHERE workspace_id = ?1 AND reason = 'unscanned'
-             ORDER BY path LIMIT ?2",
-            params![workspace_id, limit],
-            |r| r.get(0),
-        )?;
-        let partial: Vec<langspan_core::PartialFile> = self.query_all(
-            &format!(
-                "SELECT path, partial_since FROM files WHERE {READ} AND partial = 1
-                 ORDER BY path LIMIT ?2"
-            ),
-            params![workspace_id, limit],
-            |r| {
-                Ok(langspan_core::PartialFile {
-                    path: r.get(0)?,
-                    since_ms: r.get::<_, Option<i64>>(1)?.unwrap_or(0).max(0) as u64,
-                })
-            },
-        )?;
-        let partial_count: u32 = self.query_one(
-            &format!("SELECT count(*) FROM files WHERE {READ} AND partial = 1"),
-            [workspace_id],
-            |r| r.get(0),
-        )?;
-        let (scan_too_large, scan_unscanned, languages) = self
-            .query_opt(
-                "SELECT too_large, unscanned, languages FROM scan_summary WHERE workspace_id = ?1",
-                [workspace_id],
-                |r| {
-                    Ok((
-                        r.get::<_, u32>(0)?,
-                        r.get::<_, u32>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                },
-            )?
-            .unwrap_or_default();
-        let stored_too_large: u32 = self.query_one(
-            "SELECT count(*) FROM unread WHERE workspace_id = ?1 AND reason = 'too_large'",
-            [workspace_id],
-            |r| r.get(0),
-        )?;
-        let mut unsupported_languages: Vec<langspan_core::LanguageCount> =
-            serde_json::from_str::<BTreeMap<String, u32>>(&languages)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(extension, files)| langspan_core::LanguageCount { extension, files })
-                .collect();
-        unsupported_languages.sort_by(|a, b| {
-            b.files
-                .cmp(&a.files)
-                .then_with(|| a.extension.cmp(&b.extension))
-        });
-        Ok(langspan_core::BlindSpots {
-            partial,
-            never_clean,
-            waiting,
-            too_large,
-            unscanned,
-            unsupported_languages,
-            totals: langspan_core::BlindTotals {
-                partial: partial_count,
-                never_clean: never_clean_count,
-                waiting: waiting_count,
-                too_large: too_large_count
-                    .saturating_sub(stored_too_large)
-                    .saturating_add(scan_too_large),
-                unscanned: scan_unscanned,
-            },
+            blind_in_scope: blind_indexed.saturating_add(unread.unwrap_or_default()),
         })
     }
 

@@ -5,15 +5,15 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
-    CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
+    Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
+    CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus,
     NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow,
-    PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary,
-    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
-    StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
-    WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanSummary, Session,
+    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
+    SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary,
+    WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -503,18 +503,6 @@ pub enum Outcome {
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]
         unchecked: u32,
-    },
-    /// Where the index cannot answer for the workspace's source (roadmap
-    /// D8). Each list is in path order and holds at most the request's
-    /// limit; `totals` has the full counts. Paths only, never content.
-    GraphBlindSpots {
-        blind_spots: BlindSpots,
-        coverage: GraphCoverage,
-        /// The last scan attempt failed: the lists are as of the last
-        /// complete one, if any.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        scan_failure: Option<ScanFailure>,
-        truncated: bool,
     },
     InterfaceAcknowledged {
         session_id: String,

@@ -1,4 +1,4 @@
-user_version = 7
+user_version = 8
 
 -- index baselines_by_path on baselines
 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
@@ -34,7 +34,7 @@ CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
 CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT, dirty INTEGER,
+    baseline_digest TEXT, oversize_digest TEXT, dirty INTEGER,
     content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
 -- table imports on imports
@@ -74,8 +74,7 @@ CREATE TABLE roots (
 
 -- table scan_summary on scan_summary
 CREATE TABLE scan_summary (
-    workspace_id TEXT NOT NULL PRIMARY KEY, too_large INTEGER NOT NULL,
-    unscanned INTEGER NOT NULL, languages TEXT NOT NULL) WITHOUT ROWID;
+    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
 
 -- table symbols on symbols
 CREATE TABLE symbols (
@@ -85,7 +84,7 @@ CREATE TABLE symbols (
 
 -- table unread on unread
 CREATE TABLE unread (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
 -- trigger content_left on files

@@ -779,12 +779,6 @@ pub enum Command {
         #[serde(default = "one", skip_serializing_if = "is_one")]
         depth: u32,
     },
-    /// Read-only: the files the index cannot answer for, by reason, at
-    /// most `limit` paths per list (roadmap D8).
-    GraphBlindSpots {
-        workspace_id: String,
-        limit: u32,
-    },
     /// Read-only: split planned `units` into groups that share no file and
     /// have no one-hop mention between them, and say which of their files a
     /// live admission or intent holds (roadmap B18). Never recorded.

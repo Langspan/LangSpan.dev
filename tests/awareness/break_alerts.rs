@@ -1107,9 +1107,9 @@ fn a_removed_name_is_not_told_while_the_index_cannot_read_every_file() {
     w.wait_for_notice("Encode", "\"removed\"");
     let deadline = Instant::now() + WAIT;
     while !w
-        .cli(&["graph", "blind-spots", "app"])
+        .cli(&["graph", "references", "app", "Encode", "--json"])
         .1
-        .contains("cmd/codec.go")
+        .contains(r#""blind_in_scope":1"#)
     {
         assert!(
             Instant::now() < deadline,

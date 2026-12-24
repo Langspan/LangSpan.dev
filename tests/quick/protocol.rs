@@ -134,7 +134,6 @@ briefing-response-v10.json            "changed":true       ,"allow":true
 recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
-graph-blind-spots-response-v10.json   "files":10           ,"x":1
 graph-path-response-v10.json          "edge":"defines"     ,"x":1
 graph-symbol-detail-response-v10.json "count":1            ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
@@ -524,25 +523,7 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
     assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
     assert!(coverage.scanned);
-    assert_eq!(coverage.blind_in_scope, 0, "absent before blind spots");
-
-    assert!(matches!(
-        command("graph-blind-spots-request-v10.json"),
-        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
-    ));
-    let Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    } = outcome("graph-blind-spots-response-v10.json")
-    else {
-        panic!("blind spots");
-    };
-    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
-    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
-    assert_eq!((coverage.blind_in_scope, truncated), (3, false));
-    assert!(scan_failure.is_none(), "absent when no scan failed");
+    assert_eq!(coverage.blind_in_scope, 0, "absent when none");
 
     let symbol = "graph-symbol-detail-request-v10.json";
     assert!(matches!(
@@ -820,10 +801,10 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_export graph_import graph_map \
-    graph_path intent_plan observe_remote observe_wake outline_read record_git_trouble record_usage remote_disable remote_enable \
-    remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example \
-    today trails usage wake_answer wake_attach wake_disable wake_enable";
+const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_blind_spots graph_export graph_import \
+    graph_map graph_path intent_plan observe_remote observe_wake outline_read record_git_trouble record_usage remote_disable \
+    remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example \
+    show_example today trails usage wake_answer wake_attach wake_disable wake_enable";
 
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {

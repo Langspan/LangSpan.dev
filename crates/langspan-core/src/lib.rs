@@ -796,7 +796,6 @@ fn decide_checked(
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }

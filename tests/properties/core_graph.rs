@@ -44,7 +44,6 @@ fn scan(
             root,
             0,
             &view,
-            1,
             std::time::Instant::now() + budget,
         )
         .unwrap();
@@ -327,7 +326,7 @@ fn an_edit_cut_short_changes_nothing() {
         ..ScanView::default()
     };
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    let cut = index.update("one", &folder, 0, &view, 1, far).unwrap_err();
+    let cut = index.update("one", &folder, 0, &view, far).unwrap_err();
     assert!(cut.to_string().contains("cut short"), "{cut}");
     drop(index);
     let mut index = Index::open(&scratch.path().join("graph.sqlite3")).unwrap();
@@ -336,7 +335,7 @@ fn an_edit_cut_short_changes_nothing() {
         (before, held, 0)
     );
     let far = std::time::Instant::now() + Duration::from_secs(20);
-    index.update("one", &folder, 0, &view, 1, far).unwrap();
+    index.update("one", &folder, 0, &view, far).unwrap();
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
 }
 

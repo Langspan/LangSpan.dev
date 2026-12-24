@@ -16,7 +16,6 @@
 {"name":"graph-symbol","now_ms":3000,"command":{"op":"graph_symbol","workspace_id":"app","name":"refresh","limit":5}}
 {"name":"graph-references","now_ms":3010,"command":{"op":"graph_references","workspace_id":"app","name":"refresh","limit":5}}
 {"name":"graph-impact","now_ms":3020,"command":{"op":"graph_impact","workspace_id":"app","path":"src/api.rs","limit":5}}
-{"name":"graph-blind-spots","now_ms":3030,"command":{"op":"graph_blind_spots","workspace_id":"app","limit":5}}
 {"name":"graph-context","now_ms":3060,"command":{"op":"graph_context","workspace_id":"app","names":["refresh"],"limit":5}}
 {"name":"graph-inflight","now_ms":3070,"command":{"op":"graph_inflight","workspace_id":"app"}}
 {"name":"plan-work-empty","now_ms":3100,"command":{"op":"plan_work","workspace_id":"app","units":[]}}

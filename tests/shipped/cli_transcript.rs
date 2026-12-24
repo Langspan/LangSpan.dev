@@ -290,7 +290,6 @@ cases! {
     GraphInflight => "graph inflight",
     PlanWork => "plan",
     CallBreaks => "check calls",
-    GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
     Error => "complete, an unknown admission",
 }
@@ -701,7 +700,6 @@ fn transcript_of_the_remaining_outcomes() {
         "plan",
         &["plan", "w", "--units", &units.display().to_string()],
     );
-    t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
     t.case("graph inflight", &["graph", "inflight", "w"]);
     support::owner_grants(&t.base.join("state"), true);
     t.request(

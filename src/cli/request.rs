@@ -305,11 +305,6 @@ pub(crate) fn request(
                         .transpose()?,
                 }
             }
-            ["graph", "blind-spots", workspace] => Command::GraphBlindSpots {
-                workspace_id: (*workspace).into(),
-                limit: u32::try_from(number(&mut options, "--limit", 50)?)
-                    .map_err(|_| "--limit is too large")?,
-            },
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
@@ -440,7 +435,6 @@ pub(crate) fn request(
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
-                | Command::GraphBlindSpots { .. }
                 | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }

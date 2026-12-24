@@ -113,7 +113,6 @@ vectors! {
     GraphInflight => "graph-inflight-outcome-v10.json",
     PlanWork => "plan-work-outcome-v10.json",
     CallBreaks => "call-breaks-outcome-v10.json",
-    GraphBlindSpots => "graph-blind-spots-outcome-v10.json",
     InterfaceAcknowledged => "interface-acknowledged-outcome-v10.json",
     Error => "error-outcome-v10.json",
 }

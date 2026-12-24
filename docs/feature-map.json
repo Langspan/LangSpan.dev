@@ -197,7 +197,7 @@
           "name": "Code index lookups",
           "status": "released",
           "summary": "Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.",
-          "where": ["`langspan graph symbol|references|impact|path|map|history|inflight|blind-spots|export|import`", "`langspan plan WORKSPACE --units FILE.json`"],
+          "where": ["`langspan graph symbol|references|impact|history|inflight`", "`langspan plan WORKSPACE --units FILE.json`"],
           "commands": ["graph", "plan"],
           "modules": ["src/graph.rs", "src/graph", "crates/langspan-graph", "crates/langspan-core/src/plan.rs"],
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],

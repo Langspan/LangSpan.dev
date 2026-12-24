@@ -105,7 +105,6 @@ vectors! {
         GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
         GraphImpact => "graph-impact-command-v10.json",
-        GraphBlindSpots => "graph-blind-spots-command-v10.json",
         PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         GraphInflight => "graph-inflight-command-v10.json",

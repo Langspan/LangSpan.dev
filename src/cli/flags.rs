@@ -402,10 +402,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| {
-            words.starts_with(&["graph", "references"])
-                || words.starts_with(&["graph", "blind-spots"])
-        },
+        form: |words, _| words.starts_with(&["graph", "references"]),
         values: &["--limit"],
         ..Flags::NONE
     },

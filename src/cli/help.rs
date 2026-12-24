@@ -246,10 +246,6 @@ Usage: langspan --help
                                  mentions. FILE: a list of {"id", "paths",
                                  "symbols"}, 1 to 32 units. Read-only; says which
                                  files a live admission holds
-  graph blind-spots WORKSPACE [--limit N]
-                                 Files the index cannot answer for: partial, never
-                                 parsed cleanly, waiting, too large, left out of the
-                                 scan, and other languages by extension
   graph inflight WORKSPACE       Exported names other worktrees of the repository
                                  added or changed and not committed, that this
                                  workspace's files mention or import

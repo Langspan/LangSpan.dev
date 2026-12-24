@@ -13,7 +13,7 @@ mod workspaces;
 
 use crate::person::collisions;
 use crate::protocol::Response;
-use graph::{print_blind_spots, print_graph, print_graph_inflight, print_plan};
+use graph::{print_graph, print_graph_inflight, print_plan};
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
@@ -601,12 +601,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 breaks.len()
             );
         }
-        Outcome::GraphBlindSpots {
-            blind_spots,
-            coverage,
-            scan_failure,
-            truncated,
-        } => print_blind_spots(blind_spots, coverage, scan_failure.as_ref(), *truncated),
         Outcome::InterfaceAcknowledged {
             session_id,
             notice_ids,

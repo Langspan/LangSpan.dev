@@ -99,7 +99,7 @@ pub(crate) fn findings(
     note(
         true,
         format!(
-            "Source index languages: {}. Other source files are listed by `langspan graph blind-spots`.",
+            "Source index languages: {}.",
             langspan_graph::Language::ALL
                 .iter()
                 .map(|language| language.name())
@@ -559,7 +559,7 @@ fn workspace_status_findings(
                 note(
                     false,
                     format!(
-                        "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
+                        "Workspace {id}: the index cannot read {} supported file(s) in full.",
                         coverage.blind_in_scope
                     ),
                 );

@@ -46,7 +46,6 @@ impl Command {
             Command::GraphSymbol { .. }
             | Command::GraphReferences { .. }
             | Command::GraphImpact { .. }
-            | Command::GraphBlindSpots { .. }
             | Command::PlanWork { .. }
             | Command::GraphContext { .. }
             | Command::GraphInflight { .. }

@@ -3,7 +3,7 @@
 **For:** developers and agents who need to know where a name is defined, what
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
-`impact`, `path`, `map`, `blind-spots`, `history`, `inflight`), interface
+`impact`, `history`, `inflight`), interface
 notices, write-time break alerts and `plan`.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
@@ -66,37 +66,6 @@ code is affected.
 | Syntax errors | can leave partial results |
 | Other languages | outside the index |
 | First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
-
-### Find the files the index could not read
-
-When `coverage.blind_in_scope` is above zero, that many supported files could
-not be read in full, so an empty or short answer is weak. Ask which ones:
-
-```sh
-langspan graph blind-spots PROJECT --limit 50 --json
-```
-
-```text
-partial (2): "src/legacy/parse.rs" (since 3h), "web/src/app.tsx" (since 10m)
-waiting (1): "src/api.rs"
-too large (1): "src/generated/schema.rs"
-not indexed, other languages: .kt 10, .rb 3
-```
-
-| List | Holds |
-| --- | --- |
-| `partial` | a syntax error or a bound reached, with since when |
-| `never_clean` | never parsed cleanly, so no interface notice can come from it |
-| `waiting` | its current content is not indexed yet |
-| `too_large` | over 1 MiB |
-| `unscanned` | left out by the scan's bound |
-| `unsupported_languages` | other source files, by extension |
-
-Each list is in path order and holds at most `--limit` paths (1 to 200), so a
-capped list is the same on every call; `totals` has the full counts. MCP:
-`langspan_blind_spots`. Read those files directly when the index is silent;
-nothing guesses what they contain. `langspan doctor` also says when a
-workspace has blind files.
 
 ## Look up a definition
 
@@ -528,8 +497,8 @@ langspan graph symbol PROJECT upload --json
 ```
 
 The answer lists the definition with its file and line, and `coverage` shows
-the supported files read at their current content. If `coverage.blind_in_scope`
-is above zero, run `graph blind-spots`.
+the supported files read at their current content. `coverage.blind_in_scope`
+counts the files the index could not read in full, so search them yourself.
 
 ## Next steps
 

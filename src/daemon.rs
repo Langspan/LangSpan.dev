@@ -27,8 +27,7 @@ mod unix {
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_query,
-        observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_inflight, graph_query, observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
@@ -951,11 +950,6 @@ mod unix {
                         graph_inflight(graph, store.state(), workspace_id)
                             .map_err(|message| (ErrorCode::IndexUnavailable, message))
                     }
-                    Command::GraphBlindSpots {
-                        workspace_id,
-                        limit,
-                    } => graph_blind_spots(graph, store.state(), workspace_id, *limit)
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
                     Command::PlanWork { .. } => {
                         super::plan_query::plan_query(graph, store.state(), &command)
                     }

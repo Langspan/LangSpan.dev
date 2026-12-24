@@ -157,52 +157,6 @@ pub struct GraphCoverage {
     pub scan_running: bool,
 }
 
-/// A file indexed with a syntax error or a bound reached.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PartialFile {
-    pub path: String,
-    /// Wall-clock milliseconds since which its indexed versions have been
-    /// partial, on the coordinator's machine.
-    pub since_ms: u64,
-}
-
-/// Other source files the index has no grammar for, by extension.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LanguageCount {
-    pub extension: String,
-    pub files: u32,
-}
-
-/// Full counts of each blind-spot list, however many paths are returned.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BlindTotals {
-    pub partial: u32,
-    pub never_clean: u32,
-    pub waiting: u32,
-    pub too_large: u32,
-    pub unscanned: u32,
-}
-
-/// Where the index is blind, by reason. A file can be in more than one
-/// list (a partial file can also be waiting for its newer version).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BlindSpots {
-    /// Indexed with a syntax error or a bound reached.
-    pub partial: Vec<PartialFile>,
-    /// Indexed, but never parsed cleanly: no interface baseline, so no
-    /// interface notice can come from it.
-    pub never_clean: Vec<String>,
-    /// The scanned content is not indexed yet.
-    pub waiting: Vec<String>,
-    /// Over the index's 1 MiB bound (or the scan's 4 MiB one): never read.
-    pub too_large: Vec<String>,
-    /// Left out by the scan's file or byte bound.
-    pub unscanned: Vec<String>,
-    /// Other source files, most first, then by extension.
-    pub unsupported_languages: Vec<LanguageCount>,
-    pub totals: BlindTotals,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InterfaceChange {

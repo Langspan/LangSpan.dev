@@ -402,7 +402,7 @@ cases! {
     ],
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
-        AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
+        AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact,
         GraphContext, GraphInflight,
         CheckCalls, PlanWork,
     ],
