@@ -359,18 +359,13 @@ impl RecordedGroup {
                     &["-x", "-g", &pgid, "-o", "state="],
                     super::LISTING_TIMEOUT,
                 )?;
-                let exited = if states.is_empty() {
-                    rustix::process::test_kill_process_group(self.0) == Err(rustix::io::Errno::SRCH)
-                } else {
-                    states
-                        .lines()
-                        .all(|line| line.trim_start().starts_with('Z'))
-                };
-                if exited {
-                    Ok(false)
-                } else {
-                    Err(rustix::io::Errno::PERM.into())
+                if states.is_empty() {
+                    return match rustix::process::test_kill_process_group(self.0) {
+                        Err(rustix::io::Errno::SRCH) => Ok(false),
+                        _ => Err(rustix::io::Errno::PERM.into()),
+                    };
                 }
+                ending_group_still_there(&states).ok_or_else(|| rustix::io::Errno::PERM.into())
             }
             Err(error) => Err(error.into()),
         }
@@ -472,6 +467,32 @@ fn recorded_group_tracks_only_its_session_members_and_stops_them() {
     group.kill().unwrap();
     assert!(RecordedGroup::from_pid(0).is_none());
     assert!(RecordedGroup::from_pid(1).is_none());
+}
+
+#[cfg(target_os = "macos")]
+fn ending_group_still_there(states: &str) -> Option<bool> {
+    let mut exiting = false;
+    for state in states.lines().map(str::trim_start) {
+        if !state.starts_with('Z') {
+            exiting = true;
+            if !state.contains('E') {
+                return None;
+            }
+        }
+    }
+    Some(exiting)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_member_that_is_exiting_is_no_refusal_but_ending_group_still_there() {
+    assert_eq!(ending_group_still_there("Z\n"), Some(false));
+    assert_eq!(ending_group_still_there("Z+\nZ\n"), Some(false));
+    assert_eq!(ending_group_still_there("?E\n"), Some(true));
+    assert_eq!(ending_group_still_there("Z\n?Es\n"), Some(true));
+    for alive in ["S\n", "?\n", "Z\nR+\n", "?E\nSs\n"] {
+        assert_eq!(ending_group_still_there(alive), None, "{alive}");
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
