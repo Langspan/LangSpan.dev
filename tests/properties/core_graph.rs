@@ -105,6 +105,16 @@ fn index_checkout(
 /// Every answer that reads mentions, for every name and path.
 fn answers(index: &Index, workspace: &str) -> Vec<String> {
     let mut all = Vec::new();
+    let sql = "SELECT root FROM roots WHERE workspace_id = ?1";
+    let root: String = index
+        .connection
+        .query_row(sql, [workspace], |row| row.get(0))
+        .unwrap_or_default();
+    let of = crate::ids::registration::Registration {
+        workspace_id: workspace.into(),
+        root: root.into(),
+        revision: 0,
+    };
     for name in ["f0", "f1", "f2", "shared"] {
         all.push(format!(
             "{:?}",
@@ -128,7 +138,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
             "{:?}",
             index
                 .mentioned_among(
-                    workspace,
+                    &of,
                     &[name.to_owned(), "f0".to_owned()].into(),
                     &PATHS.map(str::to_owned),
                 )

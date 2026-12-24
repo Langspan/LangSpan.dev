@@ -27,17 +27,20 @@ impl Index {
     /// Which of the files `among` mention which of `names`.
     pub(crate) fn mentioned_among(
         &self,
-        workspace_id: &str,
+        of: &crate::ids::registration::Registration,
         names: &BTreeSet<String>,
         among: &[String],
     ) -> Result<langspan_core::Mentioned, Failure> {
+        if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
+            return Ok(langspan_core::Mentioned::new());
+        }
         let rows: Vec<(String, String)> = self.query_all(
-            "SELECT n.value, f.path FROM json_each(?3) d
+            "SELECT m.name, f.path FROM json_each(?3) d
              CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
-             CROSS JOIN json_each(?2) n
-             CROSS JOIN mentions m ON m.name = n.value AND m.content = f.content",
+             CROSS JOIN mentions m INDEXED BY mentions_by_content ON m.content = f.content
+             WHERE +m.name IN (SELECT value FROM json_each(?2))",
             params![
-                workspace_id,
+                of.workspace_id,
                 serde_json::to_string(names)?,
                 serde_json::to_string(among)?
             ],
@@ -435,15 +438,27 @@ mod tests {
             .execute_batch(
                 "INSERT INTO files(workspace_id, path, scan_digest, content)
                     VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
-                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');",
+                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');
+                 INSERT INTO roots(workspace_id, root, revision) VALUES ('w', '/w', 0);",
             )
             .unwrap();
         let names = ["bar", "foo"].map(str::to_owned).into();
+        let asked = ["b.rs".into(), "c.rs".into()];
+        let mut of = crate::ids::registration::Registration {
+            workspace_id: "w".into(),
+            root: "/w".into(),
+            revision: 0,
+        };
         assert_eq!(
-            index
-                .mentioned_among("w", &names, &["b.rs".into(), "c.rs".into()])
-                .unwrap(),
+            index.mentioned_among(&of, &names, &asked).unwrap(),
             [("foo".to_owned(), ["b.rs".to_owned()].into())].into()
+        );
+        of.revision = 1;
+        assert!(
+            index
+                .mentioned_among(&of, &names, &asked)
+                .unwrap()
+                .is_empty()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

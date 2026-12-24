@@ -11,9 +11,6 @@ use crate::{
 };
 use tree_sitter::{Node, Parser};
 
-/// Calls returned for one file at most; the rest are not reported.
-pub const MAX_CALLS: usize = 20_000;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
     /// The called name as written, without any path or receiver.
@@ -190,9 +187,6 @@ pub(crate) fn calls_in(
         } else if let Some(call) = call_site(language, node, source) {
             found.push(call);
         }
-        if found.len() >= MAX_CALLS {
-            break;
-        }
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         stack.extend(children.into_iter().rev());
@@ -250,9 +244,6 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
             call.line += offset;
             call.lines = (call.lines.0 + offset, call.lines.1 + offset);
             found.push(call);
-            if found.len() == MAX_CALLS {
-                break;
-            }
         }
         let mut cursor = expr.walk();
         let children: Vec<_> = expr.named_children(&mut cursor).collect();
