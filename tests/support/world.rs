@@ -1,10 +1,14 @@
 use std::{
+    borrow::Borrow,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
 use serde_json::{Value, json};
+
+use langspan::protocol::Request;
+use langspan_core::{Command, Event, Outcome, State};
 
 use super::{coordinator_with, git, hook_command, hook_output, process::Owned, wait_for};
 
@@ -26,6 +30,8 @@ pub fn numbered() -> String {
 pub struct World {
     pub base: PathBuf,
     daemon: Option<Owned>,
+    /// The process the hooks take as the host they run in; none by default.
+    pub host: Option<u32>,
     calls: AtomicU64,
 }
 
@@ -35,8 +41,10 @@ impl World {
         let world = Self {
             base: super::scratch_dir(prefix),
             daemon: None,
+            host: None,
             calls: AtomicU64::new(0),
         };
+        std::fs::create_dir(world.work()).unwrap();
         for (path, text) in files {
             let path = world.work().join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -49,31 +57,45 @@ impl World {
         let work = self.work();
         git(&work, &["init", "--quiet", "--initial-branch=main"]);
         git(&work, &["add", "--all"]);
-        git(&work, &["commit", "--quiet", "-m", "first"]);
+        git(&work, &["commit", "--quiet", "-m", "start"]);
         self
     }
-    /// Starts the coordinator, with `env` added to its environment.
-    #[track_caller]
-    pub fn started(mut self, env: &[(&str, &str)]) -> Self {
-        self.daemon = Some(coordinator_with(&self.state_dir(), env));
-        self
-    }
-    /// Names a committer in the repository, for a commit LangSpan makes.
+    /// Gives the repository its owner's identity, for a commit LangSpan makes
+    /// itself: it does not read the machine's configuration.
     pub fn owned(self) -> Self {
         let work = self.work();
         git(&work, &["config", "user.name", "Owner"]);
         git(&work, &["config", "user.email", "owner@example.invalid"]);
         self
     }
+    /// Pushes `main` to a bare repository at `BASE/hub.git`, its `origin`.
+    pub fn published(self) -> Self {
+        let hub = self.base.join("hub.git");
+        let hub = hub.to_str().unwrap();
+        git(
+            &self.base,
+            &["init", "--quiet", "--bare", "-b", "main", hub],
+        );
+        git(&self.work(), &["remote", "add", "origin", hub]);
+        git(&self.work(), &["push", "--quiet", "-u", "origin", "main"]);
+        self
+    }
+    /// Starts the coordinator, with `env` added to its environment.
+    #[track_caller]
+    pub fn started(mut self, env: &[(&str, &str)]) -> Self {
+        self.start(env);
+        self
+    }
+    /// As [`World::started`], for a test that starts it later or again.
+    #[track_caller]
+    pub fn start(&mut self, env: &[(&str, &str)]) {
+        self.stop();
+        self.daemon = Some(coordinator_with(&self.state_dir(), env));
+    }
     /// Kills the coordinator as a crash would and starts it again.
     #[track_caller]
     pub fn restart(&mut self) {
-        self.stop();
-        self.daemon = Some(coordinator_with(&self.state_dir(), &[]));
-    }
-    /// The coordinator's process ID.
-    pub fn pid(&self) -> u32 {
-        self.daemon.as_ref().unwrap().id()
+        self.start(&[]);
     }
     /// `git ARGS` in the checkout.
     #[track_caller]
@@ -86,27 +108,12 @@ impl World {
         let (program, state) = (program.display(), self.state_dir());
         format!("'{program}' --state-dir '{}' {args}", state.display())
     }
-    /// Every event the coordinator recorded.
-    #[track_caller]
-    pub fn events(&self) -> Vec<langspan_core::Event> {
-        let (mut events, mut after) = (Vec::new(), 0);
-        loop {
-            let page = langspan_core::Command::Events { after, limit: 1000 };
-            let page = langspan::protocol::Request::new("read", page);
-            let answer = langspan::ipc::client::call(&self.state_dir(), &page).unwrap();
-            let langspan_core::Outcome::Events { events: page } = answer.outcome else {
-                panic!("not events: {answer:?}")
-            };
-            let Some(last) = page.last() else {
-                return events;
-            };
-            after = last.seq;
-            events.extend(page.into_iter().map(|recorded| recorded.event));
-        }
-    }
     /// Kills the coordinator; the directory stays.
     pub fn stop(&mut self) {
         self.daemon = None;
+    }
+    pub fn daemon_pid(&self) -> u32 {
+        self.daemon.as_ref().expect("a coordinator").id()
     }
     pub fn work(&self) -> PathBuf {
         self.base.join("work")
@@ -133,6 +140,38 @@ impl World {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
+    /// The outcome `langspan ARGS --json` prints; the command must succeed.
+    #[track_caller]
+    pub fn json(&self, args: &[&str]) -> Value {
+        let (code, stdout, stderr) = self.cli(&[args, &["--json"]].concat());
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        serde_json::from_str::<Value>(&stdout).unwrap()["outcome"].take()
+    }
+    /// The coordinator's answer to `command`.
+    #[track_caller]
+    pub fn ask(&self, id: &str, command: Command) -> Outcome {
+        let request = Request::new(id, command);
+        langspan::ipc::client::call(&self.state_dir(), &request)
+            .unwrap()
+            .outcome
+    }
+    /// The state `langspan status` shows.
+    #[track_caller]
+    pub fn state(&self) -> State {
+        match self.ask("read", Command::Status) {
+            Outcome::Status { state, .. } => state,
+            other => panic!("{other:?}"),
+        }
+    }
+    /// The first 1,000 recorded events.
+    #[track_caller]
+    pub fn events(&self) -> Vec<Event> {
+        let (after, limit) = (0, 1000);
+        match self.ask("read", Command::Events { after, limit }) {
+            Outcome::Events { events } => events.into_iter().map(|event| event.event).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
     /// `langspan workspace add`. A hook registers its own workspace, so only
     /// a test that needs one before its first hook calls this.
     #[track_caller]
@@ -154,9 +193,8 @@ impl World {
     #[track_caller]
     pub fn wait_for_index(&self, symbol: &str, files: usize) {
         wait_for("the index to be current", Duration::from_secs(60), || {
-            let (_, text, _) = self.cli(&["graph", "symbol", "work", symbol, "--json"]);
-            let reply: Value = serde_json::from_str(&text).unwrap();
-            let coverage = &reply["outcome"]["coverage"];
+            let reply = self.json(&["graph", "symbol", "work", symbol]);
+            let coverage = &reply["coverage"];
             if coverage["current_files"] == files && coverage["indexable_files"] == files {
                 return Ok(());
             }
@@ -165,9 +203,18 @@ impl World {
     }
     /// One hook of `vendor` in workspace `work`.
     #[track_caller]
-    pub fn hook(&self, vendor: &str, event: Value) -> HookRun {
+    pub fn hook(&self, vendor: &str, event: impl Borrow<Value>) -> HookRun {
+        self.hook_with(vendor, &[], event)
+    }
+    /// As [`World::hook`], with the options `extra` on the hook's command line.
+    #[track_caller]
+    pub fn hook_with(&self, vendor: &str, extra: &[&str], event: impl Borrow<Value>) -> HookRun {
         let (state, work) = (self.state_dir(), self.work());
-        hook_run(&state, vendor, "work", &work, &[], &event)
+        let mut command = hook_command(&state, vendor, "work", &work, extra);
+        if let Some(host) = self.host {
+            command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
+        }
+        HookRun::of(&mut command, event.borrow())
     }
     /// The event Claude Code sends in `phase` of one tool call.
     pub fn tool_event(
@@ -183,31 +230,90 @@ impl World {
             "tool_name": tool, "tool_use_id": call, "tool_input": input,
         })
     }
-    /// `session` writes `file` with Claude Code's `Write`, from the admission
-    /// to the observed result. It reads a file that exists first: a write of
-    /// one the session has never seen is refused once.
+    /// `phase` of one Claude Code `Bash` call that prints nothing.
     #[track_caller]
-    pub fn claude_writes(&self, session: &str, call: &str, file: &str, content: &str) {
+    pub fn claude_bash(&self, session: &str, phase: &str, call: &str, command: &str) -> HookRun {
+        let input = json!({"command": command, "description": "test command"});
+        let mut event = self.tool_event(session, phase, call, "Bash", input);
+        event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+        self.hook("claude-code", event)
+    }
+    /// `session` submits `text` in Claude Code.
+    #[track_caller]
+    pub fn claude_prompts(&self, session: &str, text: &str) -> HookRun {
+        let event = json!({
+            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
+            "hook_event_name": "UserPromptSubmit", "prompt": text,
+        });
+        self.hook("claude-code", event)
+    }
+    /// `session` has read `file` with Claude Code's `Read`.
+    #[track_caller]
+    pub fn claude_reads(&self, session: &str, call: &str, file: &str) -> HookRun {
+        let input = json!({"file_path": self.work().join(file)});
+        let mut event = self.tool_event(session, "PostToolUse", call, "Read", input);
+        event["tool_response"] = json!({"type": "text"});
+        let run = self.hook("claude-code", event);
+        assert_eq!(run.coverage, "read_recorded", "Read of {file}: {run:?}");
+        run
+    }
+    /// `session` writes `file` with Claude Code's `Write`, from the admission
+    /// to the observed result, whose hook is returned. It reads a file that
+    /// exists first: a write of one the session has never seen is refused once.
+    #[track_caller]
+    pub fn claude_writes(&self, session: &str, call: &str, file: &str, content: &str) -> HookRun {
         let path = self.work().join(file);
-        let step = |phase: &str, call: &str, tool: &str, input: Value, coverage: &str| {
-            let mut event = self.tool_event(session, phase, call, tool, input);
-            if phase == "PostToolUse" {
-                event["tool_response"] = json!({"filePath": path});
-            }
-            let run = self.hook("claude-code", event);
-            assert_eq!(run.coverage, coverage, "{phase} {tool} of {file}: {run:?}");
-        };
         if path.is_file() {
-            let read = json!({"file_path": path});
-            let call = format!("{call}-read");
-            step("PostToolUse", &call, "Read", read, "read_recorded");
+            self.claude_reads(session, &format!("{call}-read"), file);
         }
-        let write = json!({"file_path": path, "content": content});
-        step("PreToolUse", call, "Write", write.clone(), "admitted");
+        let input = json!({"file_path": path, "content": content});
+        let mut event = self.tool_event(session, "PreToolUse", call, "Write", input);
+        let pre = self.hook("claude-code", &event);
+        assert_eq!(pre.coverage, "admitted", "Write of {file}: {pre:?}");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, content).unwrap();
-        step("PostToolUse", call, "Write", write, "observed");
+        event["hook_event_name"] = json!("PostToolUse");
+        event["tool_response"] = json!({"filePath": path});
+        let post = self.hook("claude-code", event);
+        assert_eq!(post.coverage, "observed", "Write of {file}: {post:?}");
+        post
     }
+    /// `session` replaces the first `old` in `file` with Claude Code's `Edit`,
+    /// from the admission to the observed result.
+    #[track_caller]
+    pub fn claude_edits(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
+        let path = self.work().join(file);
+        let input = json!({"file_path": path, "old_string": old, "new_string": new});
+        let mut event = self.tool_event(session, "PreToolUse", call, "Edit", input);
+        let pre = self.hook("claude-code", &event);
+        assert_eq!(pre.coverage, "admitted", "Edit of {file}: {pre:?}");
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(content.contains(old), "{file} lacks {old:?}");
+        std::fs::write(&path, content.replacen(old, new, 1)).unwrap();
+        event["hook_event_name"] = json!("PostToolUse");
+        event["tool_response"] = json!({"filePath": path});
+        let post = self.hook("claude-code", event);
+        assert_eq!(post.coverage, "observed", "Edit of {file}: {post:?}");
+    }
+}
+
+/// `NAME`: a [`World`] to which one file of tests adds methods of its own.
+#[macro_export]
+macro_rules! fixture {
+    ($name:ident) => {
+        struct $name(crate::support::World);
+        impl std::ops::Deref for $name {
+            type Target = crate::support::World;
+            fn deref(&self) -> &Self::Target {
+                &self.0
+            }
+        }
+        impl std::ops::DerefMut for $name {
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.0
+            }
+        }
+    };
 }
 
 impl Drop for World {
@@ -228,66 +334,41 @@ pub struct HookRun {
     pub stderr: String,
 }
 
-/// Runs one hook as [`super::hook_call`] does, away from the machine's own
-/// Git configuration. It must exit 0, and must not answer `allow`, which
-/// would skip the host's own permission prompt; only Antigravity has no
-/// other word for "no objection".
-#[track_caller]
-pub fn hook_run(
-    state_dir: &Path,
-    vendor: &str,
-    workspace: &str,
-    root: &Path,
-    extra: &[&str],
-    event: &Value,
-) -> HookRun {
-    hook_run_as(state_dir, vendor, workspace, root, extra, None, event)
-}
-
 /// No coordinator of the person's own, and none of the machine's Git
 /// configuration.
 pub fn hermetic(command: &mut std::process::Command) -> &mut std::process::Command {
     command
         .env("LANGSPAN_AUTOSTART", "off")
-        .env_remove("LANGSPAN_CAPTURE_DIR")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
 }
 
-/// [`hook_run`] below the host process `host`.
-#[track_caller]
-pub fn hook_run_as(
-    state_dir: &Path,
-    vendor: &str,
-    workspace: &str,
-    root: &Path,
-    extra: &[&str],
-    host: Option<u32>,
-    event: &Value,
-) -> HookRun {
-    let mut command = hook_command(state_dir, vendor, workspace, root, extra);
-    hermetic(&mut command);
-    if let Some(host) = host {
-        command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
-    }
-    let output = hook_output(&mut command, event);
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        vendor == "antigravity" || !stdout.contains("\"allow\""),
-        "{stdout}"
-    );
-    let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-    HookRun {
-        coverage: diagnostic["coverage"].as_str().unwrap().into(),
-        detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-        stdout,
-        stderr,
-    }
-}
-
 impl HookRun {
+    /// Runs the hook `command` on `event` as an interactive session has it,
+    /// away from the machine's own Git configuration. It must exit 0, and
+    /// must not answer `allow`, which would skip the host's own permission
+    /// prompt; only Antigravity has no other word for "no objection".
+    #[track_caller]
+    pub fn of(command: &mut std::process::Command, event: &Value) -> Self {
+        command
+            .env_remove("LANGSPAN_CAPTURE_DIR")
+            .env("CLAUDE_CODE_ENTRYPOINT", "cli")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let may_allow = command.get_args().any(|arg| arg == "antigravity");
+        let output = hook_output(command, event);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(may_allow || !stdout.contains("\"allow\""), "{stdout}");
+        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        Self {
+            coverage: diagnostic["coverage"].as_str().unwrap().into(),
+            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
+            stdout,
+            stderr,
+        }
+    }
     fn said(&self, field: &str) -> Option<String> {
         let reply: Value = serde_json::from_str(&self.stdout).ok()?;
         Some(reply["hookSpecificOutput"][field].as_str()?.to_owned())
@@ -299,6 +380,10 @@ impl HookRun {
     /// The text the reply gives the model.
     pub fn context(&self) -> Option<String> {
         self.said("additionalContext")
+    }
+    /// As [`HookRun::context`], or "" when it gives none.
+    pub fn told(&self) -> String {
+        self.context().unwrap_or_default()
     }
     /// The permission decision, if the reply made one.
     pub fn decision(&self) -> Option<String> {

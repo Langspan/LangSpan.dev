@@ -670,7 +670,7 @@ impl Leftover {
             .map_err(|error| format!("remove {}: {error}", path.display()))?;
             lines.push(format!("Removed {}.", path.display()));
         }
-        let mut removing = lines.len();
+        let removing = lines.len();
         for folder in self.folders.iter().filter(|_| self.purge && apply) {
             let _ = std::fs::remove_dir(folder);
         }

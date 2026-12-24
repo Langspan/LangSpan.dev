@@ -2,7 +2,7 @@ use super::*;
 use std::path::Path;
 
 fn observe_edit(f: &Fixture, state: &Path, coverage: &str) {
-    fs::write(f.root().join("a.txt"), "hello world\n").unwrap();
+    fs::write(f.work().join("a.txt"), "hello world\n").unwrap();
     let post = f.event("PostToolUse", ALICE, "edit", "a.txt");
     for _ in 0..2 {
         let run = f.hook_at(&post, state, BUDGET_MS, false);

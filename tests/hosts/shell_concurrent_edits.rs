@@ -7,12 +7,11 @@
 //! other session's edit happens while it is running, whatever the load.
 
 use crate::support;
-use support::git;
+use support::{HookRun, World, git};
 
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
@@ -21,19 +20,6 @@ use std::{
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
-
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
-
-#[derive(Debug)]
-struct Run {
-    coverage: String,
-    detail: String,
-    /// A refusal's reason, as the host shows it to the agent.
-    reason: String,
-}
 
 /// A command started by Alice's shell call that is still running: it waits
 /// for `release`, then runs `then`.
@@ -66,91 +52,19 @@ impl Drop for Held {
         }
     }
 }
+crate::fixture!(Fixture);
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-shell-edit");
-        let work = base.join("work");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("a.txt"), "a line\n").unwrap();
-        fs::write(work.join("b.txt"), "b line\n").unwrap();
-        git(&work, &["init", "-q"]);
-        git(&work, &["config", "user.name", "Owner"]);
-        git(&work, &["config", "user.email", "owner@example.invalid"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "start"]);
-        let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let fixture = Self {
-            base,
-            daemon: Some(daemon),
-        };
-        let socket = fixture.state().join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
-    }
-
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-
-    fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason: stdout["hookSpecificOutput"]["permissionDecisionReason"]
-                .as_str()
-                .unwrap_or_default()
-                .into(),
-        }
-    }
-
-    fn read(&self, session: &str, call: &str, file: &str) {
-        let run = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Read", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file)},
-        }));
-        assert_eq!(run.coverage, "read_recorded", "{run:?}");
+        Fixture(
+            World::files(
+                "ls-shell-edit",
+                &[("a.txt", "a line\n"), ("b.txt", "b line\n")],
+            )
+            .committed()
+            .owned()
+            .started(&[]),
+        )
     }
 
     fn write_event(
@@ -160,41 +74,12 @@ impl Fixture {
         call: &str,
         file: &str,
         content: &str,
-    ) -> Run {
+    ) -> HookRun {
         let path = self.work().join(file);
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": path, "content": content},
-            "tool_response": {"filePath": path},
-        }))
-    }
-
-    /// A whole Claude Code `Write`: its pre hook, the write as the host would
-    /// make it, and its post hook.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn write(&self, session: &str, call: &str, file: &str, content: &str) {
-        let path = self.work().join(file);
-        if path.is_file() {
-            self.read(session, &format!("{call}-read"), file);
-        }
-        let pre = self.write_event(session, "PreToolUse", call, file, content);
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        let path = self.work().join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, content).unwrap();
-        let post = self.write_event(session, "PostToolUse", call, file, content);
-        assert_eq!(post.coverage, "observed", "{post:?}");
-    }
-
-    fn bash(&self, session: &str, phase: &str, call: &str, command: &str) -> Run {
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-            "tool_name": "Bash", "tool_use_id": call,
-            "tool_input": {"command": command, "description": "test command"},
-            "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-        }))
+        let input = json!({"file_path": path, "content": content});
+        let mut event = self.tool_event(session, phase, call, "Write", input);
+        event["tool_response"] = json!({"filePath": path});
+        self.hook("claude-code", event)
     }
 
     /// The command Alice's call runs: wait for the signal, then `then`. The
@@ -215,7 +100,7 @@ impl Fixture {
     /// released.
     fn start_held(&self, session: &str, call: &str, then: &str) -> (Held, String) {
         let (command, signal) = self.held_command(call, then);
-        let pre = self.bash(session, "PreToolUse", call, &command);
+        let pre = self.claude_bash(session, "PreToolUse", call, &command);
         assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
         let child = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -229,18 +114,9 @@ impl Fixture {
 
     /// The paths `session` was credited with, by tool, from the event log.
     fn credited(&self, session: &str, tool: &str) -> Vec<String> {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.state())
-            .args(["events", "--limit", "1000", "--json"])
-            .output()
-            .unwrap();
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let mut paths: Vec<String> = value["outcome"]["events"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let outcome = self.json(&["events", "--limit", "1000"]);
+        let events = outcome["events"].as_array().unwrap().iter();
+        let mut paths: Vec<String> = events
             .map(|event| &event["event"])
             .filter(|event| {
                 event["type"] == "operation_observed"
@@ -255,7 +131,7 @@ impl Fixture {
         paths
     }
 
-    /// Run `session`'s `langspan commit --mine` as a hooked shell call and
+    /// HookRun `session`'s `langspan commit --mine` as a hooked shell call and
     /// return its output.
     fn commit_mine(&self, session: &str, call: &str, message: &str) -> std::process::Output {
         self.commit_named(session, call, message, "")
@@ -272,9 +148,9 @@ impl Fixture {
         let commit = format!(
             "'{}' --state-dir '{}' commit --mine -m '{message}' {paths}",
             env!("CARGO_BIN_EXE_langspan"),
-            self.state().display()
+            self.state_dir().display()
         );
-        let pre = self.bash(session, "PreToolUse", call, &commit);
+        let pre = self.claude_bash(session, "PreToolUse", call, &commit);
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
         let ran = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -284,7 +160,7 @@ impl Fixture {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .unwrap();
-        self.bash(session, "PostToolUse", call, &commit);
+        self.claude_bash(session, "PostToolUse", call, &commit);
         ran
     }
 
@@ -307,8 +183,8 @@ impl Fixture {
     }
 
     /// `session` runs `command` as a whole hooked shell call.
-    fn run_shell(&self, session: &str, call: &str, command: &str) -> Run {
-        let pre = self.bash(session, "PreToolUse", call, command);
+    fn run_shell(&self, session: &str, call: &str, command: &str) -> HookRun {
+        let pre = self.claude_bash(session, "PreToolUse", call, command);
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
         let status = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -317,38 +193,34 @@ impl Fixture {
             .status()
             .unwrap();
         assert!(status.success(), "{command}");
-        self.bash(session, "PostToolUse", call, command)
+        self.claude_bash(session, "PostToolUse", call, command)
     }
 
     /// `session` runs `command`, a formatter that other sessions'
     /// uncommitted files hold once (issue #689), by giving it again, as the
     /// hold says to when the whole tree is to be rewritten.
-    fn run_held_shell(&self, session: &str, call: &str, command: &str) -> Run {
-        let held = self.bash(session, "PreToolUse", &format!("{call}-held"), command);
+    fn run_held_shell(&self, session: &str, call: &str, command: &str) -> HookRun {
+        let held = self.claude_bash(session, "PreToolUse", &format!("{call}-held"), command);
         assert_eq!(held.coverage, "denied_rewrite", "{held:?}");
         self.run_shell(session, call, command)
     }
 
-    /// A whole Claude Code `Edit` of `file`, returning its pre hook's run.
-    /// The edit is made, and its post hook sent, only when it was admitted.
-    fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) -> Run {
+    /// A whole Claude Code `Edit` of `file` that may be refused, returning its
+    /// pre hook's run. The edit is made only when it was admitted.
+    fn try_edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) -> HookRun {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "old_string": old, "new_string": new});
-        let pre = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-        }));
+        let mut event = self.tool_event(session, "PreToolUse", call, "Edit", input);
+        let pre = self.hook("claude-code", &event);
         if pre.coverage != "admitted" {
             return pre;
         }
         let content = fs::read_to_string(&path).unwrap();
         assert!(content.contains(old), "{file} lacks {old:?}");
         fs::write(&path, content.replacen(old, new, 1)).unwrap();
-        let post = self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }));
+        event["hook_event_name"] = json!("PostToolUse");
+        event["tool_response"] = json!({"filePath": path});
+        let post = self.hook("claude-code", event);
         assert_eq!(post.coverage, "observed", "{post:?}");
         pre
     }
@@ -365,28 +237,18 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
 /// The issue's scenario: Bob edits a file through his hooked tool while
 /// Alice's long command runs. The edit is Bob's; what the command itself
 /// wrote is Alice's; and Alice's later edit from her old read is refused once.
 #[test]
 fn an_edit_another_session_makes_during_a_long_command_is_the_editors() {
     let f = Fixture::new();
-    f.read(ALICE, "alice-read", "a.txt");
+    f.claude_reads(ALICE, "alice-read", "a.txt");
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
-    f.write(BOB, "bob-1", "a.txt", "Bob's line\n");
+    f.claude_writes(BOB, "bob-1", "a.txt", "Bob's line\n");
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert!(
         post.detail
@@ -413,16 +275,16 @@ fn an_edit_another_session_makes_during_a_long_command_is_the_editors() {
 #[test]
 fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
     let f = Fixture::new();
-    f.read(ALICE, "alice-read", "a.txt");
+    f.claude_reads(ALICE, "alice-read", "a.txt");
     let (held, command) = f.start_held(ALICE, "alice-1", "printf 'more\\n' >> a.txt");
-    f.write(BOB, "bob-1", "a.txt", "Bob's line\n");
+    f.claude_writes(BOB, "bob-1", "a.txt", "Bob's line\n");
     held.release();
     assert_eq!(
         fs::read_to_string(f.work().join("a.txt")).unwrap(),
         "Bob's line\nmore\n"
     );
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(
         post.detail
@@ -435,8 +297,8 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
     assert_eq!(alice.coverage, "denied_stale", "{alice:?}");
     let bob = f.write_event(BOB, "PreToolUse", "bob-2", "a.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
-    assert!(!alice.reason.contains("shell command"), "{alice:?}");
-    assert!(!bob.reason.contains("shell command"), "{bob:?}");
+    assert!(!alice.reason().contains("shell command"), "{alice:?}");
+    assert!(!bob.reason().contains("shell command"), "{bob:?}");
 }
 
 /// An edit still under way when the command finishes: whether it or the
@@ -446,13 +308,13 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
 fn a_file_another_session_is_still_editing_when_the_command_ends_is_unknown() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
-    f.read(BOB, "bob-1-read", "b.txt");
+    f.claude_reads(BOB, "bob-1-read", "b.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "b.txt", "Bob's\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("b.txt"), "Bob's\n").unwrap();
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(f.credited(ALICE, "Bash").is_empty());
     let done = f.write_event(BOB, "PostToolUse", "bob-1", "b.txt", "Bob's\n");
@@ -466,17 +328,17 @@ fn a_file_another_session_is_still_editing_when_the_command_ends_is_unknown() {
 fn commit_mine_after_a_long_command_commits_its_own_lines_and_leaves_the_editors() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "printf 'mine\\n' >> a.txt");
-    f.write(BOB, "bob-1", "b.txt", "Bob's line\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "Bob's line\n");
     held.release();
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
 
     let commit = format!(
         "'{}' --state-dir '{}' commit --mine -m 'Alice: mine'",
         env!("CARGO_BIN_EXE_langspan"),
-        f.state().display()
+        f.state_dir().display()
     );
-    let pre = f.bash(ALICE, "PreToolUse", "alice-2", &commit);
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-2", &commit);
     assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
     let ran = Process::new("/bin/sh")
         .env("LANGSPAN_AUTOSTART", "off")
@@ -486,7 +348,7 @@ fn commit_mine_after_a_long_command_commits_its_own_lines_and_leaves_the_editors
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
-    f.bash(ALICE, "PostToolUse", "alice-2", &commit);
+    f.claude_bash(ALICE, "PostToolUse", "alice-2", &commit);
     assert!(
         ran.status.success(),
         "{}{}",
@@ -516,7 +378,7 @@ fn generate_during_bobs_command(f: &Fixture) {
     );
     assert_eq!(post.coverage, "contested", "{post:?}");
     held.release();
-    f.bash(BOB, "PostToolUse", "bob-run", &bobs);
+    f.claude_bash(BOB, "PostToolUse", "bob-run", &bobs);
 }
 
 /// Issue #685: files a session's own command generated while another
@@ -565,7 +427,7 @@ fn commit_mine_takes_named_files_its_command_generated_during_another_sessions_c
 #[test]
 fn commit_mine_refuses_a_named_file_another_session_has_uncommitted_lines_in() {
     let f = Fixture::new();
-    f.write(BOB, "bob-1", "a.txt", "a line\nBob's line\n");
+    f.claude_writes(BOB, "bob-1", "a.txt", "a line\nBob's line\n");
     generate_during_bobs_command(&f);
 
     let named = f.commit_named(ALICE, "alice-1", "Alice: generated", "a.txt");
@@ -591,16 +453,16 @@ fn commit_mine_refuses_a_named_file_another_session_has_uncommitted_lines_in() {
 #[test]
 fn a_formatter_keeps_its_sessions_own_file_when_another_file_it_rewrote_is_contested() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
     let (held, command) = f.start_held(ALICE, "alice-2", &f.formatter(&["a.txt", "b.txt"]));
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     held.release();
     assert_eq!(
         fs::read_to_string(f.work().join("b.txt")).unwrap(),
         "b line\nfn bob(x, y) {}\n"
     );
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-2", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-2", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(
         post.detail
@@ -634,8 +496,8 @@ fn a_formatter_keeps_its_sessions_own_file_when_another_file_it_rewrote_is_conte
 #[test]
 fn a_formatter_rewriting_another_sessions_uncommitted_lines_does_not_take_them() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
 
     let post = f.run_shell(ALICE, "alice-2", &f.formatter(&["a.txt", "b.txt"]));
     assert_eq!(post.coverage, "contested", "{post:?}");
@@ -674,7 +536,7 @@ fn said(ran: &std::process::Output) -> String {
 #[test]
 fn a_formatter_reformatting_only_its_sessions_lines_during_another_sessions_command_is_credited() {
     let f = Fixture::new();
-    f.write(
+    f.claude_writes(
         ALICE,
         "alice-1",
         "a.txt",
@@ -694,7 +556,7 @@ fn a_formatter_reformatting_only_its_sessions_lines_during_another_sessions_comm
     );
     assert_eq!(f.status(), "");
     bob.release();
-    f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
+    f.claude_bash(BOB, "PostToolUse", "bob-1", &bob_command);
 }
 
 /// Issue #124: as above, but Bob's command also changed one of Alice's lines
@@ -705,7 +567,7 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
     let f = Fixture::new();
     fs::write(f.work().join("a.txt"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
     git(&f.work(), &["commit", "-q", "-am", "five lines"]);
-    f.write(
+    f.claude_writes(
         ALICE,
         "alice-1",
         "a.txt",
@@ -728,7 +590,7 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
         "fn alice(x, y) {}\ntwo\nthree\nfour\nfn other(x, z) {}\n"
     );
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-2", &alice_command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-2", &alice_command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(
         post.detail
@@ -736,7 +598,7 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
         "{post:?}"
     );
     assert!(f.credited(ALICE, "Bash").is_empty());
-    f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
+    f.claude_bash(BOB, "PostToolUse", "bob-1", &bob_command);
 
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: formatted");
     assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
@@ -763,8 +625,8 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
 #[test]
 fn a_formatter_during_another_sessions_command_still_takes_none_of_its_lines() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     let (bob, bob_command) = f.start_held(BOB, "bob-2", "true");
 
     let post = f.run_shell(ALICE, "alice-2", &f.formatter(&["a.txt", "b.txt"]));
@@ -777,7 +639,7 @@ fn a_formatter_during_another_sessions_command_still_takes_none_of_its_lines() {
     );
     assert_eq!(f.credited(ALICE, "Bash"), ["a.txt"]);
     bob.release();
-    f.bash(BOB, "PostToolUse", "bob-2", &bob_command);
+    f.claude_bash(BOB, "PostToolUse", "bob-2", &bob_command);
 
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: formatted");
     assert!(ran.status.success(), "{}", said(&ran));
@@ -791,7 +653,7 @@ fn a_formatter_during_another_sessions_command_still_takes_none_of_its_lines() {
 #[test]
 fn a_formatter_rewriting_another_sessions_committed_lines_is_credited() {
     let f = Fixture::new();
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     git(&f.work(), &["commit", "-q", "-am", "Bob: committed"]);
     let post = f.run_shell(ALICE, "alice-1", &f.formatter(&["b.txt"]));
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
@@ -803,7 +665,7 @@ fn a_formatter_rewriting_another_sessions_committed_lines_is_credited() {
 #[test]
 fn a_command_adding_to_another_sessions_file_without_rewriting_its_lines_is_credited() {
     let f = Fixture::new();
-    f.write(BOB, "bob-1", "b.txt", "b line\nBob's line\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nBob's line\n");
     let post = f.run_shell(
         ALICE,
         "alice-1",
@@ -819,20 +681,23 @@ fn a_command_adding_to_another_sessions_file_without_rewriting_its_lines_is_cred
 #[test]
 fn a_refusal_after_another_sessions_formatter_names_its_session_and_command() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     let post = f.run_shell(ALICE, "alice-2", &f.formatter(&["a.txt", "b.txt"]));
     assert_eq!(post.coverage, "contested", "{post:?}");
 
     let bob = f.write_event(BOB, "PreToolUse", "bob-2", "b.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
     assert!(
-        bob.reason.contains(&format!(
+        bob.reason().contains(&format!(
             "\"b.txt\" (changed by a shell command of claude-code session {ALICE}: sed "
         )),
         "{bob:?}"
     );
-    assert!(!bob.reason.contains("outside any reported edit"), "{bob:?}");
+    assert!(
+        !bob.reason().contains("outside any reported edit"),
+        "{bob:?}"
+    );
 }
 
 /// A shell command credited with the file (it rewrote committed lines) is
@@ -840,7 +705,7 @@ fn a_refusal_after_another_sessions_formatter_names_its_session_and_command() {
 #[test]
 fn a_refusal_after_another_sessions_credited_shell_command_says_it_was_a_command() {
     let f = Fixture::new();
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     git(&f.work(), &["commit", "-q", "-am", "Bob: committed"]);
     let post = f.run_shell(ALICE, "alice-1", &f.formatter(&["b.txt"]));
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
@@ -848,7 +713,7 @@ fn a_refusal_after_another_sessions_credited_shell_command_says_it_was_a_command
     let bob = f.write_event(BOB, "PreToolUse", "bob-2", "b.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
     assert!(
-        bob.reason.contains(&format!(
+        bob.reason().contains(&format!(
             "(changed by a shell command of claude-code session {ALICE}: sed "
         )),
         "{bob:?}"
@@ -861,8 +726,8 @@ fn a_refusal_after_another_sessions_credited_shell_command_says_it_was_a_command
 #[test]
 fn the_command_named_in_a_refusal_is_redacted_and_capped_and_must_match_the_file() {
     let f = Fixture::new();
-    f.write(BOB, "bob-1", "b.txt", "b line\n");
-    f.write(BOB, "bob-2", "a.txt", "a line\nBob's\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\n");
+    f.claude_writes(BOB, "bob-2", "a.txt", "a line\nBob's\n");
     let secret = concat!("ghp", "_0123456789abcdefghijABCDEFGHIJ012345");
     let padding = "x".repeat(400);
     let command = format!(
@@ -873,23 +738,23 @@ fn the_command_named_in_a_refusal_is_redacted_and_capped_and_must_match_the_file
     let bob = f.write_event(BOB, "PreToolUse", "bob-3", "b.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
     assert!(
-        bob.reason.contains(&format!(
+        bob.reason().contains(&format!(
             "(changed by a shell command of claude-code session {ALICE}: GITHUB_TOKEN=[redacted] true;"
         )),
         "{bob:?}"
     );
-    assert!(!bob.reason.contains(secret), "{bob:?}");
-    assert!(!bob.reason.contains(&padding), "{bob:?}");
-    assert!(bob.reason.contains('…'), "{bob:?}");
+    assert!(!bob.reason().contains(secret), "{bob:?}");
+    assert!(!bob.reason().contains(&padding), "{bob:?}");
+    assert!(bob.reason().contains('…'), "{bob:?}");
 
     fs::write(f.work().join("a.txt"), "rewritten by hand\n").unwrap();
     let again = f.write_event(BOB, "PreToolUse", "bob-4", "a.txt", "z\n");
     assert_eq!(again.coverage, "denied_stale", "{again:?}");
     assert!(
-        again.reason.contains("changed outside any reported edit"),
+        again.reason().contains("changed outside any reported edit"),
         "{again:?}"
     );
-    assert!(!again.reason.contains("shell command"), "{again:?}");
+    assert!(!again.reason().contains("shell command"), "{again:?}");
 }
 
 /// Set `path`'s modification time to `age` ago.
@@ -930,18 +795,18 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 fn a_command_running_longer_than_ten_minutes_keeps_the_edit_marks_it_needs() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
-    f.write(BOB, "bob-1", "a.txt", "Bob's line\n");
+    f.claude_writes(BOB, "bob-1", "a.txt", "Bob's line\n");
 
-    backdate_running_command(&f.state(), Duration::from_secs(11 * 60));
-    let [bob] = files_with(&f.state().join("shell").join("edits"), "json")
+    backdate_running_command(&f.state_dir(), Duration::from_secs(11 * 60));
+    let [bob] = files_with(&f.state_dir().join("shell").join("edits"), "json")
         .try_into()
         .unwrap();
     age(&bob, Duration::from_secs(5 * 60));
 
-    f.write(CAROL, "carol-1", "b.txt", "Carol's line\n");
+    f.claude_writes(CAROL, "carol-1", "b.txt", "Carol's line\n");
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["mine.txt"]);
     assert_eq!(f.credited(BOB, "Write"), ["a.txt"]);
@@ -953,10 +818,10 @@ fn a_command_running_longer_than_ten_minutes_keeps_the_edit_marks_it_needs() {
 fn a_command_older_than_a_shell_calls_lifetime_is_credited_with_nothing() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
-    backdate_running_command(&f.state(), Duration::from_secs(3 * 60 * 60));
+    backdate_running_command(&f.state_dir(), Duration::from_secs(3 * 60 * 60));
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(f.credited(ALICE, "Bash").is_empty());
 }
@@ -968,15 +833,13 @@ fn a_command_older_than_a_shell_calls_lifetime_is_credited_with_nothing() {
 fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     let mut f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
-    f.read(BOB, "bob-1-read", "a.txt");
+    f.claude_reads(BOB, "bob-1-read", "a.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "a.txt", "Bob's line\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("a.txt"), "Bob's line\n").unwrap();
 
-    let mut daemon = f.daemon.take().unwrap();
-    daemon.kill().unwrap();
-    daemon.wait().unwrap();
-    let socket = f.state().join("daemon.sock");
+    f.stop();
+    let socket = f.state_dir().join("daemon.sock");
     let _ = fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
@@ -989,24 +852,10 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     f.write_event(BOB, "PostToolUse", "bob-1", "a.txt", "Bob's line\n");
     holder.join().unwrap();
     let _ = fs::remove_file(&socket);
-    f.daemon = Some(
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(f.state()))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    let deadline = Instant::now() + support::DAEMON_START_HANG;
-    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-        assert!(Instant::now() < deadline, "daemon did not become ready");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    f.start(&[]);
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert!(
         !post.detail.contains("to another session's edit"),
         "{post:?}"
@@ -1049,13 +898,13 @@ fn fill_edit_marks(state: &Path, work: &Path) {
 fn a_full_edit_mark_directory_stays_bounded_and_credits_the_command_nothing() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
-    fill_edit_marks(&f.state(), &f.work());
-    f.write(BOB, "bob-1", "b.txt", "Bob's line\n");
-    let marks = files_with(&f.state().join("shell").join("edits"), "json").len();
+    fill_edit_marks(&f.state_dir(), &f.work());
+    f.claude_writes(BOB, "bob-1", "b.txt", "Bob's line\n");
+    let marks = files_with(&f.state_dir().join("shell").join("edits"), "json").len();
     assert!(marks <= MAX_MARKS, "{marks} edit marks kept");
     held.release();
 
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert!(f.credited(ALICE, "Bash").is_empty());
     assert_eq!(f.credited(BOB, "Write"), ["b.txt"]);
@@ -1069,10 +918,10 @@ fn a_full_edit_mark_directory_stays_bounded_and_credits_the_command_nothing() {
 #[test]
 fn a_file_a_session_creates_is_its_own_to_edit_again_and_commit() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "tests/created.rs", "fn alice() {}\n");
-    f.write(BOB, "bob-1", "b.txt", "b line\nBob's line\n");
+    f.claude_writes(ALICE, "alice-1", "tests/created.rs", "fn alice() {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nBob's line\n");
 
-    let edit = f.edit(
+    let edit = f.try_edit(
         ALICE,
         "alice-2",
         "tests/created.rs",
@@ -1109,8 +958,8 @@ fn a_file_a_session_creates_is_its_own_to_edit_again_and_commit() {
 #[test]
 fn a_file_a_session_creates_and_reformats_is_its_own_to_edit_again_and_commit() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "tests/created.rs", "fn alice(x,y) {}\n");
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "tests/created.rs", "fn alice(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
 
     let post = f.run_shell(
         ALICE,
@@ -1120,7 +969,7 @@ fn a_file_a_session_creates_and_reformats_is_its_own_to_edit_again_and_commit() 
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["tests/created.rs"]);
 
-    let edit = f.edit(
+    let edit = f.try_edit(
         ALICE,
         "alice-3",
         "tests/created.rs",
@@ -1154,19 +1003,19 @@ fn a_file_a_session_creates_and_reformats_is_its_own_to_edit_again_and_commit() 
 #[test]
 fn a_file_a_session_creates_stays_its_own_when_its_formatter_overlaps_another_edit() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "tests/created.rs", "fn alice(x,y) {}\n");
+    f.claude_writes(ALICE, "alice-1", "tests/created.rs", "fn alice(x,y) {}\n");
     let (held, command) = f.start_held(
         ALICE,
         "alice-2",
         &f.formatter(&["tests/created.rs", "b.txt"]),
     );
-    f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
+    f.claude_writes(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     held.release();
-    let post = f.bash(ALICE, "PostToolUse", "alice-2", &command);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-2", &command);
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["tests/created.rs"]);
 
-    let edit = f.edit(
+    let edit = f.try_edit(
         ALICE,
         "alice-3",
         "tests/created.rs",
@@ -1232,8 +1081,8 @@ fn cargo_fmt() -> String {
 fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own() {
     let f = Fixture::new();
     cargo_package(&f);
-    f.read(ALICE, "alice-read", "src/lib.rs");
-    let edit = f.edit(
+    f.claude_reads(ALICE, "alice-read", "src/lib.rs");
+    let edit = f.try_edit(
         ALICE,
         "alice-1",
         "src/lib.rs",
@@ -1241,8 +1090,8 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
         "    1\n}\n\npub fn alice(x:u32,y:u32)->u32{x+y}\n",
     );
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
-    f.read(BOB, "bob-read", "src/lib.rs");
-    let edit = f.edit(
+    f.claude_reads(BOB, "bob-read", "src/lib.rs");
+    let edit = f.try_edit(
         BOB,
         "bob-1",
         "src/lib.rs",
@@ -1250,13 +1099,13 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
         "    3\n}\n\npub fn bob(first_argument: u32, second_argument: u32, third_argument: u32, fourth_argument: u32) -> u32 {\nlet z = first_argument;\n      z\n}\n",
     );
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
-    f.write(
+    f.claude_writes(
         ALICE,
         "alice-2",
         "tests/alice.rs",
         "#[test]\nfn alice_test(){assert_eq!(1,1);}\n",
     );
-    f.write(
+    f.claude_writes(
         BOB,
         "bob-2",
         "tests/bob.rs",
@@ -1282,7 +1131,7 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
         "{post:?}"
     );
     bob.release();
-    f.bash(BOB, "PostToolUse", "bob-3", &bob_command);
+    f.claude_bash(BOB, "PostToolUse", "bob-3", &bob_command);
 
     let ran = f.commit_mine(ALICE, "alice-4", "Alice: formatted");
     assert!(ran.status.success(), "{}", said(&ran));
@@ -1316,7 +1165,7 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
 fn a_new_file_another_sessions_formatter_reformats_stays_its_writers() {
     let f = Fixture::new();
     cargo_package(&f);
-    f.write(
+    f.claude_writes(
         BOB,
         "bob-1",
         "tests/bob.rs",
@@ -1350,7 +1199,7 @@ fn a_new_file_another_sessions_formatter_reformats_stays_its_writers() {
 #[test]
 fn a_token_change_during_another_sessions_command_is_credited_to_no_session() {
     let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "a line\nlet total = 1;\n");
+    f.claude_writes(ALICE, "alice-1", "a.txt", "a line\nlet total = 1;\n");
     let (bob, bob_command) = f.start_held(BOB, "bob-1", "true");
     let scratch = f.base.join("renamed");
     let post = f.run_shell(
@@ -1369,7 +1218,7 @@ fn a_token_change_during_another_sessions_command_is_credited_to_no_session() {
     assert!(f.credited(ALICE, "Bash").is_empty());
     assert!(!post.detail.contains("keep the authors"), "{post:?}");
     bob.release();
-    f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
+    f.claude_bash(BOB, "PostToolUse", "bob-1", &bob_command);
 
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: renamed");
     assert!(
@@ -1390,8 +1239,8 @@ fn the_same_shell_change_made_again_after_a_revert_is_still_the_sessions() {
     let command = "for f in a.txt; do printf 'more\\n' >> $f; done";
     let post = f.run_shell(ALICE, "alice-1", command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
-    f.read(ALICE, "alice-read", "a.txt");
-    let revert = f.edit(ALICE, "alice-2", "a.txt", "a line\nmore\n", "a line\n");
+    f.claude_reads(ALICE, "alice-read", "a.txt");
+    let revert = f.try_edit(ALICE, "alice-2", "a.txt", "a line\nmore\n", "a line\n");
     assert_eq!(revert.coverage, "admitted", "{revert:?}");
     let post = f.run_shell(ALICE, "alice-3", command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
@@ -1424,7 +1273,7 @@ fn a_whitespace_change_that_matters_is_not_its_writers(
 ) {
     for overlapped in [false, true] {
         let f = Fixture::new();
-        f.write(BOB, "bob-1", file, written);
+        f.claude_writes(BOB, "bob-1", file, written);
         let bob_command = overlapped.then(|| f.start_held(BOB, "bob-2", "true"));
         let post = f.run_shell(ALICE, "alice-1", &sed_command(&f, file, script));
         assert_eq!(fs::read_to_string(f.work().join(file)).unwrap(), changed);
@@ -1436,7 +1285,7 @@ fn a_whitespace_change_that_matters_is_not_its_writers(
         assert!(f.credited(ALICE, "Bash").is_empty(), "{overlapped}");
         if let Some((bob, command)) = bob_command {
             bob.release();
-            f.bash(BOB, "PostToolUse", "bob-2", &command);
+            f.claude_bash(BOB, "PostToolUse", "bob-2", &command);
         }
 
         let ran = f.commit_mine(BOB, "bob-3", "Bob: his file");
@@ -1487,7 +1336,7 @@ fn respacing_a_string_in_another_sessions_rust_is_not_credited_to_its_writer() {
 #[test]
 fn rewrapping_a_call_in_another_sessions_python_keeps_its_writer() {
     let f = Fixture::new();
-    f.write(
+    f.claude_writes(
         BOB,
         "bob-1",
         "app.py",

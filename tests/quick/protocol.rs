@@ -1,6 +1,5 @@
 use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// A committed vector: its text, exactly as it is on the wire.
@@ -794,20 +793,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
             ..
         }
     ));
-}
-
-/// The keys of `value`'s objects, at any depth.
-fn keys_of(value: &serde_json::Value, into: &mut BTreeSet<String>) {
-    match value {
-        serde_json::Value::Object(fields) => {
-            for (key, inner) in fields {
-                into.insert(key.clone());
-                keys_of(inner, into);
-            }
-        }
-        serde_json::Value::Array(items) => items.iter().for_each(|item| keys_of(item, into)),
-        _ => {}
-    }
 }
 
 /// Issue #283: two features each add a capability on a line of its own, in

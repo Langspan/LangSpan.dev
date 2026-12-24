@@ -5,7 +5,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{HookRun, World, hermetic, hook_run_as};
+use super::{HookRun, World, hermetic, hook_command};
 
 pub const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 pub const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -102,7 +102,11 @@ impl<'w> Agent<'w> {
         let fields = fields.as_object().unwrap().clone();
         event.as_object_mut().unwrap().extend(fields);
         let (state, id) = (self.world.state_dir(), &self.checkout);
-        hook_run_as(&state, self.vendor, id, &root, &[], self.host, &event)
+        let mut command = hook_command(&state, self.vendor, id, &root, &[]);
+        if let Some(host) = self.host {
+            command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
+        }
+        HookRun::of(&mut command, &event)
     }
     #[track_caller]
     pub fn starts(&self) -> HookRun {

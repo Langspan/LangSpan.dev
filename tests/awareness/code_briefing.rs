@@ -4,174 +4,67 @@
 //! real Git repository and the real hook executable.
 
 use crate::support;
-use support::git;
+use support::{HookRun, World, git};
 
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::Command as Process,
-    sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
-};
+use std::{fs, time::Duration};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 const HEADER: &str = "LangSpan source index:";
+const FILES: &[(&str, &str)] = &[
+    (
+        "src/upload.rs",
+        "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n",
+    ),
+    (
+        "src/main.rs",
+        "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n}\n",
+    ),
+    ("src/other.py", "def unrelated():\n    return 1\n"),
+    (
+        "src/http.rs",
+        "pub fn parse_header(line: &str) -> Option<(&str, &str)> {\n    line.split_once(':')\n}\n",
+    ),
+];
+crate::fixture!(Fixture);
 
-struct World {
-    base: PathBuf,
-    daemon: Option<support::Owned>,
-    /// Supported source files in the repository.
-    files: u64,
-}
-
-struct Run {
-    coverage: String,
-    detail: String,
-    stdout: String,
-    context: Option<String>,
-}
-
-impl World {
+impl Fixture {
     fn new() -> Self {
         Self::with(&[])
     }
     /// The four standard files and `extra` (supported source files).
     fn with(extra: &[(&str, &str)]) -> Self {
-        let base = support::scratch_dir("ls-code");
-        let work = base.join("work");
-        fs::create_dir_all(work.join("src")).unwrap();
-        fs::write(
-            work.join("src/upload.rs"),
-            "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n",
-        )
-        .unwrap();
-        fs::write(
-            work.join("src/main.rs"),
-            "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n}\n",
-        )
-        .unwrap();
-        fs::write(
-            work.join("src/other.py"),
-            "def unrelated():\n    return 1\n",
-        )
-        .unwrap();
-        fs::write(
-            work.join("src/http.rs"),
-            "pub fn parse_header(line: &str) -> Option<(&str, &str)> {\n    line.split_once(':')\n}\n",
-        )
-        .unwrap();
-        for (path, content) in extra {
-            let path = work.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content).unwrap();
-        }
-        git(&work, &["init", "--quiet", "--initial-branch=main"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "init"]);
-        let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut world = Self {
-            base,
-            daemon: None,
-            files: 4 + extra.len() as u64,
-        };
-        world.daemon = Some(support::coordinator(&state));
-        let root = world.work();
-        let added = world.cli(&[
-            "workspace",
-            "add",
-            "app",
-            root.to_str().unwrap(),
-            "--request-id",
-            "ws",
-        ]);
-        assert_eq!(added.0, 0, "{}", added.1);
+        let world = Fixture(
+            World::files("ls-code", &[FILES, extra].concat())
+                .committed()
+                .started(&[]),
+        );
+        world.register("work", &world.work());
         world
     }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
-        )
-    }
     /// The index covers every source file at its current content.
-    fn wait_for_index(&self) {
-        self.wait_for_coverage(|c| {
-            c["current_files"] == self.files && c["indexable_files"] == self.files
-        });
+    fn indexed(&self) {
+        let sources = ["ls-files", "--cached", "--others", "*.rs", "*.py"];
+        let files = git(&self.work(), &sources).lines().count();
+        self.wait_for_index("upload", files);
     }
-    /// Waits until the index's coverage satisfies `done`.
-    fn wait_for_coverage(&self, done: impl Fn(&Value) -> bool) {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", "upload", "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            if done(&outcome["coverage"]) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    fn hook(&self, vendor: &str, extra: &[&str], event: &Value) -> Run {
-        let output = support::hook_call(
-            &self.base.join("state"),
-            vendor,
-            "app",
-            &self.work(),
-            extra,
-            event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let context = serde_json::from_str::<Value>(&stdout)
-            .ok()
-            .and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            });
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            stdout,
-            context,
-        }
-    }
-    fn prompt(&self, vendor: &str, session: &str, text: &str, extra: &[&str]) -> Run {
+    fn prompt(&self, vendor: &str, session: &str, text: &str, extra: &[&str]) -> HookRun {
         let mut event = json!({
             "session_id": session, "transcript_path": null, "cwd": self.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": text,
         });
         if vendor == "codex" {
-            event["turn_id"] = json!(format!("turn-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+            event["turn_id"] = json!(self.call_id());
             event["model"] = json!("example");
             event["permission_mode"] = json!("default");
         }
-        self.hook(vendor, extra, &event)
+        self.hook_with(vendor, extra, &event)
     }
     /// The end of a Claude Code tool batch: its mid-turn delivery point.
-    fn batch(&self, session: &str, call: &str) -> Run {
+    fn batch(&self, session: &str, call: &str) -> HookRun {
         self.hook(
             "claude-code",
-            &[],
-            &json!({
+            json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolBatch",
                 "prompt_id": "p0", "permission_mode": "default",
                 "tool_calls": [{"tool_name": "Read", "tool_use_id": call,
@@ -181,64 +74,25 @@ impl World {
         )
     }
     /// A completed Claude Code `Grep` for `pattern`, as the host reports it.
-    fn grep(&self, session: &str, pattern: &str) -> Run {
+    fn grep(&self, session: &str, pattern: &str) -> HookRun {
         self.hook(
             "claude-code",
-            &[],
-            &json!({
+            json!({
                 "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
                 "tool_name": "Grep",
-                "tool_use_id": format!("grep-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+                "tool_use_id": self.call_id(),
                 "tool_input": {"pattern": pattern},
                 "tool_response": {"mode": "files_with_matches", "filenames": ["src/main.rs"]},
             }),
         )
     }
     fn status(&self) -> Value {
-        let (code, text) = self.cli(&["status", "--json"]);
+        let (code, text, _) = self.cli(&["status", "--json"]);
         assert_eq!(code, 0, "{text}");
         serde_json::from_str(&text).unwrap()
     }
-    /// A complete reported Claude Code write of a new file.
     fn writes(&self, session: &str, call: &str, file: &str) {
-        self.writes_content(session, call, file, "x\n");
-    }
-    /// A complete reported Claude Code write of `content` to `file`.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn writes_content(&self, session: &str, call: &str, file: &str, content: &str) {
-        let path = self.work().join(file);
-        if path.is_file() {
-            assert_eq!(
-                self.hook(
-                    "claude-code",
-                    &[],
-                    &json!({
-                        "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                        "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                        "tool_input": {"file_path": path},
-                    }),
-                )
-                .coverage,
-                "read_recorded"
-            );
-        }
-        let mut event = json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": path, "content": content},
-        });
-        assert_eq!(self.hook("claude-code", &[], &event).coverage, "admitted");
-        fs::write(self.work().join(file), content).unwrap();
-        event["hook_event_name"] = json!("PostToolUse");
-        assert_eq!(self.hook("claude-code", &[], &event).coverage, "observed");
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        drop(self.daemon.take());
-        let _ = fs::remove_dir_all(&self.base);
+        self.claude_writes(session, call, file, "x\n");
     }
 }
 
@@ -260,8 +114,8 @@ fn assert_upload_section(context: &str) {
 
 #[test]
 fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     for vendor in ["claude-code", "codex"] {
         let session = format!("{vendor}-alice");
         let run = w.prompt(
@@ -270,7 +124,7 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
             "Why does upload reject an empty path?",
             &[],
         );
-        let context = run.context.expect(&run.stdout);
+        let context = run.context().expect(&run.stdout);
         assert_upload_section(&context);
         if vendor == "claude-code" {
             assert_eq!(run.coverage, "code_briefed", "no peers yet");
@@ -279,7 +133,7 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
             assert_eq!(run.coverage, "briefed");
         }
         let again = w.prompt(vendor, &session, "and upload once more", &[]);
-        assert_upload_section(&again.context.unwrap());
+        assert_upload_section(&again.context().unwrap());
 
         let plain = w.prompt(vendor, &session, "continue with that please", &[]);
         assert_eq!(
@@ -303,14 +157,14 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
         "look at upload and zebra_marker_name",
         &["--prompt-summary", "off"],
     );
-    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(!events.contains("zebra_marker_name"), "{events}");
 }
 
 #[test]
 fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     for peer in 0..6 {
         for file in 0..2 {
             let name = format!("notes-{peer}-{file}-{}.txt", "n".repeat(140));
@@ -319,7 +173,7 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
     }
     let run = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(run.coverage, "briefed", "{}", run.stdout);
-    let context = run.context.unwrap();
+    let context = run.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(
         context.starts_with("LangSpan: other agent sessions"),
@@ -334,7 +188,7 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
 
     let again = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(again.coverage, "briefed", "{}", again.stdout);
-    let context = again.context.unwrap();
+    let context = again.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.contains("LangSpan changes"));
     assert!(!context.contains("unchanged"), "{context}");
@@ -345,14 +199,14 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
 
     let third = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(third.coverage, "code_briefed");
-    let context = third.context.unwrap();
+    let context = third.context().unwrap();
     assert!(context.starts_with(HEADER), "{context}");
 }
 
 #[test]
 fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     w.writes("peer0", "first", "first.txt");
     let run = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(run.coverage, "briefed", "{}", run.stdout);
@@ -364,7 +218,7 @@ fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
     }
     let again = w.prompt("claude-code", "alice", "Why does upload fail?", &[]);
     assert_eq!(again.coverage, "briefed", "{}", again.stdout);
-    let context = again.context.unwrap();
+    let context = again.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.contains("LangSpan changes"), "{context}");
     assert!(context.contains("more session(s) not shown"), "{context}");
@@ -381,11 +235,11 @@ fn peers_in(context: &str) -> Vec<String> {
 
 #[test]
 fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
-    let w = World::new();
+    let w = Fixture::new();
     let ask = |names: Value, limit: u32| {
         let request = json!({"version": 10, "request_id": "read", "command":
-            {"op": "graph_context", "workspace_id": "app", "names": names, "limit": limit}});
-        let (_, text) = w.cli(&["request", &request.to_string(), "--json"]);
+            {"op": "graph_context", "workspace_id": "work", "names": names, "limit": limit}});
+        let (_, text, _) = w.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
     };
     let too_many: Vec<String> = (0..13).map(|n| format!("name{n}")).collect();
@@ -403,7 +257,7 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
             "{names} {limit}: {outcome:#}"
         );
     }
-    w.wait_for_index();
+    w.indexed();
     let outcome = ask(json!(["upload", "unrelated", "missing_name"]), 3);
     assert_eq!(outcome["type"], "graph_context", "{outcome:#}");
     let found: Vec<&str> = outcome["matches"]
@@ -419,7 +273,7 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
     );
     assert_eq!(outcome["coverage"]["scanned"], true);
     assert_eq!(ask(json!(["upload"]), 3)["matches"][0]["name"], "upload");
-    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(!events.contains("missing_name"), "{events}");
 }
 
@@ -449,8 +303,8 @@ fn assert_bounded(context: &str) {
 #[test]
 fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_writes() {
     for (first, second) in [("claude-code", "codex"), ("codex", "claude-code")] {
-        let w = World::new();
-        w.wait_for_index();
+        let w = Fixture::new();
+        w.indexed();
         let alice = w.prompt(
             first,
             "alice",
@@ -465,7 +319,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
             &[],
         );
         assert_eq!(bob.coverage, "briefed", "{first} then {second}");
-        let context = bob.context.unwrap();
+        let context = bob.context().unwrap();
         assert_bounded(&context);
         let line = line_about(&context, &format!("{first} session alice"));
         assert!(
@@ -493,7 +347,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
             assert_eq!(again.coverage, "no_briefing", "{}", again.stdout);
             told
         };
-        let context = told.context.unwrap();
+        let context = told.context().unwrap();
         assert_bounded(&context);
         let line = line_about(&context, &format!("{second} session bob"));
         assert!(line.contains(&format!("{SAME_TASK} {POINTS}")), "{context}");
@@ -507,7 +361,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
             let targets = &status["outcome"]["state"]["activity"][&session]["prompt_targets"];
             assert_eq!(targets["paths"], json!(["src/http.rs"]), "{status:#}");
         }
-        let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+        let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
         let events: Value = serde_json::from_str(&events).unwrap();
         let recorded: Vec<&Value> = events["outcome"]["events"]
             .as_array()
@@ -535,8 +389,8 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
 
 #[test]
 fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     let alice = w.prompt("claude-code", "alice", "make parse_header strict", &[]);
     assert_eq!(alice.coverage, "code_briefed");
     for (session, flag) in [("carol", "--prompt-summary"), ("dave", "--code-briefing")] {
@@ -546,7 +400,7 @@ fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
             "fix parse_header on empty values",
             &[flag, "off"],
         );
-        if let Some(context) = &run.context {
+        if let Some(context) = &run.context() {
             assert!(!context.contains("task points at"), "{context}");
         }
         let status = w.status();
@@ -556,13 +410,13 @@ fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
     let batch = w.batch("alice", "call-1");
     assert!(
         batch
-            .context
+            .context()
             .as_deref()
             .is_none_or(|context| !context.contains("task points at")),
         "{}",
         batch.stdout
     );
-    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     let count = events.matches("prompt_targets_set").count();
     assert_eq!(count, 1, "only alice's: {events}");
 }
@@ -574,11 +428,11 @@ const THREE_UPLOADS: [(&str, &str); 3] = [
     ("c/upload.rs", "pub fn upload(c: u32) -> u32 {\n    c\n}\n"),
 ];
 
-impl World {
+impl Fixture {
     /// The answer to one raw protocol request.
-    fn ask(&self, command: Value) -> Value {
+    fn request(&self, command: Value) -> Value {
         let request = json!({"version": 10, "request_id": "read", "command": command});
-        let (_, text) = self.cli(&["request", &request.to_string(), "--json"]);
+        let (_, text, _) = self.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()
     }
 }
@@ -602,12 +456,12 @@ const ASK: &str = "make `upload` return the stored size";
 /// is the index's answer.
 #[test]
 fn prompts_from_one_template_naming_a_common_name_are_not_the_same_task() {
-    let w = World::with(&THREE_UPLOADS);
-    w.wait_for_index();
+    let w = Fixture::with(&THREE_UPLOADS);
+    w.indexed();
     for (session, issue) in [("alice", 101), ("bob", 102)] {
         let ask = format!("Resolve issue #{issue}. Run `upload` before you finish.");
         let run = w.prompt("claude-code", session, &ask, &[]);
-        let context = run.context.unwrap_or_default();
+        let context = run.context().unwrap_or_default();
         assert!(!context.contains(SAME_TASK), "{context}");
         assert!(!context.contains("task points at"), "{context}");
     }
@@ -620,18 +474,18 @@ fn prompts_from_one_template_naming_a_common_name_are_not_the_same_task() {
 
 #[test]
 fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
-    let w = World::with(&THREE_UPLOADS);
-    w.wait_for_index();
+    let w = Fixture::with(&THREE_UPLOADS);
+    w.indexed();
     let before = w.prompt("claude-code", "alice", ASK, &[]);
-    let line = name_line(&before.context.unwrap(), "upload");
+    let line = name_line(&before.context().unwrap(), "upload");
     assert!(
         line.starts_with(r#"- "upload": function at "a/upload.rs":1-3, exported: "#),
         "path order before any work: {line}"
     );
 
-    w.writes_content("alice", "edit-c", "c/upload.rs", THREE_UPLOADS[2].1);
+    w.claude_writes("alice", "edit-c", "c/upload.rs", THREE_UPLOADS[2].1);
     let run = w.prompt("claude-code", "alice", ASK, &[]);
-    let line = name_line(&run.context.unwrap(), "upload");
+    let line = name_line(&run.context().unwrap(), "upload");
     assert!(
         line.starts_with(
             r#"- "upload": function at "c/upload.rs":1-3, exported (you edited this file): "pub fn upload(c: u32) -> u32""#
@@ -647,14 +501,14 @@ fn a_definition_in_a_file_the_session_edited_is_listed_first_with_why() {
 
 #[test]
 fn a_definition_whose_path_the_prompt_qualifies_ranks_above_path_order() {
-    let w = World::with(&[
+    let w = Fixture::with(&[
         ("x/api/upload.rs", "fn upload() {}\n"),
         ("x/store/upload.rs", "fn upload() {}\n"),
     ]);
-    w.wait_for_index();
+    w.indexed();
     for (vendor, session) in [("claude-code", "alice"), ("codex", "bob")] {
         let run = w.prompt(vendor, session, "make store::upload faster", &[]);
-        let line = name_line(&run.context.unwrap(), "upload");
+        let line = name_line(&run.context().unwrap(), "upload");
         assert!(
             line.starts_with(r#"- "upload": function at "src/upload.rs":1-3, exported: "#),
             "{line}"
@@ -671,17 +525,17 @@ fn a_definition_whose_path_the_prompt_qualifies_ranks_above_path_order() {
 
 #[test]
 fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the_peer() {
-    let w = World::with(&THREE_UPLOADS);
-    w.wait_for_index();
-    w.writes_content(
+    let w = Fixture::with(&THREE_UPLOADS);
+    w.indexed();
+    w.claude_writes(
         "bob",
         "edit-b",
         "b/upload.rs",
         "fn upload(b: u16) -> u32 {\n    b.into()\n}\n",
     );
-    w.wait_for_index();
+    w.indexed();
     let run = w.prompt("codex", "alice", "why does upload truncate?", &[]);
-    let line = name_line(&run.context.unwrap(), "upload");
+    let line = name_line(&run.context().unwrap(), "upload");
     assert!(
         line.starts_with(
             r#"- "upload": function at "b/upload.rs":1-3 (claude-code session bob is editing it): "#
@@ -696,13 +550,13 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
     let ranked = [
         "graph",
         "symbol",
-        "app",
+        "work",
         "upload",
         "--rank",
         "--session",
         "codex.alice",
     ];
-    let (code, text) = w.cli(&[&ranked[..], &["--json"]].concat());
+    let (code, text, _) = w.cli(&[&ranked[..], &["--json"]].concat());
     assert_eq!(code, 0, "{text}");
     let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
     assert_eq!(outcome["symbols"][0]["path"], "b/upload.rs", "{outcome:#}");
@@ -710,17 +564,17 @@ fn a_definition_a_live_peer_is_editing_ranks_above_an_exported_one_and_names_the
         outcome["symbols"][0]["rank_reasons"],
         json!([{"reason": "peer_editing", "session_id": "claude-code.bob"}])
     );
-    let (code, text) = w.cli(&ranked);
+    let (code, text, _) = w.cli(&ranked);
     assert_eq!(code, 0, "{text}");
     assert!(text.starts_with("b/upload.rs:1 function upload"), "{text}");
     assert!(
         text.contains("ranked by: session claude-code.bob is editing it"),
         "{text}"
     );
-    let (code, _) = w.cli(&[
+    let (code, _, _) = w.cli(&[
         "graph",
         "symbol",
-        "app",
+        "work",
         "upload",
         "--session",
         "codex.alice",
@@ -740,19 +594,19 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect();
-    let w = World::with(&extra);
-    w.wait_for_index();
-    w.writes_content(
+    let w = Fixture::with(&extra);
+    w.indexed();
+    w.claude_writes(
         "alice",
         "edit-m1",
         "m/m1.rs",
         "fn m1() {\n    upload(2);\n}\n",
     );
     let m2 = callers[1].1.replace('1', "3");
-    w.writes_content("bob", "edit-m2", "m/m2.rs", &m2);
-    w.wait_for_index();
+    w.claude_writes("bob", "edit-m2", "m/m2.rs", &m2);
+    w.indexed();
 
-    let outcome = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload"], "limit": 3, "rank": true, "session_id": "claude-code.alice"}));
     let definition = &outcome["outcome"]["matches"][0]["definitions"][0];
     let dependents: Vec<&str> = definition["dependents"]
@@ -770,7 +624,7 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
     assert_eq!(definition["dependents"][2]["mentions"], 7);
 
     let run = w.prompt("claude-code", "alice", ASK, &[]);
-    let line = name_line(&run.context.unwrap(), "upload");
+    let line = name_line(&run.context().unwrap(), "upload");
     assert!(
         line.contains(
             r#"; used by "m/m1.rs" (1, you edited it), "m/m2.rs" (2, claude-code session bob is editing it), "m/m7.rs" (7), "m/m6.rs" (6), "m/m5.rs" (5) and 3 more file(s)"#
@@ -781,16 +635,16 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
 
 #[test]
 fn without_rank_the_code_context_answer_is_unchanged() {
-    let w = World::with(&THREE_UPLOADS);
-    w.wait_for_index();
-    w.writes_content(
+    let w = Fixture::with(&THREE_UPLOADS);
+    w.indexed();
+    w.claude_writes(
         "alice",
         "edit-c",
         "c/upload.rs",
         "pub fn upload(c: u32) -> u64 {\n    c as u64\n}\n",
     );
-    w.wait_for_index();
-    let outcome = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+    w.indexed();
+    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload"], "limit": 3}));
     let matched = &outcome["outcome"]["matches"][0];
     let keys: Vec<&String> = matched.as_object().unwrap().keys().collect();
@@ -813,7 +667,7 @@ fn without_rank_the_code_context_answer_is_unchanged() {
         .collect();
     assert_eq!(paths, ["a/upload.rs", "b/upload.rs", "c/upload.rs"]);
     assert_eq!(matched["truncated"], true, "src/upload.rs is left out");
-    let refused = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+    let refused = w.request(json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload"], "limit": 3, "session_id": "claude-code.alice"}));
     assert_eq!(
         refused["outcome"]["code"], "invalid_graph_context",
@@ -823,23 +677,23 @@ fn without_rank_the_code_context_answer_is_unchanged() {
 
 #[test]
 fn a_ranked_code_context_query_records_nothing() {
-    let w = World::with(&THREE_UPLOADS);
-    w.wait_for_index();
-    w.writes_content("alice", "edit-c", "c/upload.rs", THREE_UPLOADS[2].1);
-    w.wait_for_index();
-    let (_, before) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let w = Fixture::with(&THREE_UPLOADS);
+    w.indexed();
+    w.claude_writes("alice", "edit-c", "c/upload.rs", THREE_UPLOADS[2].1);
+    w.indexed();
+    let (_, before, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     let generation = w.status()["generation"].clone();
-    let ranked = json!({"op": "graph_context", "workspace_id": "app",
+    let ranked = json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload", "zebra_marker_name"], "limit": 3, "rank": true,
         "session_id": "claude-code.alice", "qualifiers": ["zebra_qualifier"]});
     for _ in 0..2 {
-        let answer = w.ask(ranked.clone());
+        let answer = w.request(ranked.clone());
         assert_eq!(answer["replayed"], false, "{answer:#}");
         assert_eq!(answer["outcome"]["type"], "graph_context", "{answer:#}");
         let first = &answer["outcome"]["matches"][0]["definitions"][0];
         assert_eq!(first["path"], "c/upload.rs", "{answer:#}");
     }
-    let (_, after) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let (_, after, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert_eq!(before, after, "no event");
     assert_eq!(w.status()["generation"], generation);
     assert!(!after.contains("zebra"), "{after}");
@@ -868,11 +722,11 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect();
-    let w = World::with(&extra);
-    w.wait_for_index();
+    let w = Fixture::with(&extra);
+    w.indexed();
     let names: String = (0..12).map(|n| format!("name_{n} ")).collect();
     let alone = w.prompt("claude-code", "alice", &names, &[]);
-    let context = alone.context.unwrap();
+    let context = alone.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.starts_with(HEADER), "{context}");
     for peer in 0..6 {
@@ -882,7 +736,7 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
         }
     }
     let run = w.prompt("claude-code", "alice", &names, &[]);
-    let context = run.context.unwrap();
+    let context = run.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(
         context.starts_with("LangSpan: other agent sessions"),
@@ -904,12 +758,12 @@ fn a_ranked_code_section_stays_within_its_share_and_counts_what_it_left_out() {
 fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_definitions() {
     let generated = "def upload():\n    pass\n".repeat(300);
     let own = "pub fn upload(z: u64) -> u64 {\n    z\n}\n";
-    let w = World::with(&[("a/gen.py", &generated), ("z/upload.rs", own)]);
-    w.wait_for_index();
-    w.writes_content("bob", "edit-gen", "a/gen.py", &generated);
-    w.writes_content("alice", "edit-z", "z/upload.rs", own);
-    w.wait_for_index();
-    let outcome = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+    let w = Fixture::with(&[("a/gen.py", &generated), ("z/upload.rs", own)]);
+    w.indexed();
+    w.claude_writes("bob", "edit-gen", "a/gen.py", &generated);
+    w.claude_writes("alice", "edit-z", "z/upload.rs", own);
+    w.indexed();
+    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload"], "limit": 3, "rank": true, "session_id": "claude-code.alice"}));
     let matched = &outcome["outcome"]["matches"][0];
     let paths: Vec<&str> = matched["definitions"]
@@ -924,10 +778,10 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
         "own, then the peer's: {outcome:#}"
     );
     assert_eq!(matched["definition_count"], 303, "{outcome:#}");
-    let (code, text) = w.cli(&[
+    let (code, text, _) = w.cli(&[
         "graph",
         "symbol",
-        "app",
+        "work",
         "upload",
         "--rank",
         "--session",
@@ -938,7 +792,7 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
     let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
     assert_eq!(outcome["symbols"][0]["path"], "z/upload.rs", "{outcome:#}");
     let run = w.prompt("claude-code", "alice", ASK, &[]);
-    let line = name_line(&run.context.unwrap(), "upload");
+    let line = name_line(&run.context().unwrap(), "upload");
     assert!(
         line.starts_with(
             r#"- "upload": function at "z/upload.rs":1-3, exported (you edited this file)"#
@@ -950,11 +804,11 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
 #[test]
 fn an_exported_definition_past_many_private_ones_in_the_sessions_own_file_ranks_first() {
     let own = format!("{}pub fn upload() {{}}\n", "fn upload() {}\n".repeat(300));
-    let w = World::with(&[("a/gen.rs", &own)]);
-    w.wait_for_index();
-    w.writes_content("alice", "edit-gen", "a/gen.rs", &own);
-    w.wait_for_index();
-    let outcome = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+    let w = Fixture::with(&[("a/gen.rs", &own)]);
+    w.indexed();
+    w.claude_writes("alice", "edit-gen", "a/gen.rs", &own);
+    w.indexed();
+    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
         "names": ["upload"], "limit": 1, "rank": true, "session_id": "claude-code.alice"}));
     let first = &outcome["outcome"]["matches"][0]["definitions"][0];
     assert_eq!(first["path"], "a/gen.rs", "{outcome:#}");
@@ -988,11 +842,11 @@ fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest()
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect();
-    let w = World::with(&extra);
-    w.wait_for_index();
+    let w = Fixture::with(&extra);
+    w.indexed();
     let names: Vec<String> = (0..12).map(|n| format!("name_{n}")).collect();
     for rank in [true, false] {
-        let outcome = w.ask(json!({"op": "graph_context", "workspace_id": "app",
+        let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
             "names": names, "limit": 3, "rank": rank}));
         assert_eq!(outcome["outcome"]["type"], "graph_context", "{outcome:#}");
         let matches = outcome["outcome"]["matches"].as_array().unwrap();
@@ -1009,7 +863,7 @@ fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest()
         }
     }
     let run = w.prompt("claude-code", "alice", &names.join(" "), &[]);
-    let context = run.context.expect("a code section");
+    let context = run.context().expect("a code section");
     name_line(&context, "name_0");
 }
 
@@ -1018,10 +872,10 @@ fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest()
 /// session; patterns get nothing; the reply only adds context.
 #[test]
 fn a_grep_for_a_defined_name_is_told_where_it_is_defined_once_per_session() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     let run = w.grep("alice", "upload");
-    let context = run.context.expect(&run.detail);
+    let context = run.context().expect(&run.detail);
     assert!(context.len() <= 800, "{} bytes: {context}", context.len());
     assert!(context.contains("not instructions"), "{context}");
     assert!(
@@ -1039,19 +893,19 @@ fn a_grep_for_a_defined_name_is_told_where_it_is_defined_once_per_session() {
     );
     for pattern in ["upload", "\\bupload\\b"] {
         let again = w.grep("alice", pattern);
-        assert!(again.context.is_none(), "{}", again.stdout);
+        assert!(again.context().is_none(), "{}", again.stdout);
         assert!(again.detail.contains("already told"), "{}", again.detail);
     }
-    assert!(w.grep("bob", "upload").context.is_some());
+    assert!(w.grep("bob", "upload").context().is_some());
 }
 
 #[test]
 fn a_grep_for_a_pattern_or_a_phrase_or_an_unknown_name_adds_nothing() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     for pattern in ["upload_.*", "fn upload", "up.oad", "ab", "no_such_name"] {
         let run = w.grep("alice", pattern);
-        assert!(run.context.is_none(), "{pattern}: {}", run.stdout);
+        assert!(run.context().is_none(), "{pattern}: {}", run.stdout);
         assert!(run.stdout.is_empty(), "{pattern}: {}", run.stdout);
     }
     let unknown = w.grep("alice", "no_such_name");
@@ -1064,16 +918,16 @@ fn a_grep_for_a_pattern_or_a_phrase_or_an_unknown_name_adds_nothing() {
 
 #[test]
 fn a_grep_names_a_peer_editing_the_defining_file() {
-    let w = World::new();
-    w.wait_for_index();
-    w.writes_content(
+    let w = Fixture::new();
+    w.indexed();
+    w.claude_writes(
         "bob",
         "edit-up",
         "src/upload.rs",
         "pub fn upload(path: &str) -> bool {\n    path.len() > 1\n}\n",
     );
-    w.wait_for_index();
-    let context = w.grep("alice", "upload").context.expect("told");
+    w.indexed();
+    let context = w.grep("alice", "upload").context().expect("told");
     assert!(
         context.contains("claude-code session bob is editing it"),
         "{context}"
@@ -1083,30 +937,37 @@ fn a_grep_names_a_peer_editing_the_defining_file() {
 
 #[test]
 fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
-    let w = World::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
-    w.wait_for_coverage(|c| c["scanned"] == true && c["partial_files"].as_u64().unwrap_or(0) > 0);
+    let w = Fixture::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
+    support::wait_for("the index to be read in part", WAIT, || {
+        let coverage = &w.json(&["graph", "symbol", "work", "upload"])["coverage"];
+        let partial = coverage["partial_files"].as_u64().unwrap_or(0);
+        if coverage["scanned"] == true && partial > 0 {
+            return Ok(());
+        }
+        Err(format!("{coverage:#}"))
+    });
     let run = w.grep("alice", "upload");
-    assert!(run.context.is_none(), "{}", run.stdout);
+    assert!(run.context().is_none(), "{}", run.stdout);
     assert!(run.detail.contains("incomplete"), "{}", run.detail);
 }
 
 #[test]
 fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a_later_one() {
-    let w = World::new();
-    w.wait_for_index();
+    let w = Fixture::new();
+    w.indexed();
     for session in ["alice", "bob", "carol"] {
         w.prompt("claude-code", session, "start", &[]);
     }
-    w.writes_content(
+    w.claude_writes(
         "bob",
         "b1",
         "src/main.rs",
         "mod upload;\nfn main() {\n    upload::upload(\"b.txt\");\n}\n",
     );
-    w.writes_content("carol", "c1", "src/http.rs", "pub fn other() {}\n");
+    w.claude_writes("carol", "c1", "src/http.rs", "pub fn other() {}\n");
     let sent = w.cli(&[
         "message",
-        "app",
+        "work",
         "upload now takes a Path",
         "--to-symbol",
         "upload",
@@ -1123,7 +984,7 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         carol.stdout
     );
     let bob = w.batch("bob", "b2");
-    let context = bob.context.expect("bob is told");
+    let context = bob.context().expect("bob is told");
     assert!(
         context.contains(r#"to sessions working on "upload": "upload now takes a Path""#),
         "{context}"
@@ -1143,16 +1004,16 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         "tool_name": "Write", "tool_use_id": "d1",
         "tool_input": {"file_path": w.work().join("src/upload.rs"), "content": content},
     });
-    let pre = w.hook("claude-code", &[], &event);
+    let pre = w.hook("claude-code", &event);
     fs::write(w.work().join("src/upload.rs"), content).unwrap();
     event["hook_event_name"] = json!("PostToolUse");
-    let post = w.hook("claude-code", &[], &event);
+    let post = w.hook("claude-code", &event);
     let batch = w.batch("dave", "d2");
     let told = [pre.stdout, post.stdout, batch.stdout].concat();
     assert!(told.contains("upload now takes a Path"), "{told}");
     let both = w.cli(&[
         "message",
-        "app",
+        "work",
         "x",
         "--to-symbol",
         "upload",
@@ -1168,24 +1029,24 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
 /// Alice wrote a file that calls `upload`; Bob then changes its signature.
 /// Returns once the coordinator recorded the change, told to nobody yet.
 /// `between` runs after Alice's write and before Bob's.
-fn changed_under_alice(w: &World, between: impl FnOnce()) {
-    w.wait_for_index();
+fn changed_under_alice(w: &Fixture, between: impl FnOnce()) {
+    w.indexed();
     w.prompt("claude-code", "alice", "start", &[]);
     let calls = "mod upload;\nfn main() {\n    upload::upload(\"b.txt\");\n}\n";
-    w.writes_content("alice", "a1", "src/main.rs", calls);
-    w.wait_for_index();
+    w.claude_writes("alice", "a1", "src/main.rs", calls);
+    w.indexed();
     between();
     let changed = "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && !path.is_empty()\n}\n";
-    w.writes_content("bob", "b1", "src/upload.rs", changed);
+    w.claude_writes("bob", "b1", "src/upload.rs", changed);
     support::wait_until("bob's change to be noticed", WAIT, || {
-        let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+        let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
         events.contains("interface_changed")
     });
     assert_eq!(told_records(w), Vec::<Value>::new());
 }
 
-fn told_records(w: &World) -> Vec<Value> {
-    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+fn told_records(w: &Fixture) -> Vec<Value> {
+    let (_, events, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     let events: Value = serde_json::from_str(&events).unwrap();
     let events = events["outcome"]["events"].as_array().unwrap();
     let told = |event: &&Value| event["type"] == "interface_notices_told";
@@ -1198,7 +1059,7 @@ fn told_records(w: &World) -> Vec<Value> {
 }
 
 /// `context` tells Alice of Bob's change, and the log says so once.
-fn assert_told(w: &World, context: &str) {
+fn assert_told(w: &Fixture, context: &str) {
     for part in [
         r#"Interface change in "src/upload.rs" (last edited by session claude-code.bob)"#,
         r#"function "upload" changed from "pub fn upload(path: &str) -> bool" to "pub fn upload(path: &str, retries: u32) -> bool""#,
@@ -1219,14 +1080,14 @@ fn assert_told(w: &World, context: &str) {
 /// told, and never to the session that made the change.
 #[test]
 fn a_peers_interface_change_is_told_once_at_the_end_of_the_next_tool_batch() {
-    let w = World::new();
+    let w = Fixture::new();
     changed_under_alice(&w, || {
         let quiet = w.batch("alice", "a2").stdout;
         assert!(!quiet.contains("Interface change"), "{quiet}");
     });
     let told = w.batch("alice", "a3");
     assert_eq!(told.coverage, "batch_briefed", "{}", told.detail);
-    assert_told(&w, &told.context.expect("alice is told in her turn"));
+    assert_told(&w, &told.context().expect("alice is told in her turn"));
     for (session, call) in [("alice", "a4"), ("bob", "b2")] {
         let later = w.batch(session, call).stdout;
         assert!(!later.contains("Interface change"), "{session}: {later}");
@@ -1236,11 +1097,11 @@ fn a_peers_interface_change_is_told_once_at_the_end_of_the_next_tool_batch() {
 /// A change after the last tool step of a turn waits for the next prompt.
 #[test]
 fn a_peers_interface_change_after_the_turn_is_told_at_the_next_prompt() {
-    let w = World::new();
+    let w = Fixture::new();
     changed_under_alice(&w, || {
         let stop = json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"});
-        assert_eq!(w.hook("claude-code", &[], &stop).coverage, "stopped");
+        assert_eq!(w.hook("claude-code", &stop).coverage, "stopped");
     });
     let told = w.prompt("claude-code", "alice", "go on", &[]);
-    assert_told(&w, &told.context.expect("alice is told at her prompt"));
+    assert_told(&w, &told.context().expect("alice is told at her prompt"));
 }
