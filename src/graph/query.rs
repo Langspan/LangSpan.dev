@@ -152,7 +152,7 @@ impl Index {
             [workspace_id],
             |r| r.get(0),
         )?;
-        // `Index::open` clears the summaries, so none means no scan yet.
+        // `Index::open` and `unlook` clear the summary, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,
@@ -269,25 +269,22 @@ impl Index {
         )
     }
 
-    /// Definitions in `path`, in line order, at most `limit`.
     pub(crate) fn symbols_in(
         &self,
         workspace_id: &str,
         path: &str,
-        limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
         self.query_all(
             &format!(
                 "SELECT {SYMBOL} FROM files f CROSS JOIN symbols s INDEXED BY symbols_by_content
                  ON s.content = f.content
-                 WHERE workspace_id = ?1 AND path = ?2 ORDER BY line, place LIMIT ?3"
+                 WHERE workspace_id = ?1 AND path = ?2 ORDER BY line, place"
             ),
-            params![workspace_id, path, limit],
+            params![workspace_id, path],
             symbol_row,
         )
     }
 
-    /// Mentions of `name`.
     pub(crate) fn references(
         &self,
         workspace_id: &str,

@@ -52,6 +52,7 @@ fn notice(state: &mut State, id: &str, now: u64) {
                 }
                 .of("save", "function", "signature_changed"),
             ],
+            unwatched: false,
         },
         now,
     );

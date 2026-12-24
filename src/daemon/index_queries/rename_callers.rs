@@ -44,6 +44,10 @@ pub(in crate::daemon) fn checked_calls(
     let (standings, callers) = inputs.into_call_check();
     let ready = callers.is_some();
     let checked = callers.unwrap_or_default();
+    let coverage = langspan_core::GraphCoverage {
+        scan_running: checked.to_come,
+        ..Default::default()
+    };
     if !calls.is_empty() || renamed.is_empty() {
         return check_calls(
             store, graph, request_id, session_id, calls, checked, &standings,
@@ -55,7 +59,7 @@ pub(in crate::daemon) fn checked_calls(
         replayed: false,
         generation,
         lease_valid: None,
-        outcome: checked.outcome(Vec::new(), Default::default(), ready),
+        outcome: checked.outcome(Vec::new(), coverage, ready),
     }
 }
 
@@ -63,6 +67,7 @@ pub(in crate::daemon) fn checked_calls(
 pub(in crate::daemon) struct RenameCallers {
     pub(in crate::daemon) callers: Vec<PeerCallers>,
     pub(in crate::daemon) unchecked: u32,
+    pub(in crate::daemon) to_come: bool,
 }
 
 impl RenameCallers {
@@ -97,7 +102,7 @@ pub(in crate::daemon) fn peer_callers(
     deadline: Instant,
 ) -> Result<RenameCallers, crate::Error> {
     let mut callers = Vec::new();
-    let mut unchecked = 0;
+    let (mut unchecked, mut to_come) = (0, false);
     let Some(repo) = state.workspace_git().get(workspace_id) else {
         return Ok(RenameCallers::default());
     };
@@ -110,6 +115,7 @@ pub(in crate::daemon) fn peer_callers(
     {
         let (indexed, scanned) = graph.inflight_callers(&registration, renamed)?;
         unchecked += u32::from(!scanned);
+        to_come |= !scanned;
         if indexed.is_empty() {
             continue;
         }
@@ -184,6 +190,7 @@ pub(in crate::daemon) fn peer_callers(
     Ok(RenameCallers {
         callers: within_budget(callers),
         unchecked,
+        to_come,
     })
 }
 
@@ -513,6 +520,7 @@ mod tests {
         let unscanned = RenameCallers {
             callers: Vec::new(),
             unchecked: 1,
+            to_come: true,
         };
         assert_eq!(found(&index, "parse_config", ENOUGH), unscanned);
         let dirty = ["src/caller.rs"];
@@ -555,6 +563,7 @@ mod tests {
         let unchecked = RenameCallers {
             callers: Vec::new(),
             unchecked: 1,
+            to_come: false,
         };
         assert_eq!(found(&index, ENOUGH), unchecked);
     }

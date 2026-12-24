@@ -93,7 +93,8 @@ CREATE TABLE files (
     content INTEGER, baseline INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 CREATE INDEX files_by_content ON files(content, workspace_id);
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
-CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+CREATE TABLE contents (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, partial INTEGER NOT NULL);
 CREATE TABLE mentions (
     name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
     PRIMARY KEY (name, content)) WITHOUT ROWID;
@@ -160,18 +161,49 @@ fn writer(path: &Path) -> Result<Connection, Failure> {
     Ok(connection)
 }
 
+fn content_key(path: &str, digest: &str) -> String {
+    let language = Language::for_path(path).map_or("", Language::name);
+    format!("{digest} {language}")
+}
+
+fn known_content(tx: &Connection, key: &str) -> rusqlite::Result<Option<(i64, bool)>> {
+    tx.prepare_cached("SELECT id, partial FROM contents WHERE key = ?1")?
+        .query_row([key], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+}
+
+pub(super) fn add_file_and_say_if_known(
+    tx: &Connection,
+    workspace_id: &str,
+    path: &str,
+    digest: &str,
+    dirty: bool,
+) -> Result<bool, Failure> {
+    let known = known_content(tx, &content_key(path, digest))?;
+    let (content, partial) = known.unzip();
+    tx.prepare_cached(
+        "INSERT INTO files(workspace_id, path, scan_digest, dirty, digest, partial, content, baseline)
+         VALUES (?1, ?2, ?3, ?4, iif(?5 IS NULL, NULL, ?3), ?6, ?5, iif(?6, NULL, ?5))",
+    )?
+    .execute(params![
+        workspace_id,
+        path,
+        digest,
+        dirty,
+        content,
+        partial.unwrap_or_default()
+    ])?;
+    Ok(known.is_some())
+}
+
 /// The row of `contents` for these bytes read as this language, written with
 /// its definitions and mentions when no checkout had it yet.
 fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
-    let known = tx
-        .prepare_cached("SELECT id FROM contents WHERE key = ?1")?
-        .query_row([key], |r| r.get(0))
-        .optional()?;
-    if let Some(id) = known {
+    if let Some((id, _)) = known_content(tx, key)? {
         return Ok(id);
     }
-    tx.prepare_cached("INSERT INTO contents(key) VALUES (?1)")?
-        .execute([key])?;
+    tx.prepare_cached("INSERT INTO contents(key, partial) VALUES (?1, ?2)")?
+        .execute(params![key, file.graph.partial])?;
     let id = tx.last_insert_rowid();
     let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
@@ -277,6 +309,7 @@ impl Index {
             log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
+            watched: Default::default(),
             unfinished: false,
         }
     }
@@ -449,6 +482,7 @@ impl Index {
             return Ok(None);
         }
         Ok(Some(Notice {
+            unwatched: false,
             path: path.into(),
             pass: 0,
             before_digest,
@@ -539,7 +573,7 @@ impl Index {
                 })
                 .collect()
         } else {
-            self.symbols_in(workspace_id, from, u32::MAX)?
+            self.symbols_in(workspace_id, from)?
                 .into_iter()
                 .filter(|s| {
                     !s.exported
@@ -575,6 +609,7 @@ impl Index {
             })
             .collect();
         Ok(Some(Notice {
+            unwatched: false,
             path: to.into(),
             pass: 0,
             digest: format!("moved from {from}"),
@@ -647,8 +682,7 @@ pub(super) fn write_file(
     digest: &str,
     file: &super::parse::ParsedFile,
 ) -> Result<(), Failure> {
-    let language = Language::for_path(path).map_or("", Language::name);
-    let content = content_of(tx, &format!("{digest} {language}"), file)?;
+    let content = content_of(tx, &content_key(path, digest), file)?;
     tx.prepare_cached(
         "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?5,
              baseline = iif(?4, baseline, ?5)
@@ -721,10 +755,9 @@ pub struct ScanView {
     pub blind: ScanBlind,
     /// Indexable files differing from `HEAD`, each with its `HEAD` blob if any.
     pub dirty: BTreeMap<String, Option<String>>,
-    /// Whether `dirty` came from Git; synthetic scans leave it false.
-    pub vs_head: bool,
     /// Paths gone from the worktree but still in `HEAD` or the Git index.
     pub missing: BTreeSet<String>,
+    pub reads_on: bool,
 }
 
 impl ScanView {
@@ -758,8 +791,8 @@ impl ScanView {
             unobserved: snapshot.unobserved.clone(),
             blind,
             dirty,
-            vs_head: true,
             missing,
+            reads_on: snapshot.coverage.omitted > 0,
         }
     }
 }

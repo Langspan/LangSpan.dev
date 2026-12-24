@@ -65,6 +65,7 @@ fn renamed() -> State {
             }
             .of("parse_config", "function", "renamed"),
         ],
+        unwatched: false,
     };
     ok(run(&mut state, "notice-1", notice, 20));
     state

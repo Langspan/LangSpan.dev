@@ -1333,6 +1333,25 @@ fn not_told_inflight(context: Option<String>) -> bool {
     context.is_none_or(|context| inflight_lines(&context).is_empty())
 }
 
+#[test]
+fn what_was_in_flight_is_not_told_of_a_worktree_nobody_looked_at_since() {
+    let mut w = World::new();
+    let tree = w.linked_tree();
+    w.edits_in("tree", &tree, "alice", "a1", "src/quota.rs", QUOTA);
+    w.wait_for_inflight("quota in flight", |found| found.len() == 1);
+    w.stop_daemon();
+    git(&tree, &["add", "src/quota.rs"]);
+    git(&tree, &["commit", "--quiet", "-m", "quota"]);
+    w.start_daemon();
+    w.edits("bob", "b1", "src/main.rs", CALLS_QUOTA);
+    w.wait_for("bob's call", "references", "quota", |outcome| {
+        paths(&outcome["references"]) == ["src/main.rs:4"]
+    });
+    support::holds_for("a commit is not in flight", Duration::from_secs(1), || {
+        not_told_inflight(w.prompt("bob"))
+    });
+}
+
 const QUOTA: &str = "pub fn quota(user: &str) -> u64 {\n    user.len() as u64\n}\n";
 const CALLS_QUOTA: &str =
     "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n    let _ = quota(\"bob\");\n}\n";
@@ -1952,6 +1971,7 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod helper;\nfn main() {}\n"),
         ],
     );
+    w.prompt("alice");
     w.wait_for("the first index", "references", "helper", |outcome| {
         outcome["coverage"]["current_files"] == 2
             && outcome["symbols"][0]["path"] == "src/helper.rs"
@@ -1981,6 +2001,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod prelude;\nfn main() {}\n"),
         ],
     );
+    w.prompt("alice");
     w.wait_for("the first index", "references", "main", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
@@ -2004,6 +2025,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
 #[test]
 fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     let w = World::new();
+    w.prompt("alice");
     w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
@@ -2884,6 +2906,10 @@ mod library {
         }
         let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
         let scan = ScanView {
+            dirty: paths
+                .iter()
+                .map(|path| ((*path).into(), Some("1".repeat(40))))
+                .collect(),
             files: paths
                 .iter()
                 .map(|path| (*path).to_owned())
@@ -3260,6 +3286,38 @@ fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &
         }
     });
     wt
+}
+
+#[test]
+fn a_second_folder_with_the_same_files_adds_no_contents() {
+    let w = World::new();
+    let answer = |workspace: &str| {
+        let (code, text) = w.cli(&["graph", "references", workspace, "upload", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
+        outcome["references"].clone()
+    };
+    w.wait_for("app indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let kept = || {
+        let path = w.base.join("state/graph.sqlite3");
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let index = rusqlite::Connection::open_with_flags(path, flags).unwrap();
+        ["contents", "symbols", "mentions"].map(|table| {
+            let count = format!("SELECT COUNT(*) FROM {table}");
+            index
+                .query_row(&count, [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        })
+    };
+    let one = kept();
+    assert!(one.iter().all(|count| *count > 0), "{one:?}");
+    add_indexed_worktree(&w, "second", "second", "wt-second");
+    assert_eq!(kept(), one);
+    let first = answer("app");
+    assert!(!first.as_array().unwrap().is_empty(), "{first:?}");
+    assert_eq!(answer("second"), first);
 }
 
 #[test]

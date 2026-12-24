@@ -235,7 +235,7 @@ impl Reader {
                     let inputs = read.perform(&state, graph.as_ref(), &job.request);
                     job.completed = Some(Completed { state, inputs });
                     if let Err(mpsc::SendError(job)) = owner.send(job) {
-                        refuse(job, "state owner request queue unavailable");
+                        refuse(job, "the coordinator is stopping");
                     }
                 }
             })?;
@@ -275,12 +275,9 @@ impl Reader {
 }
 
 fn refuse(job: unix::Job, message: &str) {
-    let _ = job.reply.send(unix::error(
-        job.request.request_id,
-        0,
-        ErrorCode::CoordinationUnavailable,
-        format!("{message}; retry the identical request ID"),
-    ));
+    let question = unix::is_question(&job.request.command);
+    let id = job.request.request_id;
+    let _ = job.reply.send(unix::too_busy(id, question, message));
 }
 
 #[cfg(test)]

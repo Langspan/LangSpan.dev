@@ -173,6 +173,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
 
     fs::write(w.work().join("d41/f4199.txt"), "changed\n").unwrap();
     w.wait("the change to the last file", || {
+        w.home_cli(&["graph", "references", "work", "coverage_marker"]);
         let (events, _) = w.changes();
         disk_paths(&events)
             .contains(&"d41/f4199.txt".to_owned())

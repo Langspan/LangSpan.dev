@@ -85,68 +85,23 @@ fn a_code_context_that_fits_one_frame_is_left_whole() {
     let coverage = GraphCoverage::default();
     let whole = context(3, 5, 20);
     let mut fitted = whole.clone();
-    assert!(!fit_context(&mut fitted, &coverage));
+    fit_context(&mut fitted, &coverage);
     assert_eq!(fitted, whole);
 }
 
 #[test]
-fn a_code_context_cuts_dependents_first_and_keeps_their_counts() {
+fn a_code_context_too_long_for_one_frame_empties_its_last_names_and_says_so() {
     let coverage = GraphCoverage::default();
-    let mut fitted = context(3, 5, 300);
-    assert!(fit_context(&mut fitted, &coverage), "cut, and said so");
-    assert_eq!(fitted.len(), 12, "every name kept");
-    for matched in &fitted {
-        assert_eq!(matched.definitions.len(), 3, "every definition kept");
-        assert_eq!(matched.mentioned_in.len(), 5);
-        assert!(!matched.truncated, "only dependents were cut");
-        assert_eq!(matched.definition_count, 4);
-        for symbol in &matched.definitions {
-            let kept = symbol.dependents.as_ref().unwrap().len();
-            assert!(kept < 5, "{kept}");
-            assert_eq!(symbol.dependent_count, Some(9), "still counted");
+    for (long, kept) in [(1900, 1), (8000, 0)] {
+        let whole = context(3, 5, long);
+        let mut fitted = whole.clone();
+        fit_context(&mut fitted, &coverage);
+        assert_eq!(fitted[..kept], whole[..kept]);
+        assert_eq!(fitted.len(), whole.len(), "every name is still there");
+        for (cut, whole) in fitted.iter().zip(&whole).skip(kept) {
+            assert!(cut.truncated && cut.definitions.is_empty() && cut.mentioned_in.is_empty());
+            assert_eq!((&cut.name, 4), (&whole.name, cut.definition_count));
         }
+        encodes(fitted);
     }
-    encodes(fitted.clone());
-    let mut again = context(3, 5, 300);
-    fit_context(&mut again, &coverage);
-    assert_eq!(again, fitted, "the same on every call");
-}
-
-#[test]
-fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
-    let coverage = GraphCoverage::default();
-    let mut plain = context(3, 0, 800);
-    for matched in &mut plain {
-        for symbol in &mut matched.definitions {
-            symbol.dependents = None;
-            symbol.dependent_count = None;
-        }
-    }
-    assert!(fit_context(&mut plain, &coverage));
-    assert_eq!(plain.len(), 12);
-    assert!(
-        plain
-            .iter()
-            .all(|m| m.truncated && m.mentioned_in.len() < 5)
-    );
-    assert!(plain.iter().all(|m| m.definitions.len() == 3));
-    encodes(plain);
-
-    let whole = context(3, 5, 1900);
-    let mut fewer = whole.clone();
-    assert!(fit_context(&mut fewer, &coverage));
-    assert_eq!(fewer.len(), 12);
-    for (matched, whole) in fewer.iter().zip(&whole) {
-        assert!(matched.truncated && matched.mentioned_in.is_empty());
-        assert!(matched.definitions.len() < 3);
-        assert_eq!(matched.definitions[0].path, whole.definitions[0].path);
-        assert_eq!(matched.definition_count, 4, "still counted");
-    }
-    encodes(fewer);
-
-    let mut names = context(1, 0, 8000);
-    assert!(fit_context(&mut names, &coverage));
-    assert!(!names.is_empty() && names.len() < 12, "{}", names.len());
-    assert_eq!(names[0].name, "name_0");
-    encodes(names);
 }

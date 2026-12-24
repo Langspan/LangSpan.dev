@@ -246,13 +246,13 @@ disjoint_holders
 expiry_events
 in_flight_delivered
 inflight_cost
-inflight_notice
 inflight_told
 inside_quotes
 is_graph_name
 is_qualifier
 live_lease
 live_sessions
+live_workspaces
 names_changed_for
 owed_messages
 owner_grant_effect
@@ -262,7 +262,6 @@ rank_inputs
 recall_notes
 remember_lookups
 rename_evidence_words
-restore_status
 reversals
 session_seen_due
 shrink_status

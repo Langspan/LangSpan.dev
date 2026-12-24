@@ -168,6 +168,7 @@ fn changed_by_all(state: &mut State, peers: &[String], now: u64) -> Vec<String> 
                 workspace_id: "main".into(),
                 path: path.clone(),
                 changes: vec![change.of(peer.as_str(), "function", "signature_changed")],
+                unwatched: false,
             },
             now + n as u64,
         ));

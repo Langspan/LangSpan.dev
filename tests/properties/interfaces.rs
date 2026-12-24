@@ -137,6 +137,7 @@ proptest! {
                 std::fs::write(dir.join(path), text).unwrap();
             }
             let scan = ScanView {
+                dirty: files.iter().map(|(path, _)| ((*path).into(), Some("1".repeat(40)))).collect(),
                 files: files
                     .iter()
                     .map(|(path, text)| {

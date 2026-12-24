@@ -268,6 +268,7 @@ impl Node {
                     workspace_id: WORKSPACES[HOME[by]].into(),
                     path: FILES[path].into(),
                     changes: changes.collect(),
+                    unwatched: false,
                 }
             }
             Action::Read { by, path } => Command::ObserveSource {

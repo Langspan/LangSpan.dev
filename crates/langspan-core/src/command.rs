@@ -296,6 +296,8 @@ pub enum Command {
         workspace_id: String,
         path: String,
         changes: Vec<InterfaceChange>,
+        #[serde(default, skip_serializing_if = "crate::shared::is_false")]
+        unwatched: bool,
     },
     /// `symbol` anchors the note to the one indexed definition of that name
     /// in `paths` (or in the workspace when empty), roadmap E1. The daemon

@@ -91,7 +91,8 @@ pub(super) fn host_worker(
 fn known_hosts(
     read: impl FnMut(Command) -> Result<Outcome, crate::ipc::client::ClientError>,
 ) -> Option<(Vec<PathBuf>, Vec<String>)> {
-    let (state, _) = crate::ipc::client::status_with(read, &["workspaces"]).ok()?;
+    let kinds = ["workspace", "uninstalled_host"];
+    let state = crate::ipc::client::read_kinds(Default::default(), &kinds, read).ok()?;
     Some((
         state
             .workspaces()

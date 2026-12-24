@@ -252,17 +252,26 @@ impl Around {
     }
 
     fn live_sessions_in(&self, state_dir: &Path, root: &Path) -> Option<Vec<String>> {
+        use crate::ipc::client::{asking, records_of};
         let host = &self.host()?.process;
-        let state = crate::ipc::client::full_state(state_dir).ok()?;
-        let live = |id: &&String| {
+        let ask = || {
+            asking(
+                state_dir,
+                Instant::now() + crate::process::STOP_LISTING_TIMEOUT,
+            )
+        };
+        let here = self.known.iter().filter(|seen| seen.process == *host);
+        let ids = here.map(|seen| &*seen.session_id).collect();
+        let state = records_of(&["session", "activity"], &ids, ask()).ok()?;
+        let places = state.sessions().values().map(|own| &*own.workspace_id);
+        let places = records_of(&["workspace"], &places.collect(), ask()).ok()?;
+        let live = |id: &&str| {
             let own = state.sessions().get(*id);
-            let place = own.and_then(|own| state.workspaces().get(&own.workspace_id));
+            let place = own.and_then(|own| places.workspaces().get(&own.workspace_id));
             place.is_some_and(|place| root.starts_with(&place.root))
                 && !state.activity().get(*id).is_some_and(|seen| seen.ended)
         };
-        let here = self.known.iter().filter(|seen| seen.process == *host);
-        let ids = here.map(|seen| &seen.session_id);
-        Some(ids.filter(live).cloned().collect())
+        Some(ids.into_iter().filter(live).map(str::to_owned).collect())
     }
 
     /// The one rule for who is no person: a known session or an agent's

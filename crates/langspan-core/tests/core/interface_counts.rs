@@ -36,6 +36,7 @@ fn refused(change: InterfaceChange) -> Option<String> {
             workspace_id: "work".into(),
             path: "src/commit.rs".into(),
             changes: vec![change],
+            unwatched: false,
         },
         "notice",
         10,

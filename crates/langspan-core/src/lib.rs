@@ -79,7 +79,9 @@ pub use rank::{
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
 };
-pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
+pub use rename_holds::{
+    HeldRename, MAX_RENAMED, PeerCallers, live_sessions, live_workspaces, validate_renamed,
+};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
@@ -88,8 +90,8 @@ pub use shared::live_lease;
 pub(crate) use shared::*;
 pub use state::{SnapshotRecord, State};
 pub use status::{
-    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
-    shrink_status, status_records, status_view,
+    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, shrink_status,
+    status_records, status_view,
 };
 pub use status_line::{
     ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
@@ -490,11 +492,12 @@ fn decide_checked(
             workspace_id,
             path,
             changes,
+            unwatched,
         } => notices::decide_observe_interface(
             state,
             workspace_id,
             path,
-            changes,
+            (changes, *unwatched),
             request_id,
             now_ms,
         ),

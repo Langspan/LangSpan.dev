@@ -3,7 +3,7 @@
 //! hook sends.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::unix::{Activity, Config, Job, error};
+use super::unix::{Activity, Config, Job, error, is_question, too_busy};
 use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request};
 use crate::store::chain::read_links;
 use langspan_core::{Command, ErrorCode, Outcome};
@@ -265,10 +265,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     );
                     break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
                 }
-                let status = matches!(
-                    request.command,
-                    Command::Status | Command::StatusRecords { .. }
-                );
+                let question = is_question(&request.command);
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
                 match sender.send(Job::new(request, tx)) {
@@ -288,25 +285,12 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                                     "request_id": id,
                                     "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
                                 }));
-                                error(
-                                    id,
-                                    0,
-                                    ErrorCode::CoordinationUnavailable,
-                                    if status {
-                                        "the state owner did not answer the status request before its deadline"
-                                    } else {
-                                        "request outcome is unknown; retry the identical request ID"
-                                    },
-                                )
+                                let why = "the coordinator was too busy to answer in time";
+                                too_busy(id, question, why)
                             }
                         }
                     }
-                    Err(_) => error(
-                        id,
-                        0,
-                        ErrorCode::CoordinationUnavailable,
-                        "state owner request queue unavailable; retry the identical request ID",
-                    ),
+                    Err(_) => too_busy(id, question, "the coordinator is stopping"),
                 }
             }
             Err(_) => error(

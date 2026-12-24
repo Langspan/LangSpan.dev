@@ -3,9 +3,7 @@
 use super::unix::{self, LIVENESS_COALESCE_MS, now_ms};
 use crate::process::ProcessTable;
 use crate::store::{Execution, Store};
-use langspan_core::{
-    Command, ErrorCode, LivenessStatus, Outcome, ProcessIdentity, SessionLiveness, State,
-};
+use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity, SessionLiveness, State};
 use std::{
     ops::Bound,
     sync::{Arc, mpsc},
@@ -258,7 +256,7 @@ fn run_worker(
                     prepared,
                 });
                 if let Err(mpsc::SendError(job)) = owner.send(*job) {
-                    refuse(job, "state owner request queue unavailable");
+                    refuse(job, "the coordinator is stopping");
                 }
             }
         }
@@ -330,12 +328,9 @@ fn probe_command(
 }
 
 fn refuse(job: unix::Job, message: &str) {
-    let _ = job.reply.send(unix::error(
-        job.request.request_id,
-        0,
-        ErrorCode::CoordinationUnavailable,
-        format!("{message}; retry the identical request ID"),
-    ));
+    let question = unix::is_question(&job.request.command);
+    let id = job.request.request_id;
+    let _ = job.reply.send(unix::too_busy(id, question, message));
 }
 
 fn select_batch(state: &State, after: Option<&str>) -> Vec<SessionLiveness> {

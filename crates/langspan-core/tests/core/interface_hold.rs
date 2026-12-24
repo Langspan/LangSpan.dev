@@ -53,6 +53,7 @@ fn change(state: &mut State, id: &str, (by, path, name): (&str, &str, &str), now
                 }
                 .of(name, "function", "signature_changed"),
             ],
+            unwatched: false,
         },
         now,
     );
@@ -213,6 +214,7 @@ fn a_change_told_in_flight_holds_no_write() {
                 }
                 .of("save", "function", "signature_changed"),
             ],
+            unwatched: false,
         },
         20,
     );

@@ -184,6 +184,7 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
+            unwatched: false,
         },
         1_001,
     ));
@@ -502,6 +503,7 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
+            unwatched: false,
         },
         1_001,
     ));
@@ -589,6 +591,7 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
+            unwatched: false,
         },
         1_001,
     ));
@@ -604,6 +607,7 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("load")],
+            unwatched: false,
         },
         1_600,
     ));
@@ -723,6 +727,7 @@ fn a_change_differing_only_in_a_removed_signature_or_its_counts_is_told() {
                 workspace_id: "main".into(),
                 path: "src/store.rs".into(),
                 changes: vec![next],
+                unwatched: false,
             },
             now,
         ));
@@ -751,6 +756,7 @@ fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
                 workspace_id: "main".into(),
                 path: path.into(),
                 changes: vec![signature_change(name)],
+                unwatched: false,
             },
             now,
         ));

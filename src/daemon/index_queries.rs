@@ -139,74 +139,25 @@ pub(super) fn graph_context(
     Ok(Outcome::GraphContext { matches, coverage })
 }
 
-/// Cut a code-context answer until it fits one response frame (review
-/// comment 4709803050): first the dependents under every definition,
-/// one fewer at a time; then the mentioning files of every name; then
-/// every name's lowest-ranked definitions down to one each; then the
-/// last names. Counts stay as they were, so what is left out is still
-/// counted, and a name that loses a definition or a file is marked
-/// `truncated`. Returns whether anything was cut.
+/// Empty the last names of a code-context answer until it fits one response
+/// frame. Each still says how many definitions it has, and that it was cut.
 fn fit_context(
-    matches: &mut Vec<langspan_core::NameContext>,
+    matches: &mut [langspan_core::NameContext],
     coverage: &langspan_core::GraphCoverage,
-) -> bool {
+) {
     const ROOM: usize = 1024;
-    let fits = |matches: &Vec<langspan_core::NameContext>| {
-        serde_json::to_vec(&(matches, coverage))
-            .is_ok_and(|bytes| bytes.len() + ROOM < MAX_FRAME_BYTES)
-    };
-    if fits(matches) {
-        return false;
-    }
-    fn most(
-        matches: &[langspan_core::NameContext],
-        count: fn(&langspan_core::NameContext) -> usize,
-    ) -> usize {
-        matches.iter().map(count).max().unwrap_or(0)
-    }
-    let dependents = most(matches, |matched| {
-        let lengths = matched.definitions.iter();
-        lengths
-            .map(|symbol| symbol.dependents.as_ref().map_or(0, Vec::len))
-            .max()
-            .unwrap_or(0)
-    });
-    for keep in (0..dependents).rev() {
-        for symbol in matches.iter_mut().flat_map(|m| &mut m.definitions) {
-            if let Some(dependents) = &mut symbol.dependents {
-                dependents.truncate(keep);
-            }
+    for last in (0..matches.len()).rev() {
+        let fits = serde_json::to_vec(&(&*matches, coverage))
+            .is_ok_and(|bytes| bytes.len() + ROOM < MAX_FRAME_BYTES);
+        if fits {
+            return;
         }
-        if fits(matches) {
-            return true;
+        if let Some(cut) = matches.get_mut(last) {
+            cut.definitions.clear();
+            cut.mentioned_in.clear();
+            cut.truncated = true;
         }
     }
-    for keep in (0..most(matches, |matched| matched.mentioned_in.len())).rev() {
-        for matched in matches.iter_mut() {
-            if matched.mentioned_in.len() > keep {
-                matched.mentioned_in.truncate(keep);
-                matched.truncated = true;
-            }
-        }
-        if fits(matches) {
-            return true;
-        }
-    }
-    for keep in (1..most(matches, |matched| matched.definitions.len())).rev() {
-        for matched in matches.iter_mut() {
-            if matched.definitions.len() > keep {
-                matched.definitions.truncate(keep);
-                matched.truncated = true;
-            }
-        }
-        if fits(matches) {
-            return true;
-        }
-    }
-    while !matches.is_empty() && !fits(matches) {
-        matches.pop();
-    }
-    true
 }
 
 /// The first `limit` definitions of `name` in rank order (roadmap C2),
@@ -268,7 +219,10 @@ static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, Inflig
 
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
-fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
+pub(super) fn inflight_worktrees<'a>(
+    state: &'a State,
+    workspace_id: &str,
+) -> Vec<(&'a String, Registration)> {
     let Some(git) = state.workspace_git().get(workspace_id) else {
         return Vec::new();
     };
@@ -301,7 +255,7 @@ fn inflight_after(
         let left = budget - rows.len();
         let (read, coverage) =
             graph.with_coverage(&at, |graph| graph.inflight_after(other, from, left + 1))?;
-        if !coverage.scanned {
+        if !coverage.scanned || coverage.scan_running {
             continue;
         }
         let cut = read.len() > left;
