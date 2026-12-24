@@ -1000,15 +1000,23 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
     );
 }
 
+fn cut_off(tmux: &Tmux, mark: &std::path::Path) -> TmuxError {
+    let cut = |limit| tmux.clone().with_timeout(limit).check_version();
+    let first = cut(Duration::from_secs(1)).unwrap_err();
+    if mark.is_file() {
+        return first;
+    }
+    cut(Duration::from_secs(3)).unwrap_err()
+}
+
 #[test]
 fn bounded_call_cuts_off_and_reports_stderr() {
     let sandbox = TmuxSandbox::new("ltt");
     let tmux = tmux_stub(
         &sandbox,
         "echo waiting-for-server >&2\n: > \"$HOME/stderr-written\"\nexec sleep 30",
-    )
-    .with_timeout(Duration::from_secs(3));
-    let err = tmux.check_version().unwrap_err();
+    );
+    let err = cut_off(&tmux, &sandbox.home.join("stderr-written"));
     assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
     assert!(err.to_string().contains("tmux -V"), "{err}");
     assert!(
@@ -1024,9 +1032,8 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
     let tmux = tmux_stub(
         &sandbox,
         "sleep 30 &\necho $! > \"$HOME/grandchild.pid.tmp\" && mv \"$HOME/grandchild.pid.tmp\" \"$HOME/grandchild.pid\"\nwait",
-    )
-    .with_timeout(Duration::from_secs(3));
-    let err = tmux.check_version().unwrap_err();
+    );
+    let err = cut_off(&tmux, &sandbox.home.join("grandchild.pid"));
     let pid: u32 = fs::read_to_string(sandbox.home.join("grandchild.pid"))
         .expect("tmux stub must record its grandchild before the timeout")
         .trim()

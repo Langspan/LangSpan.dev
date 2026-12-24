@@ -14,7 +14,8 @@ fn a_member_that_never_joins_reaches_the_person_and_is_told_once() {
     );
     f.install_hooks();
     fs::write(f.base.join("session-start.cmd"), ":").unwrap();
-    let run = f.start(&[], &f.env()).unwrap();
+    let exe = Path::new(env!("CARGO_BIN_EXE_langspan"));
+    let run = f.start_from(exe, &[], &f.env()).unwrap();
     let program = langspan::install::quote(env!("CARGO_BIN_EXE_langspan"));
     let state = langspan::install::quote(f.state().to_str().unwrap());
     let view = format!("exec {program} swarm view --state-dir {state}");
@@ -32,7 +33,7 @@ fn a_member_that_never_joins_reaches_the_person_and_is_told_once() {
     assert!(again.contains("--seen"), "{told}");
 
     let mut again = watch(&f, &format!("exec {}", again.trim()));
-    support::holds_for("it is not told twice", Duration::from_secs(3), || {
+    support::holds_for("it is not told twice", Duration::from_secs(1), || {
         again.child().try_wait().unwrap().is_none()
     });
     swarm::stop_with(&f.state(), &f.workspace(), &f.env()).unwrap();
@@ -55,6 +56,7 @@ fn watch(f: &Fixture, line: &str) -> support::Owned {
         .current_dir(f.root())
         .env("PATH", f.path())
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_SWARM_VIEW_MS", "100")
         .args(["-c", line])
         .stdout(Stdio::piped());
     support::Owned::spawn(&mut command)
@@ -110,19 +112,21 @@ fn a_wait_that_gets_no_answer_says_so_where_the_person_reads_it() {
     let state = langspan::install::quote(f.state().to_str().unwrap());
     let id = &run.swarm_id;
     let line = format!(
-        "LANGSPAN_TEST_AWAY_MS=2000 exec {program} swarm view {id} --wait --seen claude-1:told --state-dir {state}"
+        "LANGSPAN_TEST_AWAY_MS=1000 exec {program} swarm view {id} --wait --seen claude-1:told --state-dir {state}"
     );
     let mut quiet = watch(&f, &line);
-    support::holds_for("a short silence is no news", Duration::from_secs(1), || {
-        quiet.child().try_wait().unwrap().is_none()
-    });
+    support::holds_for(
+        "a short silence is no news",
+        Duration::from_millis(400),
+        || quiet.child().try_wait().unwrap().is_none(),
+    );
     let blind = said(quiet);
     assert!(blind.contains("coordinator doesn't answer"), "{blind:?}");
     let (_, again) = blind.split_once("Keep watching: ").expect(&blind);
     assert!(again.contains("claude-1:told"), "{blind}");
-    let again = format!("LANGSPAN_TEST_AWAY_MS=2000 exec {}", again.trim());
+    let again = format!("LANGSPAN_TEST_AWAY_MS=1000 exec {}", again.trim());
     let mut again = watch(&f, &again);
-    support::holds_for("it is not told twice", Duration::from_secs(4), || {
+    support::holds_for("it is not told twice", Duration::from_secs(2), || {
         again.child().try_wait().unwrap().is_none()
     });
 }

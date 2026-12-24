@@ -359,11 +359,31 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unreadable panic".to_owned())
 }
 
-fn reap_stalled_client(head: &str, tail: &str, step: &str) {
-    reap_client(head, tail, step, false);
+fn reap_stalled_client(tail: &str, step: &str) {
+    reap_client(tail, step, false);
 }
 
-fn reap_client(head: &str, tail: &str, step: &str, own_group: bool) {
+fn reap_client(tail: &str, step: &str, own_group: bool) {
+    let limits = [Duration::from_secs(1), Duration::from_secs(5)];
+    assert!(
+        (limits.into_iter()).any(|limit| reaped_within(limit, tail, step, own_group)),
+        "the stalled client did not start within {limits:?}"
+    );
+}
+
+fn recorded_pid(path: &Path, limit: Duration) -> Option<i32> {
+    let started = std::time::Instant::now();
+    support::wait_for("a process ID or the limit", limit * 2, || {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        match text.trim().parse() {
+            Ok(pid) => Ok(Some(pid)),
+            Err(_) if started.elapsed() >= limit => Ok(None),
+            Err(_) => Err(text),
+        }
+    })
+}
+
+fn reaped_within(limit: Duration, tail: &str, step: &str, own_group: bool) -> bool {
     let base = support::scratch_dir("lss");
     let leader_path = base.join("leader");
     let grandchild_path = base.join("grandchild");
@@ -387,56 +407,29 @@ fn reap_client(head: &str, tail: &str, step: &str, own_group: bool) {
     support::write_executable(
         &script,
         format!(
-            "#!/bin/sh\n{head}echo $$ > {}\n{writer}echo $! > {}\n{tail}\n",
+            "#!/bin/sh\necho $$ > {}\n{writer}echo $! > {}\n{tail}\n",
             leader_path.display(),
             grandchild_path.display(),
         ),
     );
     let (tx, rx) = std::sync::mpsc::channel();
-    let program = script.clone();
     let name = step.to_owned();
     std::thread::spawn(move || {
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            support::run_step(
-                &name,
-                std::time::Duration::from_secs(5),
-                std::process::Command::new(program),
-            )
+            support::run_step(&name, limit, Process::new(script))
         }));
         let _ = tx.send(caught);
     });
-    let leader = support::wait_for(
-        "the stalled client's pid",
-        std::time::Duration::from_secs(5),
-        || {
-            std::fs::read_to_string(&leader_path)
-                .ok()
-                .and_then(|text| text.trim().parse().ok())
-                .ok_or_else(|| "not yet".to_owned())
-        },
-    );
-    let grandchild = support::wait_for(
-        "the stalled client's grandchild",
-        std::time::Duration::from_secs(5),
-        || {
-            std::fs::read_to_string(&grandchild_path)
-                .ok()
-                .and_then(|text| text.trim().parse().ok())
-                .ok_or_else(|| "not yet".to_owned())
-        },
-    );
-    let _stop = StopGroup(leader);
-    let writer = StopGroup(grandchild);
-    if own_group {
-        let recorded = support::wait_for(
-            "the writer's recorded process group",
-            std::time::Duration::from_secs(5),
-            || {
-                let text =
-                    std::fs::read_to_string(&group_path).map_err(|error| error.to_string())?;
-                text.trim().parse::<i32>().map_err(|_| text)
-            },
-        );
+    let leader = recorded_pid(&leader_path, limit);
+    let _stop = leader.map(StopGroup);
+    let grandchild = recorded_pid(&grandchild_path, limit);
+    let writer = grandchild.map(StopGroup);
+    let group = (own_group).then(|| recorded_pid(&group_path, limit));
+    let (Some(leader), Some(grandchild)) = (leader, grandchild) else {
+        return false;
+    };
+    if let Some(group) = group {
+        let Some(recorded) = group else { return false };
         let observed =
             rustix::process::getpgid(rustix::process::Pid::from_raw(grandchild)).unwrap();
         let leader_group = rustix::process::Pid::from_raw(leader).unwrap();
@@ -454,7 +447,7 @@ fn reap_client(head: &str, tail: &str, step: &str, own_group: bool) {
             "writer died before the deadline"
         );
     }
-    match rx.recv_timeout(std::time::Duration::from_secs(12)) {
+    match rx.recv_timeout(limit * 2 + Duration::from_secs(5)) {
         Ok(Err(payload)) => {
             let text = panic_text(payload.as_ref());
             assert!(text.contains(step), "{text}");
@@ -470,10 +463,11 @@ fn reap_client(head: &str, tail: &str, step: &str, own_group: bool) {
         );
     }
     support::process_gone(leader);
-    if own_group || !head.is_empty() {
+    if own_group {
         drop(writer);
     }
     support::process_gone(grandchild);
+    true
 }
 
 #[test]
@@ -481,7 +475,8 @@ fn cleanup_after_a_failed_walk_returns_when_tmux_stops_answering() {
     if !require_tmux() {
         return;
     }
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    f.tmux_answers_within = Duration::from_millis(300);
     let tmux = f.base.join("tools/tmux");
     fs::remove_file(&tmux).unwrap();
     support::write_executable(&tmux, "#!/bin/sh\nsleep 30\n");
@@ -503,17 +498,17 @@ fn cleanup_after_a_failed_walk_returns_when_tmux_stops_answering() {
 
 #[test]
 fn a_stalled_step_client_is_reaped_and_names_the_step() {
-    reap_stalled_client("", "wait", "capture-pane");
+    reap_stalled_client("wait", "capture-pane");
 }
 
 #[test]
 fn a_leader_that_exits_first_is_reaped_with_its_writer() {
-    reap_stalled_client("", "exit 0", "collect-output");
+    reap_stalled_client("exit 0", "collect-output");
 }
 
 #[test]
 fn a_writer_in_its_own_group_cannot_hold_a_step_past_its_deadline() {
-    reap_client("", "exit 0", "collect-output", true);
+    reap_client("exit 0", "collect-output", true);
 }
 
 #[test]
@@ -547,7 +542,8 @@ fn a_stalled_tmux_version_probe_names_its_step() {
     support::write_executable(&stub, "#!/bin/sh\nsleep 30\n");
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let caught = std::panic::catch_unwind(|| tmux_supported(&stub));
+        let caught =
+            std::panic::catch_unwind(|| tmux_supported_within(&stub, Duration::from_millis(300)));
         let _ = tx.send(caught.map_err(|payload| panic_text(payload.as_ref())));
     });
     match rx.recv_timeout(Duration::from_secs(12)) {

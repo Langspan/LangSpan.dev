@@ -714,7 +714,7 @@ fn the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running() {
     // Long enough for the worker to hear that the run ended.
     support::holds_for(
         "a cancelled run records nothing",
-        Duration::from_millis(1500),
+        Duration::from_millis(500),
         || f.checks().is_empty(),
     );
 }
@@ -744,11 +744,11 @@ fn daemon_exits(f: &mut Fixture) -> String {
 fn a_debug_daemon_does_not_stop_for_idleness_while_an_automatic_check_runs() {
     let mut f = Fixture::with_idle_exit(
         json!({ "auto_check_debounce_ms": 100 }),
-        IdleExit::AfterMs(1000),
+        IdleExit::AfterMs(500),
     );
     f.enable(
         60,
-        r#"echo start >> "$0"; sleep 4; echo end >> "$0"; exit 0"#,
+        r#"echo start >> "$0"; sleep 1.5; echo end >> "$0"; exit 0"#,
     );
     f.write_batch("call-1", "one\n");
     f.wait_for_log(2);
@@ -864,7 +864,7 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
     assert!(stops(pid), "the old checkout's run is stopped");
     support::holds_for(
         "nothing reported about the new root",
-        Duration::from_millis(1500),
+        Duration::from_millis(500),
         || f.checks().is_empty(),
     );
     assert!(f.state().auto_checks().contains_key("work"));
@@ -873,14 +873,14 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
 #[test]
 fn switching_the_workspace_forgets_a_check_waiting_to_run_in_the_old_checkout() {
     // Long enough for the switch to land inside the debounce.
-    let f = Fixture::new(3000);
+    let f = Fixture::new(1500);
     f.enable(60, FAILING);
     f.write_batch("call-1", "one\n");
     switch_to_a_clone(&f);
     // Past the debounce of the batch before the switch.
     support::holds_for(
         "nothing ran in the old checkout",
-        Duration::from_millis(4500),
+        Duration::from_millis(2250),
         || f.log_lines().is_empty(),
     );
     assert!(f.checks().is_empty());

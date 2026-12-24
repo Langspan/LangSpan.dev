@@ -947,7 +947,7 @@ async fn a_codex_hook_event_shortens_only_the_codex_list_for_its_workspace() {
 async fn the_list_returns_to_every_tool_when_hooks_go_quiet() {
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
-    let mut client = fixture.connect(HOOKED_CLAUDE, Some(4_000)).await;
+    let mut client = fixture.connect(HOOKED_CLAUDE, Some(2_000)).await;
     fixture.claude_edit();
     client.changed(1).await;
     client.changed(2).await;

@@ -18,6 +18,7 @@ use support::git;
 
 struct Fixture {
     base: PathBuf,
+    check_limit_ms: std::cell::Cell<&'static str>,
 }
 
 impl Drop for Fixture {
@@ -48,7 +49,10 @@ impl Fixture {
     }
 
     fn at(base: PathBuf) -> Self {
-        let fixture = Self { base };
+        let fixture = Self {
+            base,
+            check_limit_ms: "5000".into(),
+        };
         let work = fixture.work();
         fs::write(fixture.settings(), "[user]\n\tname = t\n").unwrap();
         git(
@@ -145,6 +149,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         self.environment(&mut command, by);
         command
+            .env("LANGSPAN_TEST_PUSH_CHECK_MS", self.check_limit_ms.get())
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(["git-hook", "run", "pre-push", "settings", remote, url])
@@ -211,7 +216,8 @@ impl Fixture {
         let state = self.base.join("state");
         let mut hook = support::hook_command(&state, "claude-code", "app", &self.work(), &[]);
         self.environment(&mut hook, By::Person);
-        hook.env("PATH", path);
+        hook.env("PATH", path)
+            .env("LANGSPAN_TEST_PUSH_CHECK_MS", self.check_limit_ms.get());
         String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
     }
 }
@@ -990,6 +996,7 @@ fn a_main_or_master_is_kept_where_the_default_branch_is_not_recorded() {
 #[test]
 fn a_git_that_does_not_answer_stops_an_agent_within_seconds_and_no_person() {
     let f = Fixture::new();
+    f.check_limit_ms.set("1000");
     let bin = f.base.join("bin");
     fs::create_dir(&bin).unwrap();
     support::write_prewarmed_executable(bin.join("git"), "#!/bin/sh\nexec sleep 60\n");

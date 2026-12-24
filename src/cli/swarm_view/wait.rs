@@ -208,7 +208,7 @@ pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crat
     let mut looked: Option<Instant> = None;
     let mut before = BTreeSet::new();
     loop {
-        let next = Instant::now() + super::REFRESH;
+        let next = Instant::now() + super::refresh_every();
         match super::dashboard(state) {
             Ok(dashboard) => {
                 answered = Instant::now();

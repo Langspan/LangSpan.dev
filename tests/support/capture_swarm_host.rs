@@ -519,7 +519,7 @@ exec {tmux} "$@"
     );
     crate::support::write_executable(
         tools.join("sleep"),
-        "#!/bin/sh\nif [ \"$1\" = 10 ]; then echo grace >> \"$HOME/graces\"; else exec /bin/sleep \"$@\"; fi\n",
+        "#!/bin/sh\nif [ \"$1\" = 10 ]; then echo grace >> \"$HOME/graces\"; elif [ \"$1\" = 1 ]; then exec /bin/sleep 0.3; else exec /bin/sleep \"$@\"; fi\n",
     );
     for tool in ["git", "uuidgen", "python3"] {
         std::os::unix::fs::symlink(which(tool), tools.join(tool)).unwrap();
