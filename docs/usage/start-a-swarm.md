@@ -32,8 +32,10 @@ hand stay coordinated as before.
 - **Signed in:** each tool is asked with its own status command (`claude auth
   status`, `codex login status`, `agy models`, `grok models`). LangSpan reads
   no credential. A tool that gives no clear answer is not reported as signed
-  out. Codex with another `model_provider` in its `config.toml` isn't asked,
-  because its status command only knows OpenAI's sign-in.
+  out. Codex with another `model_provider` in its `config.toml`, or in the
+  profile it uses, isn't asked, because its status command only knows OpenAI's
+  sign-in. A tool that says it is signed out still starts, with a warning: it
+  can be wrong.
 
 `langspan swarm start` checks all of this before it opens anything. On a
 terminal it offers to put right what is missing, one question for each tool,
@@ -164,8 +166,10 @@ or an idle prompt), the control pane and the window's title name it.
 While a member has not joined, LangSpan says so and never that no agent is
 waiting on you: that member may stand at a question LangSpan can't see. To
 hear of it where you are, run `langspan swarm view --wait`: it ends when an
-agent needs you, and prints the command that goes there and the one that waits
-for the next need. The Claude Code plugin runs it in the background and tells
+agent needs you or leaves, or when no agent can go on by itself, and prints the
+command that goes there and the one that waits for the next need. Antigravity
+reports no end of a reply, so an Antigravity agent counts as idle after two
+minutes without a sign of it; it may still run one long command. The Claude Code plugin runs it in the background and tells
 you in the conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow

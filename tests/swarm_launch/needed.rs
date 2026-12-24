@@ -61,6 +61,24 @@ fn watch(f: &Fixture, line: &str) -> support::Owned {
 }
 
 #[test]
+fn a_tool_that_calls_itself_signed_out_still_starts_with_a_warning() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    fs::write(f.base.join("auth"), "{\n  \"loggedIn\": false\n}\n").unwrap();
+    let launched = f.start(&[], &f.env()).unwrap();
+    let warned = |notice: &String| notice.starts_with("Claude Code is not signed in.");
+    assert!(
+        launched.notices.iter().any(warned),
+        "{:?}",
+        launched.notices
+    );
+    assert!(f.live().is_some());
+}
+
+#[test]
 fn a_wait_ends_when_the_swarms_tmux_was_killed() {
     if !require_tmux() {
         return;

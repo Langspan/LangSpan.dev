@@ -186,15 +186,25 @@ fn check(
     no_unused_options(options)?;
     let cwd = std::env::current_dir()?;
     let until = Instant::now() + Duration::from_secs(9 * 60);
+    let mut signed_in = Vec::new();
     let found = loop {
-        let found = swarm::launch::check(state, &cwd, &hosts, &super::ready::agreement)?;
+        let asked = (hosts.as_slice(), signed_in.as_slice());
+        let found = swarm::launch::check(state, &cwd, asked, &super::ready::agreement)?;
         let person = |need: &Value| need.get("after_yes") == Some(&Value::Bool(false));
         let missing = found.get("missing").and_then(Value::as_array);
         let waits = missing.is_some_and(|missing| missing.iter().any(person));
         if !(wait && waits) || Instant::now() > until {
             break found;
         }
-        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_secs(2));
+        let signs_in = |host: &String| {
+            let own = |need: &Value| need["tool"] == host.as_str() && need["sign_in"] == true;
+            missing.is_some_and(|missing| missing.iter().any(own))
+        };
+        signed_in = (hosts.iter().filter(|host| !signs_in(host)))
+            .cloned()
+            .collect();
+        let pause = if signed_in.len() < hosts.len() { 5 } else { 2 };
+        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_secs(pause));
     };
     if json {
         println!("{found}");
