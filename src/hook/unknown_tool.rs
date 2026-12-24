@@ -1,0 +1,34 @@
+//! A tool call an adapter cannot read is not checked: the agent is told once
+//! per session and tool, and `doctor` counts it.
+use super::{Config, Reply, admit::add_alert, held_once};
+use std::{collections::BTreeSet, fs, io, path::Path};
+
+pub fn told(mut reply: Reply, event: &io::Result<Vec<u8>>, config: &Config) -> Reply {
+    let bytes = event.as_deref().unwrap_or_default();
+    if reply.coverage != "not_read" {
+        return reply;
+    }
+    let event: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+    let text = |at| event.pointer(at).and_then(|value| value.as_str());
+    let tool = text("/tool_name").or(text("/toolCall/name"));
+    let tool = crate::text::clean(tool.unwrap_or("?"), 80);
+    let session = ["/session_id", "/conversationId", "/agent_id"].map(text);
+    let dir = config.state_dir.join("unknown-tools");
+    let key = format!("{tool} {session:?}");
+    let new = |_: &&str| held_once::unheld(&dir, &key, "");
+    if let Some(name) = text("/hook_event_name").filter(new) {
+        let said = format!("LangSpan does not know the tool {tool}; this change was not checked.");
+        add_alert(&mut reply, name, (Some(said), "told the agent".into()));
+    }
+    let _ = held_once::mark(&dir, &[key], &tool);
+    reply
+}
+
+pub fn finding(state_dir: &Path) -> Option<(bool, String)> {
+    let dir = state_dir.join("unknown-tools");
+    let marks = fs::read_dir(dir).ok()?.flatten();
+    let marks: Vec<_> = marks.map(|mark| fs::read_to_string(mark.path())).collect();
+    let tools: BTreeSet<_> = marks.iter().flatten().map(String::as_str).collect();
+    let tools = Vec::from_iter(tools).join(", ");
+    (!marks.is_empty()).then(|| (true, format!("warning: changes by tools LangSpan does not know were not checked, {} in the last day (each session and tool counts once): {tools}. Update LangSpan, or report the names.", marks.len())))
+}

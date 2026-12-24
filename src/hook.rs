@@ -38,6 +38,7 @@ mod shell_overwrite;
 mod spool;
 pub(crate) mod swarm;
 mod tool_call;
+pub mod unknown_tool;
 mod usage;
 mod wait;
 mod workspace;

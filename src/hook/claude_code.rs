@@ -112,7 +112,7 @@ fn resolve_file<'a>(
     let file_path = keys
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str))
-        .ok_or_else(|| unsupported("tool input names no file"))?;
+        .ok_or_else(|| Reply::not_read("tool input names no file"))?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
         config,
         SOURCE,
@@ -288,7 +288,7 @@ fn tool_call(
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
-            return Err(unsupported(
+            return Err(Reply::not_read(
                 "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
             ));
         }
@@ -430,7 +430,7 @@ fn shell(
         .as_ref()
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("Bash input has no command"))?;
+        .ok_or_else(|| Reply::not_read("Bash input has no command"))?;
     let ((config, host_session, parent), cwd) = crate::hook::resolve_shell(
         config,
         SOURCE,

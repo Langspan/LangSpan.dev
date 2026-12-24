@@ -369,7 +369,7 @@ fn tool_call(
     let tool = call.name.as_deref().unwrap_or_default();
     let reads = READ_TOOLS.contains(&tool);
     if !(EDIT_TOOLS.contains(&tool) || tool == SHELL_TOOL || reads) {
-        return Err(unsupported(
+        return Err(Reply::not_read(
             "supported Antigravity tools are edit_file, write_file, write_to_file, replace_file_content, multi_replace_file_content, run_command, read_file and view_file",
         ));
     }
@@ -400,7 +400,7 @@ fn tool_call(
     };
     if tool == SHELL_TOOL {
         let command = text("CommandLine")
-            .ok_or_else(|| unsupported("run_command args have no CommandLine"))?;
+            .ok_or_else(|| Reply::not_read("run_command args have no CommandLine"))?;
         let folder = event.directory(text("Cwd"));
         let cwd: Option<PathBuf> = match text("Cwd").filter(|cwd| !cwd.is_empty()) {
             Some(cwd) if Path::new(cwd).is_absolute() => Some(cwd.into()),
@@ -426,7 +426,7 @@ fn tool_call(
         return Ok((operation, config));
     }
     let file_path =
-        text(path_key(tool)).ok_or_else(|| unsupported("Antigravity tool call names no file"))?;
+        text(path_key(tool)).ok_or_else(|| Reply::not_read("the tool call names no file"))?;
     let cwd = event.directory(Some(file_path));
     let config = resolve(cwd)?;
     let key = file_key(&config.root, cwd, file_path)
@@ -772,7 +772,6 @@ mod tests {
         relative["workspacePaths"] = json!(["relative"]);
         relative["toolCall"]["args"]["TargetFile"] = json!("a.txt");
         for (event, name) in [
-            (other_tool, "PreToolUse"),
             (outside, "PreToolUse"),
             (no_session, "PreToolUse"),
             (no_step, "PreToolUse"),
@@ -793,6 +792,9 @@ mod tests {
             };
             assert_eq!(reply.stdout, expected, "{name}");
         }
+        let unknown = serde_json::to_vec(&other_tool).unwrap();
+        let reply = run(unknown.as_slice(), &s.config(), "PreToolUse");
+        assert_eq!((reply.coverage, reply.stdout.as_str()), ("not_read", ALLOW));
         let malformed = run(&b"{broken"[..], &s.config(), "PreToolUse");
         assert_eq!(
             (malformed.coverage, malformed.stdout.as_str()),

@@ -241,7 +241,7 @@ fn a_patch_that_moves_or_deletes_admits_each_path_and_a_malformed_one_none() {
         let state = client::full_state(&f.state_dir()).unwrap();
         let leases: Vec<_> = state.leases().values().map(|lease| &lease.paths).collect();
         if paths.is_empty() {
-            assert_eq!(result["coverage"], "unsupported", "{result}");
+            assert_eq!(result["coverage"], "not_read", "{result}");
             let detail = result["detail"].as_str().unwrap();
             assert!(
                 detail.contains("apply_patch move must precede the update body"),

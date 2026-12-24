@@ -73,7 +73,7 @@ fn parse_event(
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,
         _ => {
-            return Err(unsupported(
+            return Err(Reply::not_read(
                 "Codex adapter supports only native apply_patch and Bash calls",
             ));
         }
@@ -115,7 +115,7 @@ fn parse_event(
         .as_object()
         .is_some_and(|object| object.len() == 1 && object.contains_key("command"))
     {
-        return Err(unsupported(
+        return Err(Reply::not_read(
             "Codex apply_patch input has fields outside the supported command contract",
         ));
     }
@@ -123,7 +123,7 @@ fn parse_event(
         .get("command")
         .and_then(Value::as_str)
         .ok_or_else(|| unsupported("Codex apply_patch input has no string command"))?;
-    let raw_paths = patch_paths(command).map_err(unsupported)?;
+    let raw_paths = patch_paths(command).map_err(Reply::not_read)?;
     let cwd = event
         .cwd
         .as_deref()
@@ -197,7 +197,7 @@ fn parse_shell(
         .as_ref()
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("Codex Bash input has no string command"))?;
+        .ok_or_else(|| Reply::not_read("Codex Bash input has no string command"))?;
     let cwd = event
         .cwd
         .as_deref()
@@ -488,18 +488,13 @@ mod tests {
         relative_cwd["cwd"] = serde_json::json!("relative");
         let mut unknown_input = f.event(false);
         unknown_input["tool_input"]["workdir"] = serde_json::json!("elsewhere");
-        for event in [
-            no_id,
-            no_session,
-            shell,
-            outside,
-            subagent,
-            relative_cwd,
-            unknown_input,
-        ] {
+        for event in [no_id, no_session, outside, subagent, relative_cwd] {
             let reply = f.run_json(&event);
             assert_eq!(reply.coverage, "unsupported", "{}", reply.detail);
             assert!(reply.stdout.is_empty());
+        }
+        for event in [shell, unknown_input] {
+            assert_eq!(f.run_json(&event).coverage, "not_read");
         }
     }
 

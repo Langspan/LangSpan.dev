@@ -873,3 +873,38 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
         "the intent stays set"
     );
 }
+
+/// Grok's edits went unchecked for months because its tool names were
+/// unknown and nothing said so.
+#[test]
+fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
+    let f = World::new();
+    let (state, work) = (f.state_dir(), f.work());
+    let says = "LangSpan does not know the tool rewrite_all; this change was not checked.";
+    let calls = |vendor: &str, extra: &[&str], session: &str| {
+        let event = json!({"session_id": session, "hook_event_name": "PreToolUse", "cwd": work,
+            "tool_name": "rewrite_all", "tool_use_id": f.call_id(), "tool_input": {}});
+        let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+        assert_eq!(run.coverage, "not_read", "{run:?}");
+        assert_eq!(run.decision(), None, "{run:?}");
+        run.stdout.matches(says).count()
+    };
+    for (vendor, extra, own) in [
+        ("claude-code", &[][..], "c1"),
+        ("claude-code", &["--caller", "grok"], "g1"),
+        ("codex", &[], "x1"),
+    ] {
+        assert_eq!(calls(vendor, extra, own), 1, "{vendor} {extra:?}");
+        assert_eq!(calls(vendor, extra, own), 0, "{vendor}: once a session");
+    }
+    let event = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [work],
+        "toolCall": {"name": "rewrite_all", "args": {}}});
+    let args = ["--event", "PreToolUse"];
+    let run = support::hook_run(&state, "antigravity", "work", &work, &args, &event);
+    assert_eq!(run.stdout, r#"{"decision":"allow"}"#, "{run:?}");
+    let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
+    assert!(
+        counted.contains("rewrite_all") && counted.contains(" 4 in the last day"),
+        "{counted}"
+    );
+}

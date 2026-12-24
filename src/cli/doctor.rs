@@ -1096,7 +1096,7 @@ fn user_level_findings(
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     use crate::{install, install::Vendor, install::user_install};
-    let mut findings = Vec::new();
+    let mut findings = Vec::from_iter(crate::hook::unknown_tool::finding(state_dir));
     let check = |executable: &std::path::Path, dir: &std::path::Path| -> String {
         let mut problems = String::new();
         if !executable.is_file() {

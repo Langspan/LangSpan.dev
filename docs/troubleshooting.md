@@ -61,6 +61,20 @@ sessions.
 a checkout. Run `doctor` with the same `--state-dir` or `LANGSPAN_STATE_DIR`
 the hooks use, or install again with the one you want.
 
+### LangSpan does not know a tool
+
+```text
+ok warning: changes by tools LangSpan does not know were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
+```
+
+**Cause:** the agent's program sent LangSpan a change it could not read,
+because the tool or the fields of its input are new. The change went through
+without a check. The agent was told once in its session; Antigravity takes no
+text there, so only this line shows it. A tool the hooks are not installed for
+never reaches LangSpan and is not counted.
+
+**Fix:** update LangSpan. If the line stays, report the tool's name.
+
 ### The hooks don't name the tools this version handles
 
 ```text

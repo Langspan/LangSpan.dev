@@ -105,6 +105,9 @@ impl PartialEq for Reply {
 impl Eq for Reply {}
 
 impl Reply {
+    pub(crate) fn not_read(detail: &str) -> Self {
+        Self::none("not_read", detail)
+    }
     pub fn none(coverage: &'static str, detail: impl Into<String>) -> Self {
         Self {
             stdout: String::new(),
