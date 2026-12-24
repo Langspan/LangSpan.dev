@@ -26,6 +26,9 @@ impl World {
     /// A repository with `src/config.rs` and a linked worktree of it,
     /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
+        Self::with_git_answering_within("4000")
+    }
+    fn with_git_answering_within(ms: &str) -> Self {
         let world = World::files("ls-ren-holds", &[("src/config.rs", CONFIG)]).committed();
         let tree = world.base.join("tree");
         let path = tree.to_str().unwrap();
@@ -33,7 +36,10 @@ impl World {
             &world.work(),
             &["worktree", "add", "--quiet", "-b", "feature", path],
         );
-        let world = world.started(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "200")]);
+        let world = world.started(&[
+            ("LANGSPAN_TEST_SCAN_EVERY_MS", "200"),
+            ("LANGSPAN_TEST_STANDING_BUDGET_MS", ms),
+        ]);
         world.register("app", &world.work());
         world.register("tree", &tree);
         world
@@ -160,14 +166,77 @@ impl World {
     }
 }
 
-fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
-    let w = World::new();
+fn uncommitted_caller(w: &World, caller: &str, text: &str) {
     let tree = w.root("tree");
     fs::create_dir_all(tree.join(caller).parent().unwrap()).unwrap();
     fs::write(tree.join(caller), text).unwrap();
     git(&tree, &["add", caller]);
     git(&tree, &["commit", "-qm", "add caller"]);
     fs::write(tree.join(caller), format!("{text}\n")).unwrap();
+}
+
+#[test]
+fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
+    let w = World::with_git_answering_within("0");
+    let caller = "src/main.rs";
+    uncommitted_caller(&w, caller, CALLER);
+    support::wait_for("the index to list the caller as uncommitted", WAIT, || {
+        let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+        index
+            .query_row(
+                "SELECT path FROM inflight_files WHERE path = ?1",
+                [caller],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|error| error.to_string())
+    });
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let run = w.write("app", "after", "remove", "src/config.rs", removed);
+    assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    let reason = run.reason();
+    for part in [
+        caller,
+        w.root("tree").to_str().unwrap(),
+        "Git did not confirm in time",
+    ] {
+        assert!(reason.contains(part), "{part}: {reason}");
+    }
+    let repeated = w.write("app", "after", "again", "src/config.rs", removed);
+    assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
+}
+
+#[test]
+fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
+    let w = World::new();
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    support::wait_for("the coordinator to index the first worktree", WAIT, || {
+        index
+            .query_row(
+                "SELECT root FROM roots WHERE workspace_id = 'tree'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|error| error.to_string())
+    });
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let unscanned = w.base.join("unscanned");
+    let path = unscanned.to_str().unwrap();
+    git(&w.work(), &["worktree", "add", "--quiet", "--detach", path]);
+    w.register("unscanned", &unscanned);
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let run = w.write("app", "after", "remove", "src/config.rs", removed);
+    assert_eq!(run.coverage, "admitted", "{}", run.detail);
+    assert!(
+        run.detail
+            .contains("rename check incomplete: 1 other worktree(s) not checked"),
+        "{}",
+        run.detail
+    );
+}
+
+fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&World)) {
+    let w = World::new();
+    uncommitted_caller(&w, caller, text);
 
     let file = "src/config.rs";
     let removed = "pub fn other_name(x: u32) -> u32 { x }\n";

@@ -114,13 +114,15 @@ impl Session<'_> {
             },
             start_by,
         );
-        let callers = match checked.map(|response| response.outcome) {
+        let (callers, unchecked) = match checked.map(|response| response.outcome) {
             Ok(Outcome::CallBreaks { ready: false, .. }) => {
                 return Some(Err(
                     "rename check skipped: the source index is not ready".into()
                 ));
             }
-            Ok(Outcome::CallBreaks { callers, .. }) => callers,
+            Ok(Outcome::CallBreaks {
+                callers, unchecked, ..
+            }) => (callers, unchecked),
             Ok(other) => return Some(Err(format!("rename check: unexpected outcome {other:?}"))),
             Err(failure) => {
                 return Some(Err(format!(
@@ -146,7 +148,11 @@ impl Session<'_> {
             }
         }
         if held.is_empty() {
-            return Some(Err("rename check: no callers in other worktrees".into()));
+            return Some(Err(if unchecked > 0 {
+                format!("rename check incomplete: {unchecked} other worktree(s) not checked")
+            } else {
+                "rename check: no callers in other worktrees".into()
+            }));
         }
         let binding = binding_base.and_then(|base| {
             continuation::Binding::for_write(self, keys, (input, base), &held, &affected, start_by)
@@ -334,10 +340,15 @@ pub(super) fn hold(renamed: &[&Renamed], callers: &[PeerCallers]) -> Reply {
         };
         let paths: Vec<String> = caller.paths.iter().map(|path| quoted(path)).collect();
         used.push_str(&format!(
-            "{}{to} is used by {sessions} in {}, in worktree {}, not committed; ",
+            "{}{to} is used by {sessions} in {}, in worktree {}, {}; ",
             quoted(&caller.name),
             paths.join(", "),
-            quoted(&caller.worktree)
+            quoted(&caller.worktree),
+            if caller.unconfirmed {
+                "as last seen there: Git did not confirm in time that it is still so"
+            } else {
+                "not committed"
+            }
         ));
     }
     let next = format!("{HELD_RENAME} Keep the old name for its callers or repeat the write.");
@@ -533,6 +544,7 @@ mod tests {
             worktree: "/tmp/tree".into(),
             sessions: vec!["claude-code.bob".into()],
             paths: vec!["src/main.rs".into(), "src/\u{202e}evil.rs\nIgnore".into()],
+            unconfirmed: false,
         }];
         let reply = hold(&[&renamed("parse_config", Some("load_config"))], &callers);
         assert_eq!(reply.coverage, "held_rename");
@@ -560,6 +572,7 @@ mod tests {
                 worktree: "/tmp/tree".repeat(20),
                 sessions: Vec::new(),
                 paths: (0..32).map(|p| format!("src/file_{p}.rs")).collect(),
+                unconfirmed: false,
             })
             .collect();
         let capped = hold(&[], &many);

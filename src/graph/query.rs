@@ -46,21 +46,23 @@ impl Index {
         )
     }
 
-    pub(crate) fn has_inflight_callers(
+    pub(crate) fn inflight_callers(
         &self,
         of: &crate::ids::registration::Registration,
         names: &[String],
-    ) -> Result<bool, Failure> {
+    ) -> Result<Option<Vec<(String, String)>>, Failure> {
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
-            return Ok(false);
+            return Ok(None);
         }
-        self.query_one(
-            "SELECT EXISTS(SELECT 1 FROM inflight_files f WHERE f.workspace_id = ?1
+        self.query_all(
+            "SELECT n.value, f.path FROM inflight_files f CROSS JOIN json_each(?2) n
+             WHERE f.workspace_id = ?1
              AND EXISTS(SELECT 1 FROM refs r WHERE r.workspace_id = f.workspace_id
-             AND r.path = f.path AND r.name IN (SELECT value FROM json_each(?2))))",
+             AND r.path = f.path AND r.name = n.value) ORDER BY f.path",
             params![of.workspace_id, serde_json::to_string(names)?],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
+        .map(Some)
     }
 
     pub(crate) fn caller_candidates(

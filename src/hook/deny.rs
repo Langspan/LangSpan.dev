@@ -401,6 +401,7 @@ mod tests {
             worktree: path.clone(),
             sessions: vec![session.clone()],
             paths: vec![path.clone()],
+            unconfirmed: false,
         };
         let decision = langspan_core::RecordedDecision {
             decision: serde_json::from_value(json!({

@@ -328,14 +328,18 @@ Any failure is a note in the diagnostic, never a decision.
   renames or removes. The answer's `callers` list, per other worktree of
   the repository whose index has a complete scan, its files that differ
   from its `HEAD` and mention a name (a name match, at most
-  `NOTICE_DEPENDENTS` per worktree and name, at most 8 worktrees), with the
-  worktree's live sessions. Nothing is recorded. A daemon without the
+  `NOTICE_DEPENDENTS` per worktree and name), with the worktree's live
+  sessions. Git is asked only in the worktrees where the index names a
+  caller; what it does not confirm in time is listed from the index and
+  marked `unconfirmed`. `unchecked` counts the worktrees without a complete
+  scan. Nothing is recorded. A daemon without the
   capability is asked about the calls only. The Claude Code and Codex
   file-tool hooks send `renamed` before admission. When the answer lists
   callers, the hook holds the write once per session, file and name (coverage
   `held_rename`), and the reason suggests a forwarding alias; repeating the
-  write goes through. With no callers, or when the check fails, the write goes
-  on to admission
+  write goes through. An `unconfirmed` caller holds it too, and the reason says so.
+  With no callers, or when the check fails, the write goes
+  on to admission; its detail says when a worktree was not checked
   ([ADR 0042's amendment](0042-semantic-layer.md)).
 - Issue #917 adds `called` to `admit_tool`, behind the `interface_calls`
   capability ([ADR 0037](0037-protocol-capabilities.md)): the distinct names
