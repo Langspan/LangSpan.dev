@@ -9,7 +9,6 @@ use std::{
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
-    time::Duration,
 };
 
 const CLAUDE: &str = ".claude/settings.json";
