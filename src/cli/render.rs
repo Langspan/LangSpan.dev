@@ -20,7 +20,7 @@ pub use landing::{
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recall::{print_history, print_recall};
+use recall::print_recall;
 use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
@@ -503,7 +503,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         ),
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
-        Outcome::History { history } => print_history(history)?,
         Outcome::Collisions { list, .. } => collisions::print(list),
         Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
         Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),

@@ -196,8 +196,8 @@ pub struct InterfaceChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_path: Option<String>,
     /// A definition that is not exported, for `file_moved` only: what the
-    /// notice of a file with no exports lists, so that the file's notes and
-    /// history follow it (roadmap D7). History only, like `added`: never
+    /// notice of a file with no exports lists, so that the file's notes
+    /// follow it (roadmap D7). Never
     /// held for briefings, break alerts or the dashboard.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,

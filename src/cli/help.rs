@@ -243,14 +243,6 @@ Usage: langspan --help
   graph inflight WORKSPACE       Exported names other worktrees of the repository
                                  added or changed and not committed, that this
                                  workspace's files mention or import
-  graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
-                                 The recorded interface changes of definitions named
-                                 NAME, newest first (--limit 1 to 50, default 10):
-                                 before and after, the last session that reported
-                                 editing the file (not proof of authorship), its task
-                                 line, notes and messages naming the file within 30
-                                 minutes, and changes back to an earlier signature.
-                                 Reads only
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired

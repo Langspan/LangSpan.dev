@@ -7,13 +7,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus,
-    NameContext, NameRef, Note, Observation, PeerCallers, PolicyRow, PresenceSetting,
-    QueuedLanding, Recall, RecordedEvent, Rename, ScanSummary, Session, SessionLiveness,
-    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolRef, Turn,
-    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines,
-    is_false, is_zero, is_zero_u64,
+    DiskObservation, FlakyTest, GraphCoverage, ImpactLevel, InflightNotice, Intent, IntentOverlaps,
+    InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef,
+    Note, Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall,
+    RecordedEvent, Rename, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State,
+    StatusLine, StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding,
+    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -400,9 +399,6 @@ pub enum Outcome {
     },
     Recap {
         recap: crate::Recap,
-    },
-    History {
-        history: History,
     },
     StateSummary {
         summary: crate::StateSummary,

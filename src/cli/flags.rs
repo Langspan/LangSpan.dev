@@ -412,11 +412,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "history"]),
-        values: &["--path", "--limit", "--before"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"decide"),
         values: &["--keep", "--avoid", "--session"],
         ..Flags::NONE
@@ -647,16 +642,11 @@ mod option_tests {
 
     #[test]
     fn a_repeated_path_is_refused_as_a_duplicate() {
-        for command in [
-            &["graph", "history", "w", "name"][..],
-            &["recall", "w", "x"],
-        ] {
-            let args = command.iter().chain(&["--path", "one", "--path", "two"]);
-            let error = super::parse_options(args.map(|word| (*word).into()).collect())
-                .err()
-                .expect("duplicate --path must fail");
-            assert_eq!(error.to_string(), "duplicate option --path");
-        }
+        let args = ["recall", "w", "x", "--path", "one", "--path", "two"];
+        let error = super::parse_options(args.into_iter().map(String::from).collect())
+            .err()
+            .expect("duplicate --path must fail");
+        assert_eq!(error.to_string(), "duplicate option --path");
     }
 
     #[test]

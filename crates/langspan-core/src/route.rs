@@ -53,7 +53,6 @@ impl Command {
             | Command::StateSummary { .. }
             | Command::Collisions { .. }
             | Command::CollisionResolve { .. }
-            | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
             | Command::Compact { .. }

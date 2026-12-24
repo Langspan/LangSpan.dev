@@ -1,14 +1,10 @@
 //! Reads answered from the event log: the dashboard's refusals, the summary
-//! of who works now, a definition's history and a workspace's changes.
+//! of who works now and a workspace's changes.
 
-use super::fit::fits;
-use super::sql::{
-    ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP, RETRACTION_LOOKUP,
-};
-use super::{HISTORY_BUDGET_BYTES, Store, StoreResult};
+use super::{Store, StoreResult};
 use langspan_core::{
-    Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event, HISTORY_EVENTS,
-    HISTORY_MOVES, HistoryQuery, Outcome, RecordedEvent, dashboard_denials, definition_history,
+    Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event, Outcome, RecordedEvent,
+    dashboard_denials,
 };
 use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeSet;
@@ -149,122 +145,6 @@ impl Store {
             summary: langspan_core::state_summary(&self.state, root, from_ms, &paused, now_ms),
             head_seq: head.map_or(0, |seq| u64::try_from(seq).unwrap_or(0)),
         })
-    }
-
-    /// A definition's history (roadmap D4): the newest `HISTORY_EVENTS`
-    /// events of the kinds it reads before `before_seq`, the notes and
-    /// messages after that point, and every generation's anchor, decided by
-    /// the core. Reads only, through the `events_history` index, the
-    /// forgettings of the notes read through `events_forgotten` and the
-    /// withdrawals of the messages read through `events_retracted`, by note
-    /// or message and not within a capped window; it writes nothing and
-    /// delivers nothing.
-    /// When the log holds older events than those read, the answer says
-    /// `truncated` with a `next_seq` that reads on from there.
-    pub fn history(
-        &self,
-        (workspace_id, name, path): (&str, &str, Option<&str>),
-        limit: u32,
-        before_seq: Option<u64>,
-        now_ms: u64,
-    ) -> StoreResult<Outcome> {
-        let rows_of = |mut rows: rusqlite::Rows<'_>| -> StoreResult<Vec<RecordedEvent>> {
-            let mut events = Vec::new();
-            while let Some(row) = rows.next()? {
-                let seq: i64 = row.get(0)?;
-                let json: String = row.get(1)?;
-                events.push(RecordedEvent {
-                    seq: u64::try_from(seq)?,
-                    event: serde_json::from_str(&json)?,
-                });
-            }
-            Ok(events)
-        };
-        let read = |sql: &str, from: i64, count: usize| -> StoreResult<Vec<RecordedEvent>> {
-            let mut statement = self.connection.prepare_cached(sql)?;
-            rows_of(statement.query(params![from, i64::try_from(count)?])?)
-        };
-        let before = before_seq.map_or(i64::MAX, |seq| i64::try_from(seq).unwrap_or(i64::MAX));
-        let mut events = read(HISTORY_BEFORE, before, HISTORY_EVENTS)?;
-        let older = (events.len() == HISTORY_EVENTS)
-            .then(|| events.last().map(|recorded| recorded.seq))
-            .flatten();
-        if before_seq.is_some() {
-            events.extend(read(HISTORY_FOLLOWING, before, HISTORY_EVENTS)?);
-        }
-        let read_seqs: std::collections::BTreeSet<u64> =
-            events.iter().map(|recorded| recorded.seq).collect();
-        let notes: std::collections::BTreeSet<String> = events
-            .iter()
-            .filter_map(|recorded| match &recorded.event {
-                Event::Remembered { note, .. } if note.workspace_id == workspace_id => {
-                    Some(note.note_id.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        let mut statement = self.connection.prepare_cached(FORGETTING_LOOKUP)?;
-        for note_id in &notes {
-            let forgettings = rows_of(statement.query([note_id])?)?;
-            events.extend(
-                forgettings
-                    .into_iter()
-                    .filter(|recorded| !read_seqs.contains(&recorded.seq)),
-            );
-        }
-        drop(statement);
-        let messages: std::collections::BTreeSet<String> = events
-            .iter()
-            .filter_map(|recorded| match &recorded.event {
-                Event::MessageSent { message, .. } if message.workspace_id == workspace_id => {
-                    Some(message.message_id.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        let mut statement = self.connection.prepare_cached(RETRACTION_LOOKUP)?;
-        for message_id in &messages {
-            events.extend(rows_of(statement.query([message_id])?)?);
-        }
-        drop(statement);
-        let mut statement = self.connection.prepare_cached(MOVES_LOOKUP)?;
-        let moves = rows_of(statement.query([i64::try_from(HISTORY_MOVES)?])?)?;
-        drop(statement);
-        let mut anchors = Vec::new();
-        let mut statement = self.connection.prepare_cached(ANCHORS)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            let json: String = row.get(0)?;
-            if let Event::ClockAnchored { anchor } = serde_json::from_str(&json)? {
-                anchors.push(anchor);
-            }
-        }
-        let query = HistoryQuery {
-            workspace_id,
-            name,
-            path,
-            limit,
-            before_seq,
-            events: &events,
-            moves: &moves,
-            anchors: &anchors,
-            now_ms,
-        };
-        let mut history = match definition_history(&self.state, &query) {
-            Ok(history) => history,
-            Err(failure) => {
-                return Ok(Outcome::Error {
-                    code: failure.code,
-                    message: failure.message,
-                });
-            }
-        };
-        if let (Some(oldest), false) = (older, history.truncated) {
-            history.truncated = true;
-            history.next_seq = Some(oldest);
-        }
-        history.shrink_until(|history| fits(history, HISTORY_BUDGET_BYTES));
-        Ok(Outcome::History { history })
     }
 
     pub(super) fn changes(

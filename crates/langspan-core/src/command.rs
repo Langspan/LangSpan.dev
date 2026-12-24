@@ -636,19 +636,6 @@ pub enum Command {
     Recap {
         workspace_id: crate::WorkspaceId,
     },
-    /// Read-only, answered from the event log: the recorded interface
-    /// changes of definitions named `name`, newest first, in `path` or in
-    /// any file, older than `before_seq` when given (roadmap D4). Never
-    /// recorded.
-    History {
-        workspace_id: String,
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        path: Option<String>,
-        limit: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        before_seq: Option<u64>,
-    },
     /// Read-only: how many sessions work, wait or need a person, and the
     /// refusals since `from_ms` (wall clock), in the repository at `root` or
     /// in every workspace.

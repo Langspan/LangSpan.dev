@@ -287,20 +287,6 @@ pub(crate) fn request(
             ["graph", "inflight", workspace] => Command::GraphInflight {
                 workspace_id: (*workspace).into(),
             },
-            ["graph", "history", workspace, name] => {
-                let path = options.remove("--path");
-                Command::History {
-                    workspace_id: (*workspace).into(),
-                    name: (*name).into(),
-                    path,
-                    limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                        .map_err(|_| "--limit is too large")?,
-                    before_seq: options
-                        .remove("--before")
-                        .map(|seq| seq.parse().map_err(|_| "--before must be an integer"))
-                        .transpose()?,
-                }
-            }
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
@@ -438,7 +424,6 @@ pub(crate) fn request(
                 | Command::Decisions { .. }
                 | Command::Collisions { .. }
                 | Command::Compact { .. }
-                | Command::History { .. }
                 | Command::Policy { .. }
                 | Command::WorkspaceList { .. }
                 | Command::TaskList { .. }

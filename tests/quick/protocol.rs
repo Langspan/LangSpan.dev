@@ -802,9 +802,10 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
 }
 
 const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_blind_spots graph_export graph_import \
-    graph_map graph_path intent_plan observe_remote observe_wake outline_read plan_work record_git_trouble record_usage \
-    remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve \
-    retire_example show_example today trails usage wake_answer wake_attach wake_disable wake_enable";
+    graph_map graph_path history intent_plan observe_remote observe_wake outline_read plan_work record_git_trouble \
+    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys \
+    reserve retire_example show_example today trails usage wake_answer wake_attach wake_disable \
+    wake_enable";
 
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
@@ -954,19 +955,11 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a landing, a renamed name's history and a recall tell
+/// What a landing and a recall tell
 /// beyond their first form.
 #[test]
-fn the_history_landing_and_recall_vectors_keep_their_meaning() {
+fn the_landing_and_recall_vectors_keep_their_meaning() {
     use langspan_core::AnchorState;
-    let Outcome::History { history } = outcome("rename-history-response-v10.json") else {
-        panic!("a history");
-    };
-    assert_eq!(history.entries[0].evidence.as_deref(), Some("same_body"));
-    assert_eq!(
-        history.entries[1].before_path.as_deref(),
-        Some("app/old_users.py")
-    );
     let Outcome::Landed { landing } = outcome("landed-response-v10.json") else {
         panic!("a landing");
     };

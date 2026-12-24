@@ -1861,180 +1861,33 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
     );
 }
 
-/// `graph history app NAME --json`, waiting until it holds `count` entries.
-fn history(w: &World, name: &str, count: usize) -> Value {
+/// The interface changes the event log holds for `name`, newest first, each
+/// with the `path` of its notice, once there are `count`.
+fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["graph", "history", "app", name, "--json"]);
+        let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["history"]["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.len() >= count)
-        {
-            return outcome["history"].clone();
+        let mut found = Vec::new();
+        for event in outcome["events"].as_array().into_iter().flatten().rev() {
+            let notice = &event["event"]["notice"];
+            for change in notice["changes"].as_array().into_iter().flatten() {
+                if change["name"] == name {
+                    let mut change = change.clone();
+                    change["path"] = notice["path"].clone();
+                    found.push(change);
+                }
+            }
+        }
+        if found.len() >= count {
+            return found;
         }
         assert!(
             Instant::now() < deadline,
-            "never saw {count} entries for {name}: {outcome:#}"
+            "never saw {count} changes of {name}: {outcome:#}"
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-#[test]
-fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let before = "pub fn upload(path: &str) -> bool";
-    let after = "pub fn upload(path: &str, retries: u32) -> bool";
-
-    w.hook(
-        json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
-                  "prompt": "add retries to upload"}),
-    );
-    w.edits(
-        "alice",
-        "a1",
-        "src/upload.rs",
-        &original.replace(before, after),
-    );
-    history(&w, "upload", 1);
-    let (code, _) = w.cli(&[
-        "remember",
-        "app",
-        "retries make the uploader deadlock under load",
-        "src/upload.rs",
-        "--request-id",
-        "note-1",
-    ]);
-    assert_eq!(code, 0);
-
-    w.hook_with(
-        json!({"session_id": "bob", "cwd": w.work(), "hook_event_name": "UserPromptSubmit",
-               "prompt": "put upload back the way it was"}),
-        &["--prompt-summary", "off"],
-    );
-    let (coverage, _, detail) = w.hook(json!({
-        "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
-        "tool_name": "Read", "tool_use_id": "b0",
-        "tool_input": {"file_path": w.work().join("src/upload.rs")},
-    }));
-    assert_eq!(coverage, "read_recorded", "Read b0: {detail}");
-    w.edits("bob", "b1", "src/upload.rs", &original);
-    let found = history(&w, "upload", 2);
-    let entries = found["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 2, "{found:#}");
-    let (newest, oldest) = (&entries[0], &entries[1]);
-    assert!(newest["seq"].as_u64() > oldest["seq"].as_u64());
-
-    assert_eq!(newest["change"], "signature_changed");
-    assert_eq!(newest["before"], after);
-    assert_eq!(newest["after"], before);
-    assert!(
-        newest["by_session"].as_str().unwrap().ends_with("bob"),
-        "{newest:#}"
-    );
-    assert_eq!(newest["reverted"], true);
-    assert_eq!(newest["task"], Value::Null, "Bob recorded no task line");
-
-    assert_eq!(oldest["before"], before);
-    assert_eq!(oldest["after"], after);
-    assert!(
-        oldest["by_session"].as_str().unwrap().ends_with("alice"),
-        "{oldest:#}"
-    );
-    assert_eq!(oldest["reverted"], false);
-    assert_eq!(oldest["task"], "add retries to upload");
-    assert_eq!(
-        oldest["notes"][0]["text"],
-        "retries make the uploader deadlock under load"
-    );
-    assert!(oldest["age_ms"].as_u64().is_some());
-    assert!(
-        found["attribution"]
-            .as_str()
-            .unwrap()
-            .contains("not proof of authorship")
-    );
-
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(
-        lines[0].contains(&format!(
-            r#""src/upload.rs" function signature changed from {after:?} to {before:?} by session "#
-        )) && lines[0].contains("(reverted: back to an earlier signature)")
-            && !lines[0].contains("task:"),
-        "{text}"
-    );
-    let note = r#"  note (note-1): "retries make the uploader deadlock under load""#;
-    assert_eq!(lines[1], note, "{text}");
-    assert!(
-        lines[2].contains(&format!(
-            r#""src/upload.rs" function signature changed from {before:?} to {after:?} by session "#
-        )) && lines[2].contains(r#"; task: "add retries to upload""#),
-        "{text}"
-    );
-    assert_eq!(lines[3], note, "{text}");
-    assert_eq!(
-        lines.last().copied(),
-        Some("Sessions are the last reported editors of the file, not proof of authorship.")
-    );
-    let (_, text) = w.cli(&[
-        "graph", "history", "app", "upload", "--limit", "1", "--json",
-    ]);
-    let page = serde_json::from_str::<Value>(&text).unwrap()["outcome"]["history"].clone();
-    assert_eq!(page["truncated"], true);
-    assert_eq!(page["next_seq"], newest["seq"]);
-    let next = newest["seq"].to_string();
-    let (_, text) = w.cli(&[
-        "graph", "history", "app", "upload", "--before", &next, "--json",
-    ]);
-    let rest = serde_json::from_str::<Value>(&text).unwrap()["outcome"]["history"].clone();
-    assert_eq!(rest["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(rest["entries"][0]["seq"], oldest["seq"]);
-
-    w.edits(
-        "bob",
-        "b2",
-        "src/upload.rs",
-        &format!(
-            "{original}\npub fn upload_all(paths: &[&str]) -> usize {{\n    paths.len()\n}}\n"
-        ),
-    );
-    let added = history(&w, "upload_all", 1);
-    assert_eq!(added["entries"][0]["change"], "added");
-    assert_eq!(
-        added["entries"][0]["after"],
-        "pub fn upload_all(paths: &[&str]) -> usize"
-    );
-    let (_, text) = w.cli(&["status", "--json"]);
-    let status: Value = serde_json::from_str(&text).unwrap();
-    let notices = status["outcome"]["state"]["interface_notices"].to_string();
-    assert!(!notices.contains("upload_all"), "{notices}");
-}
-
-#[test]
-fn history_requests_match_the_committed_golden_vector() {
-    let wire: &[u8] = include_bytes!("../../fixtures/history-request-v10.json");
-    let request: langspan::protocol::Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, langspan::protocol::PROTOCOL_VERSION);
-    assert_eq!(langspan::protocol::encode(&request).unwrap(), wire);
-    assert!(matches!(
-        &request.command,
-        langspan_core::Command::History {
-            workspace_id,
-            name,
-            path: Some(path),
-            limit: 10,
-            before_seq: Some(812),
-        } if workspace_id == "demo" && name == "save" && path == "src/store.rs"
-    ));
-    let unknown = String::from_utf8_lossy(wire).replace(r#""limit":10"#, r#""limit":10,"tag":"x""#);
-    assert!(serde_json::from_str::<langspan::protocol::Request>(&unknown).is_err());
 }
 
 #[test]
@@ -2851,43 +2704,8 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     });
 }
 
-#[test]
-fn a_rename_is_in_the_history_of_both_names_with_both_signatures() {
-    let w = World::new();
-    w.wait_for("the first index", "symbol", "upload", |outcome| {
-        outcome["coverage"]["current_files"] == 3
-    });
-    let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
-    let renamed = original.replace("pub fn upload(", "pub fn send(");
-    w.edits("alice", "a1", "src/upload.rs", &renamed);
-    for name in ["upload", "send"] {
-        let found = history(&w, name, 1);
-        let entries = found["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 1, "{name}: {found:#}");
-        let entry = &entries[0];
-        assert_eq!(entry["change"], "renamed", "{name}: {found:#}");
-        assert_eq!(
-            entry["before"], "pub fn upload(path: &str) -> bool",
-            "{name}"
-        );
-        assert_eq!(entry["after"], "pub fn send(path: &str) -> bool", "{name}");
-        let by = entry["by_session"].as_str();
-        assert!(
-            by.is_some_and(|by| by.ends_with("alice")),
-            "{name}: {found:#}"
-        );
-    }
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""src/upload.rs" function renamed from "pub fn upload(path: &str) -> bool" to "pub fn send(path: &str) -> bool""#),
-        "{text}"
-    );
-}
-
 /// Roadmap D7: a rename with an unchanged body is told to the session whose
-/// file calls the old name, with both names and the evidence, and is
-/// recorded so in the old name's history.
+/// file calls the old name, with both names and the evidence.
 #[test]
 fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_dependent() {
     let w = World::new();
@@ -2910,12 +2728,11 @@ fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_depend
     );
     assert!(context.contains("claude-code.bob"), "{context}");
     assert!(!context.contains("removed or renamed"), "{context}");
-    let found = history(&w, "upload", 1);
-    let entry = &found["entries"][0];
+    let entry = &recorded(&w, "upload", 1)[0];
     assert_eq!(
         (&entry["change"], &entry["after_name"], &entry["evidence"]),
         (&json!("renamed"), &json!("send"), &json!("same_body")),
-        "{found:#}"
+        "{entry:#}"
     );
 }
 
@@ -2936,18 +2753,11 @@ fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rena
             .replace("pub fn upload(", "pub fn send(")
             .replace("!path.is_empty()", "path.len() > 1"),
     );
-    let found = history(&w, "upload", 1);
-    let entry = &found["entries"][0];
+    let entry = &recorded(&w, "upload", 1)[0];
     assert_eq!(
         (&entry["change"], &entry["after_name"], &entry["evidence"]),
         (&json!("renamed"), &json!("send"), &json!("same_signature")),
-        "{found:#}"
-    );
-    let (code, text) = w.cli(&["graph", "history", "app", "upload"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#"function renamed from "pub fn upload(path: &str) -> bool" to "pub fn send(path: &str) -> bool" (same signature)"#),
-        "{text}"
+        "{entry:#}"
     );
 }
 
@@ -2966,7 +2776,7 @@ fn a_symbol_lookup_with_renamed_follows_a_rename_to_the_new_name() {
         "src/upload.rs",
         &original.replace("pub fn upload(", "pub fn send("),
     );
-    history(&w, "upload", 1);
+    recorded(&w, "upload", 1);
     let plain = w.graph("symbol", "upload");
     assert_eq!(upload_function(&plain), None, "{plain:#}");
     assert!(plain.get("renamed").is_none(), "{plain:#}");
@@ -3015,7 +2825,7 @@ fn a_symbol_lookup_with_renamed_answers_an_old_name_a_new_file_defines_again() {
         "src/upload.rs",
         &original.replace("pub fn upload(", "pub fn send("),
     );
-    history(&w, "upload", 1);
+    recorded(&w, "upload", 1);
     w.edits(
         "bob",
         "b2",
@@ -3050,7 +2860,7 @@ fn a_symbol_lookup_with_renamed_keeps_a_rename_when_another_kind_takes_the_old_n
     let original = fs::read_to_string(w.work().join("src/upload.rs")).unwrap();
     let renamed = original.replace("pub fn upload(", "pub fn send(");
     w.edits("bob", "b1", "src/upload.rs", &renamed);
-    history(&w, "upload", 1);
+    recorded(&w, "upload", 1);
     w.edits(
         "bob",
         "b2",
@@ -3070,9 +2880,9 @@ fn a_symbol_lookup_with_renamed_keeps_a_rename_when_another_kind_takes_the_old_n
 }
 
 /// Roadmap D7: after `git mv src/upload.rs src/transfer.rs`, the file's
-/// notes and its definitions' history are found under the new path.
+/// notes are found under the new path.
 #[test]
-fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
+fn a_git_mv_keeps_notes_under_the_new_path() {
     let w = World::new();
     w.wait_for("the first index", "symbol", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
@@ -3093,65 +2903,19 @@ fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
         "src/upload.rs",
         &original.replace("upload(path: &str)", "upload(path: &str, retries: u32)"),
     );
-    history(&w, "upload", 1);
+    recorded(&w, "upload", 1);
     git(&w.work(), &["mv", "src/upload.rs", "src/transfer.rs"]);
 
-    let deadline = Instant::now() + WAIT;
-    let found = loop {
-        let (_, text) = w.cli(&[
-            "graph",
-            "history",
-            "app",
-            "upload",
-            "--path",
-            "src/transfer.rs",
-            "--json",
-        ]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["history"]["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.len() >= 2)
-        {
-            break outcome["history"].clone();
-        }
-        assert!(Instant::now() < deadline, "never saw the move: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let entries: Vec<(Value, Value, Value)> = found["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| {
-            (
-                entry["path"].clone(),
-                entry["change"].clone(),
-                entry["evidence"].clone(),
-            )
-        })
-        .collect();
+    let moved = &recorded(&w, "upload", 2)[0];
     assert_eq!(
-        entries,
-        [
-            (
-                json!("src/transfer.rs"),
-                json!("renamed"),
-                json!("file_moved")
-            ),
-            (
-                json!("src/upload.rs"),
-                json!("signature_changed"),
-                Value::Null
-            ),
-        ],
-        "{found:#}"
+        (&moved["path"], &moved["before_path"], &moved["evidence"]),
+        (
+            &json!("src/transfer.rs"),
+            &json!("src/upload.rs"),
+            &json!("file_moved")
+        ),
+        "{moved:#}"
     );
-    assert_eq!(found["entries"][0]["before_path"], "src/upload.rs");
-    for entry in 0..2 {
-        assert_eq!(
-            found["entries"][entry]["notes"][0]["note_id"], "note-upload",
-            "{found:#}"
-        );
-    }
     let detail = w.detail("upload under its new path", "upload", |outcome| {
         upload_function(outcome).is_some_and(|symbol| symbol["path"] == "src/transfer.rs")
     });
@@ -3159,28 +2923,6 @@ fn a_git_mv_keeps_notes_and_history_under_the_new_path() {
         upload_function(&detail).unwrap()["notes"],
         json!([{"id": "note-upload", "text": "upload must stay idempotent"}]),
         "{detail:#}"
-    );
-    let (code, text) = w.cli(&[
-        "graph",
-        "history",
-        "app",
-        "upload",
-        "--path",
-        "src/transfer.rs",
-    ]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(r#""src/transfer.rs" function "pub fn upload(path: &str, retries: u32) -> bool" moved with its file from "src/upload.rs""#),
-        "{text}"
-    );
-    let all = history(&w, "upload", 2);
-    assert!(
-        all["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["change"] != "removed"),
-        "{all:#}"
     );
 }
 
@@ -3298,10 +3040,12 @@ fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     ];
     for (count, (from, to)) in moves.into_iter().enumerate() {
         git(&w.work(), &["mv", from, to]);
-        let found = history(&w, "upload", count + 1);
-        assert_eq!(found["entries"][0]["path"], to, "{found:#}");
-        assert_eq!(found["entries"][0]["before_path"], from, "{found:#}");
-        assert_eq!(found["entries"][0]["evidence"], "file_moved", "{found:#}");
+        let found = &recorded(&w, "upload", count + 1)[0];
+        assert_eq!(
+            (&found["path"], &found["before_path"], &found["evidence"]),
+            (&json!(to), &json!(from), &json!("file_moved")),
+            "{found:#}"
+        );
     }
     let detail = w.detail("upload back under the new path", "upload", |outcome| {
         upload_function(outcome).is_some_and(|symbol| {

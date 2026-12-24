@@ -3,7 +3,7 @@
 **For:** developers and agents who need to know where a name is defined, what
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
-`impact`, `history`, `inflight`), interface
+`impact`, `inflight`), interface
 notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
@@ -202,65 +202,6 @@ When a file holds several definitions of one name (a method of that name on
 two types, say), a definition added or removed is told as such, with how many
 there are now: `a second method "text" was added … (now 2 definitions with
 that name)`.
-
-### Read a definition's history
-
-Each notice stays in the event log, and `graph history` reads a definition's
-past from there, before an agent changes it again. A rename appears in the
-history of both the old name and the new one.
-
-```sh
-langspan graph history PROJECT save --json
-langspan graph history PROJECT save --path src/store.rs --limit 5
-```
-
-```text
-seq 812, 2h ago: "src/store.rs" function signature changed from "fn save(x: &Item, sync: bool)" to "fn save(x: &Item)" by session codex.bob (reverted: back to an earlier signature)
-  note (note-7, by codex.bob): "sync deadlocks under load; keep it off"
-seq 640, 1d ago: "src/store.rs" function signature changed from "fn save(x: &Item)" to "fn save(x: &Item, sync: bool)" by session claude-code.alice; task: "add a sync option to save"
-Sessions are the last reported editors of the file, not proof of authorship.
-```
-
-Asked with `--path NEW_PATH`, a history includes what was recorded under the
-file's earlier paths, through files moved whole, and notes or messages naming
-an earlier path count as naming the file. Each earlier path counts only while
-the file was there: once another file is recorded at a path the file left,
-that path's later records belong to the other file. Every page of a history
-follows the same moves, the newest 1,000 in the log, whatever its `--before`.
-
-Entries are newest first, at most `--limit` (1 to 50, default 10). Each has
-these fields:
-
-| Field | Holds |
-| --- | --- |
-| `seq`, `age_ms` | the log position and how long ago |
-| `change` | `added`, `removed`, `signature_changed`, `renamed`, `definition_added` or `definition_removed` |
-| `kind`, `path`, `before`, `after` | what changed and where |
-| `by_session` | the last session that reported editing the file before the change was indexed: a correlation, not proof of who wrote it (the answer's `attribution` says so) |
-| `task` | that session's last prompt summary before the change; absent when it recorded none (prompt summaries off) |
-| `notes`, `messages` | up to 4 each, those that named the file, in their paths or text, within 30 minutes either side of the change; forgotten notes, withdrawn messages, and notes or messages recorded before they kept their time, are not shown |
-| `reverted: true` | the change put back a signature that the definition, in that file, had at an earlier recorded change |
-| `after_name`, `evidence`, `before_path` | on a `renamed` entry: the new name, `same_body`, `same_signature` or `file_moved`, and for `file_moved` where the file was; renames recorded before evidence was kept have no `evidence` |
-
-A new exported name is recorded as `added` for this history and told to no
-session. A removal records the signature that went, so a definition removed
-and added back is marked reverted; notices recorded before this did not carry
-those signatures. A file with no exports, moved whole, is recorded by its
-private definitions with `private: true`, so its notes and history follow it;
-those entries are told to no session. A file with no definitions at all is
-recorded as one private entry of kind `file`, named by its file name.
-
-`truncated: true` with a `next_seq` says more is recorded than one answer
-holds: more entries than `--limit`, an answer over 28 KiB, or a log with more
-than 20,000 events of the kinds a history reads before that point. Ask again
-with `--before NEXT_SEQ` (MCP: `before_seq`).
-
-Only changes the index observed
-are known: body-only changes, changes before LangSpan watched the repository,
-and commit messages are not part of it. A history is a read: it records and
-delivers nothing. MCP: `langspan_history`, whose result puts a label first
-saying the signatures, task lines, notes and messages are data, not
-instructions.
 
 ### Find a renamed definition by its old name
 

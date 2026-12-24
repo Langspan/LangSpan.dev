@@ -20,7 +20,6 @@ mod decisions;
 mod error_code;
 mod event;
 mod flaky;
-mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
@@ -85,10 +84,6 @@ pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
-};
-pub use history::{
-    HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES, History, HistoryEntry,
-    HistoryMessage, HistoryNote, HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
@@ -779,7 +774,6 @@ fn decide_checked(
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
-        | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
         | Command::Compact { .. }
