@@ -543,3 +543,39 @@ fn failed_prune_retry_revalidates_reregistered_workspace() {
     assert!(h.has_cached_scan(&revived_v1));
     assert!(!h.has_cached_scan(&dropped_v0));
 }
+
+#[test]
+fn every_scan_reaches_the_index_once_a_busy_indexer_is_free_again() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["one", "two", "three", "four", "five"];
+    let (mut h, dirs) = Harness::new("q", &ids.map(|id| (id, body)));
+    let busy = rusqlite::Connection::open(&h.graph_path).unwrap();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for id in ids {
+        let of = Registration {
+            workspace_id: id.into(),
+            root: dirs[id].clone(),
+            revision: 0,
+        };
+        h.deliver_scan(of, snapshot_of(&dirs[id], body));
+    }
+    busy.execute_batch("COMMIT").unwrap();
+    let graph = h.graph_path.clone();
+    let missing = || {
+        let empty = |id: &&str| graph_row_count(&graph, id) == 0;
+        ids.into_iter().filter(empty).collect::<Vec<_>>()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !missing().is_empty() && Instant::now() < deadline {
+        let job = h.owner_rx.recv_timeout(Duration::from_millis(5)).ok();
+        h.step(job);
+    }
+    while let Ok(job) = h.owner_rx.recv_timeout(Duration::from_millis(200)) {
+        h.step(Some(job));
+    }
+    assert_eq!(missing(), Vec::<&str>::new());
+}

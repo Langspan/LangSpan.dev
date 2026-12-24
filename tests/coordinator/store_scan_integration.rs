@@ -364,7 +364,7 @@ fn real_scan_failures_roll_back_events_and_projection_and_retry_after_restart() 
 }
 
 #[test]
-fn a_clean_git_filename_outside_the_core_grammar_cannot_poison_the_baseline() {
+fn a_git_filename_outside_the_core_grammar_is_left_out_and_counted() {
     let fixture = Fixture::new();
     fixture.write("ordinary.txt", b"normal");
     fixture.write(
@@ -373,30 +373,29 @@ fn a_clean_git_filename_outside_the_core_grammar_cannot_poison_the_baseline() {
     );
     fixture.commit();
     let mut store = fixture.store();
-    let connection = fixture.connection();
-    let before = event_rows(&connection);
-    let error = store.record_scan("work", &fixture.scan(), 1).unwrap_err();
-    assert!(error.to_string().contains("invalid_path"), "{error}");
-    assert_eq!(event_rows(&connection), before);
-    assert_eq!(
-        projection(&connection),
-        None,
-        "an unsupported clean path must not become a persisted baseline"
-    );
+    assert_eq!(store.record_scan("work", &fixture.scan(), 1).unwrap(), 2);
+    let (events, summary) = changes(&mut store, 0);
+    assert!(disk_events(&events).is_empty());
+    let summary = summary.unwrap();
+    assert_eq!(summary.file_count, 1);
+    let coverage = summary.coverage.expect("a scan says what it left out");
+    assert_eq!(coverage.unreadable, 1);
+    assert!(coverage.unreadable_paths.is_empty(), "{coverage:?}");
+    let stored = projection(&fixture.connection()).unwrap();
+    assert!(!format!("{stored:?}").contains("legal"));
 
+    fixture.write("ordinary.txt", b"edited");
+    assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
     fs::rename(
         fixture.root.join(r"legal\unix.txt"),
         fixture.root.join("supported.txt"),
     )
     .unwrap();
     fixture.commit();
-    assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 2);
-    let (events, summary) = changes(&mut store, 0);
-    assert!(
-        disk_events(&events).is_empty(),
-        "the first accepted clean baseline remains silent"
-    );
-    assert_eq!(summary.unwrap().file_count, 2);
+    store.record_scan("work", &fixture.scan(), 3).unwrap();
+    let (_, summary) = changes(&mut store, 0);
+    let summary = summary.unwrap();
+    assert_eq!((summary.file_count, summary.coverage), (2, None));
 }
 
 /// `git stash` and `git reset --hard`
@@ -589,6 +588,33 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
 
 /// A scan of more branches than once were allowed is recorded, and the next
 /// one tells only of the branch that is gone.
+#[test]
+fn a_change_made_while_a_file_was_over_the_size_bound_is_not_missed() {
+    let fixture = Fixture::new();
+    fixture.write("data.txt", b"small");
+    fixture.write("other.txt", b"other");
+    fixture.commit();
+    let mut store = fixture.store();
+    store.record_scan("work", &fixture.scan(), 1).unwrap();
+    fixture.write("data.txt", &vec![b'x'; 4 * 1024 * 1024 + 1]);
+    fixture.write("other.txt", b"edited");
+    assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
+    let (_, summary) = changes(&mut store, 0);
+    assert_eq!(
+        summary.unwrap().coverage.unwrap().too_large_paths,
+        ["data.txt"]
+    );
+    fixture.write("data.txt", b"small again");
+    fixture.commit();
+    store.record_scan("work", &fixture.scan(), 3).unwrap();
+    let (events, _) = changes(&mut store, 0);
+    let seen: Vec<_> = disk_events(&events)
+        .iter()
+        .map(|seen| (seen.path.as_str(), seen.before.is_some()))
+        .collect();
+    assert_eq!(seen, [("other.txt", true), ("data.txt", true)]);
+}
+
 #[test]
 fn a_repository_of_1100_branches_is_recorded() {
     let fixture = Fixture::new();

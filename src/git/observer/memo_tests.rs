@@ -3,7 +3,7 @@
 //! whether their stamps show the change.
 
 use super::*;
-use crate::git::observer::{Snapshot, diff, scan, scan_with_memo};
+use crate::git::observer::{FileKind, Snapshot, diff, scan, scan_with_memo};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 struct Repo {
@@ -585,7 +585,7 @@ fn a_branch_made_moved_or_deleted_is_seen_in_every_store_of_refs() {
 /// Git compares times in whole seconds and says nothing of a link made in the
 /// second of the copy. `SETTLE` is longer, so such a file is still doubted.
 #[test]
-fn a_hard_link_to_a_file_as_young_as_the_copy_is_refused_at_once() {
+fn a_hard_link_to_a_file_as_young_as_the_copy_is_seen_at_once() {
     let repo = Repo::new("young-link");
     let mut memo = Memo {
         settle: SETTLE,
@@ -595,18 +595,20 @@ fn a_hard_link_to_a_file_as_young_as_the_copy_is_refused_at_once() {
         repo.remembering(&mut memo);
     }
     fs::hard_link(repo.root.join("src/a.rs"), repo.base.join("other-name")).unwrap();
-    let error = repo.try_remembering(&mut memo).unwrap_err().to_string();
-    assert!(error.contains("hard-linked"), "{error}");
+    let linked = repo.remembering(&mut memo);
+    assert_eq!(linked.coverage.unreadable_paths, ["src/a.rs"]);
+    assert!(!linked.files.contains_key("src/a.rs"));
 }
 
 #[test]
-fn a_hard_link_to_a_remembered_file_is_still_refused() {
+fn a_hard_link_to_a_remembered_file_leaves_it_out() {
     let repo = Repo::new("hard-link");
     let mut memo = repo.quick();
     repo.settle_in_copy(&mut memo);
     fs::hard_link(repo.root.join("src/a.rs"), repo.base.join("other-name")).unwrap();
-    let error = repo.try_remembering(&mut memo).unwrap_err().to_string();
-    assert!(error.contains("hard-linked"), "{error}");
+    let linked = repo.remembering(&mut memo);
+    assert_eq!(linked.coverage.unreadable_paths, ["src/a.rs"]);
+    assert!(!linked.files.contains_key("src/a.rs"));
 }
 
 #[test]
@@ -696,6 +698,127 @@ fn a_scan_out_of_time_goes_on_where_it_stopped() {
         );
     }
     assert_eq!(repo.remembering(&mut memo), whole);
+}
+
+#[test]
+fn an_odd_file_is_left_out_and_named_while_the_rest_is_scanned() {
+    let repo = Repo::new("odd");
+    for path in ["linked.rs", "piped.rs", "closed.rs"] {
+        repo.write(path, "fn odd() {}\n");
+    }
+    repo.git(&["add", "."]);
+    repo.commit("two");
+    let mut memo = repo.quick();
+    let whole = repo.remembering(&mut memo);
+    let long = format!("{0}/{0}/{0}", "d".repeat(200));
+    let raw = b"100644 78981922613b2afb6025042ff6bd878ac1994e85\tlatin-\xe9.txt\n";
+    let mut child = std::process::Command::new("git")
+        .args(["update-index", "--index-info"])
+        .current_dir(&repo.root)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), raw).unwrap();
+    assert!(child.wait().unwrap().success());
+    fs::hard_link(repo.root.join("linked.rs"), repo.base.join("other-name")).unwrap();
+    fs::remove_file(repo.root.join("piped.rs")).unwrap();
+    let fifo = std::process::Command::new("mkfifo")
+        .arg(repo.root.join("piped.rs"))
+        .status();
+    assert!(fifo.unwrap().success());
+    let mode = |mode| fs::set_permissions(repo.root.join("closed.rs"), mode).unwrap();
+    mode(fs::Permissions::from_mode(0o0));
+    repo.write(r"back\slash.rs", "fn odd() {}\n");
+    repo.write(&long, "fn odd() {}\n");
+    repo.write("src/a.rs", "pub fn seen() {}\n");
+    for scanned in [
+        repo.try_remembering(&mut memo),
+        scan(&repo.root, far()).map_err(Into::into),
+    ] {
+        let scanned = scanned.map_err(String::from).unwrap();
+        let coverage = &scanned.coverage;
+        assert_eq!(coverage.unreadable, 6);
+        let named = ["closed.rs", "linked.rs", "piped.rs"];
+        assert_eq!(coverage.unreadable_paths, named);
+        assert!(scanned.coverage.is_partial());
+        let changes = diff(&Some(whole.clone()), &scanned);
+        let changed: Vec<_> = changes.iter().map(|change| &change.path).collect();
+        assert_eq!(changed, ["src/a.rs"]);
+        assert!(changes[0].after.is_some());
+    }
+    mode(fs::Permissions::from_mode(0o644));
+    fs::remove_file(repo.base.join("other-name")).unwrap();
+    let healed = repo.remembering(&mut memo);
+    assert_eq!(healed.coverage.unreadable_paths, ["piped.rs"]);
+    assert_eq!(healed, repo.fresh());
+}
+
+#[test]
+fn a_tracked_folder_replaced_by_a_file_leaves_its_files_missing() {
+    let repo = Repo::new("folder-file");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    fs::remove_dir_all(repo.root.join("src/deep")).unwrap();
+    repo.write("src/deep", "fn deep() {}\n");
+    let replaced = repo.try_remembering(&mut memo).map_err(String::from);
+    let replaced = replaced.unwrap();
+    assert_eq!(replaced.files["src/deep/c.rs"].kind, FileKind::Missing);
+    assert_eq!(replaced.files["src/deep"].kind, FileKind::Regular);
+    assert_eq!(replaced, repo.fresh());
+}
+
+#[test]
+fn a_scan_is_published_while_the_index_and_head_move_all_the_time() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let repo = Repo::new("restless");
+    let mut heads = Vec::new();
+    for message in ["two", "three"] {
+        repo.commit(message);
+        heads.push(fs::read(repo.root.join(".git/refs/heads/main")).unwrap());
+    }
+    let mut memo = repo.quick();
+    repo.settle_in_copy(&mut memo);
+    let git = repo.root.join(".git");
+    let index = fs::read(git.join("index")).unwrap();
+    let put = |name: &str, bytes: &[u8]| {
+        fs::write(git.join("moving"), bytes).unwrap();
+        fs::rename(git.join("moving"), git.join(name)).unwrap();
+    };
+    for moves_index in [false, true] {
+        let done = AtomicBool::new(false);
+        let scans = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for head in heads.iter().cycle() {
+                    if done.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if moves_index {
+                        put("index", &index);
+                    } else {
+                        put("refs/heads/main", head);
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            });
+            let scans: Vec<_> = (0..12)
+                .map(|number| {
+                    repo.write("src/a.rs", &format!("pub fn seen_{number}() {{}}\n"));
+                    repo.try_remembering(&mut memo).map_err(String::from)
+                })
+                .collect();
+            done.store(true, Ordering::Relaxed);
+            scans
+        });
+        let mut digests = BTreeSet::new();
+        for scanned in scans {
+            let scanned = scanned.unwrap_or_else(|error| panic!("{moves_index}: {error}"));
+            assert_eq!(scanned.files.len(), 5);
+            assert!(scanned.files["src/a.rs"].dirty);
+            digests.insert(scanned.files["src/a.rs"].digest.clone());
+        }
+        assert_eq!(digests.len(), 12);
+        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+    }
 }
 
 #[test]
@@ -1169,7 +1292,6 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
         }
         if let Ok(read) = read
             && dice.below(2) == 0
-            && memo.still()
         {
             memo.publish(read);
             return format!("scan {way}, meeting: {met}");

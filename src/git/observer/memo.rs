@@ -244,23 +244,29 @@ impl Memo {
             self.asker.kept = None;
         }
         let known = old.as_ref().map_or(&[][..], |old| &old.branches);
-        let branches = branches(root, known, deadline)?;
+        let mut branches = branches(root, known, deadline)?;
         let (status, changed) = self.asker.ask(place, &index, (clock, deadline))?;
+        let head_tree = head_tree(root, status.head.as_ref(), &branches, within)?;
+        let on = branches
+            .iter_mut()
+            .find(|on| Some(&on.name) == status.branch.as_ref());
+        if let (Some(on), Some(commit), Some(tree)) = (on, &status.head, &head_tree) {
+            (on.commit, on.tree) = (commit.clone(), tree.clone());
+        }
         let listing = Listing {
-            head_tree: head_tree(root, status.head.as_ref(), &branches, within)?,
+            head_tree,
             branches,
             index,
             status,
         };
         found.index = self.seen(stamp);
-        let still = stamp_of(&found.place.index) == stamp;
-        if !still {
+        let as_listed = changed.is_some() || stamp_of(&found.place.index) == stamp;
+        if !as_listed {
             self.asker.kept = None;
         }
         self.found = Some(found);
-        let agrees = listing.agrees();
         self.list(old, listing, changed);
-        Ok(still && agrees)
+        Ok(as_listed)
     }
 
     fn list(&mut self, old: Option<Listing>, listing: Listing, moved: Moved) {
@@ -428,10 +434,12 @@ impl Memo {
                 Unread::Omitted
             } else if let Some(Content::TooLarge) = content {
                 snapshot.coverage.too_large += 1;
-                if snapshot.coverage.too_large_paths.len() < langspan_core::COVERAGE_PATHS {
-                    snapshot.coverage.too_large_paths.push(path.clone());
-                }
+                name(&mut snapshot.coverage.too_large_paths, path);
                 Unread::TooLarge
+            } else if let Some(Content::Unreadable) = content {
+                snapshot.coverage.unreadable += 1;
+                name(&mut snapshot.coverage.unreadable_paths, path);
+                Unread::Omitted
             } else {
                 let (version, object) = listing.version(path, content);
                 snapshot
@@ -462,6 +470,12 @@ impl Memo {
         };
         self.published = Some(given.clone());
         given
+    }
+}
+
+pub(super) fn name(named: &mut Vec<String>, path: &str) {
+    if named.len() < langspan_core::COVERAGE_PATHS {
+        named.push(path.to_owned());
     }
 }
 

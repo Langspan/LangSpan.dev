@@ -6,6 +6,7 @@ pub(crate) mod memo;
 mod status;
 
 use crate::git::oid::Oid;
+use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -225,12 +226,13 @@ impl Listing {
                     .any(|entry| entry.mode == Mode::Gitlink)
             {
                 found.coverage.submodules += 1;
-                if found.coverage.submodule_paths.len() < langspan_core::COVERAGE_PATHS {
-                    found.coverage.submodule_paths.push(path.clone());
-                }
+                memo::name(&mut found.coverage.submodule_paths, path);
                 found.unobserved.insert(path.clone());
             } else if entry.is_some_and(|indexed| indexed.skip_worktree) {
                 found.coverage.skip_worktree += 1;
+                found.unobserved.insert(path.clone());
+            } else if langspan_core::validate_observed_file(path, &FileState::Missing).is_err() {
+                found.coverage.unreadable += 1;
                 found.unobserved.insert(path.clone());
             } else {
                 found.paths.push(path.clone());
@@ -272,12 +274,6 @@ impl Listing {
             &self.head_tree,
             &self.branches,
         )
-    }
-
-    fn agrees(&self) -> bool {
-        let on = self.status.branch.as_ref();
-        let on = self.branches.iter().find(|branch| Some(&branch.name) == on);
-        on.is_none_or(|on| Some(&on.commit) == self.status.head.as_ref())
     }
 
     /// Whether `content` is what the index holds, so that Git names the file
@@ -350,12 +346,12 @@ pub(crate) fn scan_with_memo(
     memo: &mut memo::Memo,
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
-    for _ in 0..LOOKS {
+    for looks_left in (0..LOOKS).rev() {
         if !memo.look(root, deadline)? {
             continue;
         }
         let snapshot = memo.read(deadline)?;
-        if memo.still() {
+        if looks_left == 0 || memo.still() {
             return Ok(memo.publish(snapshot));
         }
     }
@@ -459,7 +455,10 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
             })
             .collect();
     };
-    let previous_partial = previous.coverage.is_partial();
+    let unknown = |path: &str| {
+        let unobserved = &previous.unobserved;
+        previous.coverage.is_partial() && (unobserved.is_empty() || left_out(unobserved, path))
+    };
     let (mut old, mut new) = (
         previous.files.iter().peekable(),
         current.files.iter().peekable(),
@@ -477,7 +476,7 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
         let after = new
             .next_if(|(at, _)| *at == path)
             .map(|(_, version)| version);
-        let before_unknown = before.is_none() && previous_partial;
+        let before_unknown = before.is_none() && unknown(path);
         let changed = match after {
             None => before.is_some() && !left_out(&current.unobserved, path),
             Some(after) if before_unknown => after.dirty || after.kind == FileKind::Missing,
@@ -640,6 +639,14 @@ fn validate_object(object: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A name that is not UTF-8 ends in a byte no file key has: it is left out.
+fn listed_name(bytes: &[u8]) -> Result<String, String> {
+    match String::from_utf8_lossy(bytes) {
+        std::borrow::Cow::Owned(lossy) => Ok(lossy + "\0"),
+        std::borrow::Cow::Borrowed(name) => path_text(name.as_bytes()),
+    }
+}
+
 fn path_text(bytes: &[u8]) -> Result<String, String> {
     let path = std::str::from_utf8(bytes)
         .map_err(|_| "Git file path is not UTF-8; observation is incomplete")?;
@@ -754,7 +761,7 @@ fn index(
         }
         let entry = Entry::new(mode, object)?;
         entries
-            .entry(path_text(path)?)
+            .entry(listed_name(path)?)
             .and_modify(|existing| existing.conflicted = true)
             .or_insert(Indexed {
                 entry,
@@ -803,6 +810,7 @@ fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
 enum Content {
     Missing,
     TooLarge,
+    Unreadable,
     Read(ReadFile),
 }
 
@@ -845,6 +853,7 @@ fn observe_file(
     bytes: &mut Vec<u8>,
 ) -> Result<Option<Content>, String> {
     use rustix::fs::{AtFlags, FileType, Mode, OFlags, openat, readlinkat_raw, statat};
+    const ODD: Result<Option<Content>, String> = Ok(Some(Content::Unreadable));
     use std::{fs, io::Read, os::unix::fs::MetadataExt};
     bytes.clear();
     let mut components: Vec<_> = Path::new(path).components().collect();
@@ -861,6 +870,12 @@ fn observe_file(
         ) {
             Ok(directory) => directory,
             Err(rustix::io::Errno::NOENT) => return Ok(Some(Content::Missing)),
+            Err(_)
+                if statat(&directory, component.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)
+                    .is_ok_and(|now| FileType::from_raw_mode(now.st_mode).is_file()) =>
+            {
+                return Ok(Some(Content::Missing));
+            }
             Err(error) => {
                 return Err(format!(
                     "cannot traverse observed path ancestor without following symlinks: {error}; observation is incomplete"
@@ -871,11 +886,8 @@ fn observe_file(
     let before = match statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
         Err(rustix::io::Errno::NOENT) => return Ok(Some(Content::Missing)),
-        Err(error) => return Err(format!("cannot inspect observed file: {error}")),
+        Err(_) => return ODD,
     };
-    if before.st_size < 0 {
-        return Err("observed file has a negative size; observation is incomplete".into());
-    }
     if before.st_size as u64 > limits.max_file_bytes as u64 {
         return Ok(Some(Content::TooLarge));
     }
@@ -893,12 +905,11 @@ fn observe_file(
     match FileType::from_raw_mode(before.st_mode) {
         FileType::Symlink => {
             bytes.resize(limits.max_file_bytes.saturating_add(1).min(8192), 0);
-            let length = readlinkat_raw(&directory, name, &mut bytes[..])
-                .map_err(|error| format!("cannot read observed symlink text: {error}"))?;
+            let Ok(length) = readlinkat_raw(&directory, name, &mut bytes[..]) else {
+                return ODD;
+            };
             if length == bytes.len() || length > limits.max_file_bytes {
-                return Err(
-                    "Git observation symlink byte bound exceeded; observation is incomplete".into(),
-                );
+                return ODD;
             }
             bytes.truncate(length);
             match statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
@@ -922,16 +933,12 @@ fn observe_file(
             ) {
                 Ok(fd) => fd,
                 Err(rustix::io::Errno::NOENT) => return Ok(None),
-                Err(error) => {
-                    return Err(format!(
-                        "cannot open observed file without following symlinks: {error}"
-                    ));
-                }
+                Err(_) => return ODD,
             };
             let mut file = fs::File::from(fd);
-            let initial = file
-                .metadata()
-                .map_err(|error| format!("cannot inspect observed file: {error}"))?;
+            let Ok(initial) = file.metadata() else {
+                return ODD;
+            };
             if !initial.is_file()
                 || initial.dev() != stat_device(&before)
                 || initial.ino() != before.st_ino
@@ -939,7 +946,7 @@ fn observe_file(
                 return Ok(None);
             }
             if initial.nlink() != 1 {
-                return Err("hard-linked file is unsupported; observation is incomplete".into());
+                return ODD;
             }
             let mut chunk = [0_u8; 64 * 1024];
             loop {
@@ -947,7 +954,7 @@ fn observe_file(
                 let count = match file.read(&mut chunk) {
                     Ok(count) => count,
                     Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(error) => return Err(format!("cannot read observed file: {error}")),
+                    Err(_) => return ODD,
                 };
                 if count == 0 {
                     break;
@@ -957,9 +964,9 @@ fn observe_file(
                 }
                 bytes.extend_from_slice(&chunk[..count]);
             }
-            let after = file
-                .metadata()
-                .map_err(|error| format!("cannot recheck observed file: {error}"))?;
+            let Ok(after) = file.metadata() else {
+                return ODD;
+            };
             let same = |now: &rustix::fs::Stat| {
                 initial.dev() == stat_device(now) && initial.ino() == now.st_ino
             };
@@ -975,7 +982,7 @@ fn observe_file(
             }
             content(bytes, FileKind::Regular, initial.mode() & 0o111 != 0)
         }
-        _ => Err("special file is unsupported; observation is incomplete".into()),
+        _ => ODD,
     }
 }
 

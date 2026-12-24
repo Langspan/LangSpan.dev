@@ -3,7 +3,7 @@
 //! file, so the answer costs what changed. Git compares the bytes on the disk
 //! as they are: no attribute, filter or line-ending setting is applied.
 
-use super::{Entry, Indexed, Limits, git_output, optional_line, path_text, raw, validate_object};
+use super::{Entry, Indexed, Limits, git_output, listed_name, optional_line, raw, validate_object};
 use crate::{
     git::kept_index::unix::{Making, Source, repositories_still, stamps_folders},
     git::{GitError, Identity, Locks},
@@ -100,7 +100,7 @@ impl Status {
     fn note(&mut self, record: &[u8]) -> Result<(), String> {
         let malformed = || "Git status enumeration is malformed".to_owned();
         if let Some(path) = record.strip_prefix(b"? ") {
-            self.untracked.insert(path_text(path)?);
+            self.untracked.insert(listed_name(path)?);
             return Ok(());
         }
         if let Some(header) = record.strip_prefix(b"# branch.") {
@@ -123,7 +123,7 @@ impl Status {
         };
         let all: Vec<_> = record.splitn(fields, |byte| *byte == b' ').collect();
         let (path, fields) = all.split_last().ok_or_else(malformed)?;
-        let path = path_text(path)?;
+        let path = listed_name(path)?;
         let fields: Vec<_> = fields
             .iter()
             .map(|field| std::str::from_utf8(field).map_err(|_| malformed()))

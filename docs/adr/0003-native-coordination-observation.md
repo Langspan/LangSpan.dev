@@ -231,23 +231,26 @@ replace the last complete view.
 
 #### A scan asks only about what moved
 
-Amended 23 December 2026. The worker keeps, for each checkout, every answer
-with the file-system stamps of what it was read from, taken before the question
-was asked. A stamp is trusted once it is three seconds older than the scan.
+Amended 23 December 2026. The worker keeps, for each checkout, what it last read
+and asks `git status` which files differ from the index.
 
-- A file whose stamp moved is read again. All other files are only looked at
-  (`lstat`), which takes about 1.5 microseconds a file.
-- When a directory moved, its names are compared with those known, and Git is
-  asked only whether the new ones are ignored.
-- When the index, `HEAD` or a ref moved, Git is asked for the index and for
-  what in it differs from `HEAD` (`diff-index --cached`), not for the tree.
-- When an ignore file, the configuration or a repository inside moved, or a
-  great many names came at once, the whole tree is listed again.
+- Git answers from a private copy of the index in `<state>/git-index`, which
+  holds Git's untracked cache and what Git last saw of every file. The user's
+  index is only read. When entries of it change, the copy is brought to it entry
+  by entry.
+- A file Git does not name keeps the content that was read, if that is what the
+  index holds and the file's stamp was three seconds old when it was read. Every
+  other file is looked at itself and read when its stamp moved.
+- Git's own trace says how many folders and files it looked into. When those are
+  more than it names, the copy is made again.
+- The branches are listed by name and commit; only a commit not seen before is
+  opened for its tree.
+- While `HEAD` or the index moves all the time, what was read is published: the
+  listing is the one the private copy gave, and the next scan asks again.
 - Every half hour everything is asked and, as time allows, read again, for what
   no stamp shows.
 
-Git's listings are read as a stream, so they may have any length; one record is
-bounded. A scan reads files for at most half a second. What is left is counted
+Git's listings may have any length. A scan reads files for at most half a second. What is left is counted
 as `omitted`, the scan is partial and says so, and the next goes on from there:
 first what changed, then what was never read. When Git takes longer than the
 deadline (four seconds), what is known is kept and the next scan of that
@@ -271,6 +274,13 @@ there at all.
   total size is bounded; both were, at 4,096 files and 64 MiB. A file over 4 MiB
   is listed, not read, and counted as too large. Time bounds one scan: what it
   does not reach the next one reads, changed files first.
+- **Odd files.** A file with a hard link, one that cannot be read, a special
+  file, and a name that is no file key (over 512 bytes, with a backslash, or not
+  UTF-8) are left out and counted as `unreadable`; the first eight are named, a
+  name that is no file key is not. The last version known of a file left out is
+  kept for the comparison, so a change made meanwhile is told afterwards. A
+  folder replaced by a symbolic link, and one that cannot be listed, still fail
+  the scan.
 - **No process per file.** A clean file is compared with its indexed blob by
   computing the Git blob ID of its working bytes (SHA-1 or SHA-256, as the
   repository's object IDs are), not by `git cat-file`. Before this, each clean
@@ -293,8 +303,8 @@ there at all.
   the driver names are read from the configuration.
 - **Coverage is stated.** The snapshot carries counts of what was left out
   (`omitted`), not versioned because too large (`too_large`, first eight
-  paths), submodules and skip-worktree entries. A scan with `omitted` or
-  `too_large` above zero is partial. The counts are in the scan summary
+  paths), `unreadable` files, submodules and skip-worktree entries. A scan with
+  `omitted`, `too_large` or `unreadable` above zero is partial. The counts are in the scan summary
   (`changes`), in state for `recap` and `doctor`, which call such a scan
   partial and say what that means. A partial scan does not make `doctor` exit
   non-zero: it is a stated limit, not something to fix.

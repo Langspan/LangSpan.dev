@@ -113,6 +113,12 @@ pub struct ScanCoverage {
     /// Entries outside a sparse checkout: not in the working tree, and not
     /// reported as deleted.
     pub skip_worktree: u64,
+    /// Could not be read, or has a hard link or a name that is no file key:
+    /// listed, not versioned. A name that is no file key is counted only.
+    #[serde(skip_serializing_if = "is_zero_u64")]
+    pub unreadable: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable_paths: Vec<String>,
 }
 
 /// Paths a coverage record names per reason, at most.
@@ -121,7 +127,7 @@ pub const COVERAGE_PATHS: usize = 8;
 impl ScanCoverage {
     /// True when some working files of the checkout were not versioned.
     pub fn is_partial(&self) -> bool {
-        self.omitted > 0 || self.too_large > 0
+        self.omitted > 0 || self.too_large > 0 || self.unreadable > 0
     }
 }
 

@@ -379,13 +379,14 @@ pub(crate) fn bound_scan_coverage(workspace_id: &str, mut coverage: ScanCoverage
         if serde_json::to_string(&event).is_ok_and(|json| paging::event_fits_page(json.len())) {
             return coverage;
         }
-        if coverage.too_large_paths.is_empty() && coverage.submodule_paths.is_empty() {
+        let named = [
+            &mut coverage.submodule_paths,
+            &mut coverage.too_large_paths,
+            &mut coverage.unreadable_paths,
+        ];
+        let longest = named.into_iter().max_by_key(|paths| paths.len());
+        if longest.and_then(Vec::pop).is_none() {
             return coverage;
-        }
-        if coverage.too_large_paths.len() > coverage.submodule_paths.len() {
-            coverage.too_large_paths.pop();
-        } else {
-            coverage.submodule_paths.pop();
         }
     }
 }
@@ -765,6 +766,7 @@ mod tests {
                 .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
                 .collect(),
             skip_worktree: 2,
+            ..ScanCoverage::default()
         };
         let raw_event = Event::ScanCoverageObserved {
             workspace_id: "w1".into(),

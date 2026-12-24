@@ -3,9 +3,7 @@
 //! files is done here, by the scanner; the state owner writes the outcome.
 
 use super::{IDENTITY_CHANGED, StoreResult, scan::observed_file_state};
-use crate::git::observer::{
-    Change, FileVersion, Snapshot, Unread, diff_from, holds_commit, same_root,
-};
+use crate::git::observer::{Change, FileVersion, Snapshot, diff_from, holds_commit, same_root};
 use langspan_core::validate_observed_file;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -237,9 +235,8 @@ impl VerifiedBaseline {
 fn carried(previous: &Snapshot, found: &Arc<Snapshot>) -> Arc<Snapshot> {
     let known: Vec<_> = found
         .unread
-        .iter()
-        .filter(|(_, reason)| **reason == Unread::Omitted)
-        .filter_map(|(path, _)| previous.files.get_key_value(path))
+        .keys()
+        .filter_map(|path| previous.files.get_key_value(path))
         .collect();
     if known.is_empty() {
         return found.clone();
@@ -371,7 +368,9 @@ mod tests {
         found.files.remove(&left);
         found.coverage.omitted = 1;
         found.unobserved.insert(left.clone());
-        found.unread.insert(left.clone(), Unread::Omitted);
+        found
+            .unread
+            .insert(left.clone(), crate::git::observer::Unread::Omitted);
         let partial = check(&first, found);
         assert!(partial.changes.is_empty());
         assert_eq!(partial.scan.files, first.files);

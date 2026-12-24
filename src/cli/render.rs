@@ -58,6 +58,13 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
             named(&coverage.too_large_paths, coverage.too_large)
         ));
     }
+    if coverage.unreadable > 0 {
+        parts.push(format!(
+            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name that is no file key: {}",
+            coverage.unreadable,
+            named(&coverage.unreadable_paths, coverage.unreadable)
+        ));
+    }
     if coverage.submodules > 0 {
         parts.push(format!(
             "{} submodule(s) present and not read into: {}",
