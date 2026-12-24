@@ -16,7 +16,6 @@ mod checks;
 mod classes;
 mod collisions;
 mod command;
-mod conflict;
 mod count;
 mod dashboard;
 mod decisions;
@@ -28,7 +27,6 @@ mod history;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
-mod keys;
 mod lines;
 mod message_symbol;
 mod messages;
@@ -39,7 +37,6 @@ mod plan;
 mod policy;
 mod protocol;
 mod push;
-mod semantic;
 pub use push::{Delivery, PushReason};
 mod ledger;
 mod rank;
@@ -96,7 +93,6 @@ pub use collisions::{
     CollisionList, CollisionQuery, CollisionState, collisions,
 };
 pub use command::Command;
-pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
 pub use count::{
     COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
     count_refusals, validate_count_days,
@@ -105,7 +101,7 @@ pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
     LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
-    SemanticDenial, WorkspaceRow, dashboard_denials,
+    WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -129,11 +125,6 @@ pub use history::{
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
-pub(crate) use keys::Units;
-pub use keys::{
-    ChangeKind, KeyHash, KeyReport, KeyVersion, KeyedWrite, MAX_KEY_BASES, MAX_KEYS,
-    MAX_RECORDED_KEYS, MISSING, Rebased, RecordedKey, StaleKey, UnitKey,
-};
 pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
@@ -178,8 +169,6 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-pub(crate) use semantic::SemanticAdmission;
-pub use semantic::{SemanticClaims, SemanticEdge, SemanticStatus};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;
@@ -197,7 +186,7 @@ pub use status_line::{
     ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
     StatusLine, status_line,
 };
-pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
+pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
 pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
@@ -304,7 +293,20 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    semantic::decide_with_semantics(state, command, request_id, now_ms, Default::default())
+    match decide_checked(state, command, request_id, now_ms) {
+        Ok(mut decision) => {
+            let settled = policy::settle(state, &decision.events, now_ms);
+            decision.events.extend(settled);
+            decision
+        }
+        Err(error) => Decision {
+            events: Vec::new(),
+            outcome: Outcome::Error {
+                code: error.code,
+                message: error.message,
+            },
+        },
+    }
 }
 
 fn decide_checked(
@@ -312,7 +314,6 @@ fn decide_checked(
     command: &Command,
     request_id: &str,
     now_ms: u64,
-    semantic: SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
     command.require_core_route()?;
@@ -349,7 +350,6 @@ fn decide_checked(
             },
             request_id,
             now_ms,
-            semantic,
         ),
         Command::ObserveNoteAnchors { workspace_id } => {
             messages::decide_observe_note_anchors(state, workspace_id)
@@ -865,7 +865,7 @@ fn decide_checked(
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
         Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit { .. } | Command::AdmitExpected { .. } | Command::AdmitTool { .. } => {
-            admission::decide_admit(state, command, request_id, now_ms, semantic)
+            admission::decide_admit(state, command, request_id, now_ms)
         }
         Command::Complete {
             session_id,
@@ -881,9 +881,6 @@ fn decide_checked(
             files,
             origin,
         } => admission::decide_observe_source(state, session_id, files, origin, now_ms),
-        Command::ReportKeys { session_id, keys } => {
-            keys::decide_report_keys(state, session_id, keys)
-        }
         Command::Policy { workspace_id } => admission::decide_policy(state, workspace_id),
         Command::SetPolicy {
             workspace_id,
@@ -896,7 +893,7 @@ fn decide_checked(
             paths,
             base,
             regions,
-        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
+        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
@@ -1353,18 +1350,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded {
-            workspace_id,
-            session_id,
-            refused,
-            keys,
-        } => keys::apply_keys_recorded(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            &SessionId::from(session_id.as_str()),
-            *refused,
-            keys,
-        )?,
+        Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
@@ -1375,7 +1361,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             session_id,
         } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
-        Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
         Event::Opaque { name } => return Err(unreadable_event(name)),

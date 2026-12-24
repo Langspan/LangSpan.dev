@@ -94,32 +94,10 @@ wire_strings! {
 
 wire_object! {
     #[derive(serde::Serialize)]
-    struct Conflicts {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        semantic: Option<Semantic>,
-    }
+    struct Conflicts {}
 }
 
-wire_object! {
-    #[derive(serde::Serialize)]
-    struct Semantic { max_hops as "maxHops": wire::FixedInteger<1>, mode: Mode }
-}
-
-impl Semantic {
-    fn direct_block() -> Self {
-        Self {
-            max_hops: wire::FixedInteger,
-            mode: Mode::Block,
-        }
-    }
-}
-
-wire_strings! {
-    #[derive(serde::Serialize)]
-    enum Mode { Block = "block" }
-}
-
-pub fn wcp_discovery(tools: &[&str], skills: bool, semantic_blocking: bool) -> Discovery {
+pub fn wcp_discovery(tools: &[&str], skills: bool) -> Discovery {
     let support = |available| {
         if available {
             Support::Built
@@ -141,9 +119,7 @@ pub fn wcp_discovery(tools: &[&str], skills: bool, semantic_blocking: bool) -> D
             gates: support(tools.contains(&"langspan_integrate_check")),
             events: support(tools.contains(&"langspan_events")),
             skills: support(skills),
-            conflicts: Conflicts {
-                semantic: semantic_blocking.then(Semantic::direct_block),
-            },
+            conflicts: Conflicts {},
         },
     }
 }

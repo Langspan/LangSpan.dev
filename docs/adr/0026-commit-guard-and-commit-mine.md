@@ -162,8 +162,8 @@ With Git steps found, the hook runs the same Git listings the command's own
 Git would see (from its directory and with its pathspecs: staged, unstaged
 and untracked as the step takes them), reads the journal entries of only the
 paths those listings name (`journal::entries_for`, one directory per path),
-asks the coordinator which sessions of the workspace are live (the recap:
-registered, not ended, not known to have exited) when some entry there is
+asks the coordinator, by name, which of the sessions in those entries are live
+(registered, not ended, not known to have exited) when some entry there is
 another session's, and attributes each hunk. Until issue #25 the guard read
 the whole workspace's journal first; its cost now grows with the files the
 command would take, not with the journal (unit test

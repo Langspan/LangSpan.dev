@@ -8,7 +8,7 @@ name: Release
 # draft and publish it. verify-published then downloads each archive, checks
 # it and runs the demonstration again; withdraw handles a failure, and after
 # a pass homebrew-tap updates the Homebrew formula and npm calls
-# npm-publish.yml to publish the npm packages.
+# npm-publish.yml to publish the npm package.
 # On train dispatch, release-please prepares the bump on a branch at the
 # soaked commit and the tag names that commit. release-record then opens the
 # pull request that records the version bump and the changelog on main, and
@@ -630,10 +630,10 @@ jobs:
           gh api --method PUT "$path" -f branch=main -f sha="$current" \
             -f message="feat: langspan ${TAG#v}" -f content="$(base64 -w0 langspan.rb)" --jq .commit.html_url
 
-  # The npm packages, once every published archive passed verify-published.
+  # The npm package, once every published archive passed verify-published.
   # Called here because the release event of a release this workflow
   # publishes starts no workflow. npm trusts this workflow, release.yml, as
-  # the packages' publisher: the called job publishes through OIDC, no token.
+  # the package's publisher: the called job publishes through OIDC, no token.
   npm:
     name: Publish to npm
     needs: [release-please, verify-published]

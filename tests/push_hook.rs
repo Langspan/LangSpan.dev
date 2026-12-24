@@ -605,7 +605,7 @@ fn the_hook_file_is_written_only_inside_the_git_directory() {
         if !inside && gits() > 1 {
             let text = printed(&output);
             assert!(!output.status.success(), "{setting:?}");
-            for words in ["after the `#!` line", "`chmod +x`"] {
+            for words in ["after the `#!` line", "and needs `chmod"] {
                 assert!(text.contains(words), "no {words}: {text}");
             }
             assert!(

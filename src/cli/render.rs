@@ -91,16 +91,6 @@ fn ago(ms: u64) -> String {
     }
 }
 
-/// A written key whose base is not current (ADR 0043, "The unit").
-fn print_stale_key(key: &langspan_core::StaleKey) {
-    let why = match (&key.changed_by, key.outside_report) {
-        (_, true) => "changed outside any reported edit".to_owned(),
-        (Some(session), _) => format!("changed since your base (by {session})"),
-        (None, _) => "changed since your base".to_owned(),
-    };
-    println!("  {} {why}; now version {}.", key.key, key.version);
-}
-
 /// A write held until its session is told of these changes (issue #881).
 fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
     println!("Interface change not told before; no files admitted. Told now:");
@@ -115,13 +105,6 @@ fn print_lead_write(swarm_id: &str, paths: &[String]) {
         "You lead swarm {swarm_id}; no files admitted. Hand these to a worker: {}",
         paths.join(", ")
     );
-}
-
-fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
-    println!("Recorded {} key version(s) for {session_id}:", keys.len());
-    for key in keys {
-        println!("  {} at version {}.", key.key, key.version);
-    }
 }
 
 fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
@@ -224,7 +207,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 );
             }
         }
-        Outcome::SemanticConflict { summary, .. } => println!("{summary}"),
         Outcome::Completed { lease_id } => println!("Admission {lease_id} completed."),
         Outcome::Observed { observation } => println!(
             "Observation {}: {} {:?} reported {:?} for {:?}; admission relation {:?}.",
@@ -351,7 +333,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{}", crate::briefing::render::render_briefing(briefing));
             }
         }
-        Outcome::StaleBase { stale, keys } => {
+        Outcome::StaleBase { stale } => {
             println!("Stale source; no files admitted. Read these again first:");
             for file in stale {
                 println!(
@@ -363,7 +345,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                         .unwrap_or_default()
                 );
             }
-            keys.iter().for_each(print_stale_key);
         }
         Outcome::InterfaceHeld { changes } => print_interface_held(changes),
         Outcome::LeadWrite {
@@ -392,7 +373,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::KeysReported { session_id, keys } => print_key_versions(session_id, keys),
         Outcome::RemoteLink { link } => println!(
             "Workspace {} publishes to Git remote {:?} as {:?} (participant {}) at {}{}; task lines {}; messages {}; last publication {}.",
             link.workspace_id,

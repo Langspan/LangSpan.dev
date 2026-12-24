@@ -1,6 +1,12 @@
 pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
+/// What judging a push asks of Git's `pre-push` hook.
+pub(crate) mod push_hook {
+    pub(crate) use crate::ownership::git_hook::{
+        ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
+    };
+}
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
-use super::{attribution::is_live, uncommitted};
+use super::{liveness::live_in, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
@@ -13,7 +19,7 @@ use crate::{
     shell::Snapshot,
 };
 use langspan_core::{MAX_LEFT, MAX_WRITTEN, WrittenLines};
-use std::{path::Path, time::Instant};
+use std::{collections::BTreeSet, path::Path, time::Instant};
 
 #[cfg(test)]
 pub(crate) use crate::ownership::journal::write_for_test;
@@ -116,9 +122,9 @@ fn replaced_lines(
     if found.is_empty() {
         return Ok(found);
     }
-    let live =
-        crate::ownership::commit::live_sessions(config, deadline).map_err(crate::Error::from)?;
-    found.retain(|written| is_live(&live, &written.session_id));
+    let writers = found.iter().map(|written| written.session_id.as_str());
+    let live = live_in(&config.state_dir, &config.workspace_id, writers, deadline)?;
+    found.retain(|written| live.has(&written.session_id));
     found.sort_by_key(|written| written.age_ms);
     found.truncate(MAX_WRITTEN);
     Ok(found)
@@ -143,6 +149,29 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
+/// At most `MAX_WRITTEN` of the lines `found`, as an admission names them.
+/// Of more, those of sessions that are not live go first, and each file
+/// keeps its newest writer: what is cut could only have been shown.
+pub(crate) fn fitted(
+    config: &Config,
+    mut found: Vec<WrittenLines>,
+    deadline: Instant,
+) -> Vec<WrittenLines> {
+    if found.len() <= MAX_WRITTEN {
+        return found;
+    }
+    let writers = found.iter().map(|written| written.session_id.as_str());
+    if let Ok(live) = live_in(&config.state_dir, &config.workspace_id, writers, deadline) {
+        found.retain(|w| live.nearest(&w.session_id) == Some(w.session_id.as_str()));
+    }
+    let mut files = BTreeSet::new();
+    let (mut kept, rest): (Vec<_>, Vec<_>) =
+        (found.into_iter()).partition(|written| files.insert(written.path.clone()));
+    kept.extend(rest);
+    kept.truncate(MAX_WRITTEN);
+    kept
+}
+
 pub(crate) type Located = (
     Vec<langspan_core::ObservedFile>,
     Vec<langspan_core::PathRegions>,
@@ -156,7 +185,8 @@ pub(crate) type Located = (
 /// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
 /// journal's entries for these files only (ADR 0026). Each file
 /// is read once, so all three describe the same bytes. For a file that
-/// cannot be placed there are no regions (it is held whole) and the edit may
+/// cannot be placed, or whose regions would take the admission past
+/// `MAX_REGIONS`, there are no regions (it is held whole) and the edit may
 /// change any line. From `locate_until` on there are no regions and no
 /// written lines: with too little time left the lines go unchecked, and a
 /// check that cannot finish never refuses.
@@ -176,6 +206,7 @@ pub(crate) fn located_files(
     });
     let mut base = Vec::new();
     let mut regions = Vec::new();
+    let mut placed = 0;
     let mut originals = std::collections::BTreeMap::new();
     let mut overwrites: Vec<langspan_core::WrittenLines> = Vec::new();
     let now_ms = crate::shell::now_ms();
@@ -195,7 +226,9 @@ pub(crate) fn located_files(
             .filter(|_| in_time);
         if let (Some(bytes), Some(edit)) = (&content, edit)
             && let Some(located) = crate::regions::locate(key, bytes, edit)
+            && placed + located.regions.len() <= langspan_core::MAX_REGIONS
         {
+            placed += located.regions.len();
             regions.push(located);
         }
         if let (Some(bytes), Some((entries, session_id)), true) = (&content, &journal, in_time) {
@@ -221,7 +254,6 @@ pub(crate) fn located_files(
             originals.insert(key.clone(), text);
         }
     }
-    overwrites.truncate(langspan_core::MAX_WRITTEN);
     (base, regions, overwrites, originals)
 }
 
@@ -266,6 +298,43 @@ mod journal_lookup {
         located_files(&root, &others[..1], &[], later, Some((&state, "me")));
         assert_eq!(crate::ownership::journal::entry_reads(), 10);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// 70 writers of one file do not take the place of the only writer of the
+    /// next one, also when the coordinator cannot say who is live.
+    #[test]
+    fn a_cut_leaves_each_file_its_newest_writer() {
+        let config = Config {
+            state_dir: "/nonexistent".into(),
+            workspace_id: "w".into(),
+            root: "/nonexistent".into(),
+            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
+            user_level: true,
+            native_grok: false,
+            registered: false,
+            ttl_ms: 30_000,
+            budget: Duration::from_secs(1),
+            share_prompt: false,
+            code_briefing: false,
+            presence: false,
+            presence_window_ms: 0,
+            outline_reads: false,
+            usage: false,
+        };
+        let written = |path: &str, age_ms: u64| WrittenLines {
+            path: path.into(),
+            session_id: format!("claude-code.s{age_ms}"),
+            lines: Vec::new(),
+            age_ms,
+        };
+        let mut found: Vec<_> = (0..70).map(|age| written("a", age)).collect();
+        found.push(written("b", 99));
+        let later = Instant::now() + Duration::from_secs(1);
+        assert_eq!(fitted(&config, found[..64].to_vec(), later), found[..64]);
+        let kept = fitted(&config, found.clone(), later);
+        assert_eq!(kept.len(), MAX_WRITTEN);
+        assert_eq!(kept[..2], [found[0].clone(), found[70].clone()]);
+        assert_eq!(kept[2..], found[1..63]);
     }
 
     /// Less than half the hook budget left: the lines are not looked up, so

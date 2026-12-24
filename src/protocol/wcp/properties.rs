@@ -524,7 +524,6 @@ proptest! {
         version in prop_oneof![Just("0.1".to_string()), "[0-9a-z.]{0,12}"],
         has_extra in any::<bool>(),
         skills in any::<bool>(),
-        semantic in any::<bool>(),
     ) {
         let mut map = Map::new();
         map.insert("jsonrpc".into(), json!("2.0"));
@@ -565,7 +564,7 @@ proptest! {
                     prop_assert!(discovery.is_ok());
                     let reply = serde_json::to_value(success(
                         wire_id,
-                        wcp_discovery(&["langspan_admit", "langspan_complete"], skills, semantic),
+                        wcp_discovery(&["langspan_admit", "langspan_complete"], skills),
                     ))
                     .unwrap();
                     assert_matches_success(&reply, &expected_id)?;

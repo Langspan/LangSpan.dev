@@ -59,7 +59,9 @@ content one of those writes added is that writer's.
 
 The hook sends the result in `admit_tool` as `overwrites`: per writer, the
 path, the line ranges in the current file, and the age. It sends at most 64
-entries of at most 32 ranges each, newest writer first.
+entries of at most 32 ranges each. When it finds more, it first asks which
+writers are live and leaves out the others, then keeps each file's newest
+writer.
 
 **The rule, in the core.** After the conflict check and the stale-source
 comparison, an entry refuses the edit when all of these hold:
