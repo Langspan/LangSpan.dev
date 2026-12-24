@@ -30,12 +30,10 @@ Setup writes these files:
 | --- | --- |
 | `~/.claude/settings.json` | Hooks for 10 events |
 | `~/.claude.json` | The MCP server `langspan` |
-| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-wcp` in sibling directories |
+| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit`, `langspan-start` and `langspan-wcp` in sibling directories |
 
-To use the Claude Code plugin instead of setup, see
-[the plugin](../install.md#use-the-claude-code-plugin). With both, the plugin's
-hooks and MCP server stay out of the way of setup's, which name the program by
-its full path and so work wherever it is. A swarm needs setup's.
+`/langspan-start GOAL` starts a swarm. [The plugin](../install.md#use-the-claude-code-plugin)
+holds a skill that leads there and offers the install.
 
 ## Grok Build
 

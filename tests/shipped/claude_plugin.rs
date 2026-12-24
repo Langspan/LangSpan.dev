@@ -1,11 +1,7 @@
-//! The Claude Code plugin in `packaging/claude-code-plugin/` (issue #85):
-//! its hooks are the user-level install's, so the two never drift apart,
-//! and its version is the crate's, which release-please bumps in both.
-//!
-//! These read committed files and call the installer in-process; nothing
-//! here starts a coordinator or a host.
+//! The Claude Code plugin in `packaging/claude-code-plugin/` (issue #85): it
+//! holds the start skill alone, and its version is the crate's, which
+//! release-please bumps in both. These read committed files.
 
-use langspan::install::{Presence, UserRegistration, Vendor, plan_user_for, quote};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -16,11 +12,7 @@ mod issue_close;
 #[cfg(unix)]
 use crate::support;
 
-const INSTALLED: &str = "if command -v langspan >/dev/null 2>&1; then LANGSPAN_PLUGIN=1 ";
 const PLUGIN: &str = "packaging/claude-code-plugin";
-/// A placeholder the test removes: the plugin names no state directory, so
-/// the hook finds the same default every other command does.
-const STATE: &str = "STATE-DIR";
 
 fn read_json(relative: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
@@ -28,95 +20,37 @@ fn read_json(relative: &str) -> Value {
     serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
 }
 
-/// The user-level install's hooks, each command without its state directory
-/// and its ownership marker, which mark entries in shared settings files.
-fn expected_hooks() -> Value {
-    let registration = UserRegistration {
-        executable: PathBuf::from("langspan"),
-        state_dir: PathBuf::from(STATE),
-        share_prompt: true,
-        presence: Presence::default(),
-        outline_reads: false,
-    };
-    let mut planned = plan_user_for(Vendor::ClaudeCode, None, Some(&registration))
-        .expect("plan the user-level Claude Code hooks");
-    let marker = " # langspan-managed:claude-code:user:v1";
-    for groups in planned["hooks"]
-        .as_object_mut()
-        .expect("hooks")
-        .values_mut()
-    {
-        for group in groups.as_array_mut().expect("groups") {
-            for entry in group["hooks"].as_array_mut().expect("entries") {
-                let command = entry["command"].as_str().expect("command");
-                let plain = command
-                    .strip_suffix(marker)
-                    .expect("the user-level marker")
-                    .replacen(&quote("langspan"), "langspan", 1)
-                    .replace(&format!(" --state-dir {}", quote(STATE)), "");
-                entry["command"] = json!(format!("{INSTALLED}{plain}; fi"));
+/// Setup writes the hooks, the MCP server and the steps of the start: a second
+/// copy here would run them twice.
+#[test]
+fn the_plugin_holds_only_a_skill_that_leads_to_the_one_setup_writes() {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => walk(&path, found),
+                false => found.push(path),
             }
         }
     }
-    planned
-}
-
-#[test]
-fn the_plugin_registers_the_user_level_hooks_on_path() {
-    let hooks = read_json(&format!("{PLUGIN}/hooks/hooks.json"));
-    assert_eq!(hooks["hooks"], expected_hooks()["hooks"]);
-    let commands: Vec<&str> = hooks["hooks"]
-        .as_object()
-        .expect("hooks")
-        .values()
-        .flat_map(|groups| groups.as_array().expect("groups"))
-        .flat_map(|group| group["hooks"].as_array().expect("entries"))
-        .map(|entry| entry["command"].as_str().expect("command"))
-        .collect();
-    assert!(!commands.is_empty());
-    for command in commands {
-        assert!(
-            command.starts_with(&format!("{INSTALLED}langspan hook claude-code")),
-            "{command}"
-        );
-        assert!(!command.contains("--state-dir"), "{command}");
-        assert!(!command.contains("--workspace"), "{command}");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(PLUGIN);
+    let mut found = Vec::new();
+    walk(&root, &mut found);
+    found.sort();
+    let skill = root.join("skills/start/SKILL.md");
+    assert_eq!(
+        found,
+        [root.join(".claude-plugin/plugin.json"), skill.clone()]
+    );
+    let plugin = read_json(&format!("{PLUGIN}/.claude-plugin/plugin.json"));
+    for key in ["hooks", "mcpServers"] {
+        assert!(plugin.get(key).is_none(), "{key}: {plugin}");
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn the_plugin_hook_is_silent_without_the_program_and_beside_setups_hooks() {
-    let hooks = read_json(&format!("{PLUGIN}/hooks/hooks.json"));
-    let command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"].clone();
-    let home = support::scratch_dir("ls-plugin");
-    let run = |path: &str| {
-        let output = std::process::Command::new("/bin/sh")
-            .args(["-c", command.as_str().unwrap()])
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", path)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!((output.stdout, output.stderr), (vec![], vec![]));
-    };
-    run("/usr/bin:/bin");
-    let registration = UserRegistration {
-        executable: env!("CARGO_BIN_EXE_langspan").into(),
-        state_dir: home.join("state"),
-        share_prompt: true,
-        presence: Presence::default(),
-        outline_reads: false,
-    };
-    let own = plan_user_for(Vendor::ClaudeCode, None, Some(&registration)).unwrap();
-    std::fs::create_dir(home.join(".claude")).unwrap();
-    std::fs::write(home.join(".claude/settings.json"), own.to_string()).unwrap();
-    let bin = Path::new(env!("CARGO_BIN_EXE_langspan")).parent().unwrap();
-    run(&format!("{}:/usr/bin:/bin", bin.display()));
-    assert!(!home.join(".local").exists());
-    std::fs::remove_dir_all(home).unwrap();
+    let skill = std::fs::read_to_string(skill).unwrap();
+    let written =
+        (langspan::cli::task_skills::SKILLS.iter()).any(|skill| skill.name == "langspan-start");
+    assert!(written && skill.contains("/skills/langspan-start/SKILL.md"));
+    assert!(skill.contains("/install.sh | sh -s -- --yes\n"), "{skill}");
 }
 
 #[test]
@@ -131,57 +65,6 @@ fn the_start_skill_pre_approves_only_commands_that_read() {
         allowed,
         ["Bash(langspan swarm check *), Bash(langspan swarm view *)"]
     );
-}
-
-#[test]
-fn the_plugin_serves_langspan_mcp_from_path() {
-    let plugin = read_json(&format!("{PLUGIN}/.claude-plugin/plugin.json"));
-    assert_eq!(
-        plugin["mcpServers"],
-        json!({"langspan": {"command": "langspan", "args": ["mcp"], "env": {"LANGSPAN_PLUGIN": "1"}}})
-    );
-}
-
-#[test]
-fn setups_own_server_is_told_from_another_and_from_none() {
-    use langspan::install::user_install::{
-        McpServer,
-        detect::{UserHome, claude_hooks_installed, claude_server_installed},
-        plan_claude,
-    };
-    let home = support::scratch_dir("ls-plugin-mcp");
-    let found = || claude_server_installed(&UserHome::new(Some(home.clone())).unwrap());
-    assert!(!found());
-    let program = home.join("bin/langspan");
-    std::fs::create_dir(home.join("bin")).unwrap();
-    support::write_executable(&program, "#!/bin/sh\n");
-    let server = McpServer {
-        executable: program.clone(),
-        state_dir: home.join("state"),
-        hooked_host: None,
-        accept_push: false,
-    };
-    let own = plan_claude(json!({}), Some(&server)).unwrap();
-    std::fs::write(home.join(".claude.json"), own.to_string()).unwrap();
-    assert!(found());
-    let registration = UserRegistration {
-        executable: program.clone(),
-        state_dir: home.join("state"),
-        share_prompt: true,
-        presence: Presence::default(),
-        outline_reads: false,
-    };
-    let hooks = plan_user_for(Vendor::ClaudeCode, None, Some(&registration)).unwrap();
-    std::fs::create_dir_all(home.join(".claude")).unwrap();
-    std::fs::write(home.join(".claude/settings.json"), hooks.to_string()).unwrap();
-    let hooked = || claude_hooks_installed(&UserHome::new(Some(home.clone())).unwrap());
-    assert!(hooked());
-    std::fs::remove_file(&program).unwrap();
-    assert!(!found() && !hooked(), "a program that is gone does nothing");
-    let theirs = json!({"mcpServers": {"langspan": {"command": "mine"}}});
-    std::fs::write(home.join(".claude.json"), theirs.to_string()).unwrap();
-    assert!(!found());
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]

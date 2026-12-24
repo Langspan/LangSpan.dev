@@ -393,9 +393,7 @@ installed from its packed tarball, it fetched and checked the real archive, and
 `npx langspan` passed arguments, output and exit status through
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/release-install/README.md)); no registry install has run. The Claude
 Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
-#85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
-MCP server connected and its hooks admitted and completed a `Write`
-([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)); no install from the
+#85) holds only a skill since 23 December 2026; no install from the
 marketplace has run.
 
 **Known open issues.**

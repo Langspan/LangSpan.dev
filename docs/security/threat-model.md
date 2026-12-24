@@ -1594,7 +1594,7 @@ user who wants more downloads it first and runs
 | **Tampering**: a failed install breaks the old binary | The new binary is copied next to the destination, made `0755`, then moved over it with a rename, so a running `langspan` is not overwritten in place and a failed copy leaves the old one. | A same-user process can change `~/.local/bin` meanwhile; same-user races are not an isolation boundary. |
 | **Spoofing**: an older `langspan` runs instead of the new one | After the install, the script finds the `langspan` the shell would run first on PATH, compares its folder with `~/.local/bin` after resolving symlinks, and when they differ names that file and prints the line that puts `~/.local/bin` first. It changes no shell startup file. | The user must run the printed line; a shell that has already looked up `langspan` may need `hash -r`. |
 | **Information disclosure** | The script sends only the download requests, and when gh is present, gh's own requests to GitHub for the sign-in check and the attestation. gh uses its own sign-in, which the script never reads. It sends no telemetry. | GitHub sees the requests, as for any download, and with gh signed in, which account looked up the attestation. |
-| **Elevation of privilege** | The installer writes to `~/.local/bin` and a temporary folder without root. The guide reads from the controlling terminal, previews its changes and asks for approval. `LANGSPAN_NO_SETUP=1`, CI, background jobs and redirected output skip the guide. | Anyone who can write `~/.local/bin` can already replace the binary. |
+| **Elevation of privilege** | The installer writes to `~/.local/bin` and a temporary folder without root. The guide reads from the controlling terminal, previews its changes and asks for approval. `LANGSPAN_NO_SETUP=1`, CI, background jobs and redirected output skip the guide. `--yes` on the command line sets up without a question, after the script has said what it does; it never approves Codex's hooks. | Anyone who can write `~/.local/bin` can already replace the binary. |
 
 ## The npm package
 
@@ -1688,19 +1688,15 @@ is each file they run except those that section names with the reason.
 ## The Claude Code plugin
 
 [`packaging/claude-code-plugin`](../../packaging/claude-code-plugin) (issue #85)
-holds only a manifest and hook entries, no code and no binary. Claude Code
-copies it from this repository when a person runs `/plugin install`, and then
-runs its hook commands and its MCP server as that person, as it runs the
-entries `langspan setup` writes. `tests/shipped/claude_plugin.rs` holds its hooks equal
-to the user-level install's.
+holds a manifest and one skill: no hook, no server, no code. Nothing runs when
+it is installed. `/langspan:start` offers to run
+[the install script](#the-install-script) with `--yes`, and then follows the
+skill that setup wrote.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: another `langspan` runs | The commands are the user-level install's, run with the shell's `PATH`. | `setup` writes the binary's absolute path; the plugin can't know it, so an earlier `PATH` entry the user can write wins, and without `langspan` on the `PATH` its hooks do nothing. A swarm therefore counts only setup's hooks. Such a process already runs as the user. |
-| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. The hook commands take no input from the plugin beyond their fixed words. | Whoever can push to the default branch can change what the hooks run, as they can change the binary. |
-| **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
-| **Denial of service** | The same host timeouts as the install: 5 seconds. With both the plugin and `setup`, the plugin's hook ends without acting and its MCP server lists no tools. | Each event still starts a second short process. |
-| **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
+| **Tampering**: altered plugin files | Claude Code fetches the plugin from this repository's marketplace file; branch protection and review guard both. | Whoever can push to the default branch can change what the skill tells Claude, as they can change the binary. |
+| **Elevation of privilege**: the skill runs something the person did not agree to | The skill asks first, and Claude Code asks before each command that changes something. It allows only `langspan swarm check` and `langspan swarm view`, which read. | A person who has allowed such commands in general is not asked by Claude Code. |
 
 ## CI build cache
 
