@@ -57,7 +57,6 @@ pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 mod baseline;
 pub mod chain;
-mod event_reader;
 pub(crate) mod faults;
 mod fit;
 pub(crate) mod fixture_gate;
@@ -77,7 +76,6 @@ mod sim_tests;
 pub(crate) mod work;
 
 pub(crate) use baseline::{Previous, VerifiedBaseline};
-pub(crate) use event_reader::{Committed, EventReader};
 pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;

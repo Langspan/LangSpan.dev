@@ -16,7 +16,6 @@ been written down since this index was added.
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
-| Subscriptions | [Subscriptions](#subscriptions) | 2026-11-28: push, resume, the resync, and the connection and subscription limits, against a real coordinator over real sockets, by `tests/coordinator/subscriptions.rs` (issue #628). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
@@ -836,7 +835,7 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | --- | --- |
 | Tampering | An edited, deleted or inserted row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
-| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. A page or a subscription asked with `chained` (issue #631) reads its rows' links on the same kind of read-only connection, off the state owner's thread; the page holds fewer events, budgeted for the larger frame, so it stays within the frame limit. |
+| Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. A page asked with `chained` (issue #631) reads its rows' links on the same kind of read-only connection, off the state owner's thread; the page holds fewer events, budgeted for the larger frame, so it stays within the frame limit. |
 | Information disclosure | `chained` sends each event's stored JSON over the owner-only socket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
@@ -849,23 +848,6 @@ a host's own process. That process holds the whole state and grants itself
 everything, so an embedding is a separate coordinator, never a client of
 this one. [The embedding guide](../protocol/embedding.md) states the rules a
 host keeps.
-
-## Subscriptions
-
-[ADR 0043](../adr/0043-coordination-protocol.md#transport), issue
-#628. A `subscribe` request keeps its socket connection open, and the
-coordinator pushes each committed event that touches a subscribed key. The
-fan-out reads committed rows on a read-only store connection of its own, off
-the state owner's thread. LangSpan opens no TCP listener.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A socket subscriber is checked like any socket peer: the kernel's peer user must be the owner. A subscription names a session to leave out of its own frames; the name is not checked against the state and grants nothing, so naming another session only changes what this client is sent. |
-| Tampering | A subscription records nothing and decides nothing: it cannot change state, and its requests are parsed into typed structures with unknown fields refused. A frame carries an event exactly as an event page shows it, after the same redaction of check output. Each event frame carries its chain `digest`, which a client can check against `events verify`. |
-| Repudiation | Subscribing is not recorded, as reads are not. The events a client was pushed are in the log under their `seq`. |
-| Information disclosure | A subscriber sees the admissions, reported writes and disk changes of the keys it names, by any session of the workspace it names: what `events --after` already shows the same caller. Intents are sent only to a request with `intents`. Symbol names, paths and session IDs in a frame are repository and peer text: data, never instructions. |
-| Denial of service | The coordinator holds at most 64 connections with a subscription; other connections are not counted, so subscribers never crowd out a hook. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB. |
-| Elevation of privilege | An open subscription is not liveness: it neither extends nor releases a lease. Requests on a held connection go through the same checks as a request on its own connection, owner grants included. |
 
 ### Replay and the head in `doctor`
 

@@ -101,8 +101,6 @@ mod state_summary;
 mod status;
 #[path = "core/status_line.rs"]
 mod status_line;
-#[path = "core/subscriptions.rs"]
-mod subscriptions;
 #[path = "core/tolerant_responses.rs"]
 mod tolerant_responses;
 #[path = "core/tool_identity.rs"]

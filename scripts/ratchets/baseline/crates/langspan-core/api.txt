@@ -69,7 +69,6 @@ IntentOverlaps
 InterfaceChange
 InterfaceImpact
 InterfaceNotice
-KeyPattern
 KnownVersion
 LINE_HORIZON_MS
 Landing
@@ -99,7 +98,6 @@ MAX_HOSTS
 MAX_INFLIGHT_TOLD
 MAX_INTENT_OVERLAPS
 MAX_INTENT_SUMMARY_BYTES
-MAX_KEYS
 MAX_KEY_DEPTH
 MAX_LANDINGS
 MAX_LANDING_ATTEMPTS
@@ -233,7 +231,6 @@ StatusPosition
 StatusRecord
 StatusResume
 StatusSummary
-Subscription
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
@@ -251,7 +248,6 @@ UNCOORDINATED_LINE_LIMIT
 UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
-UnitKey
 UnsettledRefusal
 WaitResult
 Workspace

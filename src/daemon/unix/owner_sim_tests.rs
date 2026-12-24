@@ -280,10 +280,9 @@ fn run_seed(seed: u64) -> Reach {
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
     let asked_to_stop = AskedToStop::default();
-    let clients = Arc::new(Semaphore::new(0));
+    let clients = Arc::new(());
     let activity = Activity(Arc::new(std::sync::Mutex::new(clock.at(0))));
     let parts = Parts {
-        hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), table).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
         store,

@@ -26,6 +26,9 @@ a vector or a new transport changes the trust boundary.
 Python coordinator are removed; `tests/protocol_conformance.rs` still replays
 every vector against the reference.
 
+**Amended 24 December 2026, subscriptions.** `subscribe` is removed: nothing used it. A client
+reads `events --after`.
+
 **Amended 23 December 2026, transport.** The opt-in loopback WebSocket is
 removed: the socket is the only transport, and LangSpan opens no TCP listener.
 It was for a browser client, off by default, and both of its clients (the
@@ -303,7 +306,7 @@ additions. No wire version 11 is needed, because each slice adds fields:
 
 | Addition | Adds | Slice |
 | --- | --- | --- |
-| `subscribe` | its `subscribed`, `event` and `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| ~~`subscribe`~~, removed | its `subscribed`, `event` and `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `chained` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 The spec defines

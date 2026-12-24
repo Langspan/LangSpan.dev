@@ -2,7 +2,7 @@
 
 **For:** owners who tune a coordinator, and anyone who wants to know a limit.
 **Covers:** `config.json` and its ranges, message and request limits, the
-commands that need an owner grant, subscriptions, retention and compaction, and
+commands that need an owner grant, retention and compaction, and
 checking and replaying the event log.
 **Before you start:** a state directory
 ([start the coordinator](start-the-coordinator.md)); most settings are read
@@ -133,21 +133,6 @@ isn't what grants the command: writing the state directory is
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
 | Never refused | Every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
-
-## Subscriptions
-
-A client that holds a connection can subscribe to keys and be pushed each peer
-change as it is committed, instead of asking at each hook
-([the spec](../protocol/README.md#subscriptions)). A socket connection whose
-first request is `subscribe` stays open.
-
-| Limit | Value |
-| --- | --- |
-| Subscription connections | At most 64; other connections are not counted. |
-| Subscriptions per connection | At most 64. |
-| Queue | 256 frames; a client that falls behind is sent one `resync` frame and closed, and reads the rest with `events --after`. |
-| Idle client | A client that stops reading for the I/O timeout is closed. |
-| Reconnect | A client that names the last event it has and is at most 4,096 events behind is sent the events it missed; further behind, it reads `events --after` first. |
 
 ## Retention
 

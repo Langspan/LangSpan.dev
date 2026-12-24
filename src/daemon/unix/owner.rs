@@ -6,7 +6,6 @@ use super::{
 };
 use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
-use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
@@ -15,7 +14,6 @@ use std::{
     sync::{Weak, mpsc},
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
 
 pub(super) struct Parts {
     pub(super) store: Store,
@@ -24,7 +22,6 @@ pub(super) struct Parts {
     pub(super) directory: PathBuf,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
-    pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
@@ -32,7 +29,7 @@ pub(super) struct Parts {
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
     /// Every open connection has a clone.
-    pub(super) clients: Weak<Semaphore>,
+    pub(super) clients: Weak<()>,
     pub(super) activity: Activity,
     pub(super) retention_days: u32,
 }
@@ -247,7 +244,6 @@ impl Owner {
                 };
             }
         }
-        parts.hub.committed();
         if watch_ticked {
             self.check_retired_workspaces();
         }

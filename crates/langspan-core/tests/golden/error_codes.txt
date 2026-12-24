@@ -55,7 +55,6 @@ invalid_request_id
 invalid_retention
 invalid_root
 invalid_session
-invalid_subscription
 invalid_summary
 invalid_symbol
 invalid_tag
@@ -98,7 +97,6 @@ stale_session
 status_part
 storage_error
 storage_operation
-subscriptions_full
 symbol_ambiguous
 symbol_not_found
 too_many_attempts

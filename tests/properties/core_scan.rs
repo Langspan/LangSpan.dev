@@ -129,7 +129,6 @@ fn prompted(
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
     let parts = Parts {
-        hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(NoProcesses)).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
         store,

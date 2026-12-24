@@ -100,7 +100,6 @@ impl Harness {
         });
         let clock = ManualClock::new();
         let parts = Parts {
-            hub: Hub::start(&directory, &store).unwrap(),
             liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
             workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
             store,

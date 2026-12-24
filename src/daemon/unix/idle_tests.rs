@@ -87,7 +87,7 @@ async fn it_stays_while_an_agents_process_lives() {
 #[tokio::test]
 async fn it_stays_while_a_client_is_connected() {
     let mut one = Idle::new("client");
-    let accepting = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let accepting = std::sync::Arc::new(());
     one.parts().clients = std::sync::Arc::downgrade(&accepting);
     let client = accepting.clone();
     one.stays_until(|_| drop(client));

@@ -15,14 +15,13 @@ mod request_id;
 mod request_validation;
 mod scan_worker;
 mod seen;
-mod subscriptions;
 mod upkeep;
 mod workspace_reader;
 
 /// The state owner and its workers.
 mod unix {
     use super::Registration;
-    use super::connection::{Context, MAX_HELD, accept_socket};
+    use super::connection::{Context, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
         checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
@@ -34,7 +33,6 @@ mod unix {
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
-    use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::fs::local;
     use crate::{
@@ -50,7 +48,7 @@ mod unix {
         sync::{Arc, mpsc},
         time::{Duration, Instant},
     };
-    use tokio::sync::{Semaphore, oneshot};
+    use tokio::sync::oneshot;
 
     #[derive(Debug, Clone, Deserialize)]
     #[serde(default, deny_unknown_fields)]
@@ -431,7 +429,6 @@ mod unix {
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
-        let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let index_ready = {
             let sender = sender.clone();
@@ -443,9 +440,9 @@ mod unix {
             index_ready
         };
         let owner_directory = directory.clone();
-        let held = Arc::new(Semaphore::new(MAX_HELD));
-        let clients = Arc::downgrade(&held);
-        let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
+        let connected = Arc::new(());
+        let clients = Arc::downgrade(&connected);
+        let owner_activity = activity.clone();
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -461,7 +458,6 @@ mod unix {
             directory: owner_directory,
             liveness_worker,
             workspace_reader,
-            hub: owner_hub,
             scan_sender,
             scan_results,
             index_sender,
@@ -503,12 +499,17 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let context = Context::new(sender, config, directory, hub, held, activity);
+        let context = Context {
+            sender,
+            config,
+            directory,
+            activity,
+        };
         super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );
-        accept_socket(listener, context).await
+        accept_socket(listener, context, connected).await
     }
 
     /// Ask the single state owner, exactly as a socket client would.
