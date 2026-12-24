@@ -47,7 +47,7 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
-        retracted: Vec::new(),
+        more_messages: 0,
         checkout_changes: Vec::new(),
         uncoordinated: Vec::new(),
         checks: Vec::new(),

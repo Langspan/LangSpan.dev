@@ -264,12 +264,6 @@ fn decide_checked(
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
         Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
-        Command::RetractMessage {
-            workspace_id,
-            from,
-            message_id,
-            sender_source,
-        } => retract(state, workspace_id, (from, sender_source), message_id),
         Command::Remember {
             workspace_id,
             author,
@@ -796,6 +790,7 @@ fn decide_checked(
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
+        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
@@ -848,9 +843,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
         Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
-        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
-            messages::apply_message_output(state, event)?
-        }
+        Event::HandoffOffered { .. }
+        | Event::MessagesRead { .. }
+        | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
         Event::MessageRetracted {
             workspace_id,
             message_id,

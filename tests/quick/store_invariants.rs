@@ -10,7 +10,7 @@
 //! - S4: a stored snapshot plus the events after it gives the same state as
 //!   the whole log across generated histories.
 //! - S5: compaction never cuts inside an open item (active lease, push turn,
-//!   waiting landing, or unread message).
+//!   or waiting landing).
 //! - S6: compaction is all or nothing: snapshot, gap records, and deletions
 //!   commit or roll back together in one transaction.
 //! - S7: a repeated request ID with the same command replays its receipt, and
@@ -778,9 +778,6 @@ fn surviving_openings(path: &Path) -> BTreeSet<(&'static str, String)> {
             Event::TurnQueueJoined { waiter } => {
                 found.insert(("waiter", waiter.ticket));
             }
-            Event::MessageSent { message, .. } => {
-                found.insert(("message", message.message_id));
-            }
             _ => {}
         }
     }
@@ -883,8 +880,8 @@ proptest! {
     }
 
     /// S4 & S5: across generated histories with open leases, turns, turn
-    /// waiters, and unread messages, compaction produces a snapshot + tail
-    /// equal to full replay (S4) and retains every open item's opening event (S5).
+    /// waiters, and unread messages (which live in the snapshot), compaction
+    /// produces a snapshot + tail equal to full replay (S4) and retains every open item's opening event (S5).
     #[test]
     fn s4_s5_compaction_preserves_state_and_never_cuts_open_items(
         steps in prop::collection::vec(history_step(), 12..24),
@@ -928,13 +925,6 @@ proptest! {
                 kept.contains(&("waiter", waiter.ticket.clone())),
                 "compaction cut waiting landing {}",
                 waiter.ticket
-            );
-        }
-        for message in state.messages().values().flatten() {
-            prop_assert!(
-                kept.contains(&("message", message.message_id.clone())),
-                "compaction cut unread message {}",
-                message.message_id
             );
         }
 
@@ -1154,7 +1144,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 4);
+        assert_eq!(user_version, 5);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1187,7 +1177,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
     let events_before = event_count(&bad_db);
     let bad_versions = [i32::MIN, -2, -1]
         .into_iter()
-        .chain(5..=20_i32)
+        .chain(6..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)

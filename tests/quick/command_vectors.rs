@@ -195,7 +195,7 @@ fn a_message_sent_now_round_trips() {
     assert_eq!(encode(&request).unwrap(), wire);
 }
 
-/// Today's route of each command, read from the three routing sites before
+/// The route of each command, first read from the three routing sites before
 /// `Command::route` existed (issue #371): the core's refusal of commands
 /// answered by the daemon's stores, the store's reads that it never records,
 /// and the daemon's answers from itself and its source index.
@@ -213,6 +213,7 @@ fn recorded_route(op: &str) -> Route {
         | "compact"
         | "show_message"
         | "message_status"
+        | "retract_message"
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"

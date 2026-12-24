@@ -64,6 +64,7 @@ impl Command {
             | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
+            | Command::RetractMessage { .. }
             | Command::ShowMessage { .. }
             | Command::MessageStatus { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
@@ -127,7 +128,6 @@ impl Command {
             | Command::SendMessage { .. }
             | Command::AckMessage { .. }
             | Command::Handoff { .. }
-            | Command::RetractMessage { .. }
             | Command::ObserveScan { .. }
             | Command::ObserveCheckout { .. }
             | Command::ObserveCheckoutRun { .. }

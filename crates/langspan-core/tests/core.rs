@@ -79,6 +79,8 @@ mod liveness;
 mod message_to_paths;
 #[path = "core/messages.rs"]
 mod messages;
+#[path = "core/messages_owed.rs"]
+mod messages_owed;
 #[path = "core/mutants_kill.rs"]
 mod mutants_kill;
 #[path = "core/notices_told.rs"]

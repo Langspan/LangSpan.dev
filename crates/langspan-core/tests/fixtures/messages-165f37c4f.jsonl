@@ -1,0 +1,27 @@
+{"type":"booted","generation":1}
+{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":146012765,"wall_ms":1798117630904}}
+{"type":"host_not_installed","host":{"host":"antigravity","at_ms":146012767,"generation":1}}
+{"type":"host_not_installed","host":{"host":"claude-code","at_ms":146012767,"generation":1}}
+{"type":"host_not_installed","host":{"host":"codex","at_ms":146012767,"generation":1}}
+{"type":"workspace_registered","workspace":{"workspace_id":"w1","root":"/repos/w1"}}
+{"type":"workspace_git_observed","git":{"workspace_id":"w1","repository_id":"local-5662700cb49d96e01259bd3a8b2fbdcd","branch_ref":"refs/heads/main"}}
+{"type":"workspace_registered","workspace":{"workspace_id":"w2","root":"/repos/w2"}}
+{"type":"workspace_git_observed","git":{"workspace_id":"w2","repository_id":"local-5662700cb49d96e01259bd3a8b2fbdcd","branch_ref":"refs/heads/w2"}}
+{"type":"session_registered","session":{"session_id":"a","last_contact_wall_ms":1798117631007,"workspace_id":"w1","generation":1}}
+{"type":"session_seen","session_id":"a","at_ms":146012868,"generation":1}
+{"type":"session_registered","session":{"session_id":"b","last_contact_wall_ms":1798117631024,"workspace_id":"w1","generation":1}}
+{"type":"session_seen","session_id":"b","at_ms":146012885,"generation":1}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-13-0","workspace_id":"w1","branch_ref":"HEAD","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146012900,"generation":1}}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-13-1","workspace_id":"w1","branch_ref":"refs/heads/main","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146012900,"generation":1}}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-13-2","workspace_id":"w1","branch_ref":"refs/heads/w2","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146012900,"generation":1}}
+{"type":"session_registered","session":{"session_id":"c","last_contact_wall_ms":1798117631040,"workspace_id":"w2","generation":1}}
+{"type":"session_seen","session_id":"c","at_ms":146012902,"generation":1}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-18-0","workspace_id":"w2","branch_ref":"HEAD","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146013113,"generation":1}}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-18-1","workspace_id":"w2","branch_ref":"refs/heads/main","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146013113,"generation":1}}
+{"type":"branch_observed","observation":{"observation_id":"scan-1-18-2","workspace_id":"w2","branch_ref":"refs/heads/w2","head_oid":"27eb3b0f3dd488556676a966872d850349e56a51","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","observed_at_ms":146013113,"generation":1}}
+{"type":"message_sent","message":{"message_id":"m1","workspace_id":"w1","from":"a","to":{"kind":"everyone"},"text":"read by b","paths":[],"sender_source":"given"},"at_ms":146013931,"generation":1}
+{"type":"message_acknowledged","workspace_id":"w1","message_id":"m1","session_id":"b","via":"ack","at_ms":146013947,"generation":1}
+{"type":"message_sent","message":{"message_id":"m2","workspace_id":"w1","from":"a","to":{"kind":"everyone"},"text":"unread to everyone","paths":[],"sender_source":"given"},"at_ms":146013964,"generation":1}
+{"type":"message_sent","message":{"message_id":"m3","workspace_id":"w1","from":"a","to":{"kind":"session","session_id":"b"},"text":"unread to b","paths":[],"sender_source":"given"},"at_ms":146013981,"generation":1}
+{"type":"message_sent","message":{"message_id":"m4","workspace_id":"w1","from":"a","to":{"kind":"everyone"},"text":"read out of order by b","paths":[],"sender_source":"given"},"at_ms":146013998,"generation":1}
+{"type":"message_acknowledged","workspace_id":"w1","message_id":"m4","session_id":"b","via":"ack","at_ms":146014014,"generation":1}

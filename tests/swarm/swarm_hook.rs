@@ -396,7 +396,7 @@ fn message_confirmation_precedes_the_waiting_report_that_can_exhaust_the_deadlin
             .into_iter()
             .skip(start)
             .filter_map(|e| match e {
-                Event::MessageAcknowledged { message_id, .. } if message_id == event => Some("ack"),
+                Event::MessagesRead { messages, .. } if messages == [event] => Some("ack"),
                 Event::SessionWaitingObserved { waiting: None, .. } => Some("clear"),
                 _ => None,
             })

@@ -13,8 +13,7 @@ records the local foundation. The derived source index lives in
 
 Wire protocol is version 10, the only one answered (a new wire field adds a
 named capability, not a version, ADR 0037), and the SQLite schema
-marker version 4 (retention, J7 in
-[ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md));
+marker version 5 ([ADR 0038](adr/0038-store-rollback.md));
 older persisted records remain readable. The
 [coordination protocol specification](protocol/README.md) states the part of
 the wire protocol another coordinator or client implements (ADR 0043), with JSON

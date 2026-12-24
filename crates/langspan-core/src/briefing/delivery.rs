@@ -8,7 +8,6 @@ pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
         .is_some_and(|s| !s.notices.is_empty())
         || !briefing.messages.is_empty()
         || !briefing.uncoordinated.is_empty()
-        || !briefing.retracted.is_empty()
         || !briefing.checks.is_empty()
         || !briefing.left_work.is_empty()
 }
@@ -28,15 +27,6 @@ pub(super) fn record_items(
         now_ms,
         generation,
     ));
-    events.extend(
-        briefing
-            .retracted
-            .iter()
-            .map(|retracted| Event::RetractionDelivered {
-                session_id: session_id.clone(),
-                message_id: retracted.message_id.clone(),
-            }),
-    );
     events.extend(briefing.checks.iter().map(|notice| Event::CheckDelivered {
         session_id: session_id.clone(),
         check_id: notice.check_id.clone(),

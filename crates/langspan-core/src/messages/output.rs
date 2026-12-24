@@ -2,21 +2,20 @@
 //! output records delivery of the messages that reply actually carried.
 use crate::*;
 
-fn acknowledged(
-    message: &Message,
+pub fn messages_read(
     session: &str,
+    messages: Vec<String>,
     via: Delivery,
     now_ms: u64,
     generation: u64,
-) -> Event {
-    Event::MessageAcknowledged {
-        workspace_id: message.workspace_id.clone(),
-        message_id: message.message_id.clone(),
+) -> Option<Event> {
+    (!messages.is_empty()).then(|| Event::MessagesRead {
         session_id: session.to_owned(),
-        via: Some(via),
-        at_ms: Some(now_ms),
-        generation: Some(generation),
-    }
+        messages,
+        via,
+        at_ms: now_ms,
+        generation,
+    })
 }
 
 pub(crate) fn briefing_message_events(
@@ -50,19 +49,16 @@ pub(crate) fn briefing_message_events(
         ),
         _ => return Vec::new(),
     };
-    messages
-        .iter()
-        .filter_map(|message| {
-            if !defer {
-                return Some(acknowledged(message, session, via, now_ms, generation));
-            }
-            matches!(message.to, Recipient::NextSession { reserved_for: None }).then(|| {
-                Event::HandoffOffered {
-                    workspace_id: message.workspace_id.clone(),
-                    message_id: message.message_id.clone(),
-                    session_id: session.to_owned(),
-                }
-            })
+    if !defer {
+        let shown = messages.iter().map(|m| m.message_id.clone()).collect();
+        return Vec::from_iter(messages_read(session, shown, via, now_ms, generation));
+    }
+    (messages.iter())
+        .filter(|message| matches!(message.to, Recipient::NextSession { reserved_for: None }))
+        .map(|message| Event::HandoffOffered {
+            workspace_id: message.workspace_id.clone(),
+            message_id: message.message_id.clone(),
+            session_id: session.to_owned(),
         })
         .collect()
 }
@@ -74,100 +70,19 @@ fn apply_handoff_offer(
     session: &str,
 ) -> Result<(), CoreError> {
     let me = known_session(state, session)?;
-    let eligible = state
-        .messages
-        .get(workspace)
-        .into_iter()
-        .flatten()
-        .find(|m| m.message_id == id)
-        .is_some_and(|m| {
-            me.workspace_id == workspace && owed_to(m, session, takes_handoff(state, me, m))
-        });
+    let eligible = (state.messages.owed(me))
+        .any(|m| m.workspace_id == workspace && m.message_id == id && takes_handoff(state, me, m));
     if !eligible {
         return Err(error(
             "invalid_event",
             "This session cannot take the pending handoff",
         ));
     }
-    let message = state
-        .messages
-        .get_mut(workspace)
-        .and_then(|held| held.iter_mut().find(|m| m.message_id == id));
-    match message.map(|message| &mut message.to) {
-        Some(Recipient::NextSession { reserved_for })
-            if reserved_for.as_deref().is_none_or(|owner| owner == session) =>
-        {
-            *reserved_for = Some(session.to_owned());
-            Ok(())
-        }
-        _ => Err(error(
+    if !state.messages.offer(workspace, id, session) {
+        return Err(error(
             "invalid_event",
             "Only a pending handoff can be offered to its first recipient",
-        )),
-    }
-}
-
-fn apply_message_acknowledged(
-    state: &mut State,
-    workspace_id: &String,
-    message_id: &String,
-    session_id: &String,
-) -> Result<(), CoreError> {
-    known_session(state, session_id)?;
-    let current: Vec<String> = state
-        .sessions
-        .values()
-        .filter(|session| {
-            &session.workspace_id == workspace_id && session.generation == state.generation
-        })
-        .map(|session| session.session_id.clone())
-        .collect();
-    if let Some(messages) = state.messages.get_mut(workspace_id)
-        && let Some(index) = messages
-            .iter()
-            .position(|message| &message.message_id == message_id)
-    {
-        let message = &mut messages[index];
-        if matches!(&message.to, Recipient::NextSession { reserved_for: Some(owner) } if owner != session_id)
-        {
-            return Err(error(
-                "invalid_event",
-                "Only the reserved session can acknowledge this handoff",
-            ));
-        }
-        if owed_to(message, session_id, true)
-            && let Some(record) = state
-                .message_history
-                .get_mut(workspace_id)
-                .and_then(|history| {
-                    history
-                        .iter_mut()
-                        .find(|record| &record.message_id == message_id)
-                })
-            && !record.acknowledged.contains(session_id)
-        {
-            record.acknowledged.push(session_id.clone());
-        }
-        let done = match message.to {
-            Recipient::Everyone {} => {
-                if !message.acknowledged.contains(session_id) {
-                    message.acknowledged.push(session_id.clone());
-                }
-                current
-                    .iter()
-                    .all(|session| !owed_to(message, session, false))
-            }
-            Recipient::Paths { .. } => {
-                if !message.acknowledged.contains(session_id) {
-                    message.acknowledged.push(session_id.clone());
-                }
-                false
-            }
-            Recipient::Session { .. } | Recipient::NextSession { .. } => true,
-        };
-        if done {
-            messages.remove(index);
-        }
+        ));
     }
     Ok(())
 }
@@ -179,12 +94,30 @@ pub(crate) fn apply_message_output(state: &mut State, event: &Event) -> Result<(
             message_id,
             session_id,
         } => apply_handoff_offer(state, workspace_id, message_id, session_id),
+        Event::MessagesRead {
+            session_id,
+            messages,
+            ..
+        } => {
+            let me = known_session(state, session_id)?;
+            let read: Vec<(String, String)> = (state.messages.owed(me))
+                .filter(|message| messages.contains(&message.message_id))
+                .map(|message| (message.workspace_id.clone(), message.message_id.clone()))
+                .collect();
+            for (workspace, id) in read {
+                state.messages.give(&workspace, &id, session_id)?;
+            }
+            Ok(())
+        }
         Event::MessageAcknowledged {
             workspace_id,
             message_id,
             session_id,
             ..
-        } => apply_message_acknowledged(state, workspace_id, message_id, session_id),
+        } => {
+            known_session(state, session_id)?;
+            state.messages.give(workspace_id, message_id, session_id)
+        }
         _ => Err(error(
             "invalid_event",
             "Expected a message offer or acknowledgement",

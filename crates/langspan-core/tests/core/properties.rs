@@ -38,9 +38,9 @@
 
 use langspan_core::{
     CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
-    MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_MESSAGES, MAX_NOTES,
-    MAX_TURN_QUEUE, MAX_UNSETTLED, OWN_TERMINAL, ObservedFile, Outcome, SnapshotRecord,
-    SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
+    MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE,
+    MAX_UNSETTLED, ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity,
+    TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1305,10 +1305,6 @@ enum BoundStep {
         session: usize,
         index: usize,
     },
-    RetractMessage {
-        workspace: usize,
-        index: usize,
-    },
     Remember {
         workspace: usize,
     },
@@ -1356,8 +1352,6 @@ fn bound_step() -> impl Strategy<Value = BoundStep> {
             .prop_map(|(workspace, from, to)| BoundStep::SendMessage { workspace, from, to }),
         2 => (sess.clone(), 0_usize..16)
             .prop_map(|(session, index)| BoundStep::AckMessage { session, index }),
-        2 => (ws.clone(), 0_usize..16)
-            .prop_map(|(workspace, index)| BoundStep::RetractMessage { workspace, index }),
         6 => ws.clone().prop_map(|workspace| BoundStep::Remember { workspace }),
         1 => (ws.clone(), 0_usize..16)
             .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
@@ -1386,27 +1380,6 @@ fn hex_oid(seed: u64) -> String {
 }
 
 fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
-    for (ws, list) in state.messages() {
-        prop_assert!(
-            list.len() <= MAX_MESSAGES,
-            "workspace {ws} holds {} messages, above {MAX_MESSAGES}",
-            list.len()
-        );
-    }
-    for (ws, list) in state.dropped_messages() {
-        prop_assert!(
-            list.len() <= MAX_MESSAGES,
-            "workspace {ws} holds {} dropped messages, above {MAX_MESSAGES}",
-            list.len()
-        );
-    }
-    for (session, list) in state.retracted_notices() {
-        prop_assert!(
-            list.len() <= MAX_MESSAGES,
-            "session {session} holds {} retracted notices, above {MAX_MESSAGES}",
-            list.len()
-        );
-    }
     for (ws, list) in state.notes() {
         prop_assert!(
             list.len() <= MAX_NOTES,
@@ -1518,23 +1491,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                     session_id: session_id.into(),
                     message_id: id,
                     pushed: false,
-                })?;
-            }
-        }
-        BoundStep::RetractMessage { workspace, index } => {
-            let ws = WORKSPACES[workspace].0;
-            if let Some(msg) = run
-                .state
-                .messages()
-                .get(ws)
-                .and_then(|list| list.get(index % list.len().max(1)))
-                .cloned()
-            {
-                run.decide_fast(Command::RetractMessage {
-                    workspace_id: ws.into(),
-                    sender_source: msg.from.is_none().then(|| OWN_TERMINAL.into()),
-                    from: msg.from,
-                    message_id: Some(msg.message_id),
                 })?;
             }
         }
@@ -1733,20 +1689,6 @@ proptest! {
 #[test]
 fn kept_lists_cap_at_exact_limits_when_overflowed() {
     let mut run = Run::new(Check::ApplyAccepts).expect("run starts");
-
-    for _ in 0..(MAX_MESSAGES + 16) {
-        run_bound_step(
-            &mut run,
-            &BoundStep::SendMessage {
-                workspace: 0,
-                from: Some(0),
-                to: None,
-            },
-        )
-        .expect("send message");
-        assert_kept_bounds(&run.state).expect("bounds hold");
-    }
-    assert_eq!(run.state.messages()["w1"].len(), MAX_MESSAGES);
 
     for _ in 0..(MAX_NOTES + 16) {
         run_bound_step(&mut run, &BoundStep::Remember { workspace: 0 }).expect("remember");

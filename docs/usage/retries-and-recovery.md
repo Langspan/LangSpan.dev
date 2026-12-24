@@ -46,12 +46,12 @@ Receipts are kept until [retention](configuration-and-limits.md#retention)
 removes them, at the earliest 7 days after they were recorded, or 1 day for
 registrations, briefings and the daemon's own scans; a retry after that is a
 new request. A briefing or scan that changed nothing keeps no
-receipt: its retry is answered from the state as it is then.
+receipt: its retry is answered from the state as it is then, and so is a retry of
+a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 10 and the SQLite schema marker version 4
-(retention). The daemon answers version 10 only, which every release since
+The current wire protocol is version 10 and the SQLite schema marker version 5. The daemon answers version 10 only, which every release since
 0.5.0 speaks. After an upgrade restart the daemon: a process of the build
 before that still runs keeps working with it, and a client whose request an
 older daemon cannot read says so and asks for the restart.
@@ -73,7 +73,9 @@ check.
 | Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
-The earlier build reads the store only until the later one records an event
+A build before schema marker 5 stops at a store that a later one opened,
+before it reads or writes anything there. With the same marker, the earlier
+build reads the store only until the later one records an event
 kind or field it doesn't know, which can happen within minutes. From then on
 an earlier build that has [ADR 0038](../adr/0038-store-rollback.md) refuses
 with one line naming the build to start instead; releases up to 0.5.1 stop

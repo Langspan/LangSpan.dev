@@ -1667,6 +1667,29 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
         .execute_batch("PRAGMA user_version = 999")
         .unwrap();
     open_fails_without_appending(&database.path());
+    let refusal = Store::open(&database.path()).err().unwrap().to_string();
+    assert!(
+        refusal.contains("a newer LangSpan wrote")
+            && refusal.contains(&database.path().display().to_string()),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn opening_a_store_of_an_earlier_build_marks_it_as_one_that_build_cannot_open() {
+    let database = Database::new();
+    drop(Store::open(&database.path()).unwrap());
+    let marker = |connection: &Connection| -> i64 {
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    };
+    database
+        .connection()
+        .execute_batch("PRAGMA user_version = 4")
+        .unwrap();
+    drop(Store::open(&database.path()).unwrap());
+    assert_eq!(marker(&database.connection()), 5);
 }
 
 #[test]
@@ -2238,11 +2261,8 @@ fn an_event_without_the_fields_added_later_still_replays() {
     assert!(store.state().workspaces().contains_key("work"));
     assert!(store.state().sessions().contains_key("alice"));
     assert!(store.state().sessions().contains_key("bob"));
-    let messages = store
-        .state()
-        .messages()
-        .get("work")
-        .expect("workspace messages replayed");
+    let held = store.state().messages();
+    let messages = held.get("work").expect("workspace messages replayed");
     assert!(
         messages.iter().any(|msg| msg.message_id == "msg-legacy-1"
             && msg.text == "legacy message without at_ms or generation"),

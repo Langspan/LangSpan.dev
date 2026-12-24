@@ -403,97 +403,6 @@
         "workspace_id": "work"
       }
     },
-    "message_history": {
-      "quiet": [
-        {
-          "from": "woken",
-          "message_id": "wake-1-done",
-          "paths": [],
-          "sender_source": "wake",
-          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
-          "to": {
-            "kind": "next_session"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-2",
-          "paths": [],
-          "text": "Then update the changelog",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-1",
-          "paths": [],
-          "text": "Finish the retry test",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        }
-      ],
-      "work": [
-        {
-          "from": "woken",
-          "message_id": "handoff-output",
-          "paths": [],
-          "text": "Review the hook output",
-          "to": {
-            "kind": "next_session"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": null,
-          "message_id": "m-remote",
-          "paths": [],
-          "text": "Changing the upload API.",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": "alice",
-          "message_id": "msg-2",
-          "paths": [],
-          "retracted": true,
-          "text": "ignore the last one",
-          "to": {
-            "kind": "session",
-            "session_id": "bob"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": "alice",
-          "message_id": "msg-1",
-          "paths": [
-            "src/api.rs"
-          ],
-          "text": "upload takes a stream now",
-          "to": {
-            "kind": "session",
-            "session_id": "bob"
-          },
-          "workspace_id": "work"
-        }
-      ]
-    },
     "messages": {
       "quiet": [
         {
@@ -508,20 +417,13 @@
           "workspace_id": "quiet"
         },
         {
+          "acknowledged": [
+            "#0:quiet"
+          ],
           "from": null,
           "message_id": "m-quiet-2",
           "paths": [],
           "text": "Then update the changelog",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-1",
-          "paths": [],
-          "text": "Finish the retry test",
           "to": {
             "kind": "everyone"
           },
@@ -537,6 +439,21 @@
           "to": {
             "kind": "next_session",
             "reserved_for": "bob"
+          },
+          "workspace_id": "work"
+        },
+        {
+          "acknowledged": [
+            "#0:work",
+            "?codex.0198c0de-0000-7000-8000-000000000001",
+            "?dana"
+          ],
+          "from": null,
+          "message_id": "m-remote",
+          "paths": [],
+          "text": "Changing the upload API.",
+          "to": {
+            "kind": "everyone"
           },
           "workspace_id": "work"
         }

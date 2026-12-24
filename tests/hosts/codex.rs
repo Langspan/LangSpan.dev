@@ -896,7 +896,7 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
         assert!(
             !f.events()
                 .iter()
-                .any(|event| matches!(event, Event::MessageAcknowledged { .. })),
+                .any(|event| matches!(event, Event::MessagesRead { .. })),
             "{id} acknowledged pending news"
         );
     }
@@ -922,7 +922,7 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
     assert_eq!(
         f.events()
             .iter()
-            .filter(|event| matches!(event, Event::MessageAcknowledged { .. }))
+            .filter(|event| matches!(event, Event::MessagesRead { .. }))
             .count(),
         1
     );

@@ -19,14 +19,14 @@ use serde::{Deserialize, Serialize};
 use crate::state::Removed;
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
-    Recipient, State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64,
-    kept_prompt, known_session, look, normalized_workspace_links, presence_paths, presence_setting,
+    State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
+    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
     prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
     validate_presence_setting, validate_prompt_summary, validate_request_id,
     validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{SessionId, TouchedPath, WorkspaceId};
+use crate::{SessionId, TouchedPath};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -696,12 +696,8 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
         from: from.to_owned(),
         session_id: session_id.to_owned(),
         workspace_id: me.workspace_id.clone(),
-        reason: adopt_reason(
-            state,
-            &WorkspaceId::from(me.workspace_id.as_str()),
-            &SessionId::from(session_id),
-            from,
-        ),
+        reason: adoptable::same_task_line(state, session_id, from)
+            .then_some(AdoptReason::SameTask {}),
         at_ms: now_ms,
         generation: state.generation,
     };
@@ -718,39 +714,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
             kept,
         },
     })
-}
-
-/// Why `session_id` may be continuing `from`'s task, newest evidence
-/// first: a message `from` sent it (addressed to it, or a handoff it took),
-/// then the same task line.
-fn adopt_reason(
-    state: &State,
-    workspace_id: &WorkspaceId,
-    session_id: &SessionId,
-    from: &str,
-) -> Option<AdoptReason> {
-    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
-    let mut messages = [&state.messages, &state.message_history]
-        .into_iter()
-        .filter_map(|records| records.get(workspace_id))
-        .flatten();
-    let handoff = messages.find(|message| {
-        message.from.as_deref() == Some(from)
-            && !message.retracted
-            && match &message.to {
-                Recipient::Session { session_id: to } => to == session_id,
-                Recipient::NextSession { .. } => {
-                    message.acknowledged.iter().any(|taker| taker == session_id)
-                }
-                Recipient::Everyone {} | Recipient::Paths { .. } => false,
-            }
-    });
-    if let Some(message) = handoff {
-        return Some(AdoptReason::Handoff {
-            message_id: message.message_id.clone(),
-        });
-    }
-    adoptable::same_task_line(state, session_id, from).then_some(AdoptReason::SameTask {})
 }
 
 /// Of `left`, the sessions a briefing names as having left uncommitted
@@ -1443,6 +1406,7 @@ pub(crate) fn apply_session_ended(
     }
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
+    crate::messages::mail::leave(state, session_id);
     state.intents.remove(session_id);
     Ok(())
 }

@@ -483,7 +483,7 @@ pub enum Command {
         workspace_id: String,
     },
     /// Send one line to a session of the workspace, or with `to` absent to
-    /// every other session of it.
+    /// every other session at work in its repository.
     SendMessage {
         workspace_id: String,
         from: Option<String>,

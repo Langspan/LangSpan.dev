@@ -32,7 +32,7 @@ pub(crate) fn defer_legacy(
 ) -> bool {
     deliver
         && !confirm
-        && (has_inflight || !state.messages().is_empty())
+        && (has_inflight || state.has_messages())
         && state.sessions().contains_key(session)
         && !matches!(try_lock(dir, session), Ok(Some(_)))
 }

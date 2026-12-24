@@ -631,11 +631,7 @@ pub(crate) fn render_briefing_placed(
         return render_peers_placed(briefing, limit, own_root);
     }
     let room = limit.saturating_sub(checks.len() + 1);
-    if briefing.messages.is_empty()
-        && briefing.retracted.is_empty()
-        && briefing.uncoordinated.is_empty()
-        && room < PEERS_MINIMUM
-    {
+    if briefing.messages.is_empty() && briefing.uncoordinated.is_empty() && room < PEERS_MINIMUM {
         return (
             format!("{checks}\n{PEERS_NOT_SHOWN}"),
             none_placed(briefing),
@@ -1068,7 +1064,7 @@ pub(crate) fn render_peers_placed(
         text.push('\n');
     }
     if unshown > 0 {
-        text.push_str(&format!("({unshown} more message(s) not shown.)\n"));
+        text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
     if skipped > 0 {
         text.push_str(&format!("({skipped} more notice(s) not shown.)\n"));
@@ -1438,7 +1434,6 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.messages.is_empty()
-        || !briefing.retracted.is_empty()
         || !briefing.checkout_changes.is_empty()
         || briefing
             .recent

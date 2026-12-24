@@ -692,7 +692,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
             .take(TOLD_PATHS)
             .map(str::to_owned)
             .collect();
-        let names = paths.join(", ");
+        let names = format!("'{}'", langspan_core::inside_quotes(&paths.join(", ")));
         let text = if moved {
             format!(
                 "langspan catch-up merged {upstream}'s change to {names} into your uncommitted edit and moved {branch} to {commit}. Re-read those files before you edit them again."

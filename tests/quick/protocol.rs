@@ -113,7 +113,6 @@ admit-regions-request-v10.json       "end_line":13           ,"allow":true
 graph-import-request-v10.json        "apply":true            ,"x":1
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
-retracted-briefing-response-v10.json "cut":true              ,"all":1
 "#,
     );
     for (row, text) in rows {
@@ -337,9 +336,6 @@ fn the_briefing_vectors_keep_their_meaning() {
         messages[1].to,
         Recipient::NextSession { reserved_for: None }
     );
-    let retracted = briefing("retracted-briefing-response-v10.json").retracted;
-    assert_eq!(retracted.len(), 1);
-    assert!(retracted[0].cut);
 
     let looking = &briefing("presence-briefing-response-v10.json").peers[0].looking;
     assert_eq!(looking[0].path, "src/auth.rs");

@@ -489,6 +489,7 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::NoteAnchorChanged { .. } => 56,
         Event::MessageSent { .. } => 49,
         Event::HandoffOffered { .. } => 142,
+        Event::MessagesRead { .. } => 113,
         Event::MessageAcknowledged { .. } => 50,
         Event::MessageRetracted { .. } => 53,
         Event::RetractionDelivered { .. } => 54,

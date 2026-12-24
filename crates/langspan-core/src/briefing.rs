@@ -24,12 +24,12 @@ use crate::{
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
     MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    RecentChanges, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
+    RecentChanges, Recipient, Session, SessionActivity, SessionId, StaleRead, State,
     UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
     error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
     inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
-    retracted_cost, takes_handoff, told_notices, uncoordinated_owed, work_paths,
+    message_cost, own_paths, presence_setting, reaches, recent, related_workspace, takes_handoff,
+    told_notices, uncoordinated_owed, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -184,14 +184,13 @@ pub struct Briefing {
     /// works on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
-    /// Messages addressed to this session or to everyone, and a pending
-    /// handoff, that it has not yet acknowledged. Newest first.
+    /// Messages addressed to this session, a pending handoff, and messages
+    /// to everyone, that it has not yet acknowledged. Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Message>,
-    /// Messages this session received that were since withdrawn: each is
-    /// delivered once, so the session disregards it. Newest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub retracted: Vec<RetractedMessage>,
+    /// Messages owed to this session beyond those in `messages`.
+    #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
+    pub more_messages: u64,
     /// The checkout this session works in changed under it since it last
     /// read or edited a file there, other than by its own shell command.
     /// Newest first.
@@ -539,39 +538,22 @@ fn brief(
         MESSAGE_BRIEF_BYTES - (UNCOORDINATED_LINE_LIMIT + 4)
     };
     let mut bytes = 0;
-    let retracted: Vec<RetractedMessage> = state
-        .retracted_notices
-        .get(session_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .take(BRIEF_MESSAGES)
-        .take_while(|retracted| {
-            bytes += retracted_cost(retracted);
-            bytes <= message_bytes
-        })
-        .cloned()
+    let owed: Vec<&Message> = (state.messages.owed(me))
+        .filter(|message| handoffs || !matches!(message.to, Recipient::NextSession { .. }))
+        .filter(|message| takes_handoff(state, me, message))
+        .filter(|message| reaches(state, &concerned, message, now_ms))
         .collect();
-    let messages: Vec<Message> = (state.messages.get(&me.workspace_id).map(Vec::as_slice))
-        .unwrap_or(&[])
-        .iter()
-        .filter(|message| {
-            owed_to(
-                message,
-                session_id,
-                handoffs && takes_handoff(state, me, message),
-            ) && reaches(state, me, message, now_ms)
-        })
-        .take(BRIEF_MESSAGES)
+    let messages: Vec<Message> = (owed.iter().take(BRIEF_MESSAGES))
         .take_while(|message| {
             bytes += message_cost(message);
             bytes <= message_bytes
         })
         .map(|message| Message {
             acknowledged: Vec::new(),
-            ..message.clone()
+            ..(*message).clone()
         })
         .collect();
+    let more_messages = (owed.len() - messages.len()) as u64;
     let mut checkout_ids = Vec::new();
     let changes = state
         .checkouts
@@ -623,7 +605,6 @@ fn brief(
         })
         .collect();
     let quiet = messages.is_empty()
-        && retracted.is_empty()
         && uncoordinated.is_empty()
         && !state.check_notices.contains_key(session_id);
     let owed: Vec<(String, InflightNotice)> = inflight
@@ -728,7 +709,7 @@ fn brief(
             inflight_partial,
             notes,
             messages,
-            retracted,
+            more_messages,
             checkout_changes,
             uncoordinated,
             left_work,
