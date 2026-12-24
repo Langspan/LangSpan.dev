@@ -120,6 +120,7 @@ impl Home {
                 "PostToolUse" => "post_tool_use",
                 "SessionStart" => "session_start",
                 "SessionEnd" => "session_end",
+                "SubagentStart" => "subagent_start",
                 "SubagentStop" => "subagent_stop",
                 "UserPromptSubmit" => "user_prompt_submit",
                 "Stop" => "stop",
@@ -944,7 +945,7 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
         ),
         (
             ".codex/hooks.json",
-            &["Stop", "SubagentStop", "SessionEnd"][..],
+            &["Stop", "SubagentStart", "SubagentStop", "SessionEnd"][..],
         ),
     ] {
         for event in events {
@@ -2904,11 +2905,20 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
     for ((_, file), before) in files.iter().zip(&before) {
         let after = read(file);
         assert!(!after.contains(OLD), "{file}: {after}");
+        let own = own.to_str().unwrap();
+        let since: &[&str] = match *file {
+            ".codex/hooks.json" => &["SubagentStart", "SubagentStop"],
+            _ => &[],
+        };
         assert_eq!(
-            after.matches(own.to_str().unwrap()).count(),
-            before.matches(OLD).count(),
+            after.matches(own).count(),
+            before.matches(OLD).count() + since.len(),
             "{file}: each entry is taken over, none doubled or lost"
         );
+        for event in since {
+            assert!(!before.contains(event), "{event} is new since 0.70.0");
+            assert_eq!(home.installed_command(file, event).matches(own).count(), 1);
+        }
     }
     run(&["uninstall"]);
     let same = |file: &str, own: &str| {

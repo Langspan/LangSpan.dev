@@ -263,7 +263,19 @@ fn missing(
     let ours = |hook: &Value| own(hook, &executable, state);
     let project = install::read(&root.join(".codex/hooks.json"))?.unwrap_or_default();
     let in_project = |hook: &Value| install::is_managed_for(vendor, hook);
-    let of_project = !install::managed_hooks(&project, in_project).is_empty();
+    let project_hooks = install::managed_hooks(&project, in_project);
+    let of_project = !project_hooks.is_empty();
+    let lacking = install::missing_events(vendor, &project, in_project).join(", ");
+    let again = project_hooks
+        .iter()
+        .find_map(|hook| install::parse_project_hook(vendor, hook))
+        .filter(|_| !lacking.is_empty())
+        .map(|hook| format!(
+            " They lack {lacking}: first run `langspan hooks install codex --workspace {} --root {} --apply`.",
+            hook.workspace_id,
+            install::quote(&hook.root.to_string_lossy()),
+        ))
+        .unwrap_or_default();
     let installed = install::missing_events(vendor, &settings, ours).is_empty()
         && install::stale_matchers(vendor, &settings, ours).is_empty();
     if !installed {
@@ -278,7 +290,7 @@ fn missing(
         let existing = Some(settings).filter(|settings| !settings.is_null());
         settings = install::plan_user_for(vendor, existing, Some(&registration))?;
     }
-    let why = format!("Codex hooks do not cover {}.", root.display());
+    let why = format!("Codex hooks do not cover {}.{again}", root.display());
     let set = HookSet::of(&settings, home, &executable, state)
         .filter(|set| !of_project && (!installed || waiting(rows, set).1 == Review::Waiting));
     Ok(match set {
@@ -402,4 +414,50 @@ fn matches_workspace(
             && (!root.ancestors().any(|dir| dir.join(".git").exists())
                 || user_hook_root(vendor, root.to_str(), deadline).is_ok_and(|path| path == root))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project's hooks from 0.70.0 lack the two subagent events, which only
+    /// a new install adds: approving what is there would change nothing.
+    #[test]
+    fn project_hooks_from_an_older_version_name_the_missing_events_and_the_install() {
+        let base = std::env::temp_dir().join(format!("ls-codex-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".codex")).unwrap();
+        let registration = install::Registration {
+            executable: "/opt/bin/langspan".into(),
+            state_dir: base.join("state"),
+            workspace_id: "demo".into(),
+            root: base.clone(),
+            share_prompt: true,
+            code_briefing: true,
+            presence: Default::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        let hooks = install::plan_for(Vendor::Codex, None, Some(&registration)).unwrap();
+        let home = detect::UserHome::new(Some(base.join("home"))).unwrap();
+        let why = |hooks: &Value| {
+            std::fs::write(base.join(".codex/hooks.json"), hooks.to_string()).unwrap();
+            let needed = missing(&home, &base, &base.join("state"), &[]).unwrap();
+            assert!(matches!(needed.fix, Fix::Open("codex", _)));
+            needed.why
+        };
+        assert!(!why(&hooks).contains("They lack"));
+        let mut old = hooks;
+        for event in ["SubagentStart", "SubagentStop"] {
+            old["hooks"].as_object_mut().unwrap().remove(event).unwrap();
+        }
+        let old = why(&old);
+        let command = "`langspan hooks install codex --workspace demo --root ";
+        assert!(
+            old.contains("They lack SubagentStart, SubagentStop: first run"),
+            "{old}"
+        );
+        assert!(old.contains(command) && old.contains("/hooks"), "{old}");
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

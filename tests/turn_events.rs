@@ -491,6 +491,23 @@ fn a_grok_edit_its_own_permissions_deny_no_longer_holds_the_file() {
     assert_eq!(peer.coverage, "admitted", "{peer:?}");
 }
 
+/// Captured only for the start of a subagent. The person edits while Grok
+/// asks for the command; the denied command never ran.
+#[test]
+fn a_grok_command_its_own_permissions_deny_is_credited_with_no_change() {
+    let f = World::files("ls-turn-denied", FILES);
+    let f = f.committed().started(&[]);
+    let mut event = f.grok_captured(25);
+    event["tool_input"] = json!({"command": "python3 check.py"});
+    assert_eq!(f.grok(&event).coverage, "shell_observing");
+    fs::write(f.work().join("a.txt"), "by the person\n").unwrap();
+    event["hook_event_name"] = json!("PermissionDenied");
+    let denied = f.grok(&event);
+    assert_eq!(denied.coverage, "shell_unchanged", "{denied:?}");
+    let credited = |event: &Event| matches!(event, Event::OperationObserved { .. });
+    assert!(!f.events().iter().any(credited), "{:?}", f.events());
+}
+
 #[test]
 fn a_fixture_leaves_a_previous_process_directory_intact() {
     let tmp = fs::canonicalize(support::scratch_root(
@@ -778,10 +795,15 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
         assert_eq!(sessions[own].parent.as_deref(), Some(CODEX_A));
     }
 
-    let made = json!({"command": "printf 'made\\n' > made.txt"});
-    with(5, &made);
+    let made = |number: usize| {
+        let mut event = captured(number);
+        event["tool_use_id"] = json!("call-made");
+        event["tool_input"] = json!({"command": "printf 'made\\n' > made.txt"});
+        f.hook("codex", event)
+    };
+    assert_eq!(made(5).coverage, "admitted");
     fs::write(f.work().join("made.txt"), "made\n").unwrap();
-    with(6, &made);
+    assert_eq!(made(6).coverage, "shell_observed");
     let wrote: Vec<_> = f
         .events()
         .into_iter()
@@ -803,6 +825,66 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
     again["tool_use_id"] = json!("call-again");
     let again = f.hook("codex", again);
     assert_eq!(again.coverage, "admitted", "{}", again.detail);
+}
+
+/// `SubagentStart` in the form Codex's own schema gives; none was recorded.
+/// LangSpan's MCP tools take the session ID an agent names.
+#[test]
+fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
+    let f = World::files("ls-turn-told", &[("cart.py", CART)]);
+    let f = f.committed().started(&[]);
+    let work = f.work();
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
+        support::git(&work, &["config", key, value]);
+    }
+    let host = CODEX_A.strip_prefix("codex.").unwrap();
+    let event = |agent: &str, name: &str| {
+        json!({"session_id": host, "agent_id": agent, "agent_type": "default",
+            "turn_id": "t", "cwd": work, "hook_event_name": name})
+    };
+    let mut told = Vec::new();
+    for (agent, file) in [("one", "one.py"), ("two", "two.py")] {
+        let start = f.hook("codex", event(agent, "SubagentStart"));
+        assert_eq!(start.coverage, "subagent_started", "{start:?}");
+        assert_eq!(start.event_name().as_deref(), Some("SubagentStart"));
+        let said = start.context().expect("the subagent is told its ID");
+        let own = said.strip_prefix("Your LangSpan session ID is ").unwrap();
+        told.push(own.strip_suffix('.').unwrap().to_owned());
+
+        let patch = format!("*** Begin Patch\n*** Add File: {file}\n+x = 1\n*** End Patch");
+        for name in ["PreToolUse", "PostToolUse"] {
+            let mut event = event(agent, name);
+            event["tool_name"] = json!("apply_patch");
+            event["tool_use_id"] = json!(format!("call-{agent}"));
+            event["tool_input"] = json!({"command": patch});
+            if name == "PostToolUse" {
+                fs::write(work.join(file), "x = 1\n").unwrap();
+                let done = format!("Success. Updated the following files:\nA {file}\n");
+                event["tool_response"] = json!(done);
+            }
+            let run = f.hook("codex", event);
+            assert!(
+                ["admitted", "observed"].contains(&&*run.coverage),
+                "{run:?}"
+            );
+        }
+    }
+    assert_eq!(told, [format!("{CODEX_A}.one"), format!("{CODEX_A}.two")]);
+
+    let root = work.to_str().unwrap();
+    let (code, out, error) = f.cli(&[
+        "commit",
+        "--mine",
+        "--session",
+        &told[0],
+        "-m",
+        "one",
+        "--root",
+        root,
+    ]);
+    assert_eq!(code, 0, "{out}{error}");
+    let left = support::git(&work, &["status", "--porcelain"]);
+    assert_eq!(left.trim(), "?? two.py", "{out}");
 }
 
 #[test]
@@ -1025,4 +1107,27 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
         counted.contains("rewrite_all") && counted.contains(" 4 in the last day"),
         "{counted}"
     );
+
+    let day = std::time::Duration::from_secs(25 * 3600);
+    for mark in fs::read_dir(state.join("unknown-tools")).unwrap() {
+        let mark = fs::File::open(mark.unwrap().path()).unwrap();
+        mark.set_modified(std::time::SystemTime::now() - day)
+            .unwrap();
+    }
+    assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
+}
+
+#[test]
+fn a_read_that_names_no_file_is_not_called_a_change() {
+    let f = World::new();
+    let read = json!({"session_id": ALICE, "hook_event_name": "PostToolUse", "cwd": f.work(),
+        "tool_name": "Read", "tool_use_id": "r1", "tool_input": {}});
+    let read = f.hook("claude-code", read);
+    assert_eq!((&*read.coverage, &*read.stdout), ("unsupported", ""));
+    let step = json!({"conversationId": "a1", "stepIdx": 1, "workspacePaths": [f.work()],
+        "toolCall": {"name": "view_file", "args": {}}});
+    let args = ["--event", "PostToolUse"];
+    let state = f.state_dir();
+    let step = support::hook_run(&state, "antigravity", "work", &f.work(), &args, &step);
+    assert_eq!(step.coverage, "unsupported", "{step:?}");
 }

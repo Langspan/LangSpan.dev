@@ -131,6 +131,7 @@ impl Vendor {
                 "SessionStart",
                 "UserPromptSubmit",
                 "Stop",
+                "SubagentStart",
                 "SubagentStop",
                 "SessionEnd",
                 "PermissionRequest",
@@ -680,25 +681,13 @@ pub fn stale_matchers(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
-    stale_of(
-        vendor.events(),
-        &settings[vendor.installed_table(settings)],
-        |event, outline| vendor.matcher_for(event, outline).map(str::to_owned),
-        ours,
-    )
-}
-
-fn stale_of(
-    events: &[&'static str],
-    hooks: &Value,
-    matcher: impl Fn(&str, bool) -> Option<String>,
-    ours: impl Fn(&Value) -> bool,
-) -> Vec<&'static str> {
-    events
+    let table = vendor.installed_table(settings);
+    vendor
+        .events()
         .iter()
         .copied()
         .filter(|event| {
-            hooks[*event]
+            settings[table][*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -708,7 +697,8 @@ fn stale_of(
                         .into_iter()
                         .filter(|hook| ours(hook))
                         .any(outline_reads_on);
-                    matcher(event, outline)
+                    vendor
+                        .matcher_for(event, outline)
                         .is_some_and(|expected| group["matcher"] != json!(expected))
                 })
         })
@@ -1423,7 +1413,7 @@ mod tests {
             assert!(group.get("matcher").is_none(), "{event} takes no matcher");
         }
         let codex = plan_for(Vendor::Codex, None, Some(&registration("/r"))).unwrap();
-        for event in ["Stop", "SessionEnd"] {
+        for event in ["Stop", "SubagentStart", "SubagentStop", "SessionEnd"] {
             assert!(
                 is_managed_for(Vendor::Codex, &codex["hooks"][event][0]["hooks"][0]),
                 "{event}"
@@ -1431,7 +1421,7 @@ mod tests {
         }
         assert_eq!(codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
         assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
-        for event in ["StopFailure", "SubagentStop", "PostToolBatch"] {
+        for event in ["StopFailure", "PostToolBatch"] {
             assert!(codex["hooks"].get(event).is_none(), "{event}");
         }
         assert!(missing_events(Vendor::ClaudeCode, &claude, is_managed).is_empty());

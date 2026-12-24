@@ -166,11 +166,14 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             operation.shell.as_ref(),
             operation.pre_tool_context,
         ),
-        Phase::ShellPost { background } => {
-            session.shell_post(&ids, &identity, operation.mid_turn_context, background)
-        }
+        Phase::ShellPost { background, ran } => session.shell_post(
+            &ids,
+            &identity,
+            operation.mid_turn_context,
+            (background, ran),
+        ),
     };
-    if matches!(operation.phase, Phase::ShellPost { .. })
+    if matches!(operation.phase, Phase::ShellPost { ran: true, .. })
         && config.presence
         && answered(&reply)
         && let Some(call) = operation.shell.as_ref()

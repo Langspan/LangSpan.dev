@@ -83,9 +83,7 @@ pub(crate) fn lifecycle_event(
                 Err(reply) => reply,
             });
         }
-        "SubagentStart" if config.native_grok => {
-            return Some(subagent_started(&event, source, config, deadline));
-        }
+        "SubagentStart" => return Some(subagent_started(&event, source, config, deadline)),
         _ => return None,
     };
     if event.agent_id.is_some() {
@@ -136,8 +134,9 @@ pub(crate) fn lifecycle_event(
     Some(reply)
 }
 
-/// Registers a Grok Build subagent below the session that starts it: no later
-/// event of the subagent names its parent.
+/// Registers a subagent below the session that starts it and tells it its own
+/// session ID. No later event of a Grok Build subagent names its parent, and a
+/// Codex subagent is otherwise told its parent's ID alone.
 fn subagent_started(
     event: &LifecycleEvent,
     source: &str,
@@ -145,17 +144,32 @@ fn subagent_started(
     deadline: Instant,
 ) -> Reply {
     let usable = |id: &Option<String>| id.clone().filter(|id| valid_host_id(id));
-    let (Some(host), Some(agent)) = (usable(&event.session_id), usable(&event.agent_id)) else {
+    let own = usable(&event.session_id)
+        .zip(usable(&event.agent_id))
+        .and_then(|(host, agent)| match config.native_grok {
+            true => Some((agent, Some(format!("{source}.{host}")))),
+            false => own_session(source, &host, Some(&agent)),
+        });
+    let Some((own, parent)) = own else {
         return Reply::none("unsupported", "subagent start lacks a usable identity");
     };
     let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
         Ok(config) => config,
         Err(reply) => return reply,
     };
-    let parent = format!("{source}.{host}");
-    let session = Session::new(&config, deadline, source, Some(&parent), false);
-    match session.attach(&identities_for(source, &agent, "subagent-start")) {
-        Ok(_) => Reply::none("subagent_started", "subagent recorded below its parent"),
+    let (own, parent) = enter_session(&config, source, own, parent, deadline);
+    let session = Session::new(&config, deadline, source, parent.as_deref(), false);
+    let ids = identities_for(source, &own, "subagent-start");
+    match session.attach(&ids) {
+        Ok(_) => Reply {
+            coverage: "subagent_started",
+            detail: "subagent recorded below its parent".into(),
+            ..nothing_new(
+                own_id_line(true, &ids.session_id).0,
+                &event.hook_event_name,
+                "",
+            )
+        },
         Err(failure) => failure_reply(failure),
     }
 }

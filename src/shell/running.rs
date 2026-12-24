@@ -53,7 +53,7 @@ pub(crate) fn classify(
     table: &[(u32, u32, String)],
     agents: &BTreeSet<u32>,
 ) -> Running {
-    if !VERIFIED.iter().any(|host| run.session_id.starts_with(host)) {
+    if run.process_unseen || !VERIFIED.iter().any(|host| run.session_id.starts_with(host)) {
         return Running::Writing;
     }
     let Some(key) = run.command.as_deref().and_then(command_key) else {
@@ -172,6 +172,13 @@ mod tests {
     #[test]
     fn a_run_is_ended_alive_or_a_launcher_by_the_live_processes() {
         let launch = record("claude-code.lead", "cd /repo && agy -p brief --model m");
+        let mut unseen = launch.clone();
+        unseen.process_unseen = true;
+        assert_eq!(
+            classify(&unseen, &[], &BTreeSet::new()),
+            Running::Writing,
+            "a host whose shell does not show the command"
+        );
         let shell = (
             10,
             1,

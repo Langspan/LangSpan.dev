@@ -34,10 +34,10 @@ exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists and
 adds `SubagentStart` and `PermissionDenied`. It leaves out `PostToolBatch` and
-the between-steps watcher. Its tool matchers also name `StrReplace`, which in
-Grok's guide stands for `search_replace` and `hashline_edit`. The guide does not
-say what `hashline_edit` is given, so LangSpan holds nothing for it and tells
-the agent that the change was not checked. Each command
+the between-steps watcher. By Grok's guide the `NotebookEdit` in its tool
+matchers also stands for `hashline_edit`. The guide does not say what that tool
+is given, so LangSpan holds nothing for it and tells the agent that the change
+was not checked. Each command
 carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
 Uninstall removes those entries and deletes the file if they were its
 only contents.
@@ -77,11 +77,14 @@ as the agent's only when its result holds `EditsApplied`, and a read only when
 it holds `FileContent`. A result over 128 KiB comes as the text the model
 reads: an edit then counts when that text says the file was updated, created or
 written. `PermissionDenied` ends the call it names, so an edit that Grok's own
-permissions deny holds nothing.
+permissions deny holds nothing. A denied command never ran, so its call is
+closed without a comparison: a change made meanwhile is not the agent's.
 
 A command that started with `block_until_ms: 0`, or that Grok reports with
 `isBackgrounded`, may still run after its call returned. LangSpan treats it as
 Claude Code's `run_in_background` ([ADR 0011](0011-shell-writes.md)).
+Grok is not known to keep the command in its shell's arguments, so LangSpan
+does not take a missing process for the end of the command.
 
 A refusal uses
 `hookSpecificOutput` with `permissionDecision: "deny"` and a reason, the
