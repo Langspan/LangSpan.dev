@@ -2418,7 +2418,7 @@ fn purge_removes_the_program_the_install_script_put_in_place() {
     let bin = home.home().join(".local/bin");
     fs::create_dir_all(&bin).unwrap();
     let program = bin.join("langspan");
-    fs::copy(env!("CARGO_BIN_EXE_langspan"), &program).unwrap();
+    support::link_program(Path::new(env!("CARGO_BIN_EXE_langspan")), &program);
     let run = |args: &[&str]| {
         let output = support::in_home(&mut Process::new(&program), &home.home())
             .args(args)
