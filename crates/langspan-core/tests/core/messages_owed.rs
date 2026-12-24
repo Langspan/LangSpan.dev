@@ -9,7 +9,7 @@ use langspan_core::{
 };
 use proptest::prelude::*;
 use records::{Brief, SendMessage};
-use serde_json::{Value, json};
+use serde_json::json;
 
 fn send(state: &mut State, id: &str, workspace: &str, from: Option<&str>, to: Option<&str>) {
     let command = SendMessage {
@@ -148,95 +148,6 @@ fn read_back(state: &State) -> State {
     record.into_state()
 }
 
-/// The logs and snapshots that three earlier builds wrote: "m1" and "m4" to
-/// everyone, which b read (28e79dda3 has no "m4"), then "m2" to everyone and
-/// "m3" to b, unread. Only the last build gave them to c, in another folder.
-#[test]
-fn what_an_earlier_build_left_unread_is_heard_once_after_the_update() {
-    macro_rules! written_by {
-        ($build:literal) => {
-            (
-                include_str!(concat!("../fixtures/messages-", $build, ".jsonl")),
-                include_str!(concat!("../fixtures/messages-", $build, ".snapshot.json")),
-            )
-        };
-    }
-    let c = ["read by b", "unread to everyone", "read out of order by b"];
-    for ((log, stored), c) in [
-        (written_by!("28e79dda3"), &[] as &[&str]),
-        (written_by!("165f37c4f"), &[]),
-        (written_by!("5015d8259"), &c),
-    ] {
-        let mut replayed = State::default();
-        for line in log.lines() {
-            apply(&mut replayed, &serde_json::from_str(line).unwrap()).unwrap();
-        }
-        let record: SnapshotRecord = serde_json::from_str(stored).unwrap();
-        for mut state in [replayed, record.into_state()] {
-            assert_eq!(read_back(&state), state);
-            records::run_ok(&mut state, "late", records::session("late", "w1"), 0);
-            let heard = hears_all(&mut state, "b");
-            assert_eq!(heard, ["unread to b", "unread to everyone"]);
-            assert_eq!(hears_all(&mut state, "c"), c);
-            for session in ["a", "b", "c", "late"] {
-                assert!(hears_all(&mut state, session).is_empty(), "{session}");
-            }
-            assert!(!state.has_messages());
-        }
-    }
-}
-
-#[test]
-fn the_unread_messages_of_an_earlier_builds_snapshot_are_each_heard_once() {
-    let state = records::ready_with("work", "/repos/work", &["alice", "bob", "carol"]);
-    let message = |id: &str, to: Value, acknowledged: &[&str]| {
-        json!({"message_id": id, "workspace_id": "work", "from": "alice", "to": to,
-            "text": id, "paths": [], "acknowledged": acknowledged})
-    };
-    let everyone = || json!({"kind": "everyone"});
-    let bob = json!({"kind": "session", "session_id": "bob"});
-    let mut stored = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
-    stored["state"]["messages"] = json!({"work": [
-        message("m4", bob, &[]),
-        message("m3", everyone(), &[]),
-        message("m2", everyone(), &["bob"]),
-        message("m1", everyone(), &["carol"]),
-    ]});
-    stored["state"]["message_history"] =
-        json!({"work": [message("m0", everyone(), &["bob", "carol"])]});
-    stored["state"]["dropped_messages"] = json!({"work": ["m-gone"]});
-    stored["state"]["retracted_notices"] = json!({"bob": [{"message_id": "m9",
-        "workspace_id": "work", "from": "alice", "text": "m9"}]});
-    let record: SnapshotRecord = serde_json::from_value(stored).unwrap();
-    let mut state = record.into_state();
-    assert_eq!(read_back(&state), state);
-    assert_eq!(hears_all(&mut state, "bob"), ["m4", "m1", "m3"]);
-    assert_eq!(hears_all(&mut state, "carol"), ["m2", "m3"]);
-    assert!(hears_all(&mut state, "alice").is_empty());
-    assert!(!state.has_messages());
-}
-
-#[test]
-fn an_earlier_builds_message_to_everyone_stays_in_its_folder() {
-    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
-    let register = records::workspace("folder", "/repos/folder");
-    records::run_ok(&mut state, "f", register, 0);
-    records::run_ok(&mut state, "s", records::session("carol", "folder"), 0);
-    is_repository(&mut state, "work", "repo");
-    is_repository(&mut state, "folder", "repo");
-    let command = SendMessage {
-        from: Some("alice".into()),
-        ..SendMessage::default()
-    };
-    let decision = decide(&state, &command.of("work", "old"), "old", 10);
-    apply(&mut state, &decision.events[0]).unwrap();
-    send(&mut state, "new", "folder", Some("carol"), None);
-    assert!(hears_all(&mut state, "carol").is_empty());
-    let mut heard = hears_all(&mut state, "bob");
-    heard.sort();
-    assert_eq!(heard, ["new", "old"]);
-}
-
 const HELPER: &str = "bob.helper";
 const ELSEWHERE: &str = "bob.w0123abcd";
 
@@ -344,7 +255,7 @@ fn a_withdrawal_quotes_words_that_cannot_leave_the_quote_and_tells_no_ended_read
 }
 
 #[test]
-fn an_earlier_builds_messages_to_files_go_when_their_sender_is_gone() {
+fn stored_messages_to_files_go_when_their_sender_is_gone() {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     end(&mut state, "alice");
     let message = |id: &str, from: Option<&str>| {

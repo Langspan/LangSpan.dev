@@ -16,7 +16,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::Removed;
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
     State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
@@ -98,13 +97,6 @@ pub struct Intent {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<u64>,
-    /// Of removed features, like `reads` and `parts`.
-    #[serde(default, skip_serializing)]
-    pub changes: Removed,
-    #[serde(default, skip_serializing)]
-    pub reads: Removed,
-    #[serde(default, skip_serializing)]
-    pub parts: Removed,
 }
 
 impl Intent {
@@ -181,11 +173,6 @@ pub struct SessionActivity {
     /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
-    /// This and the next are a removed watcher's: read past, not kept.
-    #[serde(default, skip_serializing)]
-    pub stops: Removed,
-    #[serde(default, skip_serializing)]
-    pub stopped_prompts: Removed,
     /// In-flight signatures told to this session, newest first, at most
     /// `MAX_INFLIGHT_TOLD` (roadmap C7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -213,9 +200,6 @@ pub struct SessionActivity {
     /// started from one template apart (issue #114). Never the words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_digests: Vec<String>,
-    /// Of a removed feature.
-    #[serde(default, skip_serializing)]
-    pub outlined: Removed,
     /// The last reply ended on a usage or rate limit (issue #93); the
     /// session's next prompt clears it. Its intent stays set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1005,7 +989,6 @@ pub(crate) fn decide_confirm_told(
                 signature: signature.clone(),
                 told,
                 told_at_ms: None,
-                paths: Vec::new(),
             });
         }
     }

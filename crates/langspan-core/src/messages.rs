@@ -1,7 +1,6 @@
 //! Messages, handoff, retraction, notes and anchors: their records, rules,
 //! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
-use crate::state::Removed;
 use crate::*;
 pub(crate) mod mail;
 mod output;
@@ -80,10 +79,6 @@ pub enum Recipient {
 /// The `sender_source` of the owner's own terminal. Nothing else is the owner.
 pub const OWN_TERMINAL: &str = "terminal";
 
-/// The `session_id` of a `retraction_delivered` event that follows a message
-/// to everyone and gives it to every folder of the repository.
-const WHOLE_REPOSITORY: &str = "every-folder-of-the-repository";
-
 /// Refuses what neither a session nor the owner's terminal asks for.
 pub(crate) fn someone_asks(
     session: &Option<String>,
@@ -119,10 +114,6 @@ pub struct Message {
     /// session that had received it is told once to disregard it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub retracted: bool,
-    /// Read from an earlier build's log and not kept: also sent to other
-    /// machines, a feature that was removed.
-    #[serde(default, skip_serializing)]
-    pub remote: Removed,
     /// Where `from` came from: `shell_hook` (the session whose shell tool
     /// ran the command), `given` (typed by hand) or `mcp` (the caller's
     /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
@@ -433,23 +424,14 @@ fn sent(
         },
         acknowledged: Vec::new(),
         retracted: false,
-        remote: Removed,
         sender_source,
     };
     validate_message(&message)?;
-    let mut events = vec![Event::MessageSent {
+    let events = vec![Event::MessageSent {
         message: message.clone(),
         at_ms: Some(now_ms),
         generation: Some(generation),
     }];
-    if matches!(message.to, Recipient::Everyone {})
-        && state.workspace_git.contains_key(workspace_id)
-    {
-        events.push(Event::RetractionDelivered {
-            session_id: WHOLE_REPOSITORY.into(),
-            message_id: message.message_id.clone(),
-        });
-    }
     Ok(Decision {
         events,
         outcome: sent_outcome(state, message, now_ms),
@@ -871,21 +853,5 @@ pub(crate) fn apply_message_retracted(
         validate_id(by, "session ID")?;
     }
     state.messages.take(workspace_id, message_id);
-    Ok(())
-}
-
-/// In the log of an earlier build, that `session_id` was told of a
-/// withdrawal; now, that the message just sent to everyone is for the whole
-/// repository. Written as an event an earlier build reads past.
-pub(crate) fn apply_retraction_delivered(
-    state: &mut State,
-    session_id: &str,
-    message_id: &str,
-) -> Result<(), CoreError> {
-    validate_id(session_id, "session ID")?;
-    validate_request_id(message_id)?;
-    if session_id == WHOLE_REPOSITORY {
-        mail::widen(state, message_id);
-    }
     Ok(())
 }

@@ -40,7 +40,6 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod removed;
 mod rename_holds;
 mod replying;
 mod retention;
@@ -81,7 +80,7 @@ pub use decisions::{
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
-pub use event::{Event, Example, ExampleDefinition};
+pub use event::Event;
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
@@ -125,7 +124,6 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use retention::*;
 pub use route::Route;
@@ -848,17 +846,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             message_id,
             by,
         } => messages::apply_message_retracted(state, workspace_id, message_id, by)?,
-        Event::RetractionDelivered {
-            session_id,
-            message_id,
-        } => messages::apply_retraction_delivered(state, session_id, message_id)?,
-        Event::RemoteEnabled { .. }
-        | Event::RemoteDisabled { .. }
-        | Event::RemotePublished { .. }
-        | Event::RemoteObserved { .. }
-        | Event::RemoteForgotten { .. }
-        | Event::RemoteWithdrawn { .. }
-        | Event::RemoteMessageDelivered { .. } => {}
         Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
         Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
         Event::AutoCheckDisabled { workspace_id } => {
@@ -879,17 +866,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::SwarmPaneClosed { .. }
         | Event::SwarmStopped { .. }
         | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
-        Event::WakeEnabled { .. }
-        | Event::WakeDisabled { .. }
-        | Event::WakeStarted { .. }
-        | Event::WakeBound { .. }
-        | Event::WakeAnswered { .. }
-        | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. }
-        | Event::TrailRecorded { .. }
-        | Event::TrailTaken { .. }
-        | Event::UsageRecorded { .. }
-        | Event::GitTroubleObserved { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -973,9 +949,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => observation::apply_scan_coverage_observed(state, workspace_id, coverage)?,
         Event::HostNotInstalled { host } => observation::apply_host_not_installed(state, host)?,
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
-        Event::ExampleRecorded { .. }
-        | Event::ExampleShown { .. }
-        | Event::ExampleRetired { .. } => {}
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {
@@ -1011,7 +984,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             notice_ids,
             via,
         } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
-        Event::ReadOutlined { .. } => {}
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }
@@ -1036,7 +1008,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_session_seen(state, session_id, at_ms, generation)?,
         Event::IntentSet { intent } => sessions::apply_intent_set(state, intent)?,
         Event::IntentEnded { session_id } => sessions::apply_intent_ended(state, session_id)?,
-        Event::Reserved { .. } => {}
         Event::SessionPrompted {
             session_id,
             summary,
@@ -1159,7 +1130,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }

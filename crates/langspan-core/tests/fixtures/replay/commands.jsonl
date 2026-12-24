@@ -33,7 +33,6 @@
 {"id":"prompt-alice","at_ms":31,"command":{"op":"session_prompt","session_id":"alice","summary":"change upload to take a stream"}}
 {"id":"targets-alice","at_ms":32,"command":{"op":"set_prompt_targets","session_id":"alice","paths":["src/api.rs"]}}
 {"id":"read-alice","at_ms":33,"command":{"op":"observe_source","session_id":"alice","files":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}],"origin":"read"}}
-{"event":{"type":"read_outlined","session_id":"alice","path":"src/big.rs","digest":"3333333333333333333333333333333333333333333333333333333333333333"}}
 {"id":"read-bob","at_ms":35,"command":{"op":"observe_source","session_id":"bob","files":[{"path":"src/client.rs","state":{"type":"present","digest":"5555555555555555555555555555555555555555555555555555555555555555"}}],"origin":"read"}}
 {"id":"look-bob","at_ms":35,"command":{"op":"observe_presence","session_id":"bob","kind":"search","paths":["src/api.rs"]}}
 {"id":"presence-bob","at_ms":36,"command":{"op":"set_presence","session_id":"bob","shown":true,"window_ms":120000}}
@@ -56,7 +55,7 @@
 {"id":"iface-deps","at_ms":81,"command":{"op":"observe_interface_dependents","notice_workspace_id":"work","notice_id":"iface","workspace_id":"tree","paths":["src/caller.rs"]}}
 {"id":"alerted-erin","at_ms":82,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
 {"id":"shown-erin","at_ms":83,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
-{"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"between_steps"}}
+{"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}}
 #
 # Briefings, context and messages.
 {"id":"brief-bob","at_ms":90,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true}}
@@ -67,7 +66,6 @@
 {"id":"msg-2","at_ms":102,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"ignore the last one","paths":[]}}
 {"id":"ack-2","at_ms":103,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-2"}}
 {"event":{"type":"message_retracted","workspace_id":"work","message_id":"msg-2","by":"alice"}}
-{"event":{"type":"retraction_delivered","session_id":"bob","message_id":"msg-2"}}
 #
 # Notes.
 {"id":"note-1","at_ms":110,"command":{"op":"remember","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"symbol":"upload"}}
@@ -76,12 +74,6 @@
 {"id":"forget-2","at_ms":112,"command":{"op":"forget","workspace_id":"work","note_id":"note-2"}}
 #
 # What earlier builds logged of sharing with other computers.
-{"event":{"type":"remote_enabled","link":{"workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":true,"sequence":0,"signature":"","enabled":true,"withdrawn":false}}}
-{"event":{"type":"remote_published","workspace_id":"work","sequence":1,"signature":"sig-1","payload":"{}","published_at_ms":1795000000121}}
-{"event":{"type":"remote_observed","peer":{"workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":3,"work":[]},"received_ms":122,"generation":1}}}
-{"event":{"type":"remote_forgotten","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
-{"event":{"type":"remote_disabled","workspace_id":"work"}}
-{"event":{"type":"remote_withdrawn","workspace_id":"work"}}
 #
 # Checks, automatic checks and flaky tests.
 {"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inputs":[],"result":{"type":"passed"},"duration_ms":900,"tests":{"passed":["api::uploads","net::times_out"],"all_passed":true},"writes_before":3,"command_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
@@ -113,11 +105,9 @@
 {"id":"forget-told","at_ms":10300,"command":{"op":"forget_told","session_id":"bob","keys":[2398305748137872996]}}
 {"id":"intent-end","at_ms":10301,"command":{"op":"intent_end","session_id":"alice"}}
 {"id":"end-alice","at_ms":10302,"command":{"op":"session_end","session_id":"alice"}}
-{"event":{"type":"trail_recorded","trail":{"session_id":"alice","workspace_id":"work","summary":"change upload to take a stream","read":["src/api.rs"],"edited":[{"path":"src/api.rs","lines":[{"start_line":10,"end_line":14}]}],"checks":[{"name":"fast","result":{"type":"failed","exit_code":101}},{"name":"tests","result":{"type":"passed"}}],"uncommitted":["src/api.rs"],"at_ms":10302,"generation":1}}}
 {"event":{"type":"session_adopted","adoption":{"from":"alice","session_id":"bob","workspace_id":"work","reason":{"kind":"handoff","message_id":"msg-1"},"at_ms":10303,"generation":1}}}
 {"id":"ses-dana","at_ms":10304,"command":{"op":"session_register","session_id":"dana","workspace_id":"work"}}
-{"event":{"type":"briefing_delivered","session_id":"dana","signature":"a2b75e7ee297f4da+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,6902036971279486190,16092222621797301036,2398305748137872996],"told_at_ms":10305,"paths":["src/api.rs","src/client.rs","src/other.rs"]}}
-{"event":{"type":"trail_taken","workspace_id":"work","from":"alice","session_id":"dana"}}
+{"event":{"type":"briefing_delivered","session_id":"dana","signature":"a2b75e7ee297f4da+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,6902036971279486190,16092222621797301036,2398305748137872996],"told_at_ms":10305}}
 {"event":{"type":"uncoordinated_delivered","workspace_id":"work","change_id":"unreported","session_id":"dana"}}
 #
 # The owner moves one workspace and removes it.
@@ -129,42 +119,22 @@
 {"event":{"type":"clock_anchored","anchor":{"generation":2,"clock_ms":0,"wall_ms":1795000100000}}}
 {"id":"ses-bob-2","at_ms":10,"command":{"op":"session_register","session_id":"bob","workspace_id":"work"}}
 {"id":"seen-bob","at_ms":11,"command":{"op":"session_seen","session_id":"bob"}}
-{"event":{"type":"reserved","reservation":{"scope":"repo","key":"adr","number":40,"session_id":"bob","workspace_id":"work","at_ms":12}}}
-{"event":{"type":"keys_recorded","workspace_id":"work","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"hash":"1111111111111111111111111111111111111111111111111111111111111111","version":1,"kind":"body_edit"}]}}
 #
 # What they logged of messages to other machines (ADR 0041).
-{"event":{"type":"remote_enabled","link":{"workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"sequence":1,"signature":"","enabled":true,"withdrawn":false,"share_messages":true}}}
-{"event":{"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[],"remote":true},"at_ms":13,"generation":2}}
-{"event":{"type":"remote_observed","peer":{"workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":4,"work":[],"messages":[{"message_id":"m-bob","text":"Hold off on the upload API."}]},"received_ms":14,"generation":2}}}
+{"event":{"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[]},"at_ms":13,"generation":2}}
 {"id":"brief-bob-remote","at_ms":16,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true}}
-{"event":{"type":"remote_message_delivered","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","message_id":"m-bob","session_id":"bob","text":"Hold off on the upload API."}}
 #
 # What earlier builds logged for removed features: at the end, so the lines
 # above keep their numbers.
-{"event":{"type":"conflict_table_loaded","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
-{"event":{"type":"example_recorded","example":{"example_id":"example-1","workspace_id":"work","session_id":"dana","task":"Add the invoices endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}}
-{"event":{"type":"example_shown","workspace_id":"work","example_id":"example-1","session_id":"bob","wall_ms":1800000060000}}
-{"event":{"type":"example_retired","workspace_id":"work","example_id":"example-1"}}
-{"event":{"type":"example_recorded","example":{"example_id":"example-2","workspace_id":"work","session_id":"alice","task":"Add the orders endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}}
-{"event":{"type":"example_shown","workspace_id":"work","example_id":"example-2","session_id":"bob","wall_ms":1800000120000}}
 {"id":"stop-bob-limit","at_ms":70,"command":{"op":"session_stop","session_id":"bob","failure":"rate_limit"}}
-{"event":{"type":"git_trouble_observed","session_id":"bob","workspace_id":"work","kind":"conflict","verb":"merge","at_ms":71,"generation":2}}
-{"event":{"type":"usage_recorded","session_id":"bob","workspace_id":"work","model":"claude-opus-5-5","tokens":{"input":2,"output":40,"cache_write":900,"cache_read":12000},"at_ms":72,"generation":2}}
 {"id":"dec-1","at_ms":120,"command":{"op":"decide","workspace_id":"work","author":"alice","text":"The field is upload_id.","paths":["src/api.rs"],"avoid":["  uploadId: string,"]}}
 {"id":"dec-2","at_ms":121,"command":{"op":"decide","workspace_id":"work","author":"bob","text":"Temporary decision.","paths":["src/api.rs"],"keep":["fn upload("]}}
 {"id":"forget-dec-2","at_ms":122,"command":{"op":"forget","workspace_id":"work","note_id":"dec-2"}}
 {"id":"register-quiet","at_ms":123,"command":{"op":"workspace_register","workspace_id":"quiet","root":"/repos/quiet"}}
-{"event":{"type":"wake_enabled","workspace_id":"quiet","setting":{"host":"claude-code","path":"/usr/local/bin/claude","after_s":60,"max_per_day":4,"run_limit_s":1800}}}
 {"id":"m-quiet-1","at_ms":125,"command":{"op":"send_message","workspace_id":"quiet","from":null,"to":null,"text":"Finish the retry test","paths":[]}}
 {"id":"m-quiet-2","at_ms":126,"command":{"op":"send_message","workspace_id":"quiet","from":null,"to":null,"text":"Then update the changelog","paths":[]}}
-{"event":{"type":"wake_started","workspace_id":"quiet","run":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","pid":41822,"started":{"at_ms":60125,"generation":2}}}}
 {"id":"session-quiet-woken","at_ms":60130,"command":{"op":"session_register","session_id":"woken","workspace_id":"work","headless":true}}
-{"event":{"type":"wake_bound","workspace_id":"quiet","wake_id":"wake-1","session_id":"woken"}}
-{"event":{"type":"wake_answered","workspace_id":"quiet","wake_id":"wake-1","text":"Finished the retry test."}}
-{"event":{"type":"wake_finished","workspace_id":"quiet","ended":{"wake_id":"wake-1","message_id":"m-quiet-1","host":"claude-code","step":{"step":"finished","result":"exited","exit_code":0},"duration_ms":25,"at":{"at_ms":60150,"generation":2}}}}
 {"event":{"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}}
-{"event":{"type":"wake_failed","workspace_id":"quiet","ended":{"wake_id":"wake-2","message_id":"m-quiet-2","host":"claude-code","step":{"step":"failed","message_id":"m-quiet-2","reason":"host_missing"},"at":{"at_ms":60200,"generation":2}}}}
-{"event":{"type":"wake_disabled","workspace_id":"quiet"}}
 {"event":{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}}
 {"id":"handoff-output","at_ms":60301,"command":{"op":"handoff","session_id":"woken","text":"Review the hook output","paths":[]}}
 {"event":{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}}

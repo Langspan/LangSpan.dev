@@ -333,8 +333,7 @@ that path and every pair of their regions is one of these:
 
 Every other pair conflicts: a path held whole on either side, a symbol with
 a line region, line regions of different file versions, and overlapping
-line ranges. A lease MAY carry `renamed_to` and `rebased_over`, which a removed
-feature stored: they hold nothing.
+line ranges.
 
 ### `observe_source`
 
@@ -427,7 +426,6 @@ know, and still read the rest of the page.
 | `lease_completed` | `lease_id` | `complete` succeeds. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
-| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` | Never: a removed feature logged it. It stays readable and changes nothing. |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
 | `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or, with the `landing_held` capability, `landing_held`, or with the `rename_held` capability, `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |

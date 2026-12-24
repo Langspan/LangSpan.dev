@@ -40,8 +40,8 @@ No client ever sent a key: of 5,091 tool admissions in the store of the machine
 LangSpan is developed on, none had `keys`, and its log has no `report_keys` and no
 `keys_recorded`. A stale write is decided per file (ADR 0005) and a held one by
 region (ADR 0012), as it always was in practice. The vectors, the
-command, its outcome and the table file are gone. Stored `keys_recorded` and
-`conflict_table_loaded` events and lease fields still load and decide nothing.
+command, its outcome, the table file, and (24 December 2026) the stored events and
+lease fields are gone.
 What a client would have to do is in the Git history of this record: classify each
 edit and hash each definition before and after it. Bring it back only with a client
 that sends it, and with evidence that refusals per file cost more than that work.

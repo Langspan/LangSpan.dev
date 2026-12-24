@@ -1305,7 +1305,6 @@ pub(crate) fn decide_brief(
                 signature,
                 told: told_next,
                 told_at_ms: shown.then_some(now_ms),
-                paths: Vec::new(),
             });
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);

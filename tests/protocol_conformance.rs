@@ -312,9 +312,8 @@ const PROTOCOL_1_OUTCOMES: [&str; 10] = [
     "completed",
     "events",
 ];
-const PROTOCOL_1_EVENTS: [&str; 13] = [
+const PROTOCOL_1_EVENTS: [&str; 11] = [
     "booted",
-    "conflict-table-loaded",
     "clock-anchored",
     "workspace-registered",
     "session-registered",
@@ -323,7 +322,6 @@ const PROTOCOL_1_EVENTS: [&str; 13] = [
     "lease-completed",
     "lease-expired",
     "source-observed",
-    "keys-recorded",
     "operation-observed",
     "write-refused",
 ];

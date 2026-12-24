@@ -226,7 +226,6 @@ anchored note, then changing its approach to the changed definition.
 **Trails withdrawn, 23 December 2026.** Nobody read them: the next session
 starts with the recent change (C3) and, when one was written, the handoff.
 `langspan trail`, the recap's `trails` and the trail in a briefing are removed.
-`trail_recorded` and `trail_taken` in an older log are read and change nothing.
 The record below is kept as history.
 
 When a host reports a session's end (Claude Code, Codex and Gemini CLI

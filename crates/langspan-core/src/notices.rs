@@ -468,9 +468,6 @@ pub enum NoticeVia {
     /// In a briefing at a session's start, a prompt, after a tool call or
     /// from `langspan_brief`.
     Briefing,
-    /// Removed: how an earlier build told a session while its turn ran. A
-    /// stored event or snapshot still names it.
-    BetweenSteps,
     /// In the refusal of a write to a file that mentions a changed name,
     /// before the write (issue #881; capability `interface_held`).
     Admission,

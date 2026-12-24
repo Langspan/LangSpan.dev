@@ -39,7 +39,6 @@ CallCount
 CallSite
 Callers
 Capabilities
-ChangeKind
 ChangedPath
 CheckNotice
 CheckRecord
@@ -80,8 +79,6 @@ Dependent
 DiskObservation
 ErrorCode
 Event
-Example
-ExampleDefinition
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -91,8 +88,6 @@ FileKind
 FileState
 FlakyCount
 FlakyTest
-GitTroubleKind
-GitVerb
 GraphCoverage
 HISTORY_EVENTS
 HISTORY_LIMIT
@@ -298,7 +293,6 @@ REFUSAL_RETENTION_MS
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
-Rebased
 Recall
 RecalledNote
 RecentChanges
@@ -310,14 +304,10 @@ RecipientState
 RecipientStatus
 RecordedDecision
 RecordedEvent
-RecordedKey
 RefusalKind
 Region
-RemoteLink
-RemotePeer
 Rename
 Request
-Reservation
 Response
 Reversal
 ReversalKind
@@ -386,14 +376,10 @@ TestHistory
 TestLearning
 TestResults
 ToSymbol
-TokenCounts
 ToldNotice
 ToolIdentity
 ToolResult
 TouchedPath
-Trail
-TrailCheck
-TrailFile
 Turn
 TurnQueueing
 TurnWaiter
@@ -406,10 +392,6 @@ UnsettledRefusal
 WaitKind
 WaitResult
 WaitSource
-WakeEnded
-WakeRun
-WakeSetting
-WakeStep
 WiderCheck
 WorkPlan
 Workspace
