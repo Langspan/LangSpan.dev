@@ -34,7 +34,6 @@ pub(super) struct Status {
     pub(super) untracked: BTreeSet<String>,
     /// The files that differ from the index, and whether each is gone.
     pub(super) reported: BTreeMap<String, bool>,
-    pub(super) filters_configured: bool,
 }
 
 impl Place {
@@ -155,10 +154,7 @@ fn ask_with(
     let mut arguments = raw(&["-c", untracked, "-c", "core.preloadIndex=true"]);
     arguments.extend(options);
     arguments.extend(STATUS.split_whitespace());
-    let mut status = Status {
-        filters_configured: options.iter().any(|option| option.starts_with("filter.")),
-        ..Status::default()
-    };
+    let mut status = Status::default();
     let at = [("GIT_INDEX_FILE", at.as_os_str())];
     crate::git::records(root, &arguments, &at, deadline, |record| {
         status.note(record)
@@ -166,25 +162,28 @@ fn ask_with(
     Ok(status)
 }
 
-pub(super) fn paths_with_a_filter<'a>(
+/// The paths whose bytes in the checkout need not be the blob's, other than by
+/// their line endings.
+pub(super) fn rewritten_paths<'a>(
     root: &Path,
     paths: impl Iterator<Item = &'a str>,
     deadline: Instant,
 ) -> Result<BTreeSet<String>, GitError> {
-    let arguments = ["check-attr", "-z", "--stdin", "filter"];
+    let encoding = "working-tree-encoding";
+    let arguments = ["check-attr", "-z", "--stdin", "filter", encoding];
     let paths = paths.flat_map(|path| [path, "\0"]).collect();
     let (status, told) =
         crate::git::run_with_input(root, &arguments, &[], paths, deadline, usize::MAX)?;
     if !status.success() {
-        return Err("Git could not tell which files have a filter".into());
+        return Err("Git could not tell which files it rewrites".into());
     }
     let told = String::from_utf8_lossy(&told);
     let mut fields = told.split('\0');
-    let mut filtered = BTreeSet::new();
+    let mut rewritten = BTreeSet::new();
     while let (Some(path), Some(_), Some(value)) = (fields.next(), fields.next(), fields.next()) {
         if !matches!(value, "unspecified" | "unset") {
-            filtered.insert(path.to_owned());
+            rewritten.insert(path.to_owned());
         }
     }
-    Ok(filtered)
+    Ok(rewritten)
 }

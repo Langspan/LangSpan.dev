@@ -181,6 +181,13 @@ struct Candidates {
 }
 
 impl Listing {
+    /// What the index holds at `path`, where Git looked and found the same.
+    fn unchanged(&self, path: &str) -> Option<&Entry> {
+        let indexed = self.index.get(path)?;
+        let differs = indexed.conflicted || self.status.reported.contains_key(path);
+        (!indexed.assumed && !differs).then_some(&indexed.entry)
+    }
+
     fn candidates(&self) -> Candidates {
         let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
         let mut found = Candidates {
@@ -690,6 +697,8 @@ struct Indexed {
     conflicted: bool,
     /// Outside a sparse checkout (`S` in `ls-files -t`).
     skip_worktree: bool,
+    /// Git was told to take it as unchanged, and does not look at it.
+    assumed: bool,
 }
 
 fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
@@ -736,6 +745,7 @@ fn index(
                 entry,
                 conflicted: stage != "0",
                 skip_worktree: status.eq_ignore_ascii_case("S"),
+                assumed: status.starts_with(|tag: char| tag.is_ascii_lowercase()),
             });
         Ok(())
     })?;

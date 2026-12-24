@@ -91,6 +91,7 @@ impl Seen {
 struct KeptFile {
     seen: Seen,
     content: Content,
+    borrowed: bool,
     audit: u32,
 }
 
@@ -134,7 +135,7 @@ pub(crate) struct Memo {
     slice: Option<Duration>,
     assembling: Duration,
     /// `SETTLE`, except where a test sets another.
-    settle: Duration,
+    pub(crate) settle: Duration,
     #[cfg(test)]
     stamped: std::cell::Cell<usize>,
     #[cfg(test)]
@@ -246,7 +247,7 @@ impl Memo {
         let stamp = stamp_of(&found.place.index);
         let old = self.listing.take().filter(|_| known);
         let aside = self.aside.as_ref();
-        let aside = aside.filter(|aside| std::fs::copy(&found.place.index, aside).is_ok());
+        let aside = aside.filter(|aside| copy_as_old(&found.place.index, aside).is_ok());
         let still = |found: &Found| stamp_of(&found.place.index) == stamp;
         let moved = !known || !found.index.still(stamp) || !still(&found);
         let at = aside.unwrap_or(&found.place.index).clone();
@@ -339,7 +340,8 @@ impl Memo {
     }
 
     /// Git goes by a file's times and size, so an unchanged one need not hold the
-    /// blob's bytes: line endings change their number, and filters are asked about.
+    /// blob's bytes: line endings change their number, and for what else can
+    /// Git is asked.
     fn borrow_unchanged(
         &mut self,
         others: &[&Self],
@@ -351,15 +353,9 @@ impl Memo {
             return waiting;
         };
         let lent = |file: &Waiting| {
-            let Indexed {
-                entry, conflicted, ..
-            } = listing.index.get(&file.path)?;
+            let entry = listing.unchanged(&file.path)?;
             let executable = entry.mode == Mode::Executable;
-            if *conflicted
-                || !(executable || entry.mode == Mode::File)
-                || file.rank == Rank::Audited
-                || listing.status.reported.contains_key(&file.path)
-            {
+            if !(executable || entry.mode == Mode::File) || file.rank == Rank::Audited {
                 return None;
             }
             let read = others.iter().find_map(|other| {
@@ -382,17 +378,17 @@ impl Memo {
             })
         };
         let lent: Vec<_> = waiting.iter().map(lent).collect();
-        let mut filtered = BTreeSet::new();
-        if listing.status.filters_configured && lent.iter().any(Option::is_some) {
-            let paths = waiting.iter().map(|file| &*file.path);
-            match status::paths_with_a_filter(&found.place.identity.root, paths, deadline) {
-                Ok(told) => filtered = told,
-                Err(_) => return waiting,
-            }
+        if lent.iter().all(Option::is_none) {
+            return waiting;
         }
+        let paths = waiting.iter().map(|file| &*file.path);
+        let root = &found.place.identity.root;
+        let Ok(rewritten) = status::rewritten_paths(root, paths, deadline) else {
+            return waiting;
+        };
         let mut unread = Vec::new();
         for (file, lent) in waiting.into_iter().zip(lent) {
-            let Some((stamp, read)) = lent.filter(|_| !filtered.contains(&file.path)) else {
+            let Some((stamp, read)) = lent.filter(|_| !rewritten.contains(&file.path)) else {
                 unread.push(file);
                 continue;
             };
@@ -405,6 +401,7 @@ impl Memo {
                     trusted,
                 },
                 content: Content::Read(read),
+                borrowed: true,
                 audit: self.audit,
             };
             self.files.insert(file.path, kept);
@@ -445,8 +442,14 @@ impl Memo {
                 .set(self.stamped.get() + usize::from(kept.is_some()));
             let stamp = kept.and_then(|_| stamp_below(folder, path));
             let gone = reported == Some(&true);
+            let vouched = |kept: &KeptFile| match (&kept.content, listing.unchanged(path)) {
+                (Content::Read(read), Some(entry)) => read.blob.as_ref() == Some(&entry.object),
+                _ => false,
+            };
             let as_was = |kept: &KeptFile| {
-                kept.seen.still(stamp) && (!gone || matches!(kept.content, Content::Missing))
+                kept.seen.still(stamp)
+                    && (!kept.borrowed || vouched(kept))
+                    && (!gone || matches!(kept.content, Content::Missing))
             };
             let rank = match kept {
                 Some(kept) if !as_was(kept) => Rank::Changed,
@@ -521,6 +524,7 @@ impl Memo {
             let kept = KeptFile {
                 seen,
                 content,
+                borrowed: false,
                 audit: self.audit,
             };
             self.files.insert(file.path, kept);
@@ -632,6 +636,15 @@ pub(super) fn name(named: &mut Vec<String>, path: &str) {
     if named.len() < langspan_core::COVERAGE_PATHS {
         named.push(path.to_owned());
     }
+}
+
+/// As old as well: Git reads a file again that is not older than its index.
+fn copy_as_old(index: &Path, to: &Path) -> std::io::Result<()> {
+    let mut index = std::fs::File::open(index)?;
+    let modified = index.metadata()?.modified()?;
+    let mut to = std::fs::File::create(to)?;
+    std::io::copy(&mut index, &mut to)?;
+    to.set_modified(modified)
 }
 
 /// What is at `path` below `root`, not what it links to.

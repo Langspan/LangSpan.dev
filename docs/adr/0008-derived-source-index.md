@@ -152,7 +152,8 @@ drops the tables it knows, starts its own and leaves `mentions` and `contents`
 unread; the next newer build replaces the file again.
 A new folder of files known from another is neither read nor parsed: what Git
 calls unchanged takes the digest another folder read of the same blob, unless its
-size differs (line endings) or it has a filter, and only its `files` rows are written.
+size differs (line endings) or it has a filter or another encoding, and only its
+`files` rows are written. It is read once Git no longer calls it unchanged.
 
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs

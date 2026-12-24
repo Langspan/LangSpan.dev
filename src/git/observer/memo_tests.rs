@@ -140,6 +140,12 @@ impl Repo {
     }
 
     /// Scan until Git's listing and every file are remembered.
+    fn borrowing(&self, memo: &mut Memo, known: &Memo) -> Snapshot {
+        memo.begin(crate::store::wall_now_ms(), true);
+        let found = scan_with_memo(&self.root, far(), memo, true, &[known]).unwrap();
+        Arc::unwrap_or_clone(found)
+    }
+
     fn warm(&self, memo: &mut Memo) {
         for _ in 0..100 {
             std::thread::sleep(Duration::from_millis(15));
@@ -1525,16 +1531,14 @@ fn first_scan_and_reads_of_new_worktree(
     next_second();
     other.git(&index_is_newer_than_its_files);
     std::thread::sleep(Duration::from_millis(15));
-    let mut memo = quick(repo.base.join("other-index"), None);
+    let mut memo = other.quick();
     memo.meanwhile = Some(|root| {
         if root.ends_with("edited") {
             fs::write(root.join("src/a.rs"), "pub fn z() {}\n").unwrap();
         }
     });
-    memo.begin(crate::store::wall_now_ms(), true);
-    let found = scan_with_memo(&other.root, far(), &mut memo, true, &[known]).unwrap();
-    let reads = memo.reads;
-    (other, Arc::unwrap_or_clone(found), reads)
+    let found = other.borrowing(&mut memo, known);
+    (other, found, memo.reads)
 }
 
 #[test]
@@ -1577,6 +1581,26 @@ fn a_checkout_with_other_bytes_than_the_blob_is_read() {
 }
 
 #[test]
+fn a_checkout_in_another_encoding_of_the_same_size_is_read() {
+    let repo = Repo::new("lent-encoding");
+    repo.write("src/a.rs", "// \u{434}\u{430}\n");
+    repo.git(&["add", "."]);
+    repo.commit("two letters of two bytes in UTF-8 and in GBK");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.write(
+        ".git/info/attributes",
+        "src/a.rs working-tree-encoding=GBK\n",
+    );
+    let (other, found, _) = first_scan_and_reads_of_new_worktree(&repo, &known, "gbk", &[]);
+    assert_eq!(
+        fs::read(other.root.join("src/a.rs")).unwrap(),
+        b"// \xa7\xd5\xa7\xd1\n"
+    );
+    assert_eq!(found, other.fresh());
+}
+
+#[test]
 fn a_file_written_after_git_was_asked_is_read() {
     let repo = Repo::new("lent-late");
     let mut known = repo.quick();
@@ -1587,4 +1611,65 @@ fn a_file_written_after_git_was_asked_is_read() {
         other.fresh().files["src/a.rs"].digest
     );
     assert_eq!(reads, 2, "the link and the file written meanwhile");
+}
+
+#[test]
+fn a_file_git_was_told_not_to_look_at_is_not_borrowed() {
+    let repo = Repo::new("lent-assumed");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let other = repo.beside("w");
+    other.git(&["update-index", "--assume-unchanged", "src/a.rs"]);
+    other.write("src/a.rs", "pub fn z() {}\n");
+    std::thread::sleep(Duration::from_millis(15));
+    let found = other.borrowing(&mut other.quick(), &known);
+    assert_eq!(found, other.fresh());
+}
+
+#[test]
+fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
+    let repo = Repo::new("lent-wrongly");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    for step in ["git reports it", "the index holds another blob"] {
+        repo.git(&["worktree", "add", "-q", "-f", "--detach", "../w"]);
+        let other = repo.beside("w");
+        next_second();
+        other.git(&["update-index", "--force-write-index"]);
+        std::thread::sleep(Duration::from_millis(15));
+        let mut memo = other.quick();
+        other.borrowing(&mut memo, &known);
+        let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content else {
+            panic!("it was not read");
+        };
+        borrowed.digest = [7; 32];
+        other.write("new.rs", "fn new() {}\n");
+        let wrong = other.borrowing(&mut memo, &known);
+        assert_ne!(wrong, other.fresh(), "nothing shows it yet");
+        if step == "git reports it" {
+            other.git(&["update-index", "--chmod=+x", "src/a.rs"]);
+        } else if let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content
+        {
+            borrowed.blob = Some("0".repeat(40).into());
+        }
+        let found = other.borrowing(&mut memo, &known);
+        assert_eq!(found, other.fresh(), "{step}");
+    }
+}
+
+#[test]
+fn the_copy_of_the_index_is_as_old_as_the_index() {
+    let repo = Repo::new("copy-age");
+    let mut memo = repo.quick();
+    let modified = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
+    for _ in 0..2 {
+        next_second();
+        repo.remembering(&mut memo);
+        assert_eq!(
+            modified(&repo.root.with_extension("index")),
+            modified(&repo.root.join(".git/index")),
+            "Git reads a file as young as its index again"
+        );
+    }
 }

@@ -194,3 +194,27 @@ fn a_look_does_not_wait_for_an_asking_that_is_held() {
     );
     fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn a_new_checkout_borrows_and_asks_git_every_time_until_its_files_are_settled() {
+    let (base, root) = repository("lenders");
+    fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "x"]);
+    let mut memos = Memos::new(&base);
+    memos.scan(&root).unwrap();
+    git(&root, &["worktree", "add", "-q", "--detach", "../w"]);
+    let new = fs::canonicalize(base.join("w")).unwrap();
+    let mut memo = quick(base.join("index"), None);
+    memo.settle = Duration::from_secs(3600);
+    memos.kept.insert(new.clone(), Kept::new(memo));
+    std::thread::sleep(Duration::from_millis(15));
+    for _ in 0..2 {
+        let found = memos.scan(&new).unwrap();
+        let whole = observer::scan(&new, Instant::now() + PATIENCE).unwrap();
+        assert_eq!(*found, whole);
+        assert_eq!(memos.kept[&new].memo.reads, 0, "all of it was borrowed");
+        assert_eq!(memos.kept[&new].glance, None, "Git is asked again");
+    }
+    fs::remove_dir_all(&base).unwrap();
+}
