@@ -85,8 +85,9 @@ impl Fixture {
         let file = self.base.join("event.json");
         fs::write(&file, event.to_string()).unwrap();
         let hook = format!(
-            "{} --workspace work --root '{}' --budget-ms 4000 < '{}' > /dev/null; exit $?",
-            self.command("hook claude-code"),
+            "'{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < '{}' > /dev/null; exit $?",
+            env!("CARGO_BIN_EXE_langspan"),
+            self.state().display(),
             self.work().display(),
             file.display()
         );
@@ -94,7 +95,7 @@ impl Fixture {
             support::no_real_host(&mut Process::new("/bin/sh"))
                 .args([
                     "-c",
-                    "/bin/sh -c \"$1\"; echo ready; read -r end",
+                    "/bin/sh -c \"$1\" && echo ready; read -r end",
                     "host",
                     &hook,
                 ])
@@ -110,8 +111,12 @@ impl Fixture {
     }
 
     pub(super) fn person(&self, args: &str) -> (bool, String) {
+        self.person_with("NOTHING_OF_AN_AGENT", args)
+    }
+
+    fn person_with(&self, marker: &str, args: &str) -> (bool, String) {
         let mut shell = Process::new("/bin/sh");
-        shell.args(["-c", &self.command(args)]);
+        shell.args(["-c", &format!("{marker}=1 {}", self.command(args))]);
         let output = support::terminal::person(shell.current_dir(self.work()));
         let said = [output.stdout, output.stderr].concat();
         (
@@ -286,6 +291,8 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
         let (done, said) = f.person(args);
         assert!(done, "{args}: {said}");
     }
+    let (_, listed) = f.person("decisions work");
+    assert!(listed.contains("recorded without a session"), "{listed}");
     let line = f.briefing(BOB);
     assert!(
         line.contains("From the owner to every session: \"by hand again\""),
@@ -358,7 +365,10 @@ fn an_mcp_call_cannot_claim_another_live_session() {
     let lines = script.map(|line| line.to_string()).join("\n");
     let calls = f.work().join("calls.jsonl");
     fs::write(&calls, format!("{lines}\n")).unwrap();
-    let serve = format!("(cat calls.jsonl; sleep 3) | {}", f.command("mcp"));
+    let serve = format!(
+        "(cat calls.jsonl; n=0; while [ $n -lt 300 ] && ! grep -qs '\"id\":3' said; do n=$((n+1)); sleep 0.1; done) | {} | tee said",
+        f.command("mcp")
+    );
     let output = f.below_without_a_hook(&id(ALICE), &serve);
     let answers: Vec<Value> = String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -375,4 +385,176 @@ fn an_mcp_call_cannot_claim_another_live_session() {
     }
     assert!(answer(3).contains("message_sent"), "{}", answer(3));
     assert_eq!(f.sent_messages(), 1);
+}
+
+#[test]
+fn what_an_agent_leaves_in_the_environment_is_never_the_owner() {
+    let f = Fixture::new();
+    for (n, marker) in support::WHAT_AN_AGENT_SETS.into_iter().enumerate() {
+        let (sent, said) = f.person_with(marker, &format!("message work 'job' --request-id m-{n}"));
+        assert_eq!(sent, marker != "LANGSPAN_SWARM_MEMBER", "{marker}: {said}");
+        assert!(!said.contains("this swarm member"), "{marker}: {said}");
+        let line = f.briefing(BOB);
+        assert!(!line.contains("From the owner"), "{marker}: {line}");
+        let decide = format!("decide work 'x' a.txt --keep alpha --request-id d-{n}");
+        let (done, said) = f.person_with(marker, &decide);
+        assert!(!done && said.contains("terminal of"), "{marker}: {said}");
+        for swarm in ["swarm end --yes", "swarm attach --member claude-1"] {
+            let (done, said) = f.person_with(marker, swarm);
+            assert!(
+                !done && said.contains("Only the owner can"),
+                "{marker} {swarm}: {said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn raw_requests_and_releases_pass_the_same_gate() {
+    let f = Fixture::new();
+    f.attach(&id(BOB), f.child.id());
+    let end = json!({"version": 10, "request_id": "e", "command": {
+        "op": "swarm_end", "swarm_id": "s", "by": null, "confirmed": true}});
+    let end = f.command(&format!("request '{end}'"));
+    let error = refused(&f.below_without_a_hook(&f.agent("ends"), &end));
+    assert!(error.contains("Only the owner can end"), "{error}");
+    let held = f.terminal(&format!("admit {} a.txt --request-id a", id(BOB)));
+    assert!(held.status.success(), "{held:?}");
+    let release = f.command(&format!("release a.txt --session {}", id(BOB)));
+    let error = refused(&f.below_without_a_hook(&f.agent("releases"), &release));
+    assert!(error.contains("sender_differs"), "{error}");
+}
+
+#[test]
+fn a_named_session_is_taken_where_the_callers_above_cannot_be_read() {
+    let f = Fixture::new();
+    let _his = f.running(BOB, &f.command("message work 'his'"));
+    let mine = format!("message work 'mine' --from {} --json", id(ALICE));
+    let said = f.work().join("said.json");
+    let detached = format!(
+        "(while [ \"$(ps -o ppid= -p $$)\" ] ; do sleep 0.05; done; exec {} --request-id d) > '{}' 2>&1 &",
+        f.command(&mine),
+        said.display()
+    );
+    assert!(f.shell(&detached).status.success());
+    support::wait_until("the detached answer", Duration::from_secs(20), || {
+        fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let answer = fs::read_to_string(&said).unwrap();
+    assert!(answer.contains("message_sent"), "{answer}");
+    if cfg!(target_os = "macos") {
+        let sandboxed = |args: &str| {
+            let profile = "/usr/bin/sandbox-exec -p '(version 1)(allow default)'";
+            f.shell(&format!("{profile} {}", f.command(args)))
+        };
+        let sent = sent(&sandboxed(&format!("{mine} --request-id s")));
+        assert_eq!(sent["from"], id(ALICE));
+        let _hers = f.running(ALICE, &f.command("status --mine"));
+        let status = sandboxed(&format!("status --mine --session {}", id(ALICE)));
+        assert!(status.status.success(), "{status:?}");
+    }
+}
+
+#[test]
+fn a_refusal_names_only_live_sessions_of_this_workspace_and_process() {
+    let f = Fixture::new();
+    let elsewhere = f.base.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let elsewhere = elsewhere.display();
+    let done = f.terminal(&format!("workspace add other '{elsewhere}' --request-id o"));
+    assert!(done.status.success(), "{done:?}");
+    let end = |session: &str| {
+        let raw = session.strip_prefix("claude-code.").unwrap();
+        let event = json!({"session_id": raw, "transcript_path": "/dev/null",
+            "cwd": f.work(), "hook_event_name": "SessionEnd", "reason": "clear"});
+        format!(
+            "echo '{event}' | '{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000",
+            env!("CARGO_BIN_EXE_langspan"),
+            f.state().display(),
+            f.work().display()
+        )
+    };
+    for one in [false, true] {
+        let [first, second, ended] =
+            ["first", "second", "ended"].map(|name| f.agent(&format!("{name}-{one}")));
+        let away = format!("claude-code.away-{one}");
+        let start = format!("session start {away} other --request-id {away}");
+        assert!(f.terminal(&start).status.success(), "{start}");
+        let mut steps = [&first, &ended, &away]
+            .map(|session| {
+                f.command(&format!(
+                    "session attach-pid {session} $PPID --request-id p-{session}"
+                ))
+            })
+            .to_vec();
+        steps.push(end(&ended));
+        if one {
+            steps.push(end(&first));
+        }
+        let steps = steps.join(" >/dev/null && ");
+        let message = f.command("message work 'x' --request-id m");
+        let below = format!("{steps} >/dev/null && {message}");
+        let error = refused(&f.below_without_a_hook(&second, &below));
+        let ids = if one {
+            format!("your session ID: {second}, or your own")
+        } else {
+            format!("one of these: {first}, {second}.")
+        };
+        assert!(error.contains(&ids), "{error}");
+        assert!(error.contains("a terminal of your own"), "{error}");
+    }
+}
+
+#[test]
+fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
+    if Process::new("tmux").arg("-V").output().is_err() {
+        return;
+    }
+    let f = Fixture::new();
+    let socket = f.base.join("t");
+    let tmux = |args: &[&str]| {
+        let mut tmux = Process::new("tmux");
+        support::no_real_host(&mut tmux)
+            .env_remove("LANGSPAN_TEST_HOST_PID")
+            .env_remove("TMUX")
+            .env_remove("STY")
+            .env("TERM", "xterm")
+            .arg("-S")
+            .arg(&socket)
+            .args(["-f", "/dev/null"])
+            .args(args)
+            .current_dir(f.work());
+        tmux
+    };
+    let run = |args: &[&str]| {
+        let done = tmux(args).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    };
+    let from = |way: &str, start: &dyn Fn(&str)| {
+        let said = f.base.join(way);
+        let message = f.command(&format!("message work 'x' --request-id {way} --json"));
+        start(&format!("{message} > '{}' 2>&1", said.display()));
+        support::wait_until(way, Duration::from_secs(20), || {
+            fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
+        });
+        let answer: Value = serde_json::from_slice(&fs::read(&said).unwrap()).unwrap();
+        answer["outcome"]["message"]["sender_source"].clone()
+    };
+    run(&["new-session", "-d", "-s", "person", "-x", "80", "-y", "24"]);
+    let typed = |line: &str| run(&["send-keys", "-t", "person", line, "Enter"]);
+    assert_eq!(from("nobody-watches", &typed), json!(null));
+    let viewer = support::terminal::Session::lead(&tmux(&["attach", "-t", "person"]), 24, 80);
+    support::wait_until("a viewer", Duration::from_secs(20), || {
+        let seen = tmux(&["list-clients", "-t", "person"]).output().unwrap();
+        !seen.stdout.is_empty()
+    });
+    assert_eq!(from("typed", &typed), json!("terminal"));
+    let opened = |line: &str| run(&["new-window", "-d", "-t", "person", line]);
+    assert_eq!(from("window", &opened), json!(null));
+    let blind = |line: &str| typed(&format!("env -u TMUX {line}"));
+    assert_eq!(from("blind", &blind), json!(null));
+    let screen = |line: &str| typed(&format!("STY=1.s {line}"));
+    assert_eq!(from("screen", &screen), json!(null));
+    run(&["kill-server"]);
+    drop(viewer);
 }

@@ -108,7 +108,7 @@ impl Fixture {
             By::Agent => std::process::id().to_string(),
             By::Person => String::new(),
         };
-        for marker in ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"] {
+        for marker in support::WHAT_AN_AGENT_SETS {
             command.env_remove(marker);
         }
         command
@@ -1026,7 +1026,7 @@ fn an_agents_marker_counts_only_without_a_terminal() {
         command.output().unwrap()
     };
     assert!(push(None).status.success());
-    for marker in ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"] {
+    for marker in support::WHAT_AN_AGENT_SETS {
         let refused = said(&push(Some(marker)));
         assert!(refused.contains(ROUTED), "{marker}: {refused}");
         assert!(refused.contains("from a terminal"), "{marker}: {refused}");
@@ -1315,4 +1315,24 @@ fn a_program_built_from_another_copy_of_the_project_stops_the_test_run() {
     assert!(run(env!("CARGO_MANIFEST_DIR")).status.success());
     let other = run("/elsewhere");
     assert!(!other.status.success() && said(&other).contains("/elsewhere"));
+}
+
+/// A sandbox keeps `/bin/ps` from running, so who pushes cannot be known.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_push_from_where_no_process_can_be_listed_is_not_taken_for_a_persons_in_silence() {
+    let f = Fixture::new();
+    let mut push = Command::new("/usr/bin/sandbox-exec");
+    f.environment(&mut push, By::Person);
+    push.env_remove("LANGSPAN_TEST_HOST_PID")
+        .args(["-p", "(version 1)(allow default)", "git", "-C"])
+        .arg(f.work())
+        .args(["push", "-n", "origin", "feat:main"]);
+    let output = push.output().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(
+        said(&output).contains("cannot be read"),
+        "{}",
+        said(&output)
+    );
 }

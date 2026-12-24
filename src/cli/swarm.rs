@@ -1,7 +1,8 @@
 //! The workspace and terminal arguments to the swarm launcher.
 use crate::cli::options::no_unused_options;
 use crate::cli::swarm_workspace as workspace;
-use crate::swarm::{self, OWN_TERMINAL, check_owner, launch::Launch};
+use crate::shell::sender::check_owner;
+use crate::swarm::{self, launch::Launch};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
@@ -650,7 +651,7 @@ fn try_stop_headless(
     let Some(swarm_id) = swarm_id else {
         return Ok(None);
     };
-    check_owner(state, ("stop", "a swarm"), OWN_TERMINAL)?;
+    check_owner(state, "stop")?;
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("swarm-stop", &[&swarm_id]),
         langspan_core::Command::SwarmStop {
@@ -779,7 +780,7 @@ fn end_as_owner(
 ) -> Result<u8, crate::Error> {
     let yes = options.remove("--yes").is_some();
     no_unused_options(options)?;
-    check_owner(state, ("end", "a swarm"), OWN_TERMINAL)?;
+    check_owner(state, "end")?;
     let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
     let found = swarm_get_with(&mut ask, &workspace(state)?.workspace_id, id)?;
     let Some(langspan_core::Outcome::Swarm { swarm }) = found.map(|found| found.outcome) else {
@@ -905,7 +906,7 @@ fn attach(
     id: Option<&str>,
     member: Option<&str>,
 ) -> Result<(), crate::Error> {
-    let owner = check_owner(state, ("attach to", "a swarm"), OWN_TERMINAL).map(drop);
+    let owner = check_owner(state, "attach to").map(drop);
     if let Some(member) = member {
         owner?;
         let dashboard = super::swarm_view::dashboard(state)?;

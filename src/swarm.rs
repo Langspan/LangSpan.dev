@@ -121,30 +121,6 @@ pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>
     Err(NOT_ON_WINDOWS.into())
 }
 
-pub(crate) const OWN_TERMINAL: &str = "Use your own terminal.";
-
-/// The processes above this one, or a refusal when a session's host is among them.
-pub(crate) fn check_owner(
-    state: &Path,
-    (action, target): (&str, &str),
-    instead: &str,
-) -> Result<Vec<langspan_core::ProcessIdentity>, crate::Error> {
-    if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-        return Err(format!("Only the owner can {action} {target}. {instead}").into());
-    }
-    let (caller, known) = crate::shell::sender::around(state).ok_or_else(|| {
-        format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
-    })?;
-    if let Some(host) = crate::shell::sender::host(&caller, &known) {
-        let session = &host.session_id;
-        return Err(format!(
-            "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
-        )
-        .into());
-    }
-    Ok(caller)
-}
-
 pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
     stop_selected(state, workspace, None)
 }
@@ -1021,7 +997,7 @@ mod unix {
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
-        let caller = super::check_owner(state_dir, ("stop", "a swarm"), super::OWN_TERMINAL)?;
+        let caller = crate::shell::sender::check_owner(state_dir, "stop")?;
         let wait = super::stop::stop_lock_wait();
         let _panes = super::stop::lock_panes(state_dir, &swarm_id, "stop", wait)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
@@ -1033,7 +1009,7 @@ mod unix {
                     &pane.pane_id,
                     &member.reservation.name,
                 )?
-                .is_some_and(|identity| caller.contains(&identity))
+                .is_some_and(|identity| caller.iter().any(|(above, _)| *above == identity))
             {
                 return Err(
                     "Only the owner can stop a swarm. Run Stop outside the agent pane.".into(),

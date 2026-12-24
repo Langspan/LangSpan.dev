@@ -728,9 +728,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
     let record_file = runs_dir.join("legacy-open.run");
     fs::write(&record_file, serde_json::to_vec(&legacy).unwrap()).unwrap();
     fs::set_permissions(&record_file, fs::Permissions::from_mode(0o600)).unwrap();
-    let err = refused(&f.terminal(&format!(
-        "message work 'follow-up' --from {codex} --request-id legacy-refused-1 --json"
-    )));
+    let err = refused(&f.terminal("message work 'follow-up' --request-id legacy-refused-1 --json"));
     assert!(
         err.contains("sender_unclear")
             && !err.contains("sender_differs")
@@ -753,6 +751,11 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
             || String::from_utf8_lossy(&missing.stderr).contains("unknown_message"),
         "{missing:?}"
     );
+    let named = sent(&f.terminal(&format!(
+        "message work 'follow-up' --from {codex} --request-id legacy-named --json"
+    )));
+    assert_eq!(named["from"], codex);
+    assert_eq!(named["sender_source"], "given");
 }
 
 #[test]

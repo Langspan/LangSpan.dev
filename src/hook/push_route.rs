@@ -104,7 +104,10 @@ pub fn pre_push(
     let by_agent = Arc::new(AtomicBool::new(crate::process::marked()));
     let (known, (answer, answered)) = (by_agent.clone(), mpsc::channel());
     std::thread::spawn(move || {
-        let agent = known.load(Ordering::Relaxed) || crate::process::started_by_agent();
+        let marked = known.load(Ordering::Relaxed).then_some(true);
+        let Some(agent) = marked.or_else(crate::process::started_by_agent) else {
+            return;
+        };
         known.store(agent, Ordering::Relaxed);
         let twice = || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + LIMIT);
         let judged = (agent && !twice()).then(|| match refs() {
@@ -121,7 +124,7 @@ pub fn pre_push(
         Err(_) if by_agent.load(Ordering::Relaxed) => Ok(Some(refused(
             "the check of this push took longer than 5 seconds; push again, and fewer branches at a time",
         ))),
-        Err(_) => Err("no answer within 5 seconds".into()),
+        Err(_) => Err("no answer within 5 seconds, or the programs above it cannot be read".into()),
     }
 }
 
