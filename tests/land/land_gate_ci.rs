@@ -5,10 +5,6 @@ use std::{fs, process::Command, sync::OnceLock};
 #[path = "land_gate_ci/contracts.rs"]
 mod contracts;
 
-#[cfg(target_os = "macos")]
-#[path = "land_gate_ci/doc_reads.rs"]
-mod doc_reads;
-
 #[cfg(unix)]
 use crate::support;
 
@@ -361,11 +357,7 @@ fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
 }
 
 const ACTIONLINT_PREFIX: &str = "actionlint -shellcheck= ";
-const GENERATED_DOCS: &[&str] = if cfg!(target_os = "macos") {
-    &["doc-read-set", "--generated-docs"]
-} else {
-    &["gen-docs", "--check", "--root", "."]
-};
+const GENERATED_DOCS: &[&str] = &["gen-docs", "--check", "--root", "."];
 
 fn tier1_expected_commands(checks: &str) -> Vec<String> {
     vec![

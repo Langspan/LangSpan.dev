@@ -254,12 +254,8 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
     steps
 }
 
-fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
-    let docs = if macos {
-        gate_checks(policy, &["doc-read-set", "--generated-docs"])
-    } else {
-        gate_checks(policy, &["gen-docs", "--check", "--root", "."])
-    };
+fn checks(policy: &Path) -> Vec<(Scope, u64, Vec<String>)> {
+    let docs = gate_checks(policy, &["gen-docs", "--check", "--root", "."]);
     vec![
         (Scope::Always, 2, docs),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
@@ -287,7 +283,7 @@ fn plan(paths: &[&str], policy: &Path) -> Result<Vec<Lane>, String> {
     let workflows = paths
         .iter()
         .any(|p| p.starts_with(".github/workflows/") || *p == ".github/actionlint.yaml");
-    let selected: Lane = checks(policy, cfg!(target_os = "macos"))
+    let selected: Lane = checks(policy)
         .into_iter()
         .filter(|(scope, _, _)| match scope {
             Scope::Rust => !rust.is_empty(),

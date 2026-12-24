@@ -9,22 +9,6 @@
 # The local landing gate and the release proof (scripts/land-gate.sh) set
 # none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
-experimental = ["wrapper-scripts"]
-
-[scripts.wrapper.doc-reads]
-command = ["sh", "-c", 'exec bash "${LANGSPAN_GATE_POLICY:-.}/scripts/gate-checks.sh" doc-read-set "$@"', "doc-reads"]
-target-runner = "within-wrapper"
-
-[[profile.default.scripts]]
-platform = { host = 'cfg(target_os = "macos")' }
-filter = """
-package(=langspan) & (
-    binary(/^(adr_numbers|claims|formal_model_sources|readme_and_agent_docs|tool_count_in_docs|versions_in_docs)$/)
-    | (binary(=install_script) & test(/^the_(docs_lead_|threat_model_)/))
-    | (binary(=demo) & test(=the_quickstart_quotes_the_demo_output_as_it_is))
-    | (binary(=protocol_conformance) & test(/^(every_scenario_vector_|the_spec_marks_|protocol_1_is_)/)))
-"""
-run-wrapper = "doc-reads"
 
 [profile.default]
 # Every failing test shows in one run, not only the first.
