@@ -1869,7 +1869,7 @@ fn a_push_that_timed_out_while_the_target_moved_stays_unknown_with_how_to_check(
         "git -C {hub} update-ref refs/heads/main {theirs}; sleep 60"
     ));
     let (code, text) = w.cli_with_push_budget(
-        5_000,
+        15_000,
         &land_args("feature-a", &["--check-again", "--", "test", "-f", "a.txt"]),
     );
     let now = hub_main();
