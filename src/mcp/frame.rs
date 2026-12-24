@@ -33,42 +33,9 @@ pub fn fits_one_frame(result: &CallToolResult) -> bool {
     encoded_len(result) <= REPLY_BYTES
 }
 
-const SEMANTIC_CONFLICT_CODE: i32 = -32005;
-const SEMANTIC_CONFLICT_MESSAGE: &str = "SEMANTIC_CONFLICT";
-
 /// The tool result carrying a daemon response, as structured content and as
 /// its JSON text.
 pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorData> {
-    if let Outcome::SemanticConflict {
-        semantic_status,
-        holder_session_id,
-        symbol,
-        edge,
-        requested_scope,
-        holder_scope,
-        retry_after_ms,
-        summary,
-    } = response.outcome
-    {
-        return Err(ErrorData::new(
-            rmcp::model::ErrorCode(SEMANTIC_CONFLICT_CODE),
-            SEMANTIC_CONFLICT_MESSAGE,
-            Some(json!({
-                "request_id": response.request_id,
-                "replayed": response.replayed,
-                "structured": {
-                    "holder_session_id": holder_session_id,
-                    "symbol": symbol,
-                    "edge": edge,
-                    "requestedScope": requested_scope,
-                    "holderScope": holder_scope,
-                    "retry_after_ms": retry_after_ms,
-                    "semantic_status": semantic_status,
-                },
-                "summary": summary,
-            })),
-        ));
-    }
     let is_error = matches!(&response.outcome, Outcome::Error { .. });
     let is_conflict = matches!(&response.outcome, Outcome::Conflict { .. });
     let mut value = serde_json::to_value(response).map_err(|error| {
@@ -597,7 +564,6 @@ mod tests {
             generation: 1,
             lease_valid: None,
             outcome: Outcome::Conflict {
-                semantic_status: None,
                 holders: vec![langspan_core::Conflict {
                     exclusive_files: false,
                     lease_id: "lease-1".into(),
@@ -614,90 +580,5 @@ mod tests {
             body["outcome"]["retry_after_ms"],
             json!(langspan_core::DEFAULT_WAIT_MS)
         );
-    }
-
-    #[test]
-    fn semantic_conflict_maps_to_json_rpc_32005_error() {
-        let response = Response {
-            version: crate::protocol::PROTOCOL_VERSION,
-            request_id: "admit-semantic".into(),
-            replayed: false,
-            generation: 1,
-            lease_valid: None,
-            outcome: Outcome::SemanticConflict {
-                semantic_status: None,
-                holder_session_id: "claude-code.alice".into(),
-                symbol: "Clock".into(),
-                edge: langspan_core::SemanticEdge {
-                    relation: "uses".into(),
-                    symbol: "Clock".into(),
-                    hops: 1,
-                },
-                requested_scope: "src/status.rs".into(),
-                holder_scope: "src/core.rs".into(),
-                retry_after_ms: 80,
-                summary: "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.".into(),
-            },
-        };
-        let error =
-            tool_result(response).expect_err("semantic_conflict must map to JSON-RPC -32005");
-        assert_eq!(error.code, rmcp::model::ErrorCode(-32005));
-        assert_eq!(error.message, "SEMANTIC_CONFLICT");
-        let data = error.data.expect("structured semantic conflict data");
-        assert_eq!(
-            data["structured"]["holder_session_id"],
-            json!("claude-code.alice")
-        );
-        assert_eq!(data["structured"]["symbol"], json!("Clock"));
-        assert_eq!(
-            data["structured"]["edge"],
-            json!({"relation": "uses", "symbol": "Clock", "hops": 1})
-        );
-        assert_eq!(data["structured"]["requestedScope"], json!("src/status.rs"));
-        assert_eq!(data["structured"]["holderScope"], json!("src/core.rs"));
-        assert_eq!(data["structured"]["retry_after_ms"], json!(80));
-        assert_eq!(
-            data["summary"],
-            json!(
-                "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release."
-            )
-        );
-    }
-
-    #[test]
-    fn semantic_conflict_mcp_error_preserves_request_id_and_replay_status() {
-        for (request_id, replayed) in [("admit-fresh", false), ("admit-replayed", true)] {
-            let response = Response {
-                version: crate::protocol::PROTOCOL_VERSION,
-                request_id: request_id.into(),
-                replayed,
-                generation: 1,
-                lease_valid: None,
-                outcome: Outcome::SemanticConflict {
-                    semantic_status: None,
-                    holder_session_id: "claude-code.alice".into(),
-                    symbol: "Clock".into(),
-                    edge: langspan_core::SemanticEdge {
-                        relation: "uses".into(),
-                        symbol: "Clock".into(),
-                        hops: 1,
-                    },
-                    requested_scope: "src/status.rs".into(),
-                    holder_scope: "src/core.rs".into(),
-                    retry_after_ms: 80,
-                    summary: "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.".into(),
-                },
-            };
-            let error =
-                tool_result(response).expect_err("semantic_conflict must map to JSON-RPC -32005");
-            assert_eq!(error.code, rmcp::model::ErrorCode(-32005));
-            let data = error.data.expect("structured semantic conflict data");
-            assert_eq!(data["request_id"], json!(request_id));
-            assert_eq!(data["replayed"], json!(replayed));
-            assert_eq!(
-                data["structured"]["holder_session_id"],
-                json!("claude-code.alice")
-            );
-        }
     }
 }

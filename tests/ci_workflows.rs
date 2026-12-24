@@ -2519,7 +2519,7 @@ fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
     let plain = fast_targets_for(&pull_request, &changed(&["src/mcp.rs"]));
     assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
     let default_filter = ci_fast_default_filter().replace(' ', "");
-    let watch = "|binary_id(langspan::daemon)&test(/semantic::live::/)";
+    let watch = "|binary_id(langspan::daemon)&test(/waiting::/)";
     let setup = "|binary_id(langspan::setup)";
     let (live, bare) = ("src/person/watch.rs", "src/cli/setup/overview.rs");
     for (paths, bins, tests) in [

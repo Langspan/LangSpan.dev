@@ -419,6 +419,46 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     assert_same_state(wall.open(&path).state(), wall.open(&untouched).state());
 }
 
+#[test]
+fn a_snapshot_with_versioned_keys_compacts_to_the_same_state_without_them() {
+    let directory = Directory::new();
+    let paths = [
+        directory.file("keys.sqlite3"),
+        directory.file("plain.sqlite3"),
+    ];
+    let wall = Wall::at(START_MS);
+    let mut store = wall.open(&paths[0]);
+    History::setup(&mut store);
+    History::new(11).days(&mut store, &wall, 40, 12);
+    assert!(report(store.compact(30, true).unwrap()).events > 0);
+    drop(store);
+    copy(&paths[0], &paths[1]);
+    let units = serde_json::json!({"clock": 1, "bases": {}, "records": {"w": [{
+        "author": "bob", "hash": "1".repeat(64), "kind": "body_edit", "version": 1,
+        "key": {"type": "symbol", "path": "src/file1.rs", "symbol": ["parse"]}}]}});
+    let held = |path: &Path| {
+        let sql = "SELECT count(*) FROM snapshots WHERE json_type(state_json, '$.units') NOT NULL";
+        let connection = Connection::open(path).unwrap();
+        let count: i64 = connection.query_row(sql, [], |row| row.get(0)).unwrap();
+        count
+    };
+    let add = "UPDATE snapshots SET state_json = json_set(state_json, '$.units', json(?1))";
+    let connection = Connection::open(&paths[0]).unwrap();
+    connection.execute(add, [units.to_string()]).unwrap();
+    drop(connection);
+    assert!(held(&paths[0]) > 0);
+
+    let mut stores = paths.each_ref().map(|path| wall.open(path));
+    assert_same_state(stores[0].state(), stores[1].state());
+    for store in &mut stores {
+        assert!(report(store.compact(7, true).unwrap()).events > 0);
+    }
+    drop(stores);
+    assert_eq!(held(&paths[0]), 0);
+    let [keys, plain] = paths.each_ref().map(|path| wall.open(path));
+    assert_same_state(keys.state(), plain.state());
+}
+
 /// The property: for random histories and random retention windows,
 /// repeated compactions never change the state a start recovers.
 #[test]

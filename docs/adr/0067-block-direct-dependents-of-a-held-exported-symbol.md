@@ -1,11 +1,38 @@
 # ADR 0067: Block a write to a direct dependent of a held exported symbol
 
-**Status:** Accepted (13 December 2026, by the owner). Supersedes in part
-[ADR 0029](0029-break-alerts-at-write-time.md): its rule that a write is
-never refused for a break, for the one case below. ADR 0029's write-time
-alerts, argument counts and every other clause stand. Extends the interface
-hold of [ADR 0008](0008-derived-source-index.md) (issue #881) and works
-beside the rename hold (issue #213).
+**Status:** Withdrawn (23 December 2026). Accepted on 13 December 2026 as a
+partial replacement of [ADR 0029](0029-break-alerts-at-write-time.md), whose
+rule that a write is never refused for a break stands again.
+
+## Why it was withdrawn
+
+No client could trigger it. The block needs a holder that names the symbol it
+changes in the `keys` of its admission. The hook sends an empty list, and the
+MCP tools, the CLI and WCP send admissions that have no such field. The store
+of the machine LangSpan is developed on held 4,530,835 answered requests on
+23 December 2026: 5,091 were tool admissions, none of them named a symbol, and
+none was refused with `semantic_conflict`. The code, its outcome, its
+capability `semantic_status` and the index columns only it read were removed.
+
+What protects this case is unchanged and tested:
+
+- An edit that overlaps another session's lines, symbol or file is refused
+  while that session holds them.
+- A rename or removal of an exported name that another worktree's uncommitted
+  files use is held once.
+- A session whose write touches a file that uses a changed signature is held
+  once with the change, and admitted when it tries again.
+
+So a dependent is told, not blocked.
+
+**An idea for later.** Feed the block from what the hook already knows of the
+edit, and only if an experiment shows that a notice alone is not enough.
+The hook would hand over the path, the symbol and the kind of change, found by
+comparing the declaration before and after the edit.
+Each write would cost a parse of the old and the new text, and each admission
+up to 50 ms of questions to the index.
+
+The record below is the decision as it was made.
 
 ## Context
 

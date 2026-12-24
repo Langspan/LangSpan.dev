@@ -1,7 +1,7 @@
 //! Read queries over the index: symbols, references, impact, paths
 //! between symbols and the repository map.
 
-use super::write::{BUILT, read_exact_version};
+use super::write::read_exact_version;
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use langspan_graph::{Language, MAX_SOURCE_BYTES};
@@ -12,88 +12,13 @@ use std::{
     time::Instant,
 };
 
-/// The index holds no planner statistics, so to avoid a sort SQLite will walk every
-/// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
-/// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
-impl Index {
-    pub(super) fn is_marked_built(&self, ws: &str) -> Result<bool, Failure> {
-        self.query_one(
-            "SELECT EXISTS (SELECT 1 FROM retries
-             WHERE workspace_id = ?1 AND path = '' AND stage = ?2)",
-            [ws, BUILT],
-            |row| row.get(0),
-        )
-    }
-
-    pub(super) fn lists(&self, ws: &str, path: &str) -> Result<bool, Failure> {
-        self.query_one(
-            "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND path = ?2)",
-            params![ws, path],
-            |row| row.get(0),
-        )
-    }
-
-    pub(super) fn import_targets(&self, ws: &str, path: &str) -> Result<Vec<String>, Failure> {
-        self.query_all(
-            "SELECT DISTINCT target FROM imports WHERE workspace_id = ?1 AND path = ?2",
-            params![ws, path],
-            |row| row.get(0),
-        )
-    }
-
-    pub(super) fn is_public(
-        &self,
-        ws: &str,
-        path: &str,
-        name: &str,
-        base: Option<&str>,
-    ) -> Result<bool, Failure> {
-        let Some(version) = self.usable_version(ws, path)? else {
-            return Ok(false);
-        };
-        Ok(base.is_none_or(|base| base == version)
-            && self.query_one(
-                "SELECT COUNT(*) = 1 AND MAX(public) IS 1 AND MAX(root_item) IS 1
-                 FROM symbols INDEXED BY symbols_by_path
-                 WHERE workspace_id = ?1 AND path = ?2 AND name = ?3",
-                params![ws, path, name],
-                |row| row.get::<_, bool>(0),
-            )?)
-    }
-
-    /// The version whose rows are evidence for `path`: the scanned one or, until
-    /// a pass has tried that, the one before it.
-    pub(super) fn usable_version(&self, ws: &str, path: &str) -> Result<Option<String>, Failure> {
-        self.query_opt(
-            "SELECT digest FROM files f WHERE workspace_id = ?1 AND path = ?2
-             AND digest IS NOT NULL AND partial = 0
-             AND (digest = scan_digest OR (oversize_digest IS NOT scan_digest
-                 AND NOT EXISTS (SELECT 1 FROM retries r WHERE r.workspace_id = ?1
-                     AND r.path = ?2 AND r.stage = ?3 AND r.version = f.scan_digest)))
-             AND NOT EXISTS (SELECT 1 FROM unread u WHERE u.workspace_id = ?1 AND u.path = ?2)",
-            params![ws, path, super::head::Retries::INDEX],
-            |row| row.get(0),
-        )
-    }
-
-    pub(super) fn names(&self, ws: &str, path: &str, name: &str) -> Result<bool, Failure> {
-        self.query_one(
-            "SELECT EXISTS (SELECT 1 FROM calls INDEXED BY calls_by_callee
-                 WHERE workspace_id = ?1 AND callee = ?3 AND path = ?2)
-             OR EXISTS (SELECT 1 FROM refs r INDEXED BY refs_by_name
-                 WHERE r.workspace_id = ?1 AND r.name = ?3 AND r.path = ?2
-                 AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
-                     AND r.line BETWEEN i.line AND COALESCE(i.end_line, 2147483647)))",
-            params![ws, path, name],
-            |row| row.get(0),
-        )
-    }
-}
-
 const SYMBOL_SELECT: &str =
     "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
      FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
 
+/// The index holds no planner statistics, so to avoid a sort SQLite will walk every
+/// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
+/// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
     /// Files of `workspace_id` mentioning any of `names`, other than `except`,
     /// in path order, at most `NOTICE_DEPENDENTS` (issue #194).

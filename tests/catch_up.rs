@@ -90,7 +90,39 @@ impl World {
     }
     /// `catch_up` with `flags` added.
     fn catch_up_with(&self, flags: &[&str]) -> (i32, Value) {
-        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+        let output = self.run_catch_up(&std::env::var("PATH").unwrap(), flags);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
+            panic!("{e}: {stdout} {}", String::from_utf8_lossy(&output.stderr))
+        });
+        (output.status.code().unwrap(), value)
+    }
+    /// `catch_up` while `file` is saved with `text` when Git is asked for
+    /// the first new version: after the last look at the whole round, before
+    /// that version is renamed into place. Returns what catch-up said.
+    fn catch_up_while_saving(&self, file: &str, text: &str) -> String {
+        let bin = self.base.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let edit = self.base.join("edit");
+        fs::write(&edit, text).unwrap();
+        support::write_executable(
+            bin.join("git"),
+            format!(
+                "#!/bin/sh\nPATH=\"${{PATH#*:}}\"\ncase \" $* \" in *' cat-file blob '*) [ ! -e '{edit}' ] || mv '{edit}' '{file}';; esac\nexec git \"$@\"\n",
+                edit = edit.display(),
+                file = self.work().join(file).display(),
+            ),
+        );
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let output = self.run_catch_up(&path, &[]);
+        assert!(!edit.exists(), "nothing was saved while catch-up ran");
+        let said = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        assert!(!output.status.success(), "{said}");
+        said
+    }
+    fn run_catch_up(&self, path: &str, flags: &[&str]) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("PATH", path)
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -104,12 +136,7 @@ impl World {
             .arg(self.work())
             .args(flags)
             .output()
-            .unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let value = serde_json::from_str(&stdout).unwrap_or_else(|e| {
-            panic!("{e}: {stdout} {}", String::from_utf8_lossy(&output.stderr))
-        });
-        (output.status.code().unwrap(), value)
+            .unwrap()
     }
     /// HEAD, the index and every file's bytes: what a refused round must
     /// leave exactly as it was.
@@ -370,6 +397,43 @@ fn an_edit_that_conflicts_with_the_incoming_change_is_never_written_over() {
         "neither side's lines were dropped"
     );
     assert_eq!(world.read("b.txt"), edited);
+}
+
+/// An edit saved while catch-up writes its files is not written over: the
+/// file is left alone and named, the branch stays, and the next run merges
+/// the edit or waits for it. `b.txt` once without an edit before the run and
+/// once with one; `c.txt` is deleted upstream.
+#[test]
+fn an_edit_saved_while_the_files_are_written_is_kept_and_named() {
+    let late = B.replace("seven", "seven, edited late");
+    let early = B.replace("seven", "seven, edited early");
+    let b = B.replace("one", "one, upstream");
+    for (file, before, saved, incoming, next) in [
+        ("b.txt", B, late.as_str(), Some(b.as_str()), "moved"),
+        ("b.txt", &early, &late, Some(&b), "moved"),
+        ("c.txt", "c\n", "c, edited late\n", None, "waiting"),
+    ] {
+        let world = World::new();
+        fs::write(world.work().join(file), before).unwrap();
+        let head = world.snapshot().0;
+        world.upstream(&[("a.txt", Some("a, upstream\n")), (file, incoming)]);
+
+        let said = world.catch_up_while_saving(file, saved);
+        assert_eq!(world.read(file), saved, "{said}");
+        assert!(
+            said.contains(file) && said.contains("left as it is"),
+            "{said}"
+        );
+        assert_eq!(world.snapshot().0, head);
+
+        let (_, out) = world.catch_up();
+        assert_eq!(out["result"], json!(next), "{out}");
+        let kept = match next {
+            "moved" => saved.replace("one", "one, upstream"),
+            _ => saved.to_owned(),
+        };
+        assert_eq!(world.read(file), kept);
+    }
 }
 
 /// A round's deadline is the caller's to set, within bounds: a refused

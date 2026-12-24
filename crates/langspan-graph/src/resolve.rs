@@ -22,7 +22,7 @@ pub fn resolve_import(
     let candidates = match Language::for_path(importer)? {
         Language::TypeScript | Language::Tsx => script(importer, target),
         Language::Python => python(importer, target),
-        Language::Rust => return rust(importer, target, &mut exists, false),
+        Language::Rust => return rust(importer, target, &mut exists),
         Language::C | Language::CHeader | Language::Cpp | Language::CppHeader
             if !target.starts_with('<') =>
         {
@@ -173,29 +173,7 @@ fn rust_module_directory(importer: &str) -> Vec<&str> {
     parts
 }
 
-pub fn resolve_direct_import(
-    importer: &str,
-    target: &str,
-    mut exists: impl FnMut(&str) -> bool,
-) -> Option<String> {
-    if Language::for_path(importer) == Some(Language::Rust) {
-        if target
-            .split_once('{')
-            .is_some_and(|(_, group)| group.contains("::"))
-        {
-            return None;
-        }
-        return rust(importer, target, &mut exists, true);
-    }
-    resolve_import(importer, target, exists)
-}
-
-fn rust(
-    importer: &str,
-    target: &str,
-    exists: &mut impl FnMut(&str) -> bool,
-    direct: bool,
-) -> Option<String> {
+fn rust(importer: &str, target: &str, exists: &mut impl FnMut(&str) -> bool) -> Option<String> {
     let path = target.split('{').next().unwrap_or(target);
     let path = path
         .split(" as ")
@@ -230,9 +208,6 @@ fn rust(
         rest = after;
         rust_module_directory(importer)
     } else {
-        if direct && rest.first() != Some(&"super") {
-            return None;
-        }
         let mut parts = rust_module_directory(importer);
         while let Some(after) = rest.strip_prefix(&["super"]) {
             rest = after;
@@ -240,16 +215,7 @@ fn rust(
         }
         parts
     };
-    let min_segments = if direct {
-        if target.contains('{') || target.ends_with('*') {
-            rest.len()
-        } else {
-            rest.len().saturating_sub(1)
-        }
-    } else {
-        0
-    };
-    (min_segments.max(1)..=rest.len())
+    (1..=rest.len())
         .rev()
         .find_map(|len| {
             let stem = joined(base.clone(), &rest.get(..len)?.join("/"))?;
@@ -257,5 +223,5 @@ fn rust(
                 .into_iter()
                 .find(|candidate| exists(candidate))
         })
-        .or_else(|| crate_root.filter(|_| !direct || target.trim() == "crate::*"))
+        .or(crate_root)
 }

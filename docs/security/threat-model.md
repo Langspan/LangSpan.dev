@@ -762,7 +762,7 @@ branch file by file, so that sessions' uncommitted edits stay in place.
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | The messages it sends come from the owner. The sessions it tells are the writers the line journal names for a file, which are cooperative identifiers, as for `commit --mine`. |
-| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Remaining: a session that writes one of those files in the milliseconds between that last read and the rename loses that write, as with any editor saving over another's; the commit guard and admission do not cover catch-up's own writes. |
+| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Each file is compared once more directly before its own rename or removal; one that changed is left alone and named, the branch stays, and files written before it hold the new versions, which the next round finds current. Remaining: a session that saves one of those files between that comparison and the rename, or that saves through a file it opened before the rename, loses that write; the commit guard and admission do not cover catch-up's own writes. |
 | Repudiation | The branch move is in the reflog (`langspan catch-up`); each message is an event in the coordinator's log. |
 | Information disclosure | Paths are repository text, printed with control characters replaced. Messages name at most 10 paths and stay on this machine. |
 | Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
@@ -1383,23 +1383,6 @@ same file is admitted while another is in progress.
 | Tampering (prompt injection) | Symbol names from repository text reach the model in a denial reason. They are cleaned, quoted and inside the existing 600-byte reason cap, labeled as coordination data, not instructions. The core refuses names with control characters or over 128 bytes. |
 | Information disclosure | Leases store symbol names, line numbers and SHA-256 digests of files and definitions, not content, in the owner-only event store. A definition digest confirms a guess of that definition's text. |
 | Denial of service | At most 64 regions per admission and 8 names per key, checked by the core on decision and on replay. Locating work is bounded (hunk lines times file lines, and touched lines times definitions, at most 4,000,000 each); beyond that the file is held whole. |
-
-### Versioned keys
-
-[ADR 0043](../adr/0043-coordination-protocol.md), "The unit": under the
-`versioned_keys` capability an admission names, per symbol or file key, its
-base version and hash, the hash on disk and a kind of change, and a client
-reports the hashes its completed write left (`report_keys`). No new boundary:
-the input arrives on the owner-only socket, as base versions and regions do,
-and no hook sends it yet.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing / tampering | Hashes and kinds are the client's word. A same-user process can report a false hash and so make another session's next write of that key stale (refused once) or current. It cannot hold or release another session's lease. A rename's new name is held with the renaming lease. The daemon maps every key's path through the same file-key checks as the admission. |
-| Elevation of privilege (a wrong kind) | A wrongly classified kind can at most admit a write that should conflict within one key's text. Step 4 of the ADR refuses a stale key unless the conflict table (#630) commutes or rekeys it, and a client that is unsure sends `replace` for the file. A rekey follows a peer's reported rename only from the state the rename started from, through at most 8 renames, so a false rename report can at most move one stale body edit to a name that session reported in the same file. |
-| Tampering (prompt injection) | Symbol names are repository text. The core refuses names with control characters or over 128 bytes; the CLI prints them in a key's display form. |
-| Information disclosure | The store keeps paths, symbol names, versions and SHA-256 hashes of definitions and files, not content. A hash confirms a guess of a definition's text. |
-| Denial of service | At most 64 keys per request and 9 enclosing keys per reported key, checked by the daemon and the core; at most 4,096 key records per workspace and 256 refusal bases per session, the oldest dropped first. A dropped record makes that key's next write's base unknown, as for a file today. |
 
 ## Line ownership
 
