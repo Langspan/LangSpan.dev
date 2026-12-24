@@ -5629,6 +5629,21 @@ fn the_codeql_action_is_at_least_the_version_that_fixes_its_token_leak() {
 }
 
 #[test]
+fn no_workflow_starts_on_every_comment_in_the_repository() {
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.trim_start().starts_with("issue_comment")),
+            "{} starts a run for each comment",
+            path.display()
+        );
+    }
+}
+
+#[test]
 fn no_workflow_merges_pull_requests() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         let path = entry.unwrap().path();
