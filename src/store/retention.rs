@@ -686,8 +686,11 @@ impl Store {
         {
             return Ok(false);
         }
-        self.connection
-            .execute_batch(&format!("PRAGMA incremental_vacuum({STEP_PAGES})"))?;
+        let mut step = self
+            .connection
+            .prepare(&format!("PRAGMA incremental_vacuum({STEP_PAGES})"))?;
+        let mut pages = step.query([])?;
+        while pages.next()?.is_some() {}
         Ok(true)
     }
 

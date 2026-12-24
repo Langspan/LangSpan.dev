@@ -323,6 +323,7 @@ fn a_new_file_gives_its_free_pages_back_in_small_steps() {
         steps > 3 && before < first * 2 / 3,
         "{first} to {before} pages"
     );
+    assert!(first - before > (steps - 1) * 16, "{steps} steps");
     assert!(pages(&store, "freelist_count") * 5 <= before);
     assert!(super::super::chain::verify(&log.path("store")).unwrap().ok);
 }
