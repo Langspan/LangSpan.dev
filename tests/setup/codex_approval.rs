@@ -559,6 +559,44 @@ fn a_signed_out_codex_is_found_before_the_start_and_waited_for() {
     fs::write(&config, format!("model_provider = \"mine\"\n{own}")).unwrap();
     let another = found(check("").output().unwrap());
     assert_eq!(another["ready"], true, "{another}");
+
+    let profile = "[profiles.work]\nmodel_provider = \"mine\"\n";
+    fs::write(&config, format!("profile = \"work\"\n{own}\n{profile}")).unwrap();
+    let another = found(check("").output().unwrap());
+    assert_eq!(another["ready"], true, "a profile's provider: {another}");
+}
+
+#[test]
+fn a_wait_for_a_sign_in_does_not_ask_the_signed_in_tools_again() {
+    let codex = Codex::new(ACCEPTS);
+    let root = codex.base.0.canonicalize().unwrap();
+    support::git(&root, &["init", "-q"]);
+    codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
+    codex.stand_in(
+        "claude",
+        "#!/bin/sh\n[ \"$1\" != auth ] || echo asked >> \"$(dirname \"$0\")/claude-asked\"\n",
+    );
+    codex.stand_in(
+        "codex",
+        "#!/bin/sh\n[ \"$1\" = login ] || exit 0\ncd \"$(dirname \"$0\")\"\necho asked >> codex-asked\n[ $(wc -l < codex-asked) -gt 1 ] || echo 'Not logged in'\n",
+    );
+    codex.no_login_service();
+    let line = "\"$0\" swarm check --lead claude-code --with codex --json --wait";
+    let out = Process::new("/bin/sh")
+        .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
+        .env_clear()
+        .env("HOME", codex.base.home())
+        .env("PATH", format!("{}:/usr/bin:/bin", codex.bin.display()))
+        .env("LANGSPAN_TEST_TOOL_DIRS", "")
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let asked = |tool: &str| {
+        let path = codex.bin.join(format!("{tool}-asked"));
+        fs::read_to_string(path).unwrap_or_default().lines().count()
+    };
+    assert_eq!((asked("codex"), asked("claude")), (2, 1), "{out:?}");
 }
 
 #[test]

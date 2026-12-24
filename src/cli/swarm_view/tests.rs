@@ -165,6 +165,327 @@ fn a_wait_ends_for_each_new_need_and_not_again_for_one_already_told() {
     assert!(done[0].starts_with("claude-1:"), "{done:?}");
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Stands {
+    Requested,
+    Starting,
+    NeverOpened,
+    NotJoined,
+    Working,
+    /// One tool call for minutes; Antigravity's, for more than ten.
+    LongCall,
+    Prompt,
+    /// Antigravity's pane is still during a call: it may ask, or work on.
+    MayAsk,
+    Idle,
+    /// The usage limit, or an error of the service.
+    Failed,
+    /// Nothing heard for long, and no word that the reply ended.
+    Silent,
+    SessionEnded,
+    PaneClosed,
+}
+
+use Stands::*;
+const STANDS: [Stands; 13] = [
+    Requested,
+    Starting,
+    NeverOpened,
+    NotJoined,
+    Working,
+    LongCall,
+    Prompt,
+    MayAsk,
+    Idle,
+    Failed,
+    Silent,
+    SessionEnded,
+    PaneClosed,
+];
+impl Stands {
+    fn gone(self) -> bool {
+        matches!(self, SessionEnded | PaneClosed)
+    }
+
+    fn may_go_on(self, host: &str) -> bool {
+        matches!(self, Requested | Starting | Working | LongCall | MayAsk)
+            || (self == Silent && host != "antigravity")
+            || (self == Failed && host == "codex")
+    }
+
+    /// Told by itself, since nothing says whether it goes on.
+    fn told_alone(self, host: &str) -> bool {
+        match host {
+            "antigravity" => self == LongCall,
+            _ => matches!(self, Failed | Silent),
+        }
+    }
+}
+const NOW: u64 = 1_000_000;
+
+/// One member as `stands` since `at`, with the hooks its tool has:
+/// Antigravity reports no end of a reply, it only falls silent.
+fn placed(snapshot: &mut Value, n: usize, host: &str, stands: Stands, at: u64) {
+    let state = &mut snapshot["state"];
+    let session = format!("{host}.agent{n}");
+    let stamp = |at: u64| json!({"generation": 0, "at_ms": at});
+    let member = &mut state["swarms"]["s1"]["members"][n - 1];
+    member["host"] = host.into();
+    member["session_id"] = session.clone().into();
+    let started = if stands == Starting { NOW - 1_000 } else { 100 };
+    match stands {
+        Requested => {
+            member["requested"] = stamp(NOW - 1_000);
+            member["pane"] = Value::Null;
+        }
+        NeverOpened => member["pane"] = Value::Null,
+        _ => member["pane"]["started"] = stamp(started),
+    }
+    let (joined, left, wait) = match stands {
+        Requested => ("requested", None, None),
+        NeverOpened => ("reserved", None, None),
+        Starting | NotJoined => ("started", None, None),
+        Working | LongCall | Silent => ("joined", None, None),
+        Prompt | MayAsk => ("joined", None, Some("permission")),
+        Idle => ("joined", None, (host != "antigravity").then_some("idle")),
+        Failed => (
+            "joined",
+            None,
+            crate::hook::swarm::change("StopFailure", None)
+                .flatten()
+                .map(|_| "idle")
+                .filter(|_| host == "claude-code"),
+        ),
+        SessionEnded => ("exited", Some("session_ended"), None),
+        PaneClosed => ("exited", Some("pane_closed"), None),
+    };
+    member["state"] = joined.into();
+    member["exit_reason"] = left.into();
+    member["waiting"] = wait.map_or(Value::Null, |kind| {
+        let source = if stands == MayAsk {
+            "inferred"
+        } else {
+            "hooks"
+        };
+        json!({"kind": kind, "since": stamp(at), "wait_source": source})
+    });
+    let seen = match stands {
+        Working => NOW - 1_000,
+        LongCall if host != "antigravity" => NOW - 300_000,
+        _ => at,
+    };
+    let old = format!("claude-code.agent{n}");
+    for map in ["sessions", "activity"] {
+        let row = state[map][&old].clone();
+        state[map][&session] = row;
+        state[map][&session]["session_id"] = session.clone().into();
+    }
+    for seen_at in ["last_ms", "last_hook_ms"] {
+        state["activity"][&session][seen_at] = seen.into();
+    }
+    if stands == Failed && host == "claude-code" {
+        state["activity"][&session]["failed"] = "rate_limit".into();
+    }
+}
+
+type Told = std::collections::HashMap<([Stands; 3], [u64; 3], u64), Vec<String>>;
+
+fn told(
+    known: &mut Told,
+    base: &Value,
+    hosts: [&str; 3],
+    stands: [(Stands, u64); 3],
+    now: u64,
+) -> Vec<String> {
+    let key = (stands.map(|s| s.0), stands.map(|s| s.1), now);
+    known
+        .entry(key)
+        .or_insert_with(|| {
+            let needs = needs_of(base, hosts, stands, now);
+            needs.into_iter().map(|need| need.key).collect()
+        })
+        .clone()
+}
+
+fn needs_of(
+    base: &Value,
+    hosts: [&str; 3],
+    stands: [(Stands, u64); 3],
+    now: u64,
+) -> Vec<wait::Need> {
+    let mut snapshot = base.clone();
+    for (i, (stands, at)) in stands.into_iter().enumerate() {
+        placed(&mut snapshot, i + 1, hosts[i], stands, at);
+    }
+    let record: langspan_core::SnapshotRecord = serde_json::from_value(snapshot).unwrap();
+    let mut dashboard = Core(record.into_state()).dashboard(now);
+    let in_a_call = |session: &str| {
+        (0..3).any(|i| stands[i].0 == LongCall && session == format!("{}.agent{}", hosts[i], i + 1))
+    };
+    without_open_calls(&mut dashboard, now, |_, session| in_a_call(session));
+    wait::needs(&dashboard.swarms[0])
+}
+
+fn three_joined() -> Value {
+    let mut core = Core::swarm(3, 3);
+    for n in 1..=3 {
+        core.send(
+            json!({"op":"session_seen","session_id":format!("claude-code.agent{n}")}),
+            5,
+        );
+    }
+    serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap()
+}
+
+#[test]
+fn an_open_call_is_told_after_ten_silent_minutes_and_silence_is_never_called_certain() {
+    let hosts = ["claude-code", "antigravity", "claude-code"];
+    let base = three_joined();
+    let says = |second: Stands, silent_ms: u64| -> Vec<String> {
+        let at = NOW - silent_ms;
+        let stands = [(Idle, 1_000), (second, at), (Idle, 1_000)];
+        let needs = needs_of(&base, hosts, stands, NOW);
+        needs.into_iter().map(|need| need.says).collect()
+    };
+    assert_eq!(says(LongCall, 599_999), [""; 0]);
+    let told = says(LongCall, 600_000);
+    assert!(
+        told.len() == 1 && told[0].contains("it may have stopped, or run one long command"),
+        "{told:?}"
+    );
+    assert_eq!(
+        says(Silent, 130_000),
+        ["claude-1 may be idle, and no agent seems to go on by itself."]
+    );
+    assert_eq!(
+        says(SessionEnded, 1_000)[0],
+        "claude-1 is idle, and no agent can go on by itself."
+    );
+}
+
+/// Every state of a lead and two workers, and every step from one to the
+/// next: whenever nobody can go on, that step tells the person something
+/// new, and nothing is told a second time.
+#[test]
+fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
+    let base = three_joined();
+    let mut wrong = std::collections::BTreeSet::new();
+    let mut check = |right: bool,
+                     why: &str,
+                     hosts: [&str; 3],
+                     from: &dyn std::fmt::Debug,
+                     to: &dyn std::fmt::Debug| {
+        if !right {
+            wrong.insert(format!("{why}: {hosts:?} {from:?} -> {to:?}"));
+        }
+    };
+    for hosts in [
+        ["claude-code", "codex", "antigravity"],
+        ["antigravity", "claude-code", "codex"],
+        ["codex", "antigravity", "claude-code"],
+    ] {
+        let mut memo = Told::new();
+        let go_on = |stands: &[Stands; 3]| (0..3).any(|i| stands[i].may_go_on(hosts[i]));
+        for from in STANDS
+            .iter()
+            .flat_map(|a| STANDS.iter().flat_map(move |b| STANDS.map(|c| [*a, *b, c])))
+        {
+            let mut before = [(from[0], 1_000), (from[1], 1_001), (from[2], 1_002)];
+            let known = told(&mut memo, &base, hosts, before, NOW);
+            if !go_on(&from) {
+                let later = told(&mut memo, &base, hosts, before, NOW + 60_000);
+                check(later == known, "told twice", hosts, &from, &from);
+            }
+            let unique: std::collections::BTreeSet<_> = known.iter().collect();
+            check(
+                unique.len() == known.len(),
+                "two reasons share a key",
+                hosts,
+                &from,
+                &from,
+            );
+            check(
+                !go_on(&from) || !known.iter().any(|key| key.contains(":idle")),
+                "told that nobody can go on",
+                hosts,
+                &from,
+                &from,
+            );
+            for (i, to) in (0..3).flat_map(|i| STANDS.map(|to| (i, to))) {
+                if from[i] == to
+                    || matches!(to, Requested | Starting)
+                    || from.iter().all(|s| s.gone())
+                {
+                    continue;
+                }
+                let was = std::mem::replace(&mut before[i], (to, 5_000));
+                let now = before.map(|(stands, _)| stands);
+                let new: Vec<_> = told(&mut memo, &base, hosts, before, NOW)
+                    .into_iter()
+                    .filter(|key| !known.contains(key))
+                    .collect();
+                before[i] = was;
+                let stuck = !go_on(&now);
+                let (left, had_left) = (to.gone(), from[i].gone());
+                let fails = to.told_alone(hosts[i]) && !from[i].told_alone(hosts[i]);
+                let own = matches!(to, NeverOpened | NotJoined | Prompt | MayAsk)
+                    || fails
+                    || (left && !had_left);
+                check(
+                    !stuck || !new.is_empty() || (left && had_left),
+                    "nobody told",
+                    hosts,
+                    &from,
+                    &now,
+                );
+                check(
+                    !own || new
+                        .iter()
+                        .any(|key| key.starts_with(&format!("claude-{}:", i + 1))),
+                    "its own wait untold",
+                    hosts,
+                    &from,
+                    &now,
+                );
+            }
+        }
+    }
+    let shown: Vec<_> = wrong.iter().take(12).collect();
+    assert!(wrong.is_empty(), "{} of them: {shown:#?}", wrong.len());
+}
+
+#[test]
+fn a_member_that_a_limit_or_an_error_stopped_is_told_with_the_reason() {
+    for (failure, says) in [
+        ("rate_limit", "reached its usage limit"),
+        ("authentication_failed", "is no longer signed in"),
+        (
+            "server_error",
+            "stopped on an error of its service (server_error)",
+        ),
+    ] {
+        let mut core = Core::swarm(2, 2);
+        core.send(
+            json!({"op":"session_stop","session_id":"claude-code.agent2","failure":failure}),
+            10,
+        );
+        core.wait(2, "idle", 11);
+        let sent = serde_json::to_vec(&core.dashboard(12)).unwrap();
+        let dashboard: Dashboard = serde_json::from_slice(&sent).expect("it survives the wire");
+        let needs = wait::needs(&dashboard.swarms[0]);
+        let said: Vec<_> = needs.iter().map(|need| need.says.as_str()).collect();
+        assert!(
+            said.len() == 1 && said[0].contains(says),
+            "{failure}: {said:?}"
+        );
+        core.send(
+            json!({"op":"session_prompt","session_id":"claude-code.agent2","summary":"go on"}),
+            13,
+        );
+        assert!(wait::needs(&core.dashboard(14).swarms[0]).is_empty());
+    }
+}
+
 #[test]
 fn antigravity_names_its_hook_list_its_last_activity_and_an_inferred_wait() {
     let mut core = Core::swarm(2, 1);
@@ -298,7 +619,6 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
     .unwrap();
     let row = |session: &str, path: &str| json!({"session_id":session,"paths":[path],"more_paths":0,"holders":[two],"age_ms":null});
     dashboard.denials = serde_json::from_value(json!({
-        "deferred_landings":[one, "codex.far"],
         "conflicts":[row(one, "b.rs"), row("codex.far", "far.rs")],
         "more_conflicts":false,
         "stale_refusals":[row(one, "a.rs"), row(two, "c.rs")],
@@ -318,7 +638,6 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
         format!("{two} had to reread c.rs: it had changed"),
         format!("{one}'s commit is held: it would take another agent's changes to a.rs"),
         format!("{two}'s landing is held: changes to a.rs could not be combined"),
-        format!("{one}'s landing is waiting for the integration checks to pass"),
         format!(
             "{two} is waiting for its turn to land on main: number 1 in line, {one} is landing now"
         ),

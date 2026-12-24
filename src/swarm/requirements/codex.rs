@@ -10,10 +10,18 @@ use std::path::Path;
 #[derive(Default, Deserialize)]
 struct Config {
     model_provider: Option<String>,
+    profile: Option<String>,
+    #[serde(default)]
+    profiles: BTreeMap<String, Profile>,
     #[serde(default)]
     hooks: Hooks,
     #[serde(default)]
     features: Features,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    model_provider: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -48,7 +56,10 @@ fn saved(config: &Path) -> Result<Config, &'static str> {
 /// Whether Codex talks to another provider, which has its own key: `codex
 /// login status` says nothing about that one.
 pub(crate) fn other_provider(config: &Path) -> bool {
-    let provider = saved(config).unwrap_or_default().model_provider;
+    let mut saved = saved(config).unwrap_or_default();
+    let profile = saved.profile.and_then(|name| saved.profiles.remove(&name));
+    let provider = profile.and_then(|own| own.model_provider);
+    let provider = provider.or(saved.model_provider);
     provider.is_some_and(|name| name != "openai")
 }
 

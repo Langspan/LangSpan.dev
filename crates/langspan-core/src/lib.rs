@@ -1280,7 +1280,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             resets_at_ms,
             at_ms,
             generation,
-        } => sessions::apply_session_limited(
+        } => sessions::activity::apply_session_limited(
             state,
             session_id,
             kind,
