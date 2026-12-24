@@ -7,7 +7,7 @@ use super::attribution::lines_of;
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
-use super::liveness::Live;
+use super::liveness::{Live, live_in};
 use crate::ids::is_own;
 use crate::ownership::journal::Entry;
 use serde::Serialize;
@@ -162,14 +162,15 @@ pub(super) fn held(
     staged: &[(FileDiff, Choice)],
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
+    let Some(workspace) = super::commit::workspace_at(state_dir, root, deadline)? else {
+        return Ok(Vec::new());
+    };
     let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
     let entries = crate::ownership::journal::entries_for(state_dir, root, &paths);
     let commits = mine_commits(root, deadline)?;
     let writers = entries.iter().map(|entry| entry.session_id.as_str());
     let writers = writers.chain(commits.iter().map(|(_, session)| session.as_str()));
-    let Some(live) = super::commit::live_at(state_dir, root, writers, deadline)? else {
-        return Ok(Vec::new());
-    };
+    let live = live_in(state_dir, &workspace, writers, deadline)?;
     let peers = PeerLines::read(me, root, &paths, &entries, &commits, &live, deadline);
     let found: Vec<Revert> = staged
         .iter()
