@@ -741,6 +741,45 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
 }
 
 #[test]
+fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
+    let base = Base::new();
+    let state_dir = base.0.join("state");
+    let bin = base.0.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let root = base.0.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    support::git(&root, &["init", "--quiet"]);
+    let hook = || run_hook(&base.0, &state_dir, 4000, &bin).1;
+    let kill = || {
+        for pid in daemons_for(&base.0) {
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while client::accepts(&state_dir, deadline) {
+            assert!(Instant::now() < deadline, "the coordinator did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    for kills in 0..3 {
+        let said = hook();
+        assert!(said.contains("coordinator_started"), "{kills}: {said}");
+        assert!(
+            said.contains("\"coverage\":\"admitted\""),
+            "{kills}: {said}"
+        );
+        kill();
+    }
+    fs::remove_file(state_dir.join("state.sqlite3")).unwrap();
+    fs::create_dir(state_dir.join("state.sqlite3")).unwrap();
+    let first = run_hook(&base.0, &state_dir, 1500, &bin).1;
+    assert!(first.contains("\"ready\":false"), "{first}");
+    let next = run_hook(&base.0, &state_dir, 1500, &bin).1;
+    assert!(next.contains("started_recently"), "{next}");
+}
+
+#[test]
 fn the_on_demand_start_can_be_turned_off() {
     let base = Base::new();
     let state_dir = base.0.join("state");

@@ -8,9 +8,9 @@
 //! socket. This module also keeps concurrent callers from starting more than
 //! one process: a caller starts one only while it holds `autostart.lock`,
 //! after checking again under that lock, and records when it did. Another
-//! caller within `RETRY_AFTER_MS` of that start does not start one, so a
-//! coordinator that cannot start (a damaged store, a full disk) costs each
-//! hook a lock and a file read, not a process and a wait.
+//! caller within `RETRY_AFTER_MS` of a start that never became ready does not
+//! start one, so a coordinator that cannot start (a damaged store, a full disk)
+//! costs each hook a lock and a file read, not a process and a wait.
 
 use crate::{
     fs::local,
@@ -29,7 +29,7 @@ use std::{
 /// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 const LOCK: &str = "autostart.lock";
-/// How long after one start no caller starts another.
+/// How long after a start that never became ready no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
 /// A log larger than this is moved to `daemon.log.1` before a start.
 const LOG_LIMIT: u64 = 8 << 20;
@@ -264,6 +264,15 @@ pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLock
             taken => return taken,
         }
     }
+}
+
+/// Forgets the start that made this coordinator: it became ready, so the next
+/// caller to find none need not wait.
+pub(crate) fn became_ready(directory: &Path) {
+    let _ = fs::File::options()
+        .write(true)
+        .truncate(true)
+        .open(directory.join(LOCK));
 }
 
 /// A connect bounded to a small part of the caller's wait.
