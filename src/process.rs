@@ -433,9 +433,17 @@ mod host_name_tests {
 /// explicitly through the CLI. Other processes' arguments and environment are
 /// never inspected. A test names the host it simulates in
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
-/// a real host's session does not find that host (issue #1145).
-pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
-    parent_named(8, |name| is_host(source, name))
+/// a real host's session does not find that host (issue #1145). `None` when
+/// the process table cannot be read, `Some(None)` when it names no host.
+pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
+        let Ok(pid) = pid.parse() else {
+            return Some(None);
+        };
+        return identify(pid).ok().map(Some);
+    }
+    let mut above = ancestors(8, LISTING_TIMEOUT)?.into_iter();
+    Some(above.find_map(|(process, name)| is_host(source, &name).then_some(process)))
 }
 
 /// What an agent's host sets for every command it runs.
@@ -465,14 +473,6 @@ pub(crate) fn started_by_agent() -> Option<bool> {
 pub(crate) fn marked() -> bool {
     use std::io::IsTerminal;
     marker() && !std::io::stderr().is_terminal()
-}
-
-fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
-    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
-        return identify(pid.parse().ok()?).ok();
-    }
-    let mut above = ancestors(depth, LISTING_TIMEOUT)?.into_iter();
-    above.find_map(|(process, name)| wanted(&name).then_some(process))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

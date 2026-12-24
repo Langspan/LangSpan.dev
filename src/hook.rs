@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::{
     fs, io,
     path::Path,
+    slice,
     time::{Duration, Instant},
 };
 mod admit;
@@ -347,7 +348,7 @@ impl<'a> Session<'a> {
 
     /// Bind the session to its host's process: at a resume, and whenever the
     /// coordinator has no running process for it. The process table is read
-    /// only then.
+    /// only then, and once until its next start for one with no host.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
@@ -355,13 +356,22 @@ impl<'a> Session<'a> {
         let resumed =
             Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
         let reached = self.reached.get();
-        let watched = !resumed && self.host_is_watched(ids);
-        if watched && reached {
+        let hostless = self.config.state_dir.join("no-host");
+        let mark = held_once::mark_path(&hostless, &ids.session_id);
+        let known_hostless = start_source.is_none() && fs::symlink_metadata(&mark).is_ok();
+        let settled = !resumed && (known_hostless || self.host_is_watched(ids));
+        if settled && reached {
             return;
         }
-        let host = (!watched)
+        let looked = (!settled)
             .then(|| crate::process::host_parent(self.source))
             .flatten();
+        let _ = match &looked {
+            Some(None) => held_once::mark(&hostless, slice::from_ref(&ids.session_id), ""),
+            Some(Some(_)) => fs::remove_file(&mark).map_err(|error| error.to_string()),
+            None => Ok(()),
+        };
+        let host = looked.flatten();
         let reported = match host {
             Some(process) if resumed => self.call(
                 wire_id("resume", &[self.source, &ids.operation_id]),

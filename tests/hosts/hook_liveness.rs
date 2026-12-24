@@ -704,6 +704,59 @@ fn status_shows_the_last_hook_age_and_the_probe_per_session() {
     );
 }
 
+/// Reading the process table costs more than the rest of a hook. A session
+/// with no agent tool above it is looked up once and at each start; a process
+/// found then is bound with its start time, so a later program that gets its
+/// ID is not it.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_session_without_a_host_is_looked_up_once_and_at_each_start() {
+    let f = Fixture::new();
+    let alice = format!("claude-code.{ALICE}");
+    let mut host = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let pid = host.id().to_string();
+    let run = |mut event: Value, pid: &str| {
+        event["session_id"] = json!(ALICE);
+        event["cwd"] = json!(f.root());
+        f.hook_with_pid(&event, pid);
+        f.status().0.session_liveness().get(&alice).cloned()
+    };
+    let read = |call: &str, pid: &str| {
+        let event = json!({
+            "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": call,
+            "tool_input": {"file_path": f.root().join("a.txt")}, "tool_response": {"type": "text"},
+        });
+        run(event, pid)
+    };
+    assert_eq!(read("first", ""), None);
+    assert_eq!(
+        read("second", &pid),
+        None,
+        "the process table was read again"
+    );
+    let start = json!({"hook_event_name": "SessionStart", "source": "startup"});
+    let bound = run(start, &pid).expect("a start looks again");
+    assert_eq!(bound.process.pid, host.id());
+    assert_eq!(
+        bound.process,
+        langspan::process::identify(host.id()).unwrap()
+    );
+
+    host.kill().unwrap();
+    host.wait().unwrap();
+    support::wait_for("observed exit", Duration::from_secs(20), || {
+        let status = f.status().0.session_liveness()[&alice].status;
+        (status == LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{status:?}"))
+    });
+    let mut next = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let again = read("third", &next.id().to_string()).unwrap();
+    assert_eq!(again.process.pid, next.id(), "a found host leaves no mark");
+    next.kill().unwrap();
+    next.wait().unwrap();
+}
+
 /// Commits are counted, not timed: each is one flush to the disk, and hooks
 /// of other agents wait for it.
 #[test]
