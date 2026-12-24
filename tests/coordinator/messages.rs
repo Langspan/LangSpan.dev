@@ -183,7 +183,10 @@ impl Fixture {
         let (code, text) = self.cli(&["status", "--json"]);
         assert_eq!(code, 0, "{text}");
         let reply: Value = serde_json::from_str(&text).unwrap();
-        reply["outcome"]["state"]["messages"]["work"].clone()
+        match &reply["outcome"]["state"]["messages"]["work"] {
+            Value::Null => json!([]),
+            held => held.clone(),
+        }
     }
     /// `messages status WORKSPACE MESSAGE --json`: the status it reports.
     fn status(&self, message: &str) -> Value {
@@ -707,8 +710,8 @@ fn a_shown_message_says_when_it_was_withdrawn() {
     assert_eq!(shown["outcome"]["message"]["retracted"], json!(true));
 }
 
-/// Retention (roadmap J7) deletes the oldest events. Once a message's
-/// `message_sent` event is among them, `messages show` says the full text is
+/// Retention (roadmap J7) deletes the oldest events. Once the `message_sent`
+/// event of a message that was read is among them, `messages show` says the full text is
 /// no longer kept instead of claiming the message was never sent. The test
 /// deletes the rows itself, as a compaction would, while the daemon runs.
 #[test]
@@ -727,6 +730,7 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
             id,
         ]);
     }
+    f.send(&["ack", &alice, "m-old", "--request-id", "ack-old"]);
     let (code, unknown) = f.cli(&["messages", "show", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");
@@ -764,9 +768,10 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
 }
 
 #[test]
-fn a_message_for_everyone_reaches_a_codex_session_as_it_starts_and_not_its_sender() {
+fn a_message_for_everyone_reaches_a_codex_session_and_neither_a_later_one_nor_its_sender() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
+    f.start_session("codex", BOB);
     let alice = format!("claude-code.{ALICE}");
     f.send(&[
         "message",
@@ -777,7 +782,9 @@ fn a_message_for_everyone_reaches_a_codex_session_as_it_starts_and_not_its_sende
         "--request-id",
         "all-1",
     ]);
-    let bob = f.start_session("codex", BOB);
+    let carol = f.start_session("codex", CAROL);
+    assert!(!mentions(&carol, "Rebasing"), "Carol started after it");
+    let bob = f.prompt("codex", BOB);
     assert_eq!(bob.coverage, "briefed");
     assert!(
         mentions(
@@ -1093,7 +1100,7 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
         mentions(
             &told,
             &format!(
-                r#"- Session {bob} withdrew its message "do not touch b.txt, I am migrating it": disregard it."#
+                r#"- From LangSpan: "Session {bob} withdrew its message 'do not touch b.txt, I am migrating it': disregard it.""#
             )
         ),
         "{:?}",
@@ -1196,7 +1203,7 @@ fn a_codex_session_that_received_a_withdrawn_message_is_told_at_its_next_prompt(
     assert!(
         mentions(
             &told,
-            r#"- The owner withdrew the message "freeze a.txt": disregard it."#
+            r#"- From LangSpan: "The owner withdrew the message 'freeze a.txt': disregard it.""#
         ),
         "{:?}",
         told.context
@@ -1317,7 +1324,7 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
 }
 
 #[test]
-fn a_message_to_everyone_lists_each_session_and_an_ended_one_as_ended() {
+fn a_message_to_everyone_lists_each_session_and_is_done_when_the_last_one_ends() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
@@ -1356,17 +1363,13 @@ fn a_message_to_everyone_lists_each_session_and_an_ended_one_as_ended() {
     assert!(mentions(&f.prompt("codex", BOB), "Rebasing main"));
     f.run("codex", &lifecycle("SessionEnd", CAROL, &f.root()));
     let status = f.status("all-1");
-    assert_eq!(status["state"], "pending", "{status}");
+    assert_eq!(status["state"], "done", "{status}");
     assert_eq!(
         recipient_statuses(&status),
-        [
-            (bob.clone(), "delivered".to_owned()),
-            (carol.clone(), "ended".to_owned())
-        ],
+        [(bob.clone(), "delivered".to_owned())],
         "{status}"
     );
     assert_eq!(status["recipients"][0]["via"], "briefing");
-    assert_eq!(status["recipients"][1]["via"], Value::Null);
 
     f.send(&[
         "message",
@@ -1433,7 +1436,7 @@ fn a_handoff_is_pending_until_a_session_takes_it() {
 }
 
 #[test]
-fn a_message_pushed_out_by_newer_ones_is_dropped_and_a_withdrawn_one_retracted() {
+fn no_message_is_pushed_out_by_newer_ones_and_a_withdrawn_one_is_retracted() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
@@ -1442,7 +1445,7 @@ fn a_message_pushed_out_by_newer_ones_is_dropped_and_a_withdrawn_one_retracted()
     assert!(mentions(&f.prompt("claude-code", ALICE), "noon rebase"));
     assert!(mentions(&f.prompt("codex", BOB), "noon rebase"));
     assert_eq!(f.status("e-done")["state"], "done");
-    f.send(&["message", "work", "freeze", "--request-id", "e-drop"]);
+    f.send(&["message", "work", "freeze", "--request-id", "e-old"]);
     for n in 0..64 {
         let id = format!("m{n}");
         f.send(&[
@@ -1455,33 +1458,13 @@ fn a_message_pushed_out_by_newer_ones_is_dropped_and_a_withdrawn_one_retracted()
             &id,
         ]);
     }
-    let dropped = f.status("e-drop");
-    assert_eq!(dropped["state"], "dropped", "{dropped}");
-    assert_eq!(
-        recipient_statuses(&dropped),
-        [
-            (alice.clone(), "pending".to_owned()),
-            (format!("codex.{BOB}"), "pending".to_owned())
-        ],
-        "never given it: {dropped}"
-    );
+    for id in ["e-old", "m0", "m63"] {
+        assert_eq!(f.status(id)["state"], "pending", "{id}");
+    }
     let done = f.status("e-done");
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done.get("partial"), None, "{done}");
     assert_eq!(recipient_statuses(&done).len(), 2, "{done}");
-    f.send(&[
-        "message",
-        "work",
-        "hello",
-        "--to",
-        &alice,
-        "--request-id",
-        "m64",
-    ]);
-    assert_eq!(f.status("m0")["state"], "dropped");
-    assert_eq!(f.status("m0")["recipients"][0]["status"], "pending");
-    assert_eq!(f.status("m1")["state"], "pending");
-
     f.send(&["messages", "retract", "work", "m2", "--request-id", "r1"]);
     assert_eq!(f.status("m2")["state"], "retracted");
 }
@@ -1514,6 +1497,8 @@ fn a_held_message_whose_sent_event_was_removed_is_answered_in_part() {
         .execute("DELETE FROM events WHERE seq <= ?1", [cut])
         .unwrap();
     drop(database);
+    let (code, shown) = f.cli(&["messages", "show", "work", "m-old"]);
+    assert!(code == 0 && shown.contains("hello"), "{shown}");
     let status = f.status("m-old");
     assert_eq!(status["state"], "pending", "{status}");
     assert_eq!(status["partial"], true, "{status}");

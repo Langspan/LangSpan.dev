@@ -41,8 +41,6 @@ and a check that shows it working.
 
 ### [Lines another session wrote](usage/source-versions.md#lines-another-session-wrote)
 
-### [Outline first for whole reads of large files](usage/source-versions.md#outline-first-for-whole-reads-of-large-files)
-
 ## [Coordination policies](usage/coordination-policies.md)
 
 ## [Automatic peer briefings](usage/automatic-peer-briefings.md)
@@ -76,8 +74,6 @@ and a check that shows it working.
 #### [Tests that flip on unchanged code](usage/checks-and-landing.md#tests-that-flip-on-unchanged-code)
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
-
-### [Ship your commits to a pull-request branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
 
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
 
@@ -128,8 +124,6 @@ time:
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
 | `event_too_large` | No | The resulting event exceeds the event-page transport budget; send a smaller request. |
 | `host_not_offered` | No | The swarm requested a harness that is not offered. |
-| `index_export_failed` | No | The index export file could not be created or written. |
-| `index_import_refused` | No | The index file could not be imported, or the workspace has no complete scan yet. |
 | `index_unavailable` | Same ID | The source index is busy or not available. |
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |
@@ -156,7 +150,6 @@ time:
 | `invalid_hosts` | No | A host name or host list is invalid. |
 | `invalid_id` | No | An ID is not 1 to 128 ASCII letters, digits, dots, underscores or hyphens. |
 | `invalid_input_digest` | No | A tool input digest is not 64 hexadecimal characters. |
-| `invalid_key` | No | A reservation key is not 1 to 64 lowercase ASCII letters, digits, dots, underscores or hyphens. |
 | `invalid_landing` | No | A landing records too many commits. |
 | `invalid_left` | No | A briefing names too many sessions that left work. |
 | `invalid_limit` | No | A count, window or limit is out of its range. |
@@ -167,7 +160,6 @@ time:
 | `invalid_name` | No | A definition or symbol name is invalid. |
 | `invalid_note` | No | A note is too long or names too many files. |
 | `invalid_notice` | No | An interface notice or change is malformed. |
-| `invalid_number` | No | The number a reservation counts after is too large to count past. |
 | `invalid_overwrites` | No | A write's overwritten files are invalid. |
 | `invalid_path` | No | A path is not a normalized relative path, is repeated, or is missing. |
 | `invalid_paths` | No | A request names too few or too many paths. |
@@ -187,7 +179,6 @@ time:
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
-| `invalid_symbols` | No | A write check names too many symbols. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
 | `invalid_task` | No | The task ID, text, count or requested change is invalid. |
 | `invalid_test_name` | No | A test name is invalid. |
@@ -222,7 +213,6 @@ time:
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |
-| `scope_unknown` | New ID | The workspace has not been scanned yet, so its repository is unknown; reserve again in a few seconds. |
 | `secret_in_command` | No | The command holds what looks like a secret and was not recorded. |
 | `secret_in_test_name` | No | A test name holds what looks like a secret. |
 | `sender_not_in_workspace` | No | The sending or withdrawing session belongs to another workspace. |
@@ -243,7 +233,6 @@ time:
 | `symbol_not_found` | No | No indexed definition has that name. |
 | `too_many_attempts` | No | A push turn records at most 3 landing attempts. |
 | `too_many_inputs` | No | A check or landing combines too many commits. |
-| `too_many_keys` | No | The repository already counts 256 reservation keys; reserve under an existing key. |
 | `too_many_paths` | No | A request names too many paths. |
 | `too_many_related_operations` | No | A disk observation correlates too many operations. |
 | `too_many_verified_overlaps` | No | A registration verifies too many overlapping workspaces. |

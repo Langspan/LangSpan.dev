@@ -46,8 +46,6 @@ const STRICT: &[&str] = &[
     "events-outcome-v10.json /outcome/events/N",
     "events-response-v10.json /outcome/events/N",
     "holders-outcome-v10.json /outcome/holders/N",
-    "intent-contracts-response-v10.json /outcome/intent",
-    "intent-contracts-response-v10.json /outcome/intent/parts/N",
     "intent-outcome-v10.json /outcome/intent",
     "intent-overlaps-response-v10.json /outcome/intent",
     "interface-held-outcome-v10.json /outcome/changes/N/changes/N",
@@ -73,10 +71,6 @@ const STRICT: &[&str] = &[
     "recall-response-v10.json /outcome/recall/notes/N/anchor",
     "recent-briefing-response-v10.json /outcome/briefing/recent/interface_changes/N/changes/N",
     "remembered-outcome-v10.json /outcome/note",
-    "reservations-response-v10.json /outcome/briefing/reserved/N",
-    "reserved-outcome-v10.json /outcome/held/N",
-    "reserved-outcome-v10.json /outcome/reservation",
-    "retracted-briefing-response-v10.json /outcome/briefing/retracted/N",
     "session-liveness-outcome-v10.json /outcome/liveness",
     "session-liveness-outcome-v10.json /outcome/liveness/process",
     "session-outcome-v10.json /outcome/session",
@@ -128,7 +122,6 @@ const STRICT: &[&str] = &[
     "workspace-git-outcome-v10.json /outcome/git",
     "workspace-moved-outcome-v10.json /outcome/workspace",
     "workspace-outcome-v10.json /outcome/workspace",
-    "write-check-outcome-v10.json /outcome/check/paths/N/unread_lines/N/lines/N",
 ];
 
 /// Every object in `value`, as JSON pointers.

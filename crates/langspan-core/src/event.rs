@@ -179,7 +179,7 @@ pub enum Event {
     IntentEnded {
         session_id: String,
     },
-    /// A session took the next number of a counter (ADR 0044).
+    /// Of a removed feature: a session took the next number of a counter.
     Reserved {
         reservation: Reservation,
     },
@@ -352,9 +352,7 @@ pub enum Event {
         notice_ids: Vec<String>,
         via: NoticeVia,
     },
-    /// The session's whole read of this file version was refused once with
-    /// an outline (roadmap A11). No read version is recorded: stale checks
-    /// are unaffected.
+    /// Of a removed feature: a whole read answered with the file's outline.
     ReadOutlined {
         session_id: String,
         path: String,
@@ -657,9 +655,18 @@ pub enum Event {
         message_id: String,
         session_id: String,
     },
-    /// The session was given the message. `via` is the path that placed it
-    /// in the session's context, and `at_ms` and `generation` when; all
-    /// three are absent in records written before roadmap E12.
+    /// The session was given these messages, all that one hook or briefing
+    /// placed in its context. `via`, `at_ms` and `generation` say how and when.
+    MessagesRead {
+        session_id: String,
+        messages: Vec<String>,
+        via: Delivery,
+        at_ms: u64,
+        generation: u64,
+    },
+    /// The session was given one message: by a push, by `langspan ack`, or in
+    /// a log written before `MessagesRead`. `via`, `at_ms` and `generation`
+    /// are absent in records written before roadmap E12.
     MessageAcknowledged {
         workspace_id: String,
         message_id: String,

@@ -18,7 +18,6 @@ mod scan_worker;
 mod seen;
 mod subscriptions;
 mod symbol_message;
-mod typed_mentions;
 mod upkeep;
 mod workspace_reader;
 
@@ -29,11 +28,10 @@ mod unix {
     use super::host_worker::host_worker;
     use super::index_queries::{
         checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map, graph_path,
-        graph_query, observe_elsewhere, outline_read, prepare_brief,
+        graph_query, observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
-        is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
     use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
@@ -78,10 +76,6 @@ mod unix {
         /// How far back a starting session's "recently in this repository"
         /// section looks (roadmap C3), within the current daemon run.
         recent_window_ms: u64,
-        /// A whole read is outlined first (roadmap A11) only of a file of at
-        /// least this many lines, or of at least `outline_min_bytes`.
-        outline_min_lines: u64,
-        outline_min_bytes: u64,
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
@@ -97,8 +91,6 @@ mod unix {
                 flaky_rerun_max_s: 30,
                 host_check_ms: 3_600_000,
                 recent_window_ms: langspan_core::RECENT_WINDOW_MS,
-                outline_min_lines: OUTLINE_MIN_LINES,
-                outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
             }
         }
@@ -143,14 +135,11 @@ mod unix {
                 || !(100..=86_400_000).contains(&result.host_check_ms)
                 || !(langspan_core::MIN_RECENT_WINDOW_MS..=langspan_core::MAX_RECENT_WINDOW_MS)
                     .contains(&result.recent_window_ms)
-                || !(1..=1_000_000).contains(&result.outline_min_lines)
-                || !(1..=langspan_graph::MAX_SOURCE_BYTES as u64)
-                    .contains(&result.outline_min_bytes)
                 || !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
                     .contains(&result.retention_days)
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
                         .into(),
                 );
             }
@@ -456,7 +445,6 @@ mod unix {
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let _ = RECENT_WINDOW_MS.set(config.recent_window_ms);
-        let _ = OUTLINE_MIN.set((config.outline_min_lines, config.outline_min_bytes));
         let asked_to_stop = stop_on_signal()?;
         open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
@@ -484,16 +472,13 @@ mod unix {
         scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
-        let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
-                .spawn(move || {
-                    index_worker(index_receiver, transfer_receiver, sender, index, generation)
-                })?;
+                .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
@@ -542,7 +527,6 @@ mod unix {
             database: database.clone(),
             graph_path,
             directory: owner_directory,
-            transfer_sender,
             liveness_worker,
             workspace_reader,
             check_sender,
@@ -695,11 +679,6 @@ mod unix {
     }
     /// The configured `recent_window_ms`, set once at start.
     pub(super) static RECENT_WINDOW_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    /// `outline_min_lines` and `outline_min_bytes`, set once at start.
-    pub(super) static OUTLINE_MIN: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
-    /// The defaults of `outline_min_lines` and `outline_min_bytes`.
-    pub(super) const OUTLINE_MIN_LINES: u64 = 1500;
-    pub(super) const OUTLINE_MIN_BYTES: u64 = 64 * 1024;
 
     /// The workspace a request is about, when it is one where a session is
     /// acting: a registration, an edit, a prompt.
@@ -1015,9 +994,6 @@ mod unix {
             }
             Route::Decide | Route::Read | Route::Store => {}
         }
-        if let Command::OutlineRead { .. } = &command {
-            return outline_read(store, graph, request_id, command);
-        }
         match store.replay(&request_id, &command, now_ms()) {
             Ok(Some(execution)) => return current_response(store, request_id, execution),
             Ok(None) => {}
@@ -1148,6 +1124,7 @@ mod config_tests {
             r#""websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}"#,
             r#""notify":true,"notify_sound":true"#,
             r#""notify_kind_interval_ms":1,"notify_hourly_limit":1,"notify_handoff_after_ms":1"#,
+            r#""outline_min_lines":0,"outline_min_bytes":0"#,
         ] {
             let text = format!(r#"{{{removed},"owner_grants":true}}"#);
             crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();

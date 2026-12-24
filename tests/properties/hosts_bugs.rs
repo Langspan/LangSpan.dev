@@ -13,7 +13,7 @@ use langspan::install::user_install::{McpServer, parse_codex, plan_codex};
 use langspan::store::Store;
 use langspan_core::{
     BRIEF_MESSAGES, Command, Event, FileKind, FileState, INFLIGHT_LINES, InflightSymbol,
-    ObservedFile, Outcome, SourceOrigin, State, ToolIdentity, TypedMentions, apply, decide,
+    ObservedFile, Outcome, SourceOrigin, State, ToolIdentity, apply, decide,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -494,7 +494,6 @@ proptest! {
             inflight: symbols.clone(),
             inflight_partial: false,
             mentioned: BTreeSet::new(),
-            typed: TypedMentions::default(),
         };
         let mut owed: BTreeSet<String> = symbols.iter().map(|s| s.name.clone()).collect();
         for written in replies {

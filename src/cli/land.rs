@@ -1,4 +1,4 @@
-//! `langspan integrate check`, `land`, `ship`, `land-queue` and
+//! `langspan integrate check`, `land`, `land-queue` and
 //! `land-cancel`.
 
 use crate::check::{check_name, unique};
@@ -816,172 +816,6 @@ fn print_gated(
     }
 }
 
-fn read_ship_pr(
-    sync: bool,
-    options: &mut BTreeMap<String, String>,
-) -> Result<Option<(String, String, Option<String>)>, langspan::Error> {
-    use std::io::Read;
-    const MAX_BODY_BYTES: u64 = 1 << 20;
-    let open_pr = options.remove("--pr").is_some();
-    let title = options.remove("--title");
-    let body_file = options.remove("--body-file");
-    let base = options.remove("--base");
-    let has_pr_option = open_pr || title.is_some() || body_file.is_some() || base.is_some();
-    if sync && has_pr_option {
-        return Err(
-            "ship --sync does not open or update a pull request; omit --pr, --title, --body-file and --base"
-                .into(),
-        );
-    }
-    if !open_pr {
-        if has_pr_option {
-            return Err("--title, --body-file and --base require --pr".into());
-        }
-        return Ok(None);
-    }
-    let title = title.ok_or("ship --pr requires --title TEXT")?;
-    if title.trim().is_empty() {
-        return Err("--title must not be empty".into());
-    }
-    if title.contains(['\n', '\r']) {
-        return Err("--title must not contain a line break".into());
-    }
-    let body_path = body_file.ok_or("ship --pr requires --body-file FILE")?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&body_path)
-        .and_then(|file| file.take(MAX_BODY_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("cannot read --body-file {body_path}: {e}"))?;
-    if bytes.len() as u64 > MAX_BODY_BYTES {
-        return Err(format!("--body-file {body_path} is over 1 MiB").into());
-    }
-    let body = String::from_utf8(bytes)
-        .map_err(|_| format!("--body-file {body_path} must be UTF-8 text"))?;
-    Ok(Some((title, body, base)))
-}
-
-fn print_ship_pr(pr: &Option<(u64, String, &'static str)>) {
-    if let Some((number, url, action)) = pr {
-        let verb = if *action == "created" {
-            "Opened"
-        } else {
-            "Updated"
-        };
-        println!("{verb} pull request #{number}: {url}");
-    }
-}
-
-/// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
-/// `langspan::checks::integrate::ship`, with their results printed for a person.
-pub(crate) fn ship(
-    branch: &str,
-    commits: &[&str],
-    apply: bool,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::checks::integrate::ship::{self, Shipped};
-    if apply {
-        return Err("ship has no dry run and takes no --apply: it pushes when run".into());
-    }
-    let remote = options
-        .remove("--remote")
-        .unwrap_or_else(|| "origin".into());
-    let root = match options.remove("--root") {
-        Some(root) => std::path::PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
-    let sync = options.remove("--sync").is_some();
-    let pr_request = read_ship_pr(sync, options)?;
-    no_unused_options(options)?;
-    let mut base = None;
-    let report = if sync {
-        if !commits.is_empty() {
-            return Err(
-                "ship --sync takes no commits: it merges the default branch into BRANCH".into(),
-            );
-        }
-        base = langspan::checks::landing::squash_base::integration_branch_sync_base(
-            &root, &remote, branch,
-        );
-        ship::sync(&root, &remote, branch, base.as_deref())?
-    } else {
-        let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
-        let pr_ref = pr_request
-            .as_ref()
-            .map(|(title, body, base)| (title.as_str(), body.as_str(), base.as_deref()));
-        ship::ship(&root, &remote, branch, &commits, pr_ref)?
-    };
-    if json {
-        println!("{}", serde_json::to_string(&report)?);
-        return Ok(report.exit_code());
-    }
-    if let Some(base) = &base {
-        println!(
-            "Counted from {base}, the {branch} commit the last promotion carried, so what {branch} changed since is kept."
-        );
-    }
-    match &report {
-        Shipped::Pushed { commit, onto, .. } if sync => println!(
-            "Merged {onto} into {remote}/{branch} at {commit}, a fast-forward. Your checkout was not changed."
-        ),
-        Shipped::Pushed {
-            commit,
-            onto,
-            new_branch,
-            commits,
-            pr,
-            ..
-        } => {
-            let kind = if *new_branch {
-                format!("a new branch from {onto}")
-            } else {
-                "a fast-forward".into()
-            };
-            if pr.is_some() {
-                println!(
-                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed."
-                );
-                print_ship_pr(pr);
-            } else {
-                println!(
-                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed. Open its pull request once with: gh pr create --head {branch}"
-                );
-            }
-        }
-        Shipped::NothingToShip { onto, .. } if sync => {
-            println!("Nothing to merge: {remote}/{branch} already contains {onto}.")
-        }
-        Shipped::NothingToShip { onto, pr, .. } => {
-            println!(
-                "Nothing to ship: {onto} already has the changes of these commits. Nothing was pushed."
-            );
-            print_ship_pr(pr);
-        }
-        Shipped::Conflict {
-            onto,
-            commit,
-            paths,
-            ..
-        } => {
-            if sync {
-                println!("Merging {onto} into {remote}/{branch} conflicts in:");
-            } else {
-                println!("{commit} does not apply cleanly onto {onto}. Conflicting paths:");
-            }
-            for path in paths {
-                println!("  {path}");
-            }
-            println!(
-                "Nothing was pushed. Edit those files in your checkout so your change fits, commit with `langspan commit --mine` and ship that commit too."
-            );
-        }
-        Shipped::Refused { commit, said, .. } => println!(
-            "{remote} refused the push of {commit} to {branch}: {said}. Nothing was forced. If the branch moved meanwhile, run ship again to build on its new tip."
-        ),
-    }
-    Ok(report.exit_code())
-}
-
 /// `land-queue`: who holds the push turn and who waits for it.
 /// `land-cancel`: take a waiting landing out of the line.
 pub(crate) fn landing_queue(
@@ -1213,7 +1047,6 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn line(
     state_dir: &std::path::Path,
     form: &[&str],

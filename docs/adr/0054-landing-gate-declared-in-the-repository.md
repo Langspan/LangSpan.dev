@@ -389,8 +389,8 @@ gates them. A plain `land` is refused while any is ready, naming them and
 the `--ready` command; `--alone`, already the deliberate way past an
 unnamed unlanded parent, also lands past ready handoffs. Refusing rather
 than warning makes serial gating take a typed flag. Ready handoffs are read
-from the `commit-handoff` messages the coordinator keeps (the latest 64 per
-workspace), so no record or wire format changed; an older handoff is not
+from the `commit-handoff` messages the coordinator keeps (since 24 December 2026 in
+its event log), so no record or wire format changed; an older handoff is not
 counted and is landed by name.
 
 ## Snapshots and release titles
@@ -508,9 +508,8 @@ It was one of the largest parts of the landing code.
   and nothing reads it: no session waits for it, and no command lists or clears
   it. Land its commits again. `promote-follow/` and `promote-repair/` are left
   alone too.
-- `ship BRANCH --sync` still counts from the commit a squash merge carried.
-  The full verifier in `.langspan/promotion.json` still explains a landing's
+- `ship` is gone: the line is the way to land. The full verifier in `.langspan/promotion.json` still explains a landing's
   failed tests.
 
-Revisit if users whose default branch takes only pull requests ask for more
-than `ship --pr`.
+Revisit if users whose default branch takes only pull requests ask for a way
+to open them.

@@ -142,14 +142,14 @@ fn a_command_with_only_an_option_matches_its_own_help_entry() {
 
 #[test]
 fn all_skill_options_must_appear_in_one_help_entry() {
-    let help = "  ship BRANCH --first\n  ship BRANCH\n       [--sync]\n  ship-log --verbose";
-    assert!(help_has_command(help, "langspan ship BRANCH --sync"));
+    let help = "  sail BRANCH --first\n  sail BRANCH\n       [--sync]\n  sail-log --verbose";
+    assert!(help_has_command(help, "langspan sail BRANCH --sync"));
     assert!(!help_has_command(
         help,
-        "langspan ship BRANCH --first --sync"
+        "langspan sail BRANCH --first --sync"
     ));
-    assert!(!help_has_command(help, "langspan ship BRANCH --syn"));
-    assert!(!help_has_command(help, "langspan ship BRANCH --verbose"));
+    assert!(!help_has_command(help, "langspan sail BRANCH --syn"));
+    assert!(!help_has_command(help, "langspan sail BRANCH --verbose"));
 }
 
 #[test]
@@ -184,7 +184,7 @@ const UNKNOWN: &str = "unknown or incomplete command; run `langspan --help`";
 /// at the edges of each command's form: an unknown host, words after `--`.
 #[test]
 fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
-    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`";
+    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact` and `workspace remove`";
     let symbol = "option --symbol is not valid for this command";
     let tag = "option --tag is not valid for this command";
     let cases: &[(&[&str], &str)] = &[
@@ -200,13 +200,8 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
             "mutation requires --request-id ID",
         ),
         (&["compact", "--apply", "--", "x"], UNKNOWN),
-        (
-            &["graph", "import", "w", "--apply"],
-            "--in FILE is required",
-        ),
         (&["status", "--symbol", "a"], symbol),
         (&["status", "--tag", "a"], tag),
-        (&["check-write", "--symbol", "a", "--symbol", "b"], UNKNOWN),
         (
             &["remember", "--symbol", "a", "--symbol", "b"],
             "a note is anchored to one definition: give --symbol once",

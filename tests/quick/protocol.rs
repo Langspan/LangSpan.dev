@@ -73,7 +73,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         }
         walked += 1;
     }
-    assert!(walked >= 94, "{walked} vectors");
+    assert!(walked >= 86, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -110,10 +110,8 @@ show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
 message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
 retract-message-request-v10.json     "message_id":null       ,"all":true
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
-graph-import-request-v10.json        "apply":true            ,"x":1
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
-retracted-briefing-response-v10.json "cut":true              ,"all":1
 "#,
     );
     for (row, text) in rows {
@@ -337,9 +335,6 @@ fn the_briefing_vectors_keep_their_meaning() {
         messages[1].to,
         Recipient::NextSession { reserved_for: None }
     );
-    let retracted = briefing("retracted-briefing-response-v10.json").retracted;
-    assert_eq!(retracted.len(), 1);
-    assert!(retracted[0].cut);
 
     let looking = &briefing("presence-briefing-response-v10.json").peers[0].looking;
     assert_eq!(looking[0].path, "src/auth.rs");
@@ -649,41 +644,6 @@ fn the_path_and_map_vectors_keep_their_meaning() {
     assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
 }
 
-#[test]
-fn the_index_copy_vectors_keep_their_meaning() {
-    assert!(matches!(
-        command("graph-export-request-v10.json"),
-        Command::GraphExport { workspace_id, path }
-            if workspace_id == "app" && path == "/srv/index.jsonl"
-    ));
-    assert!(matches!(
-        outcome("graph-export-response-v10.json"),
-        Outcome::GraphExported {
-            files: 3912,
-            partial_files: 2,
-            ..
-        }
-    ));
-    let import = "graph-import-request-v10.json";
-    assert!(matches!(
-        command(import),
-        Command::GraphImport { apply: true, .. }
-    ));
-    assert!(matches!(
-        before::<Request>(import, r#","apply":true"#).command,
-        Command::GraphImport { apply: false, .. }
-    ));
-    assert!(matches!(
-        outcome("graph-import-response-v10.json"),
-        Outcome::GraphImported {
-            applied: true,
-            loaded: 3870,
-            different: 42,
-            ..
-        }
-    ));
-}
-
 /// Each refusal event is stored as its own line of JSON.
 #[test]
 fn the_refusal_event_vectors_keep_their_meaning() {
@@ -836,40 +796,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
     ));
 }
 
-/// Roadmap A11's golden vectors: the hook's `outline_read` request, the
-/// `read_outline` answer, and an event page with `read_outlined`.
-#[test]
-fn the_outline_vectors_keep_their_meaning() {
-    assert_eq!(
-        command("outline-read-request-v10.json"),
-        Command::OutlineRead {
-            session_id: "claude-code.alice".into(),
-            path: "src/big.rs".into(),
-            digest: "a".repeat(64),
-            lines: 2400,
-            bytes: 96000,
-        }
-    );
-    let Outcome::ReadOutline {
-        outline: Some(outline),
-        definitions: 2,
-        skipped: None,
-    } = outcome("read-outline-response-v10.json")
-    else {
-        panic!("an outline");
-    };
-    assert_eq!((outline[0].line, outline[0].end_line), (12, 80));
-    assert!(outline[0].exported && !outline[1].exported);
-
-    let Outcome::Events { events } = outcome("events-response-v10.json") else {
-        panic!("an event page");
-    };
-    assert!(matches!(
-        events[0].event,
-        langspan_core::Event::ReadOutlined { .. }
-    ));
-}
-
 /// The keys of `value`'s objects, at any depth.
 fn keys_of(value: &serde_json::Value, into: &mut BTreeSet<String>) {
     match value {
@@ -935,7 +861,7 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
                 .map(|key| format!("{key} in {name}")),
         );
     }
-    assert!(checked > 250, "{checked} vectors checked");
+    assert!(checked > 249, "{checked} vectors checked");
     assert!(
         unknown.is_empty(),
         "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
@@ -943,8 +869,8 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble forget_remote observe_remote observe_wake record_git_trouble \
-    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys retire_example show_example today \
+const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples git_trouble graph_export graph_import forget_remote intent_plan observe_remote observe_wake outline_read record_git_trouble \
+    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 
 #[test]

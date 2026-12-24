@@ -10,7 +10,7 @@
 //! - S4: a stored snapshot plus the events after it gives the same state as
 //!   the whole log across generated histories.
 //! - S5: compaction never cuts inside an open item (active lease, push turn,
-//!   waiting landing, or unread message).
+//!   or waiting landing).
 //! - S6: compaction is all or nothing: snapshot, gap records, and deletions
 //!   commit or roll back together in one transaction.
 //! - S7: a repeated request ID with the same command replays its receipt, and
@@ -184,10 +184,6 @@ enum S1Op {
         session: usize,
         fail_receipt: bool,
     },
-    Reserve {
-        session: usize,
-        fail_receipt: bool,
-    },
     TakeTurn {
         session: usize,
         onto: usize,
@@ -214,10 +210,6 @@ fn s1_op() -> impl Strategy<Value = S1Op> {
         }),
         any::<bool>().prop_map(|fail_receipt| S1Op::Remember { fail_receipt }),
         (s.clone(), any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::SendMessage {
-            session,
-            fail_receipt,
-        }),
-        (s.clone(), any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::Reserve {
             session,
             fail_receipt,
         }),
@@ -284,17 +276,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 to_symbol: None,
                 sender_source: None,
                 now: false,
-            },
-            fail_receipt,
-        ),
-        S1Op::Reserve {
-            session,
-            fail_receipt,
-        } => (
-            Command::Reserve {
-                session_id: SESSIONS[session].into(),
-                key: "adr".into(),
-                after: 0,
             },
             fail_receipt,
         ),
@@ -408,9 +389,6 @@ enum HistoryStep {
         onto: usize,
     },
     RecordCheck,
-    Reserve {
-        session: usize,
-    },
     AdvanceClock {
         mono_ms: u64,
         wall_hours: u64,
@@ -436,7 +414,6 @@ fn history_step() -> impl Strategy<Value = HistoryStep> {
             .prop_map(|(session, onto, queue)| HistoryStep::TakeTurn { session, onto, queue }),
         1 => (0..ONTO.len()).prop_map(|onto| HistoryStep::ReleaseTurn { onto }),
         2 => Just(HistoryStep::RecordCheck),
-        1 => s.prop_map(|session| HistoryStep::Reserve { session }),
         3 => (100_u64..6_000, 0_u64..=240)
             .prop_map(|(mono_ms, wall_hours)| HistoryStep::AdvanceClock { mono_ms, wall_hours }),
         2 => Just(HistoryStep::Restart),
@@ -655,13 +632,6 @@ impl StoreHarness {
                     symbol_findings: None,
                 });
             }
-            HistoryStep::Reserve { session } => {
-                self.exec(Command::Reserve {
-                    session_id: SESSIONS[session].into(),
-                    key: "adr".into(),
-                    after: 0,
-                });
-            }
             HistoryStep::AdvanceClock {
                 mono_ms,
                 wall_hours,
@@ -808,9 +778,6 @@ fn surviving_openings(path: &Path) -> BTreeSet<(&'static str, String)> {
             Event::TurnQueueJoined { waiter } => {
                 found.insert(("waiter", waiter.ticket));
             }
-            Event::MessageSent { message, .. } => {
-                found.insert(("message", message.message_id));
-            }
             _ => {}
         }
     }
@@ -913,8 +880,8 @@ proptest! {
     }
 
     /// S4 & S5: across generated histories with open leases, turns, turn
-    /// waiters, and unread messages, compaction produces a snapshot + tail
-    /// equal to full replay (S4) and retains every open item's opening event (S5).
+    /// waiters, and unread messages (which live in the snapshot), compaction
+    /// produces a snapshot + tail equal to full replay (S4) and retains every open item's opening event (S5).
     #[test]
     fn s4_s5_compaction_preserves_state_and_never_cuts_open_items(
         steps in prop::collection::vec(history_step(), 12..24),
@@ -958,13 +925,6 @@ proptest! {
                 kept.contains(&("waiter", waiter.ticket.clone())),
                 "compaction cut waiting landing {}",
                 waiter.ticket
-            );
-        }
-        for message in state.messages().values().flatten() {
-            prop_assert!(
-                kept.contains(&("message", message.message_id.clone())),
-                "compaction cut unread message {}",
-                message.message_id
             );
         }
 
@@ -1094,11 +1054,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
             sender_source: None,
             now: false,
         }),
-        s.prop_map(|session| Command::Reserve {
-            session_id: SESSIONS[session].into(),
-            key: "adr".into(),
-            after: 0,
-        }),
     ]
 }
 
@@ -1189,7 +1144,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 4);
+        assert_eq!(user_version, 5);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1222,7 +1177,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
     let events_before = event_count(&bad_db);
     let bad_versions = [i32::MIN, -2, -1]
         .into_iter()
-        .chain(5..=20_i32)
+        .chain(6..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)

@@ -14,8 +14,7 @@ mod workspaces;
 use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
-    print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
-    print_paths, print_plan, print_write_check,
+    print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
 };
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
@@ -177,18 +176,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => println!("Session {session_id}: {confirmed} briefing item(s) now told."),
         Outcome::Intent { intent, overlaps } => intents::print_intent(intent, overlaps)?,
         Outcome::IntentEnded { session_id } => println!("Intent ended for {session_id}."),
-        Outcome::Reserved { reservation, held } => {
-            println!(
-                "Reserved {} {} for session {}. No other session of this repository is given it.",
-                reservation.key, reservation.number, reservation.session_id
-            );
-            for claim in held {
-                println!(
-                    "Also held: {} {} by session {} in workspace {}.",
-                    claim.key, claim.number, claim.session_id, claim.workspace_id
-                );
-            }
-        }
         Outcome::Admitted { lease } => println!(
             "Admission {}: holder {}, files {:?}, generation {}, current validity {}. Expires at {} ms of that daemon generation.",
             lease.lease_id,
@@ -610,31 +597,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             by_files_only,
             truncated,
         } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
-        Outcome::GraphExported {
-            workspace_id,
-            files,
-            partial_files,
-            bytes,
-        } => println!(
-            "Exported {files} files ({partial_files} partial, {bytes} bytes) from workspace {workspace_id}."
-        ),
-        Outcome::GraphImported {
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        } => print_graph_imported(
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        ),
         Outcome::CallBreaks { ready: false, .. } => {
             println!("Not checked: the source index has no complete scan of this workspace yet.")
         }
@@ -657,7 +619,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 breaks.len()
             );
         }
-        Outcome::WriteCheck { check } => print_write_check(check)?,
         Outcome::GraphBlindSpots {
             blind_spots,
             coverage,
@@ -671,18 +632,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Session {session_id} will not be alerted again to {} notice(s).",
             notice_ids.len()
         ),
-        Outcome::ReadOutline {
-            outline,
-            definitions,
-            skipped,
-        } => match (outline, skipped) {
-            (Some(outline), _) => println!(
-                "Outlined: {} of {} definition(s).",
-                outline.len(),
-                definitions.max(&(outline.len() as u32))
-            ),
-            (None, why) => println!("Not outlined ({}).", why.as_deref().unwrap_or("unknown")),
-        },
         Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())

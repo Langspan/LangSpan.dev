@@ -290,3 +290,15 @@ pub(crate) fn decide_recap(state: &State, id: &WorkspaceId) -> Result<Decision, 
     let (events, outcome) = (Vec::new(), Outcome::Recap { recap });
     Ok(Decision { events, outcome })
 }
+
+/// A number `reserve` gave a session.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Reservation {
+    pub scope: String,
+    pub key: String,
+    pub number: u64,
+    pub session_id: String,
+    pub workspace_id: String,
+    pub at_ms: u64,
+}

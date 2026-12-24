@@ -12,6 +12,17 @@ use std::{
     time::Instant,
 };
 
+/// Every project's contents that mention a name, counted up to 256.
+pub(super) const CONTENTS_WITH_NAME: &str =
+    "SELECT COUNT(*) FROM (SELECT 1 FROM mentions WHERE name = ?1 LIMIT 256)";
+pub(super) const MENTIONING_BY_NAME: &str = "SELECT f.path FROM mentions m
+     CROSS JOIN files f INDEXED BY files_by_content
+     ON f.content = m.content AND f.workspace_id = ?1
+     WHERE m.name = ?2 AND m.lines != '[]' LIMIT ?3";
+pub(super) const MENTIONING_BY_FILE: &str = "SELECT f.path FROM files f
+     CROSS JOIN mentions m ON m.name = ?2 AND m.content = f.content
+     WHERE f.workspace_id = ?1 AND m.lines != '[]' LIMIT ?3";
+
 const SYMBOL_SELECT: &str =
     "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
      FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
@@ -32,10 +43,10 @@ impl Index {
             return Ok(Vec::new());
         }
         self.query_all(
-            "SELECT DISTINCT +path FROM refs
+            "SELECT DISTINCT path FROM mentioned
              WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
                AND (?3 IS NULL OR path != ?3)
-             ORDER BY +path LIMIT ?4",
+             ORDER BY path LIMIT ?4",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
@@ -60,10 +71,11 @@ impl Index {
             |row| row.get(0),
         )?;
         self.query_all(
-            "SELECT n.value, f.path FROM inflight_files f CROSS JOIN json_each(?2) n
-             WHERE f.workspace_id = ?1
-             AND EXISTS(SELECT 1 FROM refs r WHERE r.workspace_id = f.workspace_id
-             AND r.path = f.path AND r.name = n.value) ORDER BY f.path",
+            "SELECT n.value, f.path FROM inflight_files i
+             CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
+             WHERE i.workspace_id = ?1
+             AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value
+             AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -79,10 +91,35 @@ impl Index {
         self.query_all(
             "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
              WHERE f.workspace_id = ?1 AND f.path = d.value
-             AND EXISTS (SELECT 1 FROM refs r WHERE r.workspace_id = ?1
-                         AND r.name = ?2 AND r.path = f.path) ORDER BY f.path",
+             AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
+                         AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
             params![of.workspace_id, name, serde_json::to_string(dirty)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
+
+    /// The query that finds a name's files soonest: from the name while few
+    /// contents have it, otherwise from this workspace's files, so that other
+    /// projects never add more than those few.
+    pub(super) fn mentioning_query(&self, name: &str) -> Result<&'static str, Failure> {
+        let contents: i64 = self.query_one(CONTENTS_WITH_NAME, [name], |r| r.get(0))?;
+        Ok(if contents < 256 {
+            MENTIONING_BY_NAME
+        } else {
+            MENTIONING_BY_FILE
+        })
+    }
+
+    pub(super) fn files_mentioning(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, Failure> {
+        self.query_all(
+            self.mentioning_query(name)?,
+            params![workspace_id, name, limit as i64],
+            |r| r.get(0),
         )
     }
 
@@ -97,12 +134,8 @@ impl Index {
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
         let module = module_name(path);
-        let mut found: BTreeSet<String> = self.query_all(
-            "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
-             ORDER BY path LIMIT 4096",
-            params![workspace_id, name],
-            |r| r.get(0),
-        )?;
+        let mut found: BTreeSet<String> =
+            BTreeSet::from_iter(self.files_mentioning(workspace_id, name, 4096)?);
         for (file, target) in imports {
             if import_tail(target).is_some_and(|last| last == name || Some(last) == module) {
                 found.insert(file.clone());
@@ -306,21 +339,6 @@ impl Index {
         )
     }
 
-    /// Definitions of `name` in `path`, in line order, at most `limit`.
-    pub(crate) fn symbols_at(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        name: &str,
-        limit: u32,
-    ) -> Result<Vec<SymbolRef>, Failure> {
-        self.query_all(
-            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2 AND s.name = ?3 ORDER BY s.line LIMIT ?4"),
-            params![workspace_id, path, name, limit],
-            symbol_row,
-        )
-    }
-
     /// Definitions named `name` with body digests, in `path` or across the
     /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
     /// the limit so other files never crowd out `path` (review comment 4713922965).
@@ -412,7 +430,7 @@ impl Index {
             |r| r.get(0),
         )?;
         let calls = self.query_all(
-            "SELECT callee, count(*), min(line) FROM calls
+            "SELECT callee, count(*), min(line) FROM called
              WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
              GROUP BY callee ORDER BY min(line), callee LIMIT ?5",
             params![
@@ -430,15 +448,16 @@ impl Index {
                 })
             },
         )?;
-        const OUTSIDE: &str = "FROM calls WHERE workspace_id = ?1 AND callee = ?5
-             AND NOT (path = ?2 AND line BETWEEN ?3 AND ?4)";
+        const OUTSIDE: &str = "FROM mentions m CROSS JOIN files f
+             ON f.content = m.content AND f.workspace_id = ?1 CROSS JOIN json_each(m.calls) c
+             WHERE m.name = ?5 AND NOT (f.path = ?2 AND c.value BETWEEN ?3 AND ?4)";
         let count: u32 = self.query_one(
             &format!("SELECT count(*) {OUTSIDE}"),
             params![workspace_id, path, line, end, symbol.name],
             |r| r.get(0),
         )?;
         let sites = self.query_all(
-            &format!("SELECT path, line {OUTSIDE} ORDER BY path, line LIMIT ?6"),
+            &format!("SELECT f.path, c.value {OUTSIDE} ORDER BY f.path, c.value LIMIT ?6"),
             params![
                 workspace_id,
                 path,
@@ -470,42 +489,6 @@ impl Index {
         self.symbols_where("s.name = ?2", workspace_id, name, limit + 1)
     }
 
-    /// Outline of `path` at `digest` (roadmap A11): total definitions and the
-    /// `limit` largest by line span, returned in line order. `None` when not
-    /// cleanly indexed at `digest`.
-    pub fn outline(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        digest: &str,
-        limit: u32,
-    ) -> Result<Option<(u32, Vec<SymbolRef>)>, Failure> {
-        let whole: bool = self.query_one(
-            "SELECT count(*) > 0 FROM files WHERE workspace_id = ?1 AND path = ?2
-             AND digest = ?3 AND partial = 0",
-            params![workspace_id, path, digest],
-            |r| r.get(0),
-        )?;
-        if !whole {
-            return Ok(None);
-        }
-        let total: u32 = self.query_one(
-            "SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND path = ?2",
-            params![workspace_id, path],
-            |r| r.get(0),
-        )?;
-        let mut symbols: Vec<SymbolRef> = self.query_all(
-            &format!(
-                "{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2
-                 ORDER BY s.end_line - s.line DESC, s.line, s.end_line LIMIT ?3"
-            ),
-            params![workspace_id, path, limit],
-            symbol_row,
-        )?;
-        symbols.sort_by_key(|s| (s.line, s.end_line));
-        Ok(Some((total, symbols)))
-    }
-
     /// Definitions in `path`, in line order, at most `limit`.
     pub(crate) fn symbols_in(
         &self,
@@ -525,10 +508,10 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<NameRef>, Failure> {
         self.query_all(
-            "SELECT r.path, r.name, r.line, f.digest FROM refs r
-             JOIN files f ON f.workspace_id = r.workspace_id AND f.path = r.path
-             WHERE r.workspace_id = ?1 AND r.name = ?2 AND r.path != ?3
-             ORDER BY r.path, r.line LIMIT ?4",
+            "SELECT m.path, m.name, l.value, m.digest
+             FROM (SELECT * FROM mentioned WHERE workspace_id = ?1 AND name = ?2 AND path != ?3
+                   ORDER BY path LIMIT ?4) m, json_each(m.lines) l
+             ORDER BY m.path, l.value LIMIT ?4",
             params![workspace_id, name, except.unwrap_or(""), limit + 1],
             |r| {
                 Ok(NameRef {
@@ -549,7 +532,7 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<String>, Failure> {
         self.query_all(
-            "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
+            "SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
              ORDER BY path LIMIT ?3",
             params![workspace_id, name, limit + 1],
             |r| r.get(0),
@@ -615,20 +598,21 @@ impl Index {
         paths: &[String],
     ) -> Result<(Vec<(String, u32)>, u32), Failure> {
         let mut files: BTreeMap<String, u32> = self.query_all(
-            "SELECT path, count(*) AS mentions FROM refs WHERE workspace_id = ?1 AND name = ?2
-             GROUP BY path ORDER BY mentions DESC, path LIMIT ?3",
+            "SELECT path, json_array_length(lines) AS mentions FROM mentioned
+             WHERE workspace_id = ?1 AND name = ?2 ORDER BY mentions DESC, path LIMIT ?3",
             params![workspace_id, name, langspan_core::RANK_CANDIDATES],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let listed: Vec<(String, u32)> = self.query_all(
-            "SELECT path, count(*) FROM refs WHERE workspace_id = ?1 AND name = ?2
-             AND path IN (SELECT value FROM json_each(?3)) GROUP BY path",
+            "SELECT path, json_array_length(lines) FROM mentioned
+             WHERE workspace_id = ?1 AND name = ?2
+             AND path IN (SELECT value FROM json_each(?3))",
             params![workspace_id, name, serde_json::to_string(paths)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         files.extend(listed);
         let total = self.query_one(
-            "SELECT count(DISTINCT path) FROM refs WHERE workspace_id = ?1 AND name = ?2",
+            "SELECT count(*) FROM mentioned WHERE workspace_id = ?1 AND name = ?2",
             params![workspace_id, name],
             |r| r.get(0),
         )?;
@@ -872,7 +856,7 @@ impl Index {
     /// Callees within `def`'s lines, each with its first call's line.
     fn callees(&self, workspace_id: &str, def: &Definition) -> Result<Vec<(String, u32)>, Failure> {
         self.query_all(
-            "SELECT callee, min(line) FROM calls
+            "SELECT callee, min(line) FROM called
              WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
              GROUP BY callee ORDER BY min(line), callee",
             params![workspace_id, def.path, def.line, def.end_line],
@@ -968,8 +952,8 @@ impl Index {
         }
         let calls: Vec<(String, String, u32)> = self.query_all(
             "SELECT c.path, s.path, count(*)
-             FROM (SELECT path, callee FROM calls WHERE workspace_id = ?1
-                   ORDER BY path, line LIMIT ?2) c
+             FROM (SELECT path, callee FROM called WHERE workspace_id = ?1
+                   ORDER BY path LIMIT ?2) c
              JOIN (SELECT name, min(path) AS path FROM symbols WHERE workspace_id = ?1
                    AND kind IN ('function', 'method', 'type')
                    GROUP BY name HAVING count(*) = 1) s ON s.name = c.callee
@@ -981,7 +965,7 @@ impl Index {
             count(from, to, "calls", *n);
         }
         truncated |= self.query_one(
-            "SELECT count(*) > ?2 FROM (SELECT 1 FROM calls WHERE workspace_id = ?1 LIMIT ?2 + 1)",
+            "SELECT count(*) > ?2 FROM (SELECT 1 FROM called WHERE workspace_id = ?1 LIMIT ?2 + 1)",
             params![workspace_id, MAP_ROWS],
             |r| r.get::<_, bool>(0),
         )?;
@@ -1336,9 +1320,10 @@ mod tests {
         let index = Index::open(&db).unwrap();
         index
             .connection
-            .execute(
-                "INSERT INTO refs(workspace_id, path, name, line) VALUES ('w', 'a.rs', 'foo', 1), ('w', 'b.rs', 'foo', 2)",
-                [],
+            .execute_batch(
+                "INSERT INTO files(workspace_id, path, scan_digest, content)
+                    VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
+                 INSERT INTO mentions VALUES ('foo', 1, '[1]', '[]'), ('foo', 2, '[2]', '[]');",
             )
             .unwrap();
         assert_eq!(

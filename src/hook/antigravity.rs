@@ -209,7 +209,6 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         _ => return Reply::none("unsupported", "unsupported Antigravity hook event"),
     };
     let parsed = tool_call(&event, &conversation, pre, config, deadline);
-    #[cfg(unix)]
     let session = super::swarm::swarm_id().and_then(|swarm| {
         use super::swarm::{Step, record};
         let workspace = match &parsed {
@@ -240,7 +239,6 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         }
         Err(reply) => reply,
     };
-    #[cfg(unix)]
     if pre
         && matches!(
             reply.coverage,
@@ -318,7 +316,6 @@ fn lifecycle(
         if workspaces.contains(&resolved.workspace_id) {
             continue;
         }
-        #[cfg(unix)]
         if event_name == "PreInvocation"
             && let Some(swarm) = super::swarm::swarm_id()
         {
@@ -617,7 +614,6 @@ mod tests {
                 code_briefing: true,
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
-                outline_reads: false,
                 vendor: crate::install::Vendor::Antigravity,
                 user_level: false,
                 native_grok: false,

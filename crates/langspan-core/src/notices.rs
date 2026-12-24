@@ -803,28 +803,6 @@ fn validate_alerted(notice_ids: &[String]) -> Result<(), CoreError> {
     notice_ids.iter().try_for_each(|id| validate_request_id(id))
 }
 
-fn validate_outlined(path: &str, digest: &str) -> Result<(), CoreError> {
-    validate_relative_path(path)?;
-    if !is_hex_digest(digest, 64) {
-        return Err(error(
-            "invalid_digest",
-            "A file digest must contain exactly 64 hexadecimal characters",
-        ));
-    }
-    Ok(())
-}
-
-/// Whether the session was given the outline of this file version
-/// (roadmap A11).
-pub fn was_outlined(state: &State, session_id: &str, path: &str, digest: &str) -> bool {
-    state.activity.get(session_id).is_some_and(|activity| {
-        activity
-            .outlined
-            .iter()
-            .any(|held| held.path == path && held.digest == digest)
-    })
-}
-
 pub(crate) fn validate_arity(arity: &Arity) -> Result<(), CoreError> {
     if arity.min > MAX_ARITY
         || arity
@@ -1213,41 +1191,6 @@ pub(crate) fn decide_interface_shown(
     })
 }
 
-// The daemon sends this only for a file it found large and indexed
-// whole at `digest`; here the session's own record decides.
-#[allow(clippy::ptr_arg)]
-pub(crate) fn decide_outline_read(
-    state: &State,
-    session_id: &String,
-    path: &String,
-    digest: &String,
-) -> Result<Decision, CoreError> {
-    current_session(state, session_id)?;
-    validate_outlined(path, digest)?;
-    if was_outlined(state, session_id, path, digest) {
-        return Ok(Decision {
-            events: Vec::new(),
-            outcome: Outcome::ReadOutline {
-                outline: None,
-                definitions: 0,
-                skipped: Some("shown".into()),
-            },
-        });
-    }
-    Ok(Decision {
-        events: vec![Event::ReadOutlined {
-            session_id: session_id.clone(),
-            path: path.clone(),
-            digest: digest.clone(),
-        }],
-        outcome: Outcome::ReadOutline {
-            outline: Some(Vec::new()),
-            definitions: 0,
-            skipped: None,
-        },
-    })
-}
-
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_observe_interface(
     state: &State,
@@ -1463,28 +1406,6 @@ pub(crate) fn apply_interface_notices_told(
         );
     }
     told.truncate(MAX_TOLD_NOTICES);
-    Ok(())
-}
-
-#[allow(clippy::ptr_arg)]
-pub(crate) fn apply_read_outlined(
-    state: &mut State,
-    session_id: &String,
-    path: &String,
-    digest: &String,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    validate_outlined(path, digest).map_err(|failure| error("invalid_event", &failure.message))?;
-    let outlined = &mut activity_mut(state, session_id).outlined;
-    outlined.retain(|held| held.path != *path);
-    outlined.insert(
-        0,
-        OutlinedRead {
-            path: path.clone(),
-            digest: digest.clone(),
-        },
-    );
-    outlined.truncate(MAX_OUTLINED);
     Ok(())
 }
 

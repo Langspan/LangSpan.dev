@@ -93,7 +93,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. The current folder's workspace (or `--root`'s) comes first; the others share one line, and `--all` checks every one. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
+| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. The current folder's workspace (or `--root`'s) comes first; the others share one line, and `--all` checks every one. For such a copy it names the `git stash` command that saves the leftover edit and restores `HEAD`. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
@@ -124,10 +124,8 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- | --- |
 | `langspan admit SESSION PATH...` | Requests a hold on a set of files. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan complete SESSION LEASE` | Completes an admission and ends its hold. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
-| `langspan check-write SESSION PATH...` | Checks a write before making it, on a host without hooks. | [Check before a write](../usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks) |
 | `langspan intent set SESSION PATH...` | Declares work, optionally with a kind such as `rename` and the symbol. `langspan intent end` ends it. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 | `langspan brief SESSION` | Shows the peer work a session would be told about. In a worker pane, `--wait` waits up to 30 seconds for a directed message from the lead. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
-| `langspan reserve SESSION KEY` | Takes the next number of a key, such as `adr`, for this repository. | [Configuration and limits](../usage/configuration-and-limits.md) |
 | `langspan policy WORKSPACE` | Shows the coordination policies; `policy set` makes a held edit wait or refuse. | [Coordination policies](../usage/coordination-policies.md) |
 
 ## Commit, check and land
@@ -139,7 +137,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan ship BRANCH COMMIT...` | Puts your `commit --mine` commits on a pull-request branch, never forced; with `--pr --title TEXT --body-file FILE [--base BRANCH]`, also opens or updates the pull request through `gh` without merging. | [Ship your commits](../usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
 | `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
@@ -174,7 +171,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan graph blind-spots WORKSPACE` | Files the index can't answer for, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph inflight WORKSPACE` | Exported names other worktrees changed and haven't committed, that this workspace mentions. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph history WORKSPACE NAME` | How a definition changed, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan graph export WORKSPACE --out FILE` | Writes the index to a file. `langspan graph import` reads one. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan plan WORKSPACE --units FILE.json` | Splits planned work into groups that share no file and no name. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 
 ## Reports

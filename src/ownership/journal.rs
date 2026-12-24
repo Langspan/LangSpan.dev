@@ -321,14 +321,6 @@ pub(crate) fn kept_version(state_dir: &Path, state: &FileState) -> Option<Vec<u8
     }
 }
 
-/// A workspace file's version and content (`None` when it does not exist),
-/// or `None` when it is not a regular file within the bound. A symbolic
-/// link at the path itself is not read.
-pub(crate) fn current_file(root: &Path, path: &str) -> Option<(FileState, Option<Vec<u8>>)> {
-    let content = read_file(root, path)?;
-    Some((version_of(content.as_deref()), content))
-}
-
 /// A workspace file's content, `Some(None)` when it does not exist, `None`
 /// when it is not a regular file within the bound.
 pub(crate) fn read_file(root: &Path, path: &str) -> Option<Option<Vec<u8>>> {
@@ -1328,7 +1320,6 @@ mod tests {
                 !name.contains(".tmp-"),
                 "leftover temp file in journal directory: {name}"
             );
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 assert_eq!(
@@ -1351,7 +1342,6 @@ mod tests {
         assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
     }
 
-    #[cfg(unix)]
     #[test]
     fn keep_blob_refuses_symlinks_and_widened_modes() {
         use std::os::unix::fs::{PermissionsExt, symlink};

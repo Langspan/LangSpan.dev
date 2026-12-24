@@ -54,12 +54,12 @@ pub(crate) fn note(child: &Child, file: &Path) -> Result<(), crate::Error> {
     Ok(std::fs::write(file, serde_json::to_vec(&leader)?)?)
 }
 
-pub(crate) fn end_noted(file: &Path) {
-    let noted = std::fs::read(file).unwrap_or_default();
-    let Ok(leader) = serde_json::from_slice::<langspan_core::ProcessIdentity>(&noted) else {
-        return;
-    };
-    if crate::process::probe(&leader) == langspan_core::LivenessStatus::Alive
+pub(crate) fn noted(file: &Path) -> Option<langspan_core::ProcessIdentity> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+pub(crate) fn end_noted(leader: &langspan_core::ProcessIdentity) {
+    if crate::process::probe(leader) == langspan_core::LivenessStatus::Alive
         && let Some(leader) = i32::try_from(leader.pid).ok().and_then(Pid::from_raw)
     {
         let _ = ProcessGroup { leader }.kill();

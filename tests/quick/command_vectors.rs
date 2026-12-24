@@ -42,9 +42,7 @@ vectors! {
         ForgetTold => "forget-told-command-v10.json",
         ConfirmTold => "confirm-told-command-v10.json",
         IntentSet => "intent-set-command-v10.json",
-        IntentPlan => "intent-plan-command-v10.json",
         IntentEnd => "intent-end-command-v10.json",
-        Reserve => "reserve-command-v10.json",
         Admit => "admit-command-v10.json",
         AdmitExpected => "admit-expected-command-v10.json",
         AdmitTool => "admit-tool-command-v10.json",
@@ -113,13 +111,9 @@ vectors! {
         PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         GraphInflight => "graph-inflight-command-v10.json",
-        GraphExport => "graph-export-command-v10.json",
-        GraphImport => "graph-import-command-v10.json",
-        CheckWrite => "check-write-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
-        OutlineRead => "outline-read-command-v10.json",
         Complete => "complete-command-v10.json",
         Observe => "observe-command-v10.json",
         ObserveTool => "observe-tool-command-v10.json",
@@ -199,14 +193,14 @@ fn a_message_sent_now_round_trips() {
     assert_eq!(encode(&request).unwrap(), wire);
 }
 
-/// Today's route of each command, read from the three routing sites before
+/// The route of each command, first read from the three routing sites before
 /// `Command::route` existed (issue #371): the core's refusal of commands
 /// answered by the daemon's stores, the store's reads that it never records,
 /// and the daemon's answers from itself and its source index.
 fn recorded_route(op: &str) -> Route {
     match op {
         "version" => Route::Internal,
-        "check_write" | "check_calls" => Route::Index,
+        "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
@@ -217,6 +211,7 @@ fn recorded_route(op: &str) -> Route {
         | "compact"
         | "show_message"
         | "message_status"
+        | "retract_message"
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
@@ -249,10 +244,6 @@ fn every_command_routes_as_recorded() {
         (
             r#"{"op":"compact","keep_days":1,"apply":true}"#,
             Route::Store,
-        ),
-        (
-            r#"{"op":"graph_import","workspace_id":"app","path":"/x","apply":true}"#,
-            Route::Index,
         ),
     ] {
         cases.push((json.into(), serde_json::from_str(json).unwrap(), route));

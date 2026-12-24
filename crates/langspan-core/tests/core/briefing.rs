@@ -94,13 +94,10 @@ fn names(briefing: &Briefing) -> Vec<&str> {
 #[test]
 fn briefings_stop_showing_a_peer_whose_only_work_was_a_leased_plan() {
     let mut state = ready();
-    let plan = Command::IntentPlan {
+    let plan = Command::IntentSet {
         session_id: "bob".into(),
         paths: vec!["src/a.rs".into()],
         summary: "update parser".into(),
-        changes: vec!["parser".into()],
-        reads: vec![],
-        parts: vec![],
         ttl_ms: Some(1000),
     };
     ok(run(&mut state, "plan", plan, 100));
@@ -1531,7 +1528,6 @@ fn brief_with(
             inflight,
             inflight_partial: false,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         now,
     )) {
@@ -1567,7 +1563,6 @@ fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
             inflight: Vec::new(),
             inflight_partial,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         now,
     )) {
@@ -1666,7 +1661,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             inflight: found(v3),
             inflight_partial: false,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         7_000,
     )) {
@@ -1725,7 +1719,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
             inflight: too_many,
             inflight_partial: false,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         3_000,
     );
@@ -1864,7 +1857,6 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             inflight: found(v1),
             inflight_partial: false,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         3_500,
     )) {

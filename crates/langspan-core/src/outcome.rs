@@ -9,12 +9,11 @@ use crate::{
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
-    MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PlanEdge,
-    PlanLive, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename,
-    Reservation, ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile,
-    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
-    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
-    is_false, is_zero, is_zero_u64,
+    MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
+    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure,
+    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding,
+    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -92,12 +91,6 @@ pub enum Outcome {
     },
     IntentEnded {
         session_id: String,
-    },
-    /// The number taken, and the other running sessions' claims of the
-    /// same counter, newest first.
-    Reserved {
-        reservation: Reservation,
-        held: Vec<Reservation>,
     },
     Admitted {
         lease: Lease,
@@ -521,30 +514,6 @@ pub enum Outcome {
         by_files_only: bool,
         truncated: bool,
     },
-    /// The source index was written to a file (roadmap D5).
-    GraphExported {
-        workspace_id: String,
-        files: u32,
-        partial_files: u32,
-        bytes: u64,
-    },
-    /// What an index import found, by file line (roadmap D5). Only
-    /// `loaded` files were written, and only when `applied`.
-    GraphImported {
-        workspace_id: String,
-        applied: bool,
-        /// Same content here, and not yet indexed here: loaded, or would be.
-        loaded: u32,
-        /// Content here differs, or the file is missing or not in the last
-        /// scan: left to the indexer.
-        different: u32,
-        /// Already indexed here: the local rows are kept.
-        kept: u32,
-        /// Over a parse bound (symbols, references, imports, calls, line size).
-        over_limits: u32,
-        /// Not a valid file record, or a path seen earlier in the file.
-        malformed: u32,
-    },
     /// `ready` is false when the index has no complete scan of the
     /// workspace: nothing was checked.
     CallBreaks {
@@ -559,10 +528,6 @@ pub enum Outcome {
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]
         unchecked: u32,
-    },
-    /// The answer to `CheckWrite` (roadmap B26). Nothing was recorded.
-    WriteCheck {
-        check: WriteCheck,
     },
     /// Where the index cannot answer for the workspace's source (roadmap
     /// D8). Each list is in path order and holds at most the request's
@@ -579,18 +544,6 @@ pub enum Outcome {
     InterfaceAcknowledged {
         session_id: String,
         notice_ids: Vec<String>,
-    },
-    /// The answer to `OutlineRead` (roadmap A11). `outline` is present only
-    /// when the read is to be refused once with it; `skipped` says why it
-    /// is not. `definitions` is how many the index holds for the file: more
-    /// than `outline` lists when the daemon kept only the largest.
-    ReadOutline {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        outline: Option<Vec<OutlineEntry>>,
-        #[serde(default, skip_serializing_if = "is_zero")]
-        definitions: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        skipped: Option<String>,
     },
     Error {
         code: String,

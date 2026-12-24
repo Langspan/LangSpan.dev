@@ -61,8 +61,6 @@ mod host_stops;
 mod hosts;
 #[path = "core/ids.rs"]
 mod ids;
-#[path = "core/intent_contracts.rs"]
-mod intent_contracts;
 #[path = "core/intent_overlaps.rs"]
 mod intent_overlaps;
 #[path = "core/interface_counts.rs"]
@@ -81,14 +79,14 @@ mod liveness;
 mod message_to_paths;
 #[path = "core/messages.rs"]
 mod messages;
+#[path = "core/messages_owed.rs"]
+mod messages_owed;
 #[path = "core/mutants_kill.rs"]
 mod mutants_kill;
 #[path = "core/notices_told.rs"]
 mod notices_told;
 #[path = "core/observation.rs"]
 mod observation;
-#[path = "core/outline_reads.rs"]
-mod outline_reads;
 #[path = "core/plan_work.rs"]
 mod plan_work;
 #[path = "core/properties.rs"]
@@ -105,8 +103,6 @@ mod removed_features;
 mod renames;
 #[path = "core/replay.rs"]
 mod replay;
-#[path = "core/reservations.rs"]
-mod reservations;
 #[path = "core/scan_projection.rs"]
 mod scan_projection;
 #[path = "core/source_versions.rs"]
@@ -137,8 +133,6 @@ mod tool_identity;
 mod tripwire;
 #[path = "core/turns.rs"]
 mod turns;
-#[path = "core/typed_intents.rs"]
-mod typed_intents;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
 #[path = "core/whole_file_write.rs"]
@@ -149,5 +143,3 @@ mod wider_checks;
 mod workspace_lifecycle;
 #[path = "core/workspace_links.rs"]
 mod workspace_links;
-#[path = "core/write_check.rs"]
-mod write_check;

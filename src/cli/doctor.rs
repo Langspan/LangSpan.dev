@@ -9,7 +9,6 @@ use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
-mod build_report;
 mod in_use;
 mod others;
 mod stale_copy;
@@ -35,18 +34,6 @@ pub fn doctor(
 ) -> Result<u8, crate::Error> {
     let findings = findings(state_dir, root, home, every_workspace, CHAIN_TIME)?;
     Ok(report(&findings, json))
-}
-
-/// Preview or safely restore working copies that lack lines `HEAD` gained,
-/// saving each leftover edit under `state_dir/backups/` before restoring `HEAD`.
-pub fn restore(
-    state_dir: &std::path::Path,
-    root: Option<&std::path::Path>,
-    paths: &[&str],
-    apply: bool,
-    json: bool,
-) -> Result<u8, crate::Error> {
-    stale_copy::restore(state_dir, root, paths, apply, json)
 }
 
 fn status_timeout() -> std::time::Duration {
@@ -358,9 +345,6 @@ pub(crate) fn findings(
             );
         }
         for (ok, text) in worktree_install_findings(state_dir, root) {
-            note(ok, text);
-        }
-        for (ok, text) in build_report::findings(root) {
             note(ok, text);
         }
     }

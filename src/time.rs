@@ -1,8 +1,4 @@
 pub(crate) mod clock;
-mod local_day;
-mod zone;
-
-pub(crate) use local_day::midnight_now_ms;
 
 #[cfg(test)]
 pub(crate) fn dst_seeds(default: u64) -> std::ops::Range<u64> {

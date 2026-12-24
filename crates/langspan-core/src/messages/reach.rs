@@ -18,24 +18,44 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
         }
 }
 
-/// Whether `message` may be given to `me` now. Only a message to the
-/// sessions concerned with files is ever held back: it reaches `me` while
-/// it is within `BRIEF_HORIZON_MS` of its send on this daemon's run, and one
-/// of its files is among those `me` holds, declared, edited or read.
-pub(crate) fn reaches(state: &State, me: &Session, message: &Message, now_ms: u64) -> bool {
-    let Recipient::Paths {
-        paths,
-        at_ms,
-        generation,
-        ..
-    } = &message.to
-    else {
+/// The agent of a session. At work in a second folder it has a second ID there,
+/// `ID.w<hex>` (Antigravity gives every folder one): one reader, one sender.
+pub(crate) fn agent(session: &str) -> &str {
+    session
+        .rsplit_once(".w")
+        .filter(|(_, tail)| matches!(tail.len(), 8 | 12))
+        .filter(|(_, tail)| tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .map_or(session, |(agent, _)| agent)
+}
+
+pub(crate) fn ended(state: &State, session: &str) -> bool {
+    let activity = state.activity.get(session);
+    activity.is_some_and(|activity| activity.ended)
+}
+
+/// A session a person can resume comes back under its ID; a subagent that
+/// ended does not.
+pub(crate) fn is_gone(state: &State, session: &str) -> bool {
+    let agent = agent(session);
+    let known = (state.sessions.get(agent)).or_else(|| state.sessions.get(session));
+    let parent = known.and_then(|known| known.parent.as_deref());
+    ended(state, session) && parent.is_some_and(|parent| parent != agent)
+}
+
+/// Whether `message` may be given now to a session concerned with the files
+/// `concerned`: those it holds, declared, edited or read. Only a message to
+/// the sessions concerned with files is ever held back, until one is.
+pub(crate) fn reaches(
+    state: &State,
+    concerned: &BTreeSet<String>,
+    message: &Message,
+    now_ms: u64,
+) -> bool {
+    let Recipient::Paths { paths, .. } = &message.to else {
         return true;
     };
-    *generation == state.generation && now_ms.saturating_sub(*at_ms) <= BRIEF_HORIZON_MS && {
-        let concerned = concerned_paths(state, me, now_ms);
-        paths.iter().any(|path| concerned.contains(path))
-    }
+    !mail::expired(message, state.generation, now_ms)
+        && paths.iter().any(|path| concerned.contains(path))
 }
 
 /// The reply to a send. For a message to files or a name it lists the other
@@ -50,7 +70,12 @@ pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outc
                 session.workspace_id == message.workspace_id
                     && session.generation == state.generation
                     && message.from.as_deref() != Some(session.session_id.as_str())
-                    && reaches(state, session, &message, now_ms)
+                    && reaches(
+                        state,
+                        &concerned_paths(state, session, now_ms),
+                        &message,
+                        now_ms,
+                    )
             })
             .map(|session| session.session_id.clone())
             .collect();

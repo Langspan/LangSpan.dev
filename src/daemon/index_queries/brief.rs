@@ -82,6 +82,5 @@ pub(in crate::daemon) fn prepare_brief(
         inflight,
         inflight_partial,
         mentioned,
-        typed: crate::daemon::typed_mentions::typed_mentions(state, graph, session_id, now_ms()),
     }
 }

@@ -26,8 +26,6 @@ mod daemon;
 mod daemon_contract;
 #[path = "coordinator/decisions.rs"]
 mod decisions;
-#[path = "coordinator/doctor_build_report.rs"]
-mod doctor_build_report;
 #[path = "coordinator/doctor_stale_copy.rs"]
 mod doctor_stale_copy;
 #[path = "coordinator/doctor_state_dir_split.rs"]
@@ -64,8 +62,6 @@ mod store_scan_integration;
 mod subscriptions;
 #[path = "coordinator/transport_conformance.rs"]
 mod transport_conformance;
-#[path = "coordinator/typed_intents.rs"]
-mod typed_intents;
 #[path = "coordinator/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 

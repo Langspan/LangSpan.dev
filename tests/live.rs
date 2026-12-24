@@ -39,8 +39,6 @@ mod claude_skill_general;
 mod claude_swarm;
 #[path = "live/claude_tripwire.rs"]
 mod claude_tripwire;
-#[path = "live/claude_typed_intents.rs"]
-mod claude_typed_intents;
 #[path = "live/release_install.rs"]
 mod release_install;
 

@@ -2,7 +2,7 @@
 //! much of the work of indexing and touches no shared state; the caller
 //! writes what it gave, in order, on its own thread, while the rest is parsed.
 
-use super::write::{innermost, read_exact_version};
+use super::write::read_exact_version;
 use langspan_graph::{Call, FileGraph, Language, MAX_SOURCE_BYTES};
 use std::{
     collections::BTreeMap,
@@ -22,8 +22,6 @@ const MAX_THREADS: usize = 8;
 pub(super) struct ParsedFile {
     pub(super) graph: FileGraph,
     pub(super) calls: Vec<Call>,
-    /// The definition each of `calls` is in.
-    pub(super) callers: Vec<Option<String>>,
     /// The digest of each symbol's body.
     pub(super) bodies: Vec<String>,
 }
@@ -56,10 +54,6 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
         return Parsed::Never;
     };
     langspan_graph::digest_blocks(&mut graph, &bytes, hex);
-    let callers = innermost(&graph.symbols, &calls)
-        .into_iter()
-        .map(|name| name.map(str::to_owned))
-        .collect();
     let bodies = graph
         .symbols
         .iter()
@@ -68,7 +62,6 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
     Parsed::File(Box::new(ParsedFile {
         graph,
         calls,
-        callers,
         bodies,
     }))
 }

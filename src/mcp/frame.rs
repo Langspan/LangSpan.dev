@@ -256,10 +256,7 @@ pub(super) fn history_result(response: Response) -> Result<CallToolResult, Error
 }
 
 /// A read's tool result with `label` placed first, unless it is an error.
-pub(super) fn labelled(
-    response: Response,
-    label: &'static str,
-) -> Result<CallToolResult, ErrorData> {
+fn labelled(response: Response, label: &'static str) -> Result<CallToolResult, ErrorData> {
     tool_result(response).map(|mut result| {
         if result.is_error != Some(true) {
             result.content.insert(0, ContentBlock::text(label));

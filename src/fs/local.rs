@@ -20,13 +20,15 @@ fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
 
 /// Keys of `config.json` that belong to removed features: read past, so a file
 /// written for them loads.
-pub(crate) const REMOVED_SETTINGS: [&str; 8] = [
+pub(crate) const REMOVED_SETTINGS: [&str; 10] = [
     "dispatch",
     "notify",
     "notify_handoff_after_ms",
     "notify_hourly_limit",
     "notify_kind_interval_ms",
     "notify_sound",
+    "outline_min_bytes",
+    "outline_min_lines",
     "remote_pass_ms",
     "websocket",
 ];
@@ -440,15 +442,6 @@ pub(crate) fn is_executable(metadata: &fs::Metadata) -> bool {
     metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
 }
 
-/// `path` opened for reading without waiting: a FIFO with no writer
-/// cannot hold the open.
-pub(crate) fn open_no_wait(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
-    options.open(path)
-}
-
 pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     use std::os::unix::fs::FileTypeExt;
     check_private_directory(state_dir)?;
@@ -660,7 +653,6 @@ mod owner_only {
         assert!(read_private(&open, 16).is_err());
 
         assert!(!is_executable(&fs::metadata(&state).unwrap()));
-        assert!(open_no_wait(&open).unwrap().metadata().unwrap().is_file());
     }
 
     #[test]

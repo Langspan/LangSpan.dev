@@ -38,9 +38,9 @@ context.*
 | To reach | Send with | Who receives it |
 | --- | --- | --- |
 | One session | `--to SESSION` | That session, at its next briefing. |
-| Everyone in the workspace | no recipient option | Every other current session. |
-| The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths within 30 minutes of the send. |
-| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same 30 minutes. |
+| Everyone in the repository | no recipient option | Every other session at work when it is sent, in any of its folders. |
+| The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths before the sender ends (the owner's: within 30 minutes of the send). |
+| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same time. |
 
 Who is told by path or symbol is decided at each briefing, not at send time,
 so a session that starts on the file later still hears it. The sender never
@@ -68,7 +68,7 @@ were written by hand in Claude Code's event shape; no Claude Code process ran.
 
 ```text
 $ langspan message app "refresh now needs a deadline; pass Instant::now() + 30s." src/session.rs --to-path --from claude-code.11111111-0000-4000-8000-00000000000a --request-id m1
-Sent as m1. Each other session concerned with ["src/session.rs"] is told once, at its next briefing within 30 minutes.
+Sent as m1. Each other session concerned with ["src/session.rs"] is told once, at its next briefing until claude-code.11111111-0000-4000-8000-00000000000a ends.
 Concerned now: claude-code.22222222-0000-4000-8000-00000000000b.
 ```
 

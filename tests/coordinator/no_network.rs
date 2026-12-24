@@ -8,7 +8,7 @@
 //! sandbox blocks a loopback connection a plain process can make.
 //!
 //! Not run here: `remote`, which exists to reach a Git remote, and `land`,
-//! `ship` and `catch-up`, which push or fetch.
+//! `catch-up`, which fetches.
 
 use crate::support;
 
@@ -105,7 +105,6 @@ fn local_commands_work_with_networking_blocked() {
         vec!["session", "start", "s", "w"],
         vec!["intent", "set", "s", "a.txt"],
         vec!["admit", "s", "a.txt"],
-        vec!["check-write", "s", "a.txt"],
         vec!["brief", "s"],
         vec!["policy", "w"],
         vec!["remember", "w", "a note", "a.txt"],

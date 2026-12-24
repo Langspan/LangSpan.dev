@@ -67,7 +67,6 @@ pub fn parse_text(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>, c
     })?))
 }
 
-#[cfg(unix)]
 pub(crate) fn change_json(
     path: &Path,
     plan: &dyn Fn(&mut Value) -> Result<(), crate::Error>,

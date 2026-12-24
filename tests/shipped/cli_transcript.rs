@@ -104,14 +104,8 @@ impl Transcript {
     /// One case: `args` for the human output, then with `--json`. Returns
     /// the JSON answer's outcome.
     fn case(&mut self, title: &str, args: &[&str]) -> Value {
-        self.case_twice(title, args, args)
-    }
-
-    /// A case whose `--json` run takes other arguments, for a command that
-    /// cannot run twice the same way (`graph export` makes a new file).
-    fn case_twice(&mut self, title: &str, args: &[&str], json_args: &[&str]) -> Value {
         let (code, stdout, stderr) = self.run(args);
-        let json_args: Vec<&str> = json_args.iter().copied().chain(["--json"]).collect();
+        let json_args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
         let (json_code, json_stdout, json_stderr) = self.run(&json_args);
         let response: Value = serde_json::from_str(&json_stdout).unwrap_or_else(|error| {
             panic!(
@@ -218,7 +212,6 @@ cases! {
     MessageOutputConfirmed => "confirm hook output",
     Intent => "intent set",
     IntentEnded => "intent end",
-    Reserved => "reserve",
     Admitted => "admit",
     Conflict => "admit, conflict",
     Completed => "complete",
@@ -298,13 +291,9 @@ cases! {
     GraphPath => "graph path",
     GraphMap => "graph map",
     PlanWork => "plan",
-    GraphExported => "graph export",
-    GraphImported => "graph import",
     CallBreaks => "check calls",
-    WriteCheck => "check-write",
     GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
-    ReadOutline => "outline read",
     Error => "complete, an unknown admission",
 }
 
@@ -421,32 +410,6 @@ fn transcript_of_the_coordination_commands() {
         ],
     );
     t.case(
-        "intent set, changing a contract",
-        &[
-            "intent",
-            "set",
-            "s1",
-            "src/lib.rs",
-            "--changes",
-            "event-types",
-            "--request-id",
-            "r-i4",
-        ],
-    );
-    t.case(
-        "intent set, reading a contract another session changes",
-        &[
-            "intent",
-            "set",
-            "s2",
-            "src/lib.rs",
-            "--reads",
-            "event-types",
-            "--request-id",
-            "r-i5",
-        ],
-    );
-    t.case(
         "intent end",
         &["intent", "end", "s1", "--request-id", "r-i2"],
     );
@@ -470,7 +433,6 @@ fn transcript_of_the_coordination_commands() {
         conflict["retry_after_ms"],
         json!(langspan_core::DEFAULT_WAIT_MS)
     );
-    t.case("check-write", &["check-write", "s2", "src/lib.rs"]);
     let lease = string(&admitted, &["lease", "lease_id"]).to_owned();
     t.case(
         "complete",
@@ -598,14 +560,6 @@ fn transcript_of_the_coordination_commands() {
         "r-o4",
         json!({"op": "observe_workspace_git", "workspace_id": "w", "repository_id": "repository-one",
             "branch_ref": "refs/heads/main"}),
-    );
-    t.case(
-        "reserve",
-        &["reserve", "s1", "adr", "39", "--request-id", "r-r1"],
-    );
-    t.case(
-        "reserve, held by another session",
-        &["reserve", "s2", "adr", "--request-id", "r-r2"],
     );
     let note = t.case(
         "remember",
@@ -754,14 +708,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.case("graph blind-spots", &["graph", "blind-spots", "w"]);
     t.case("graph inflight", &["graph", "inflight", "w"]);
     support::owner_grants(&t.base.join("state"), true);
-    let index = t.base.join("index.jsonl").display().to_string();
-    let index_json = t.base.join("index-json.jsonl").display().to_string();
-    t.case_twice(
-        "graph export",
-        &["graph", "export", "w", "--out", &index],
-        &["graph", "export", "w", "--out", &index_json],
-    );
-    t.case("graph import", &["graph", "import", "w", "--in", &index]);
     t.request(
         "graph context",
         "read",
@@ -772,12 +718,6 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "check_calls", "session_id": "s1",
             "calls": [{"path": "src/lib.rs", "line": 2, "name": "parse", "args": 1, "member": false}]}),
-    );
-    t.request(
-        "outline read",
-        "r-g1",
-        json!({"op": "outline_read", "session_id": "s1", "path": "src/lib.rs",
-            "digest": "a".repeat(64), "lines": 3, "bytes": 60}),
     );
 
     let check = t.request(

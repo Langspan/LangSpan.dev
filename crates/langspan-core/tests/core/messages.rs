@@ -3,15 +3,112 @@
 use crate::records;
 
 use langspan_core::{
-    Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, OWN_TERMINAL, Outcome,
-    RETRACTED_TEXT_BYTES, Recipient, State, apply, decide,
+    AckRecord, Command, Event, MESSAGE_BYTES, OWN_TERMINAL, Outcome, RETRACTED_TEXT_BYTES,
+    Recipient, State, apply, decide,
 };
 use records::{Brief, SendMessage};
 use serde_json::json;
 
+#[track_caller]
+pub(crate) fn withdraw(
+    state: &mut State,
+    log: &[Event],
+    id: &str,
+    command: &Command,
+    now: u64,
+) -> (Outcome, Vec<Event>) {
+    let Command::RetractMessage {
+        workspace_id,
+        from,
+        message_id,
+        sender_source,
+    } = command
+    else {
+        panic!("not a withdrawal: {command:?}");
+    };
+    let mut found = None;
+    let mut readers = Vec::new();
+    for event in log {
+        match event {
+            Event::MessageSent { message, .. }
+                if &message.workspace_id == workspace_id
+                    && match (message_id, from) {
+                        (Some(id), _) => id == &message.message_id,
+                        (None, Some(from)) => message.from.as_ref() == Some(from),
+                        (None, None) => message.sender_source.as_deref() == Some(OWN_TERMINAL),
+                    } =>
+            {
+                found = Some(message.clone());
+                readers.clear();
+            }
+            Event::MessageRetracted { message_id, .. } => {
+                if let Some(found) = found.as_mut().filter(|m| &m.message_id == message_id) {
+                    found.retracted = true;
+                }
+            }
+            Event::MessagesRead {
+                session_id,
+                messages,
+                via,
+                at_ms,
+                generation,
+            } if found
+                .as_ref()
+                .is_some_and(|m| messages.contains(&m.message_id)) =>
+            {
+                readers.push(AckRecord {
+                    session_id: session_id.clone(),
+                    via: Some(*via),
+                    at_ms: Some(*at_ms),
+                    generation: Some(*generation),
+                });
+            }
+            Event::MessageAcknowledged {
+                message_id,
+                session_id,
+                via,
+                at_ms,
+                generation,
+                ..
+            } if found.as_ref().is_some_and(|m| &m.message_id == message_id) => {
+                readers.push(AckRecord {
+                    session_id: session_id.clone(),
+                    via: *via,
+                    at_ms: *at_ms,
+                    generation: *generation,
+                });
+            }
+            _ => {}
+        }
+    }
+    let sender = (from, sender_source);
+    match langspan_core::retract(
+        state,
+        workspace_id,
+        sender,
+        (found.as_ref(), &readers),
+        id,
+        now,
+    ) {
+        Ok(decision) => {
+            for event in &decision.events {
+                apply(state, event).unwrap();
+            }
+            (decision.outcome, decision.events)
+        }
+        Err(error) => {
+            let (code, message) = (error.code, error.message);
+            (Outcome::Error { code, message }, Vec::new())
+        }
+    }
+}
+
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
-    let (outcome, events) = records::run_events(state, id, command, 10);
+    let (outcome, events) = match command {
+        Command::RetractMessage { .. } => withdraw(state, log, id, &command, 10),
+        command => records::run_events(state, id, command, 10),
+    };
     log.extend(events);
     outcome
 }
@@ -151,8 +248,8 @@ fn a_message_for_everyone_reaches_each_other_session_once_and_never_its_sender()
     );
     assert!(delivered(&mut state, &mut log, "bob", "b-b2").is_empty());
     assert_eq!(
-        state.messages()["work"][0].acknowledged,
-        ["bob"],
+        state.messages()["work"].len(),
+        1,
         "held until every other session has it"
     );
     assert_eq!(
@@ -261,32 +358,6 @@ fn messages_are_one_bounded_line_about_at_most_eight_normalized_files() {
         panic!("{sent:?}");
     };
     assert_eq!(message.paths, ["src/a.rs", "src/b.rs"], "sorted, once each");
-}
-
-#[test]
-fn at_most_sixty_four_unacknowledged_messages_are_held_and_the_oldest_go_first() {
-    let (mut state, mut log) = ready();
-    for index in 0..70 {
-        run(
-            &mut state,
-            &mut log,
-            &format!("m{index}"),
-            send(None, Some("bob"), &format!("message {index}"), &[]),
-        );
-    }
-    let held = &state.messages()["work"];
-    assert_eq!(held.len(), MAX_MESSAGES);
-    assert_eq!(held[0].message_id, "m69", "newest first");
-    assert_eq!(held[63].message_id, "m6", "m0 to m5 were dropped");
-    assert_eq!(
-        delivered(&mut state, &mut log, "bob", "b1"),
-        ["message 69", "message 68", "message 67", "message 66"]
-    );
-    assert_eq!(state.messages()["work"].len(), 60);
-    assert_eq!(
-        delivered(&mut state, &mut log, "bob", "b2")[0],
-        "message 65"
-    );
 }
 
 #[test]
@@ -468,7 +539,7 @@ fn replaying_the_persisted_events_reproduces_the_same_state() {
         apply(&mut replayed, &event).unwrap();
     }
     assert_eq!(replayed, state);
-    let held: Vec<&Message> = state.messages()["work"].iter().collect();
+    let held = &state.messages()["work"];
     assert_eq!(held.len(), 1, "only the broadcast is still owed to carol");
     assert_eq!(held[0].message_id, "m2");
     let mut forged = held[0].clone();
@@ -648,8 +719,6 @@ mod retraction {
             "notice",
             send(None, None, "from LangSpan", &[]),
         );
-        let last = langspan_core::status_message_id(&state, "work", None, None).unwrap();
-        assert_eq!(last, "new-2", "the owner's newest");
         let (id, _, _) = retracted(run(&mut state, &mut log, "r", retract("work", None, None)));
         assert_eq!(id, "new-2");
     }
@@ -663,24 +732,6 @@ mod retraction {
                 told_to_disregard,
             } => (message_id, withdrawn_unread, told_to_disregard),
             other => panic!("expected a withdrawal, got {other:?}"),
-        }
-    }
-
-    /// The withdrawals a delivered briefing carried, by message ID.
-    fn told(state: &mut State, log: &mut Vec<Event>, session: &str, id: &str) -> Vec<String> {
-        match run(state, log, id, brief(session, true, false)) {
-            Outcome::Briefing { briefing } => {
-                assert!(
-                    briefing.retracted.is_empty() || briefing.changed,
-                    "a withdrawal is news"
-                );
-                briefing
-                    .retracted
-                    .into_iter()
-                    .map(|withdrawn| withdrawn.message_id)
-                    .collect()
-            }
-            other => panic!("{other:?}"),
         }
     }
 
@@ -702,10 +753,9 @@ mod retraction {
         assert_eq!(id, "m1");
         assert_eq!(unread, ["bob"]);
         assert!(disregard.is_empty());
-        assert!(delivered(&mut state, &mut log, "bob", "b1").is_empty());
         assert!(
-            told(&mut state, &mut log, "bob", "b2").is_empty(),
-            "a session that never had it is not told to disregard it"
+            delivered(&mut state, &mut log, "bob", "b1").is_empty(),
+            "neither the message nor that it was withdrawn"
         );
     }
 
@@ -735,23 +785,18 @@ mod retraction {
         ));
         assert_eq!(unread, ["carol"], "carol was still owed it");
         assert_eq!(disregard, ["bob"]);
-        match run(&mut state, &mut log, "look", brief("bob", false, false)) {
-            Outcome::Briefing { briefing } => assert_eq!(briefing.retracted.len(), 1),
-            other => panic!("{other:?}"),
+        assert_eq!(
+            delivered(&mut state, &mut log, "bob", "b2"),
+            [
+                "Session alice withdrew its message 'do not touch src/db.rs, I am migrating it': disregard it."
+            ]
+        );
+        for (session, id) in [("bob", "b3"), ("alice", "a1"), ("carol", "c1")] {
+            assert!(
+                delivered(&mut state, &mut log, session, id).is_empty(),
+                "{session}"
+            );
         }
-        let notice = match run(&mut state, &mut log, "b2", brief("bob", true, false)) {
-            Outcome::Briefing { briefing } => briefing.retracted,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(notice.len(), 1);
-        assert_eq!(notice[0].message_id, "m1");
-        assert_eq!(notice[0].from.as_deref(), Some("alice"));
-        assert_eq!(notice[0].text, "do not touch src/db.rs, I am migrating it");
-        assert!(!notice[0].cut);
-        assert!(told(&mut state, &mut log, "bob", "b3").is_empty(), "once");
-        assert!(told(&mut state, &mut log, "alice", "a1").is_empty());
-        assert!(delivered(&mut state, &mut log, "carol", "c1").is_empty());
-        assert!(told(&mut state, &mut log, "carol", "c2").is_empty());
     }
 
     #[test]
@@ -774,28 +819,14 @@ mod retraction {
         ));
         assert!(unread.is_empty());
         assert_eq!(disregard, ["bob"]);
-        let notice = match run(&mut state, &mut log, "b2", brief("bob", true, true)) {
-            Outcome::Briefing { briefing } => briefing.retracted,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(notice.len(), 1, "told mid-turn too");
-        assert_eq!(notice[0].from, None, "the owner withdrew it");
-        assert_eq!(notice[0].text.len(), RETRACTED_TEXT_BYTES);
-        assert!(notice[0].cut);
-    }
-
-    #[test]
-    fn a_reader_is_told_who_withdrew_a_message() {
-        let (mut state, mut log) = ready();
-        for (id, by) in [("m1", Some("alice")), ("m2", None)] {
-            let message = send(Some("alice"), Some("bob"), id, &[]);
-            run(&mut state, &mut log, id, message);
-            told(&mut state, &mut log, "bob", &format!("b-{id}"));
-            let withdraw = retract("work", by, Some(id));
-            run(&mut state, &mut log, &format!("r-{id}"), withdraw);
-            let notice = state.retracted_notices()["bob"].last().unwrap();
-            assert_eq!(notice.from.as_deref(), by, "{id}");
-        }
+        let kept = "x".repeat(RETRACTED_TEXT_BYTES);
+        assert_eq!(
+            received(&mut state, &mut log, "b2", brief("bob", true, true)),
+            [format!(
+                "The owner withdrew the message '{kept}...': disregard it."
+            )],
+            "told mid-turn too"
+        );
     }
 
     #[test]
@@ -816,7 +847,7 @@ mod retraction {
             retract("work", Some("alice"), None),
         ));
         assert_eq!((id.as_str(), unread), ("m2", vec!["carol".to_owned()]));
-        assert_eq!(delivered(&mut state, &mut log, "carol", "c1"), ["m3", "m1"]);
+        assert_eq!(delivered(&mut state, &mut log, "carol", "c1"), ["m1", "m3"]);
         assert_eq!(
             error_code(run(
                 &mut state,
@@ -933,89 +964,6 @@ mod retraction {
     }
 
     #[test]
-    fn a_message_the_cap_dropped_cannot_be_withdrawn() {
-        let (mut state, mut log) = ready();
-        for index in 0..=MAX_MESSAGES {
-            run(
-                &mut state,
-                &mut log,
-                &format!("m{index}"),
-                send(None, Some("bob"), "hello", &[]),
-            );
-        }
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r1",
-                retract("work", None, Some("m0"))
-            )),
-            "unknown_message"
-        );
-        retracted(run(
-            &mut state,
-            &mut log,
-            "r2",
-            retract("work", None, Some("m1")),
-        ));
-    }
-
-    #[test]
-    fn last_never_reaches_past_a_newer_message_that_was_dropped() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "a",
-            send(Some("alice"), Some("bob"), "older", &[]),
-        );
-        run(
-            &mut state,
-            &mut log,
-            "b",
-            send(Some("alice"), Some("carol"), "newer", &[]),
-        );
-        delivered(&mut state, &mut log, "carol", "c0");
-        for index in 0..MAX_MESSAGES {
-            let id = format!("o{index}");
-            run(
-                &mut state,
-                &mut log,
-                &id,
-                send(None, Some("carol"), "x", &[]),
-            );
-            run(
-                &mut state,
-                &mut log,
-                &format!("ack-{id}"),
-                Command::AckMessage {
-                    session_id: "carol".into(),
-                    message_id: id,
-                    pushed: false,
-                },
-            );
-        }
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r1",
-                retract("work", Some("alice"), None)
-            )),
-            "unknown_message",
-            "alice's newest is gone; the older one is not taken for it"
-        );
-        let (id, unread, _) = retracted(run(
-            &mut state,
-            &mut log,
-            "r2",
-            retract("work", Some("alice"), Some("a")),
-        ));
-        assert_eq!((id.as_str(), unread), ("a", vec!["bob".to_owned()]));
-        assert!(delivered(&mut state, &mut log, "bob", "b1").is_empty());
-    }
-
-    #[test]
     fn withdrawals_share_the_room_messages_have_in_a_briefing_and_none_is_lost() {
         let (mut state, mut log) = ready();
         let text = "\"".repeat(MESSAGE_BYTES);
@@ -1046,26 +994,15 @@ mod retraction {
             "m9",
             send(Some("alice"), Some("bob"), "new", &[]),
         );
-        let mut withdrawn = Vec::new();
-        let mut messages = Vec::new();
-        for round in 0..6 {
-            match run(
-                &mut state,
-                &mut log,
-                &format!("t{round}"),
-                brief("bob", true, false),
-            ) {
-                Outcome::Briefing { briefing } => {
-                    assert!(briefing.retracted.len() <= langspan_core::BRIEF_MESSAGES);
-                    withdrawn.extend(briefing.retracted.into_iter().map(|w| w.message_id));
-                    messages.extend(briefing.messages.into_iter().map(|m| m.text));
-                }
-                other => panic!("{other:?}"),
-            }
+        let mut told = Vec::new();
+        for round in 0..8 {
+            let texts = delivered(&mut state, &mut log, "bob", &format!("t{round}"));
+            assert!(texts.len() <= langspan_core::BRIEF_MESSAGES);
+            told.extend(texts);
         }
-        withdrawn.sort();
-        assert_eq!(withdrawn, ["m0", "m1", "m2", "m3", "m4", "m5"]);
-        assert_eq!(messages, ["new"], "a message waits for room, then arrives");
+        assert_eq!(told.len(), 7);
+        assert!(told[..6].iter().all(|text| text.contains("withdrew")));
+        assert_eq!(told[6], "new", "a message waits for room, then arrives");
     }
 
     #[test]
@@ -1097,7 +1034,7 @@ mod retraction {
             "r2",
             retract("work", None, Some("m2")),
         );
-        told(&mut state, &mut log, "bob", "b2");
+        delivered(&mut state, &mut log, "bob", "b2");
         let mut replayed = State::default();
         for event in &log {
             let wire = serde_json::to_string(event).unwrap();
@@ -1108,16 +1045,14 @@ mod retraction {
         assert_eq!(replayed, state);
         assert!(log.iter().any(|event| matches!(event, Event::MessageSent { message, .. } if message.message_id == "m1")),
             "the original stays in the event log");
-        assert!(state.retracted_notices().contains_key("carol"));
         let mut rebuilt = State::default();
         for (_, record) in langspan_core::status_records(&state, None).unwrap().1 {
             record.apply(&mut rebuilt).unwrap();
         }
-        assert_eq!(rebuilt.message_history(), state.message_history());
-        assert_eq!(rebuilt.retracted_notices(), state.retracted_notices());
-        let mut forged = state.message_history()["work"][0].clone();
+        assert_eq!(rebuilt.messages(), state.messages());
+        let mut forged = state.messages()["work"][0].clone();
+        assert!(forged.text.contains("withdrew"), "carol is still owed it");
         forged.message_id = "forged".into();
-        forged.acknowledged.clear();
         forged.retracted = true;
         assert!(
             apply(
