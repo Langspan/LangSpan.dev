@@ -141,15 +141,16 @@ impl Index {
     }
 
     fn coverage(&self, workspace_id: &str) -> Result<GraphCoverage, Failure> {
-        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self.query_one(
-            "SELECT count(*), coalesce(sum(digest IS scan_digest), 0), coalesce(sum(partial), 0),
-                    coalesce(sum((partial = 1 OR digest IS NOT scan_digest) AND NOT EXISTS (
-                        SELECT 1 FROM unread u WHERE u.workspace_id = f.workspace_id
-                        AND u.path = f.path)), 0)
-             FROM files f WHERE workspace_id = ?1",
-            [workspace_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
+        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self
+            .query_opt(
+                "SELECT files, files - behind, partial, blind - (
+                        SELECT count(*) FROM unread u CROSS JOIN files f USING (workspace_id, path)
+                        WHERE u.workspace_id = ?1 AND f.blind)
+                 FROM totals WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?
+            .unwrap_or_default();
         let unread: Option<u32> = self.query_opt(
             "SELECT unread FROM scan_summary WHERE workspace_id = ?1",
             [workspace_id],

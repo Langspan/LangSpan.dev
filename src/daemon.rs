@@ -877,6 +877,8 @@ mod unix {
     #[cfg(test)]
     mod frame_tests;
     #[cfg(test)]
+    mod hook_work_tests;
+    #[cfg(test)]
     mod idle_tests;
     #[cfg(test)]
     mod liveness_tests;

@@ -1,4 +1,4 @@
-user_version = 12
+user_version = 13
 
 -- index files_by_baseline on files
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
@@ -24,7 +24,9 @@ CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
     oversize_digest TEXT, dirty INTEGER,
-    content INTEGER, baseline INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+    content INTEGER, baseline INTEGER,
+    behind INTEGER AS (digest IS NOT scan_digest), blind INTEGER AS (partial OR digest IS NOT scan_digest),
+    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
 -- table inflight on inflight
 CREATE TABLE inflight (
@@ -67,6 +69,12 @@ CREATE TABLE symbols (
     signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL,
     block_digest TEXT, PRIMARY KEY (name, content, place)) WITHOUT ROWID;
 
+-- table totals on totals
+CREATE TABLE totals (
+    workspace_id TEXT NOT NULL PRIMARY KEY, files INTEGER NOT NULL DEFAULT 0,
+    behind INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0,
+    blind INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+
 -- table unread on unread
 CREATE TABLE unread (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
@@ -90,6 +98,28 @@ CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files BEGIN
     DELETE FROM contents WHERE id IN (old.content, old.baseline)
     AND NOT EXISTS (SELECT 1 FROM files WHERE content = id)
     AND NOT EXISTS (SELECT 1 FROM files WHERE baseline = id AND baseline IS NOT content);
+END;
+
+-- trigger file_added on files
+CREATE TRIGGER file_added AFTER INSERT ON files BEGIN
+    INSERT INTO totals(workspace_id) VALUES (new.workspace_id) ON CONFLICT DO NOTHING;
+    UPDATE totals SET files = files + 1, behind = behind + new.behind,
+        partial = partial + new.partial, blind = blind + new.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+
+-- trigger file_changed on files
+CREATE TRIGGER file_changed AFTER UPDATE OF digest, scan_digest, partial ON files BEGIN
+    UPDATE totals SET behind = behind + new.behind - old.behind,
+        partial = partial + new.partial - old.partial, blind = blind + new.blind - old.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+
+-- trigger file_removed on files
+CREATE TRIGGER file_removed AFTER DELETE ON files BEGIN
+    UPDATE totals SET files = files - 1, behind = behind - old.behind,
+        partial = partial - old.partial, blind = blind - old.blind
+    WHERE workspace_id = old.workspace_id;
 END;
 
 -- view defined on defined

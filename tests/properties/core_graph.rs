@@ -160,8 +160,8 @@ fn number(index: &Index, sql: &str) -> i64 {
         .unwrap()
 }
 
-/// Contents no file has, files whose content is missing, and mentions of a
-/// missing content.
+/// Contents no file has, files whose content is missing, mentions of a
+/// missing content and totals that a recount does not give.
 fn astray(index: &Index) -> i64 {
     number(
         index,
@@ -170,7 +170,11 @@ fn astray(index: &Index) -> i64 {
               + (SELECT count(*) FROM files WHERE content NOT IN (SELECT id FROM contents))
               + (SELECT count(*) FROM files WHERE baseline NOT IN (SELECT id FROM contents))
               + (SELECT count(*) FROM symbols WHERE content NOT IN (SELECT id FROM contents))
-              + (SELECT count(*) FROM mentions WHERE content NOT IN (SELECT id FROM contents))",
+              + (SELECT count(*) FROM mentions WHERE content NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM totals t WHERE (files, behind, partial, blind) IS NOT (
+                    SELECT count(*), total(f.digest IS NOT f.scan_digest), total(f.partial),
+                        total(f.partial OR f.digest IS NOT f.scan_digest)
+                    FROM files f WHERE f.workspace_id = t.workspace_id))",
     )
 }
 

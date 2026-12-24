@@ -18,7 +18,7 @@ use std::{
 };
 use write::{add_file_and_say_if_known, write_file, write_scan_blind};
 
-const SCHEMA: i64 = 12;
+const SCHEMA: i64 = 13;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub(crate) const MAX_RESULTS: u32 = 200;

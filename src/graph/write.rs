@@ -19,6 +19,7 @@ const MANY_FILES: usize = 100;
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
+    "totals",
     "unread",
     "scan_summary",
     "inflight_files",
@@ -90,7 +91,29 @@ CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
     oversize_digest TEXT, dirty INTEGER,
-    content INTEGER, baseline INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+    content INTEGER, baseline INTEGER,
+    behind INTEGER AS (digest IS NOT scan_digest), blind INTEGER AS (partial OR digest IS NOT scan_digest),
+    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+CREATE TABLE totals (
+    workspace_id TEXT NOT NULL PRIMARY KEY, files INTEGER NOT NULL DEFAULT 0,
+    behind INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0,
+    blind INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TRIGGER file_added AFTER INSERT ON files BEGIN
+    INSERT INTO totals(workspace_id) VALUES (new.workspace_id) ON CONFLICT DO NOTHING;
+    UPDATE totals SET files = files + 1, behind = behind + new.behind,
+        partial = partial + new.partial, blind = blind + new.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+CREATE TRIGGER file_changed AFTER UPDATE OF digest, scan_digest, partial ON files BEGIN
+    UPDATE totals SET behind = behind + new.behind - old.behind,
+        partial = partial + new.partial - old.partial, blind = blind + new.blind - old.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+CREATE TRIGGER file_removed AFTER DELETE ON files BEGIN
+    UPDATE totals SET files = files - 1, behind = behind - old.behind,
+        partial = partial - old.partial, blind = blind - old.blind
+    WHERE workspace_id = old.workspace_id;
+END;
 CREATE INDEX files_by_content ON files(content, workspace_id);
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 CREATE TABLE contents (
@@ -300,6 +323,12 @@ impl Index {
         }
         connection.execute("DELETE FROM scan_summary", [])?;
         Ok(Self::on(connection))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read_through(self, by: impl FnOnce(Connection) -> Connection) -> Self {
+        let connection = by(self.connection);
+        Self { connection, ..self }
     }
 
     fn on(connection: Connection) -> Self {
