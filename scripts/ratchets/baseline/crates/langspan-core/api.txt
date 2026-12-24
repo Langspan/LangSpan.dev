@@ -41,13 +41,11 @@ CallSite
 Callers
 Capabilities
 ChangeKind
-ChangeRow
 ChangedPath
 CheckNotice
 CheckRecord
 CheckReport
 CheckResult
-CheckRow
 CheckView
 CheckoutChange
 CheckoutNotice
@@ -66,8 +64,6 @@ ContextUse
 CoreError
 DASHBOARD_AGENTS
 DASHBOARD_ITEMS
-DASHBOARD_PATHS
-DASHBOARD_TEXT
 DECISION_LINES
 DECISION_LINE_BYTES
 DECISION_PATHS
@@ -84,7 +80,6 @@ DenialRow
 Denials
 Dependent
 DiskObservation
-EditRow
 ErrorCode
 Event
 Example
@@ -101,7 +96,6 @@ FlakyTest
 GitTroubleKind
 GitVerb
 GraphCoverage
-HERMES_HOST
 HISTORY_EVENTS
 HISTORY_LIMIT
 HISTORY_MOVES
@@ -137,7 +131,6 @@ KnownVersion
 LINE_HORIZON_MS
 Landing
 LandingAttempt
-LandingRow
 LanguageCount
 LastCheck
 LastTests
@@ -211,7 +204,6 @@ MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
 MAX_REFUSALS
-MAX_REFUSED
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -258,7 +250,6 @@ MIN_RETENTION_DAYS
 MapArea
 MapEdge
 Message
-MessageRow
 MessageState
 MessageStatus
 NOTE_BYTES
@@ -268,8 +259,6 @@ NameContext
 NameRef
 Note
 NoteAnchor
-NoteRow
-NoticeRow
 NoticeVia
 OWN_TERMINAL
 Observation
@@ -278,7 +267,6 @@ Outcome
 OutlineEntry
 OutlinedRead
 OverlapKind
-OverlapRow
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
@@ -307,7 +295,6 @@ PresenceSetting
 ProcessIdentity
 PromptTargets
 Publication
-PublishRow
 PushReason
 QUALIFIER_BYTES
 QueuedLanding
@@ -337,7 +324,6 @@ RecalledNote
 Recap
 RecapSession
 RecentChanges
-RecentFile
 RecentInterfaceChange
 RecentPath
 RecentRefusal
@@ -348,8 +334,6 @@ RecordedDecision
 RecordedEvent
 RecordedKey
 RefusalKind
-Refusals
-RefusedRow
 Region
 RemoteLink
 RemoteMessage
@@ -375,7 +359,6 @@ SWARM_HOSTS
 SYMBOL_BYTES
 ScanCoverage
 ScanFailure
-ScanRow
 ScanSummary
 SentPublication
 SentRecord
@@ -468,7 +451,6 @@ WorkspaceEnding
 WorkspaceGit
 WorkspaceId
 WorkspaceKept
-WorkspaceRow
 WorkspaceSummary
 WorktreeFile
 WriteCheck
@@ -530,8 +512,6 @@ validate_request_id
 validate_standing_decision
 validate_tags
 was_outlined
-wcp
-wcp_discovery
 write_check
 write_check_noticed
 write_check_request

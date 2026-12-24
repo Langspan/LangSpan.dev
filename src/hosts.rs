@@ -5,8 +5,6 @@ pub(crate) mod port;
 pub(crate) mod tool_names;
 pub(crate) mod vendor;
 
-pub(crate) const SKILL_SOURCE: &str = include_str!("skill.md");
-
 pub(crate) const CLAUDE_CODE_SOURCE: &str = langspan_core::CLAUDE_CODE_HOST;
 /// The core names a Codex session by this prefix of its ID (issue #129).
 pub(crate) const CODEX_SOURCE: &str = langspan_core::CODEX_HOST;

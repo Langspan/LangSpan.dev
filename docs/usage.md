@@ -67,8 +67,6 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Collisions to reconcile](usage/collisions.md)
 
-## [Desktop notices](usage/desktop-notices.md)
-
 ## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)

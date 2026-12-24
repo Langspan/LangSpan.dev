@@ -43,16 +43,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "demo",
     "daemon",
     "mcp",
-    "wcp",
     "workspace add w ROOT --request-id r1",
     "workspace list",
     "workspace move w ROOT --request-id r1",
     "workspace remove w",
-    "session list",
-    "session show s1",
-    "claim a.rs --session s1 --request-id r1",
-    "release a.rs --session s1",
-    "gate status",
     "session start s1 w --request-id r1",
     "session end s1 --request-id r1",
     "session attach-pid s1 PID --request-id r1",
@@ -120,14 +114,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "status",
     "status --mine",
     "status --all",
-    "notify status",
-    "websocket revoke web",
     "statusline",
     "events",
     "events verify",
     "replay",
-    "conformance run ROOT -- true",
-    "conformance adapter",
     "compact",
     "changes w",
     "request REQUEST",
@@ -238,7 +228,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--width", Some("40")),
     ("--deadline-ms", Some("200")),
     ("--forget", Some("t1")),
-    ("--sound", Some("on")),
     ("--depth", Some("1")),
     ("--path", Some("a.rs")),
     ("--out", Some("ROOT/out.jsonl")),
@@ -361,14 +350,6 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
             format!(
                 "help printed: {}, exit {}, asked for: {asked_for_help}",
                 line.help, line.code
-            )
-        });
-    }
-    if form.starts_with("claim ") && option == Some("--shared") {
-        return (!(line.code == 2 && line.printed && line.stderr.is_empty())).then(|| {
-            format!(
-                "expected a printed shared-claim refusal, exit {}",
-                line.code
             )
         });
     }

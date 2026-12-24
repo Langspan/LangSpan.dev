@@ -253,7 +253,6 @@ fn run_seed(seed: u64) -> Reach {
         };
         execute(&mut store, &format!("live-{index}"), alive);
     }
-    store.tap(notify::relevant);
 
     let ending = [Ending::Signal, Ending::Removed, Ending::Idle][rng.below(3) as usize];
     let idle_limit = Duration::from_millis(2000 + rng.below(4000));
@@ -277,7 +276,6 @@ fn run_seed(seed: u64) -> Reach {
     let (transfer_sender, _transfers) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
-    let (notice_sender, _notices) = mpsc::sync_channel(notify::QUEUE);
     let check_runs = auto_check::Runs::default();
     let asked_to_stop = AskedToStop::default();
     let max_clients = 8;
@@ -296,7 +294,6 @@ fn run_seed(seed: u64) -> Reach {
         scan_sender,
         scan_results,
         index_sender,
-        notice_sender,
         asked_to_stop: asked_to_stop.clone(),
         anchor: StateAnchor::of(&anchor_path).unwrap(),
         idle_limit: (ending == Ending::Idle).then_some(idle_limit),
@@ -307,7 +304,6 @@ fn run_seed(seed: u64) -> Reach {
         check_runs,
         write_counts: auto_check::WriteCounts::default(),
         retention_days: None,
-        handoff_after: Duration::from_secs(60),
         link_epochs: Default::default(),
     };
     let connected = slots.clone().try_acquire_owned().unwrap();

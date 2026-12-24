@@ -1217,7 +1217,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
     assert_eq!(
         again.matches("already matches").count(),
-        12 + CODEX_PROFILE_FILES,
+        11 + CODEX_PROFILE_FILES,
         "{again}"
     );
 
@@ -1251,6 +1251,36 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     assert!(!nothing.contains("SKILL.md"), "{nothing}");
 
     assert!(!home.langspan(&["uninstall", "--skill"]).status.success());
+}
+
+/// An agent that reads the skill of a removed feature runs commands that are
+/// gone, so an update must not leave it behind.
+#[test]
+fn every_install_takes_away_the_skill_of_a_removed_feature_and_doctor_names_it() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let install = ["install", "--hosts", "claude-code", "--apply"];
+    home.ok(&install);
+    let write = |text: &str| home.write(".claude/skills/langspan-wcp/SKILL.md", text);
+    let doctor = || {
+        let told = home.langspan(&["doctor"]);
+        String::from_utf8_lossy(&told.stdout).into_owned()
+    };
+
+    let retired = write("<!-- langspan-managed:task-skill:v1 -->\nold\n");
+    let told = doctor();
+    let line = told.lines().find(|line| line.contains("langspan-wcp"));
+    let line = line.unwrap_or_else(|| panic!("{told}"));
+    assert!(line.contains(&install.join(" ")), "{line}");
+    let shown = home.ok(&install);
+    assert!(!retired.exists(), "{shown}");
+    assert!(!doctor().contains("langspan-wcp"));
+    assert!(!home.ok(&install).contains("langspan-wcp"));
+
+    let theirs = write("my own skill\n");
+    assert!(!doctor().contains("langspan-wcp"));
+    home.ok(&install);
+    assert_eq!(fs::read_to_string(theirs).unwrap(), "my own skill\n");
 }
 
 /// Issue #87 part 2. The operating system's files and the real executable are

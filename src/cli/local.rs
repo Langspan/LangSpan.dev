@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify`, `replay`, `conformance`, `notify` and `demo`.
+//! `events verify`, `replay` and `demo`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -340,123 +340,6 @@ pub(crate) fn replay(
         .map_err(|error| format!("could not replay the event log: {error}"))?;
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
     print_output(&told, json, |t| t.text())?;
-    Ok(0)
-}
-
-/// `conformance adapter` and `conformance run VECTORS -- ADAPTER...`: the
-/// protocol's scenario vectors replayed against a coordinator behind an
-/// adapter, and the reference coordinator as one (issue #631). No daemon.
-/// `run` exits 1 when a vector fails.
-pub(crate) fn conformance(
-    words: &[&str],
-    adapter: &[String],
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::cli::conformance;
-    /// How long the suite waits for one answer, and for the adapter to exit
-    /// once its input ends.
-    const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
-    no_unused_options(options)?;
-    let vectors = match words {
-        ["adapter"] if adapter.is_empty() => {
-            conformance::adapter(std::io::stdin().lock(), std::io::stdout().lock())?;
-            return Ok(0);
-        }
-        ["run", vectors] => vectors,
-        _ => {
-            return Err(
-                "usage: langspan conformance run VECTORS -- ADAPTER [ARG...], or langspan conformance adapter"
-                    .into(),
-            );
-        }
-    };
-    let verdicts = conformance::run(Path::new(vectors), adapter, ANSWER_TIMEOUT)?;
-    print_output(&verdicts, json, |v| conformance::text(v))?;
-    Ok(u8::from(verdicts.iter().any(|v| v.failure.is_some())))
-}
-
-/// `notify on|off|status [--sound on|off]`: desktop notices (H3). Writes
-/// only `notify` and `notify_sound` in `config.json`; the daemon reads them
-/// at each notice.
-pub(crate) fn notify(
-    state_dir: &Path,
-    action: &str,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::notify;
-    let sound = match options.remove("--sound").as_deref() {
-        None => None,
-        Some("on") => Some(true),
-        Some("off") => Some(false),
-        Some(other) => return Err(format!("--sound takes on or off, not {other:?}").into()),
-    };
-    no_unused_options(options)?;
-    let (on, sound) = match (action, sound) {
-        ("on" | "off", sound) => notify::configure(state_dir, action == "on", sound)?,
-        ("status", None) => notify::configured(state_dir)?,
-        ("status", Some(_)) => {
-            return Err("--sound is valid with `notify on` and `notify off`".into());
-        }
-        _ => return Err(format!("notify takes on, off or status, not {action:?}").into()),
-    };
-    let found = notify::find(std::env::var_os("PATH").as_deref());
-    if json {
-        let notifier = found.as_ref().map(|(program, path)| {
-            serde_json::json!({"name": program.name(), "path": path.to_string_lossy()})
-        });
-        println!(
-            "{}",
-            serde_json::json!({"notify": on, "notify_sound": sound, "notifier": notifier})
-        );
-        return Ok(0);
-    }
-    let word = |on: bool| if on { "on" } else { "off" };
-    println!("notices: {}\nsound: {}", word(on), word(sound));
-    match &found {
-        Some((program, path)) => println!("notifier: {} ({})", program.name(), path.display()),
-        None => println!(
-            "notifier: none found (no {} on PATH); no notice can be shown",
-            notify::Program::here().name()
-        ),
-    }
-    Ok(0)
-}
-
-/// `websocket token|revoke NAME`: a client token for the opt-in loopback
-/// WebSocket (issue #653). The token is printed once; only its digest is
-/// kept, and the coordinator reads the list again at each handshake.
-pub(crate) fn websocket(
-    state_dir: &Path,
-    action: &str,
-    name: &str,
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    if action == "token" {
-        let token = langspan::daemon::issue_token(state_dir, name)?;
-        if json {
-            println!("{}", serde_json::json!({"client": name, "token": token}));
-        } else {
-            println!(
-                "token for {name}: {token}\nOffer it as the WebSocket subprotocol langspan.token.TOKEN beside langspan.v1. It is shown only now; `langspan websocket token {name}` replaces it."
-            );
-        }
-        return Ok(0);
-    }
-    let revoked = langspan::daemon::revoke_token(state_dir, name)?;
-    if json {
-        println!(
-            "{}",
-            serde_json::json!({"client": name, "revoked": revoked})
-        );
-    } else if revoked {
-        println!("revoked the token for {name}");
-    } else {
-        println!("{name} had no token");
-    }
     Ok(0)
 }
 

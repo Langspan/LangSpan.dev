@@ -550,10 +550,7 @@ fn outside(dashboard: &Dashboard, swarm: &Swarm) -> Vec<String> {
         .map(|a| {
             let task = a.task.as_ref().or(a.intent.as_ref());
             let task = task.map_or_else(String::new, |task| format!(" · {task}"));
-            let label = match &a.session_id {
-                Some(id) => format!("{id}{task}"),
-                None => format!("{} {}{task}", a.host, a.session),
-            };
+            let label = format!("{}{task}", a.session_id.as_deref().unwrap_or_default());
             format!("  {}", crate::text::clean(&label, 240))
         })
         .collect()

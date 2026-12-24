@@ -24,14 +24,13 @@ grants them all:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
+| `subscriptions` | Built | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
-protocol 1 when it grants all of them and passes the scenario
-vectors. The reference coordinator conforms: [the conformance
-suite](#conformance-suite) passes every vector against it.
+protocol 1 when it grants all of them and answers the scenario
+vectors as they say. The reference coordinator does.
 
 The suite in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
@@ -55,39 +54,16 @@ MUST NOT depend on them.
 
 ## Transport
 
-The transport is a Unix domain stream socket, and, when the owner turns it
-on, a WebSocket on loopback. Both carry the same frames.
+The transport is a Unix domain stream socket.
 
 - The coordinator MUST create the socket with mode `0600` inside a directory
   of mode `0700`, both owned by the user it runs as.
 - The coordinator MUST refuse a connection whose peer runs as another user.
-- The coordinator MUST NOT listen on a network address other than the
-  WebSocket below.
+- The coordinator MUST NOT listen on a network address.
 - A socket connection carries exactly one request and one response, unless
   its request is [`subscribe`](#subscriptions). The client writes one
   request frame. The coordinator writes one response frame and closes the
   connection.
-
-**The WebSocket** (RFC 6455) is for a browser or another tool that cannot
-open a Unix socket. It adds no command and grants nothing the socket does
-not.
-
-- A coordinator MUST NOT listen on it unless its owner configured it, and
-  MUST NOT listen on any address that is not loopback (`127.0.0.0/8` or
-  `::1`). The reference refuses to start with such an address.
-- A client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`,
-  where `TOKEN` is a client token the owner issued. The coordinator answers
-  `langspan.v1`.
-- The coordinator MUST refuse the handshake, before it reads any frame,
-  when the `Host` header does not name the address the client connected to
-  (or `localhost` with that port), when an `Origin` header is not one the
-  owner listed, or when the token is missing, unknown or revoked. The
-  reference answers 421, 403 and 401.
-- Each text message is one frame, without the newline. A client MUST mask
-  its frames and MUST NOT fragment them; a message is at most 65,536 bytes.
-  The coordinator answers pings and closes on any other frame.
-- A WebSocket connection is held: it carries any number of requests, each
-  answered in order, and the frames of its subscriptions.
 
 A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
 newline byte (`0x0A`). A frame is at most 65,536 bytes including that newline.
@@ -484,8 +460,7 @@ Capability `subscriptions`
 | `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
 | `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
 
-A socket connection whose first request is `subscribe` is held, as every
-WebSocket connection is: it then carries further requests, `subscribe`
+A connection whose first request is `subscribe` is held: it then carries further requests, `subscribe`
 among them, until the client closes it. A coordinator allows at most 64
 subscriptions on one connection and MAY bound its held connections; the
 reference holds at most 64, apart from the connections that carry one
@@ -625,82 +600,18 @@ The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
 request, outcome and event against the schemas. `tests/coordinator/transport_conformance.rs`
 sends each vector's requests to a running reference coordinator over the
-socket and over the WebSocket, checks every reply against the response
-schema, and requires the two transports to answer each step alike; a running
-coordinator reads its own clock, so that suite compares times by presence.
+socket and checks every reply against the vector's and the response schema; a
+running coordinator reads its own clock, so that suite compares times by presence.
 Neither covers the `events` command against the vectors; the daemon's own
 tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
-[The conformance suite](#conformance-suite) replays the vectors against any
-coordinator, with their times, and checks the envelope's `replayed`,
-`generation` and `lease_valid`.
 
 ## Conformance suite
 
-`langspan conformance run VECTORS -- ADAPTER [ARG...]` replays every vector
-of the folder `VECTORS` against a coordinator and exits 1 when one fails.
-A vector gives the log to start from and the time of each decision, and the
-wire protocol carries neither. So the coordinator under test sits behind an
-**adapter**: a program that takes both on its standard input. An
-implementer writes the adapter around their coordinator's decision code,
-without its clock or its socket.
-
-The suite starts the adapter once for each vector, with the arguments given.
-Each line on the adapter's standard input and output is one JSON object of
-at most 1,048,576 bytes. Standard error is for people.
-
-1. The first input line is `{"log": [...]}`, the vector's starting log. The
-   adapter starts a coordinator whose log holds exactly these entries, and
-   writes nothing.
-2. Each later input line is `{"now_ms": N, "request": {...}}`: a request
-   frame, and the coordinator's time when it decides the request. The
-   adapter writes one line, `{"response": {...}, "log": [...]}`: the
-   response frame as that request's client is sent it, and the entries the
-   request appended, with their `seq`. A coordinator that logs extension
-   events leaves them out of this replay, so that `seq` counts protocol 1
-   entries only.
-3. When its input ends, the adapter exits with status 0.
-
-The suite waits 10 seconds for each answer and for the exit, then stops the
-adapter and fails the vector. For each step it checks, in this order:
-
-- `outcome` equals the step's `reply`, or its `frame`'s `outcome` when the
-  step has one. An `error` is compared by `type` and `code` only. A step
-  without `frame` names the capabilities that gate its reply's fields, so
-  the reply is what its client is sent.
-- `version` and `request_id` are the request's, and `replayed` is `false`.
-  `version` is not compared on an `error`.
-- `generation` is that of the starting log's last `booted` entry. An
-  `error` MAY carry 0.
-- `lease_valid` is `true` for an `admitted` outcome whose lease is active,
-  of this generation and ends after `now_ms`, and `false` for another
-  `admitted` outcome and for `completed`. It is either boolean for an
-  `observed` outcome that names a lease, and `null` otherwise.
-- `capabilities` equals the `frame`'s, when the step has one: both absent,
-  or the same names.
-- The appended entries equal the step's `log`.
-
-Then, for a step whose expected outcome is not an `error` and whose command
-is not `events`, the suite checks [retries](#requests):
-
-- It sends the same line again. The answer has the same outcome,
-  `replayed: true` and no appended entry.
-- It sends the vector's first request under this step's request ID, when
-  the two commands differ. The answer is `request_id_conflict`, with no
-  appended entry.
-
-`langspan conformance adapter` is the reference coordinator as an adapter:
-`langspan-core` held by a host that keeps the
-[embedding rules](embedding.md#embed-the-reference-engine), with no store
-and no clock. An implementer can send it the same lines and compare.
-`tests/coordinator/conformance_suite.rs` runs the suite against it, and against a second
-coordinator written in Python from this document
-(`tests/fixtures/conformance/sessions_coordinator.py`), which has
-registration and liveness only: it passes `sessions.json` and fails
-`admission.json` at the first `admit`.
-
-The suite does not open the socket or the WebSocket, and so checks none of
-[Transport](#transport), nor [subscriptions](#subscriptions) and the
-`events` command.
+`langspan conformance`, which replayed the vectors against another coordinator
+behind an adapter, was removed on 24 December 2026: nobody but its own tests ran
+it. The vectors stay, and an implementer can replay them with the same rules:
+each one gives the log to start from, the time of each request, the answer and
+the entries the request appends.
 
 ## Schemas
 

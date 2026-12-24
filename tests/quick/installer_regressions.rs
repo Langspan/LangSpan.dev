@@ -17,6 +17,10 @@ fn registration(executable: &str, root: &str) -> Registration {
     }
 }
 
+fn is_managed(hook: &Value) -> bool {
+    install::is_managed_for(install::Vendor::ClaudeCode, hook)
+}
+
 fn serialized(value: &Value) -> String {
     serde_json::to_string(value).unwrap()
 }
@@ -27,9 +31,7 @@ fn versioned_executable_install_upgrade_and_remove_are_idempotent() {
     let first = registration("/opt/langspan-0.1.0", "/root");
     let installed = install::plan(Some(original.clone()), Some(&first)).unwrap();
     for event in install::EVENTS {
-        assert!(install::is_managed(
-            &installed["hooks"][event][0]["hooks"][0]
-        ));
+        assert!(is_managed(&installed["hooks"][event][0]["hooks"][0]));
     }
     let repeated = install::plan(Some(installed.clone()), Some(&first)).unwrap();
     assert_eq!(serialized(&repeated), serialized(&installed));
@@ -50,20 +52,18 @@ fn versioned_executable_install_upgrade_and_remove_are_idempotent() {
 fn legacy_generated_commands_migrate_without_claiming_arbitrary_commands() {
     let legacy = "'/opt/bin/langspan' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'";
     let old_hook = json!({"type": "command", "command": legacy, "timeout": 5});
-    assert!(install::is_managed(&old_hook));
+    assert!(is_managed(&old_hook));
     for command in [
         "'/opt/bin/langspan' hook claude-code && '/other/guard'",
         "'/opt/bin/langspan-0.1.0' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'",
         "'/other/tool' hook claude-code --state-dir '/state' --workspace 'demo' --root '/root'",
     ] {
         assert!(
-            !install::is_managed(&json!({"type": "command", "command": command})),
+            !is_managed(&json!({"type": "command", "command": command})),
             "unmarked command must remain user-owned: {command}"
         );
     }
-    assert!(!install::is_managed(
-        &json!({"type": "prompt", "command": legacy})
-    ));
+    assert!(!is_managed(&json!({"type": "prompt", "command": legacy})));
 
     let old = json!({"hooks": {"PreToolUse": [{"matcher": "Edit|Write", "hooks": [old_hook]}]}});
     let updated = install::plan(
@@ -72,9 +72,7 @@ fn legacy_generated_commands_migrate_without_claiming_arbitrary_commands() {
     )
     .unwrap();
     assert_eq!(updated["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
-    assert!(install::is_managed(
-        &updated["hooks"]["PreToolUse"][0]["hooks"][0]
-    ));
+    assert!(is_managed(&updated["hooks"]["PreToolUse"][0]["hooks"][0]));
 }
 
 #[test]
@@ -188,7 +186,7 @@ fn codex_registration_covers_patch_shell_session_and_permission_events_only() {
             registration.command_for(install::Vendor::Codex)
         );
         assert!(install::is_managed_for(install::Vendor::Codex, hook));
-        assert!(!install::is_managed(hook));
+        assert!(!is_managed(hook));
         assert!(hook["command"].as_str().unwrap().contains(
             "hook codex --state-dir '/state' --workspace 'demo' --root '/installed project'"
         ));

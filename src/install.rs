@@ -790,16 +790,6 @@ fn words(command: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// The executable a project-level command LangSpan wrote runs.
-pub fn executable_of(vendor: Vendor, command: &str) -> Option<PathBuf> {
-    let body = vendor.unmark(command, false).unwrap_or(command);
-    words(body)?.into_iter().next().map(PathBuf::from)
-}
-
-pub fn is_managed(hook: &Value) -> bool {
-    is_managed_for(Vendor::ClaudeCode, hook)
-}
-
 pub fn is_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_project_hook(vendor, hook).is_some()
 }
@@ -867,6 +857,10 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is_managed(hook: &Value) -> bool {
+        is_managed_for(Vendor::ClaudeCode, hook)
+    }
 
     #[cfg(unix)]
     #[test]
@@ -1674,10 +1668,6 @@ mod tests {
             vendor,
             &json!({"type": "command", "command": user_level})
         ));
-        assert_eq!(
-            executable_of(vendor, &project),
-            Some(PathBuf::from("/opt/bin/langspan"))
-        );
         assert_eq!(
             registration("/r").command_for_event(Vendor::Codex, Some("PreToolUse")),
             registration("/r").command_for(Vendor::Codex)

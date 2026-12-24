@@ -36,7 +36,6 @@
 use crate::support;
 
 #[cfg(unix)]
-use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id};
 use langspan::protocol::{
     CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
@@ -3518,30 +3517,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
                 .expect("link kept")
                 .file_type()
                 .is_symlink()
-        );
-    }
-
-    let tok_dir = scratch.root.join("tokens");
-    autostart::prepare_state_dir(&tok_dir).expect("prepare tok dir");
-    let tok_file = tok_dir.join("websocket-clients.json");
-    symlink(&outside, &tok_file).expect("symlink tokens");
-    assert!(issue_token(&tok_dir, "web").is_err());
-    assert_eq!(fs::read(&outside).expect("outside"), b"untouched");
-    fs::remove_file(&tok_file).expect("rm link");
-    issue_token(&tok_dir, "web").expect("issue token");
-    assert_eq!(
-        fs::symlink_metadata(&tok_file)
-            .expect("tok meta")
-            .permissions()
-            .mode()
-            & 0o777,
-        0o600
-    );
-    for bad_mode in [0o644_u32, 0o700] {
-        fs::set_permissions(&tok_file, fs::Permissions::from_mode(bad_mode)).expect("chmod tok");
-        assert!(
-            issue_token(&tok_dir, "web2").is_err(),
-            "issue_token must refuse mode {bad_mode:04o}"
         );
     }
 

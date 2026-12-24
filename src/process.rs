@@ -6,7 +6,6 @@ pub(crate) mod demo_daemon;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
 pub(crate) mod group;
-pub(crate) mod replay;
 pub(crate) mod terminal;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]

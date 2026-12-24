@@ -40,8 +40,6 @@ const STRICT: &[&str] = &[
     "composition-table-response-v10.json /outcome/lease/rebased_over/N/key",
     "conflict-outcome-v10.json /outcome/holders/N",
     "context-recorded-outcome-v10.json /outcome/context",
-    "dashboard-outcome-v10.json /outcome/dashboard/checks/N/result",
-    "dashboard-outcome-v10.json /outcome/dashboard/messages/N/to",
     "disk-observed-outcome-v10.json /outcome/observation",
     "disk-observed-outcome-v10.json /outcome/observation/after",
     "disk-observed-outcome-v10.json /outcome/observation/before",

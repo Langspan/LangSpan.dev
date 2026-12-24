@@ -72,8 +72,6 @@ linux	langspan::coordinator	coordinator_lifetime::a_test_coordinator_that_keeps_
 linux	langspan::coordinator	coordinator_lifetime::doctor_names_a_coordinator_that_accepts_but_does_not_answer	5.0	1
 linux	langspan::coordinator	daemon::without_the_test_setting_scans_are_at_least_two_seconds_apart	3.1	1
 linux	langspan::coordinator	daemon_contract::answers_longer_than_one_frame_are_cut_to_fit_and_say_so	4.8	1
-linux	langspan::coordinator	notify::a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice	6.3	1
-linux	langspan::coordinator	notify::a_hung_notifier_is_killed_after_two_seconds_and_the_daemon_keeps_answering	2.1	1
 linux	langspan::coordinator	operations::doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed	2.8	1
 linux	langspan::coordinator	retention::daemon::a_daemon_killed_mid_compaction_leaves_the_previous_state	2.4	1
 linux	langspan::coordinator	retention::daemon::with_retention_days_unset_nothing_is_deleted_and_set_the_daemon_compacts	2.3	1
@@ -240,8 +238,6 @@ macos	langspan::coordinator	coordinator_lifetime::a_test_coordinator_that_keeps_
 macos	langspan::coordinator	coordinator_lifetime::doctor_names_a_coordinator_that_accepts_but_does_not_answer	5.1	1
 macos	langspan::coordinator	daemon::without_the_test_setting_scans_are_at_least_two_seconds_apart	3.3	1
 macos	langspan::coordinator	daemon_contract::answers_longer_than_one_frame_are_cut_to_fit_and_say_so	5.0	1
-macos	langspan::coordinator	notify::a_failed_automatic_check_and_a_waiting_handoff_each_get_a_notice	6.9	1
-macos	langspan::coordinator	notify::a_hung_notifier_is_killed_after_two_seconds_and_the_daemon_keeps_answering	2.4	1
 macos	langspan::coordinator	operations::doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed	3.3	1
 macos	langspan::coordinator	retention::daemon::with_retention_days_unset_nothing_is_deleted_and_set_the_daemon_compacts	2.6	1
 macos	langspan::coordinator	retention::snapshot_plus_tail_replay_equals_full_replay_for_random_histories	4.2	1

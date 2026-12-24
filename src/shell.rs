@@ -681,29 +681,14 @@ fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
-/// Before an edit tool call runs, once it is not refused: keep the versions
-/// of its files. Old marks go first: those no running shell run can still
-/// need, and anything older than a day.
-pub fn edit_started(
-    state_dir: &Path,
-    operation_id: &str,
-    session_id: &str,
-    root: &Path,
-    before: BTreeMap<String, Option<FileState>>,
-) -> Result<(), String> {
-    prepare_edit(state_dir, operation_id, session_id, root, before)
-        .and_then(PreparedEdit::publish)
-        .map_err(|e| e.to_string())
-}
-
 /// An edit's mark, or the overflow note in its place, not yet written.
-pub(crate) enum PreparedEdit {
+pub enum PreparedEdit {
     Start(PathBuf, Vec<u8>),
     Overflow(PathBuf, u64),
 }
 
 impl PreparedEdit {
-    pub(crate) fn publish(self) -> Result<(), crate::Error> {
+    pub fn publish(self) -> Result<(), crate::Error> {
         match self {
             Self::Start(path, mark) => {
                 Ok(replace_unsynced(&path, &mark).map_err(|e| format!("edit mark: {e}"))?)
@@ -713,7 +698,10 @@ impl PreparedEdit {
     }
 }
 
-pub(crate) fn prepare_edit(
+/// Before an edit tool call runs, once it is not refused: keep the versions
+/// of its files. Old marks go first: those no running shell run can still
+/// need, and anything older than a day.
+pub fn prepare_edit(
     state_dir: &Path,
     operation_id: &str,
     session_id: &str,

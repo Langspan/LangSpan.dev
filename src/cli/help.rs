@@ -31,15 +31,13 @@ Usage: langspan --help
                                  with a coordinator of the demo's own. Removes
                                  everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|wcp|hooked] [--host claude-code|codex] [--accept-push on]
+  mcp [--tools all|hooked] [--host claude-code|codex] [--accept-push on]
                                  Serve MCP over stdin/stdout using the coordinator.
-                                 --tools wcp lists the workspace coordination tools.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  wcp                            Negotiate WCP over stdio with the running coordinator
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -104,16 +102,10 @@ Usage: langspan --help
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
-                                 workspace out of status, briefings and the
-                                 dashboard; its events stay. Refused while a session
+                                 workspace out of status and briefings; its
+                                 events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
-  session list [--json]          List sessions, generation and live lease counts
-  session show ID [--json]       Show the session, its leases and intent
-  claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]
-                                 Request an exclusive lease. Shared claims are refused.
-  release PATH... --session ID   Complete each matching lease, including its other paths
-  gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs
@@ -486,18 +478,6 @@ Usage: langspan --help
                                  session's, no session's or not known; at most 200
                                  files. What commit --mine would commit and refuse;
                                  changes nothing. Session found as for commit --mine
-  notify on|off|status [--sound on|off]
-                                 Desktop notices for the person (off by default): a
-                                 refusal, a failed automatic check, a handoff not taken
-                                 up for 10 minutes. Shown by osascript (macOS) or
-                                 notify-send, at most one of a kind per 5 minutes and
-                                 10 an hour; workspace, session and paths only, at most
-                                 200 bytes. Sound off unless --sound on. Kept as notify
-                                 and notify_sound in config.json; status names the
-                                 notifier found on this PATH, or says none was
-  websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
-                                 ("websocket" in config.json), printed once and kept
-                                 only as a digest; revoke stops it at once
   statusline [--root DIR] [--deadline-ms N] [--width N]
                                  Working sessions, prompts needing you and
                                  refusals since midnight, as
@@ -519,16 +499,6 @@ Usage: langspan --help
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
-  conformance run VECTORS -- ADAPTER [ARG...]
-                                 Replay each scenario vector (*.json) of the folder
-                                 VECTORS against a coordinator behind ADAPTER, a
-                                 program that reads a starting log and timed requests
-                                 on stdin and writes each answer and the events it
-                                 appended (docs/protocol/README.md, "Conformance
-                                 suite"); prints each vector's result and exits 1
-                                 when one fails. No coordinator needs to run
-  conformance adapter            The reference coordinator as such an adapter, on
-                                 stdin and stdout
   compact [--keep-days N] [--apply]
                                  Delete events and receipts older than N days (default
                                  90, 7..3650) after snapshotting the state they built.
@@ -548,9 +518,7 @@ Usage: langspan --help
                                  so --event NAME is required for it alone).
                                  Reads one event on stdin. Use claude-code with
                                  --caller grok for Grok Build. Shell commands are covered partly
-                                 (ADR 0011). `hook gemini-cli` is refused: Gemini CLI
-                                 support was removed, and the refusal names the files
-                                 to clean by hand.
+                                 (ADR 0011).
                                  Without --workspace and --root (the user-level form),
                                  the repository is the Git toplevel of the event's cwd;
                                  outside a repository, or where a project-level LangSpan
@@ -620,8 +588,7 @@ Usage: langspan --help
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
                                  unless --purge, which also removes the program in
-                                 ~/.local/bin. --hosts gemini-cli is refused and
-                                 names the Gemini CLI files to clean by hand
+                                 ~/.local/bin
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for
 its state directory, starts `langspan daemon` in the background and logs it to
