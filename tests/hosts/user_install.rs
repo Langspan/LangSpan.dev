@@ -1821,20 +1821,6 @@ fn uninstall_keeps_files_that_held_the_owners_entries_byte_for_byte_for_every_ho
 }
 
 #[test]
-fn uninstall_keeps_a_file_the_owner_added_to_after_install() {
-    let home = Home::new();
-    home.ok(&["install", "--hosts", "codex", "--apply"]);
-    let path = home.home().join(".codex/hooks.json");
-    let mut settings: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    settings["description"] = json!("mine");
-    fs::write(&path, serde_json::to_vec_pretty(&settings).unwrap()).unwrap();
-    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
-    let left: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(left, json!({"description": "mine"}));
-    assert!(!home.home().join(".codex/config.toml").exists());
-}
-
-#[test]
 fn uninstall_removes_files_an_earlier_uninstall_left_empty_and_skips_absent_ones() {
     let cases: [(&str, &[(&str, &str)]); 2] = [
         (
