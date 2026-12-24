@@ -571,11 +571,6 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
     }
 }
 
-/// The Codex worker-commit grants (ADR 0062) an older LangSpan kept in the
-/// state directory, and their lock. Nothing reads them any more; a whole
-/// `uninstall` removes them, which also revokes them for an older build.
-const WORKER_COMMIT_GRANTS: [&str; 2] = ["worker-commit-policy.json", "worker-commit-policy.lock"];
-
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
 pub(crate) struct Leftover {
@@ -680,20 +675,6 @@ impl Leftover {
             let _ = std::fs::remove_dir(folder);
         }
         left = left.filter(|_| !self.purge);
-        for file in left
-            .iter()
-            .flat_map(|dir| WORKER_COMMIT_GRANTS.map(|name| dir.join(name)))
-            .filter(|file| std::fs::symlink_metadata(file).is_ok())
-        {
-            removing += 1;
-            if apply {
-                std::fs::remove_file(&file)
-                    .map_err(|error| format!("remove {}: {error}", file.display()))?;
-                lines.push(format!("Removed {}.", file.display()));
-            } else {
-                lines.push(format!("{} would be removed.", file.display()));
-            }
-        }
         if apply && (left.is_some() || executable.exists()) {
             lines.push(match left {
                 Some(_) => {

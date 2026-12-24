@@ -1,4 +1,4 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame, read_request};
+use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -808,91 +808,6 @@ fn keys_of(value: &serde_json::Value, into: &mut BTreeSet<String>) {
         serde_json::Value::Array(items) => items.iter().for_each(|item| keys_of(item, into)),
         _ => {}
     }
-}
-
-/// Keys in the vectors that 0.70.0 does not declare and need not: the IDs,
-/// names and reasons that key a map, and any field added since to an object
-/// that only answers carry, which it ignores (ADR 0015).
-const NOT_DECLARED: [&str; 7] = [
-    "app",
-    "by-kind-1",
-    "claude-code.alice",
-    "intent-1",
-    "lease-1",
-    "refusal-1",
-    "stale_base",
-];
-
-/// Issue #412: a hook or MCP server of 0.70.0 that is still running reads
-/// this build's answers. `fixtures/wire-fields/0.70.0.txt` holds the field
-/// names and outcome types that release declares, and
-/// `fixtures/event-types/0.70.0.txt` its event types. A name it declares for
-/// another type passes: the list catches a new name, not a moved one.
-#[test]
-fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
-    let lines = |text: &'static str| text.lines().collect::<BTreeSet<_>>();
-    let declared = lines(include_str!("../../fixtures/wire-fields/0.70.0.txt"));
-    let event_types = lines(include_str!("../../fixtures/event-types/0.70.0.txt"));
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    let (mut checked, mut unknown) = (0, Vec::new());
-    for entry in std::fs::read_dir(fixtures).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
-        let is = |kind: &str| name.contains(&format!("-{kind}-v10"));
-        if !is("event") && !is("outcome") && !is("response") {
-            continue;
-        }
-        let value: serde_json::Value = read(&wire(&name));
-        let read_by_type = if is("event") {
-            event_types.contains(value["type"].as_str().unwrap())
-        } else {
-            let kind = value["outcome"]["type"].as_str().unwrap();
-            declared.contains(format!("outcome:{kind}").as_str())
-        };
-        if !read_by_type {
-            continue;
-        }
-        checked += 1;
-        let mut sent = BTreeSet::new();
-        keys_of(&value, &mut sent);
-        unknown.extend(
-            sent.into_iter()
-                .filter(|key| key != "type" && !declared.contains(key.as_str()))
-                .filter(|key| !NOT_DECLARED.contains(&key.as_str()))
-                .map(|key| format!("{key} in {name}")),
-        );
-    }
-    assert!(checked > 245, "{checked} vectors checked");
-    assert!(
-        unknown.is_empty(),
-        "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
-         stored object; one that only answers carry belongs in NOT_DECLARED"
-    );
-}
-
-const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples git_trouble graph_export graph_import forget_remote intent_plan observe_remote observe_wake outline_read record_git_trouble \
-    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
-    trails usage wake_answer wake_attach wake_disable wake_enable";
-
-#[test]
-fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
-    let refused: BTreeSet<_> = include_str!("../../fixtures/requests/0.70.0.jsonl")
-        .lines()
-        .filter(|frame| read_request(frame.as_bytes()).is_err())
-        .filter_map(|frame| frame.split(r#""op":""#).nth(1)?.split('"').next())
-        .collect();
-    let named = REFUSED_OF_0_70_0.split(' ').collect();
-    assert_eq!(refused, named, "name a request 0.70.0 sends to refuse it");
-}
-
-#[test]
-fn the_summary_of_a_coordinator_of_0_70_0_is_still_read() {
-    let answer: Response = read(
-        r#"{"version":10,"request_id":"summary-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"state_summary","summary":{"active":2,"waiting":1,"needs_human":1,"total":4,"settled":3,"snoozed":1,"collisions_avoided_today":5,"shipped_today":2,"broken_builds_today":0}}}"#,
-    );
-    let Outcome::StateSummary { summary, .. } = answer.outcome else {
-        panic!("a summary");
-    };
-    assert_eq!((summary.total, summary.refusals_today), (4, 0));
 }
 
 /// Issue #283: two features each add a capability on a line of its own, in

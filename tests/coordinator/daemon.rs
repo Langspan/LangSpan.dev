@@ -12,8 +12,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "daemon/clients_of_0_70_0.rs"]
-mod clients_of_0_70_0;
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
 #[path = "daemon/waiting.rs"]
