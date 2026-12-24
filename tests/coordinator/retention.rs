@@ -141,7 +141,7 @@ impl Random {
 struct History {
     random: Random,
     step: u64,
-    leases: Vec<String>,
+    leases: Vec<(String, String)>,
     messages: Vec<(String, String)>,
 }
 
@@ -202,14 +202,13 @@ impl History {
                     now,
                 );
                 if let Outcome::Admitted { lease } = execution.outcome {
-                    self.leases.push(lease.lease_id);
+                    self.leases.push((lease.lease_id, lease.session_id));
                 }
             }
             2 if !self.leases.is_empty() => {
-                let lease = self
+                let (lease, holder) = self
                     .leases
                     .remove(self.random.below(self.leases.len() as u64) as usize);
-                let holder = store.state().leases()[&lease].session_id.clone();
                 run(
                     store,
                     &id,

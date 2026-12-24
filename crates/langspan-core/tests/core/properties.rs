@@ -620,7 +620,9 @@ impl Run {
     ) -> Result<(), TestCaseError> {
         for (id, old) in before {
             let Some(new) = self.state.leases().get(id) else {
-                return Err(TestCaseError::fail(format!("lease {id} was removed")));
+                let is_over = old.status != LeaseStatus::Active;
+                prop_assert!(is_over, "active lease {id} was removed");
+                continue;
             };
             let unchanged = Lease {
                 status: new.status.clone(),
@@ -1197,10 +1199,10 @@ proptest! {
                         continue;
                     }
                     let id = &run.granted[lease % run.granted.len()];
-                    let (paths, deadline) = {
-                        let existing = &run.state.leases()[id];
-                        (existing.paths.clone(), existing.expires_at_ms)
+                    let Some(existing) = run.state.leases().get(id) else {
+                        continue;
                     };
+                    let (paths, deadline) = (existing.paths.clone(), existing.expires_at_ms);
                     run.now_ms = deadline.saturating_sub(u64::from(before));
                     run.decide(Command::Admit {
                         session_id: SESSIONS[session].0.into(),
@@ -1215,9 +1217,11 @@ proptest! {
                 }
             }
             for id in &ended_ids {
-                prop_assert_ne!(
-                    &run.state.leases()[id].status,
-                    &LeaseStatus::Active,
+                prop_assert!(
+                    run.state
+                        .leases()
+                        .get(id)
+                        .is_none_or(|lease| lease.status != LeaseStatus::Active),
                     "ended lease {} became active again at raw clock {}",
                     id,
                     run.now_ms
