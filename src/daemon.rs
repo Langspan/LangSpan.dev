@@ -521,7 +521,7 @@ mod unix {
         let idle_limit = idle_limit();
         let activity = Activity::new();
         let lock = open_private(&directory.join("daemon.lock"))?;
-        lock.try_lock()
+        crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;

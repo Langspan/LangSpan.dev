@@ -56,6 +56,10 @@ impl World {
         }
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
+        let (code, stdout, _) = self.cli_said(args);
+        (code, stdout)
+    }
+    fn cli_said(&self, args: &[&str]) -> (i32, String, String) {
         let output = self
             .langspan()
             .arg("--state-dir")
@@ -66,6 +70,7 @@ impl World {
         (
             output.status.code().unwrap(),
             String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     }
     fn hook(&self, event: Value) -> Option<String> {
@@ -136,6 +141,21 @@ impl Drop for World {
             let _ = child.wait();
         }
         let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+#[test]
+fn while_the_coordinator_starts_commands_say_to_wait_and_not_to_start_it() {
+    let w = World::new();
+    let _lock = support::held_daemon_lock(&w.base.join("state"));
+    for args in [["doctor"].as_slice(), &["status"], &["workspace", "list"]] {
+        let (code, stdout, stderr) = w.cli_said(args);
+        let said = format!("{stdout}{stderr}");
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("starting or busy: wait"), "{args:?}: {said}");
+        for start in ["langspan setup", "langspan daemon"] {
+            assert!(!said.contains(start), "{args:?}: {said}");
+        }
     }
 }
 

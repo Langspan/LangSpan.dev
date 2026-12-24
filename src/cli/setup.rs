@@ -1424,7 +1424,7 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
     use std::time::{Duration, Instant};
     if !apply {
-        let runs = crate::ipc::autostart::running(state_dir)?;
+        let runs = crate::ipc::client::running(state_dir)?;
         if runs {
             println!("The coordinator would be stopped.");
         }

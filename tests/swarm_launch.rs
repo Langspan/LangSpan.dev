@@ -1605,7 +1605,7 @@ fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(
-        !langspan::ipc::autostart::running(&f.state()).unwrap(),
+        !langspan::ipc::client::running(&f.state()).unwrap(),
         "fake claude hook autostarted an unowned daemon for {}",
         f.state().display()
     );
