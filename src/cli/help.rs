@@ -25,10 +25,6 @@ Usage: langspan --help
                                  --yes, which also registers the workspace. Landing on
                                  the remote's default branch is asked about on its own;
                                  with --yes it needs --release-branch
-  demo                           Show a real refusal with no agent: two example
-                                 sessions edit one file in a temporary workspace,
-                                 with a coordinator of the demo's own. Removes
-                                 everything it made
   daemon                         Run the local coordinator in the foreground
   mcp [--tools all|hooked] [--host claude-code|codex]
                                  Serve MCP over stdin/stdout using the coordinator.

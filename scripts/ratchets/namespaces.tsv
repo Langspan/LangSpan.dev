@@ -111,10 +111,8 @@ allow	hook	hook::wait
 namespace	daemon	interface
 namespace	mcp	interface
 namespace	cli	interface
-role	cli::demo	module
 role	cli::skill	module
 role	cli::task_skills	module
-allow	cli	cli::demo
 allow	cli	cli::skill
 allow	cli	cli::task_skills
 
