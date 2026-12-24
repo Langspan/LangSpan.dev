@@ -3,8 +3,8 @@ use crate::records;
 
 use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, InterfaceChange, LivenessStatus, Outcome,
-    PresenceKind, ProcessIdentity, RECENT_WINDOW_MS, RecentChanges, SessionActivity, State,
-    ToolIdentity, ToolResult, apply, decide,
+    PresenceKind, ProcessIdentity, RECENT_WINDOW_MS, RecentChanges, RefusalKind, SessionActivity,
+    State, ToolIdentity, ToolResult, apply, decide,
 };
 use records::{Brief, Change, ok, run};
 
@@ -2064,6 +2064,35 @@ fn a_path_refused_to_one_session_and_edited_by_another_is_contested() {
     assert_eq!(contested.path, "src/api.rs");
     assert_eq!(contested.refusals, 1);
     assert_eq!(contested.sessions, 1, "only bob's edit landed");
+}
+
+#[test]
+fn a_file_refused_most_is_named_first_after_a_hundred_other_refusals() {
+    let mut state = ready();
+    for n in 0..103 {
+        let path = if n < 3 {
+            "src/api.rs".into()
+        } else {
+            format!("src/{n}.rs")
+        };
+        let refused = Event::WriteRefused {
+            session_id: "alice".into(),
+            workspace_id: "main".into(),
+            kind: RefusalKind::Conflict,
+            paths: vec![path],
+            peer_session_id: None,
+            input_digest: None,
+            renamed: Vec::new(),
+            at_ms: HOUR + n,
+            generation: state.generation(),
+        };
+        apply(&mut state, &refused).unwrap();
+    }
+    register_at(&mut state, "erin", "main", 2 * HOUR);
+    let recent = recent(&mut state, "erin", 2 * HOUR);
+    let first = &recent.contested_paths[0];
+    assert_eq!((first.path.as_str(), first.refusals), ("src/api.rs", 3));
+    assert_eq!(recent.omitted, 97, "{recent:?}");
 }
 
 #[test]

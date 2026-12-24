@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BRIEF_PATHS, CoreError, InterfaceChange, LivenessStatus, Session, State, error, is_false,
-    is_zero,
+    is_zero, status_line::REFUSAL_QUARTER_MS,
 };
 
 /// Default window when config names none (4 hours) and its allowed bounds.
@@ -29,8 +29,6 @@ pub const RECENT_LEFT_CANDIDATES: usize = 8;
 pub const RECENT_NOTICE_CHANGES: usize = 4;
 /// Maximum encoded JSON bytes for the section; items that do not fit count in `omitted`.
 pub const RECENT_BYTES: usize = 12 * 1024;
-/// Refusals with their paths kept for this section, newest first.
-pub const MAX_PATH_REFUSALS: usize = 64;
 
 /// What changed recently in the asking session's repository.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -102,9 +100,12 @@ pub struct PathRefusal {
     pub paths: Vec<String>,
     pub at_ms: u64,
     pub generation: u64,
+    /// Refusals of the same paths before it in its quarter of an hour.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: u32,
 }
 
-/// Remember a refusal of the current run, newest first; another run's go.
+/// Remember a refusal of the current run within the longest window.
 pub(crate) fn remember_refusal(
     state: &mut State,
     workspace_id: &str,
@@ -112,19 +113,27 @@ pub(crate) fn remember_refusal(
     at_ms: u64,
     generation: u64,
 ) {
-    state
-        .path_refusals
-        .retain(|kept| kept.generation == generation);
-    state.path_refusals.insert(
-        0,
-        PathRefusal {
-            workspace_id: workspace_id.to_owned(),
-            paths: paths.to_vec(),
-            at_ms,
-            generation,
-        },
-    );
-    state.path_refusals.truncate(MAX_PATH_REFUSALS);
+    state.path_refusals.retain(|kept| {
+        kept.generation == generation && kept.at_ms.saturating_add(MAX_RECENT_WINDOW_MS) >= at_ms
+    });
+    let again = state.path_refusals.iter_mut().find(|kept| {
+        kept.at_ms / REFUSAL_QUARTER_MS == at_ms / REFUSAL_QUARTER_MS
+            && kept.workspace_id == workspace_id
+            && kept.paths == paths
+    });
+    if let Some(again) = again {
+        again.at_ms = at_ms;
+        again.more += 1;
+        return;
+    }
+    let refusal = PathRefusal {
+        workspace_id: workspace_id.to_owned(),
+        paths: paths.to_vec(),
+        at_ms,
+        generation,
+        more: 0,
+    };
+    state.path_refusals.insert(0, refusal);
 }
 
 /// Validate or default the recent window; out-of-range values are rejected.
@@ -205,7 +214,7 @@ pub(crate) fn recent(state: &State, me: &Session, window_ms: u64, now_ms: u64) -
             && crate::related_workspace(state, &me.workspace_id, &r.workspace_id)
     }) {
         for path in &refusal.paths {
-            *refusals.entry(path.as_str()).or_default() += 1;
+            *refusals.entry(path.as_str()).or_default() += 1 + refusal.more;
         }
     }
     let mut changed_paths: Vec<ChangedPath> = edits

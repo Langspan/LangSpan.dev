@@ -11,14 +11,7 @@
     {
       "at_ms": 70,
       "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    },
-    {
-      "at_ms": 45,
-      "generation": 1,
+      "more": 1,
       "paths": [
         "src/api.rs"
       ],
@@ -27,10 +20,7 @@
   ],
   "refusals": [
     {
-      "wall_ms": 1795000000070,
-      "workspace_id": "work"
-    },
-    {
+      "more": 1,
       "wall_ms": 1795000000045,
       "workspace_id": "work"
     }

@@ -81,10 +81,10 @@ pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
 };
 pub use recent::{
-    ChangedPath, ContestedPath, LeftUncommitted, MAX_PATH_REFUSALS, MAX_RECENT_WINDOW_MS,
-    MIN_RECENT_WINDOW_MS, PathRefusal, RECENT_BYTES, RECENT_CHANGED, RECENT_CONTESTED,
-    RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
-    RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
+    ChangedPath, ContestedPath, LeftUncommitted, MAX_RECENT_WINDOW_MS, MIN_RECENT_WINDOW_MS,
+    PathRefusal, RECENT_BYTES, RECENT_CHANGED, RECENT_CONTESTED, RECENT_INTERFACES, RECENT_LEFT,
+    RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES, RECENT_WINDOW_MS, RecentChanges,
+    RecentInterfaceChange,
 };
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use retention::*;
@@ -99,8 +99,8 @@ pub use status::{
     shrink_status, status_records, status_view,
 };
 pub use status_line::{
-    ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
-    StatusLine, status_line,
+    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
+    status_line,
 };
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{

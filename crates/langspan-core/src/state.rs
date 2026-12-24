@@ -112,8 +112,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkouts: Shared<BTreeMap<String, Vec<CheckoutChange>>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
-    /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
-    /// explains a held checkout change .
+    /// first: those that explain a held change or may still explain one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkout_runs: Shared<BTreeMap<String, Vec<CheckoutRun>>>,
     /// Uncoordinated changes per workspace, newest first, at most
@@ -140,9 +139,8 @@ pub struct State {
     /// line (roadmap H2). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) refusals: Shared<Vec<RecentRefusal>>,
-    /// Refusals of the current run with their paths, newest first, at most
-    /// `MAX_PATH_REFUSALS`, for a starting session's recent section
-    /// (roadmap C3). Derived on replay; not part of the status reply.
+    /// Refusals of the current run with their paths, newest first, for a
+    /// starting session's recent section (roadmap C3). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) path_refusals: Shared<Vec<PathRefusal>>,
     /// How many times each workspace ID has been moved or removed: its

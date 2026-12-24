@@ -13,9 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{BRIEF_HORIZON_MS, LivenessStatus, State};
 
-/// Refusals kept for the line, newest first. One more than this many in a
-/// day is still shown as this many.
-pub const MAX_REFUSALS: usize = 1024;
+/// Refusals are counted per quarter of an hour: every day anywhere starts on one.
+pub(crate) const REFUSAL_QUARTER_MS: u64 = 15 * 60 * 1000;
 /// Refusals older than this, before the newest one, are dropped: no day is
 /// longer.
 pub const REFUSAL_RETENTION_MS: u64 = 48 * 60 * 60 * 1000;
@@ -88,6 +87,8 @@ impl RefusalKind {
 pub struct RecentRefusal {
     pub workspace_id: String,
     pub wall_ms: u64,
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub more: u32,
 }
 
 /// What the status line shows. Counts only, never a path.
@@ -115,8 +116,7 @@ impl StatusLine {
 }
 
 /// Record a refusal when its generation is anchored: newest first, those
-/// older than `REFUSAL_RETENTION_MS` before it dropped, at most
-/// `MAX_REFUSALS`.
+/// older than `REFUSAL_RETENTION_MS` before it dropped.
 pub(crate) fn remember(state: &mut State, workspace_id: &str, at_ms: u64, generation: u64) {
     let Some(anchor) = state
         .clock_anchor
@@ -128,14 +128,20 @@ pub(crate) fn remember(state: &mut State, workspace_id: &str, at_ms: u64, genera
     state
         .refusals
         .retain(|kept| kept.wall_ms.saturating_add(REFUSAL_RETENTION_MS) >= wall_ms);
-    state.refusals.insert(
-        0,
-        RecentRefusal {
-            workspace_id: workspace_id.to_owned(),
-            wall_ms,
-        },
-    );
-    state.refusals.truncate(MAX_REFUSALS);
+    let again = state.refusals.iter_mut().find(|kept| {
+        kept.wall_ms / REFUSAL_QUARTER_MS == wall_ms / REFUSAL_QUARTER_MS
+            && kept.workspace_id == workspace_id
+    });
+    if let Some(again) = again {
+        again.more += 1;
+        return;
+    }
+    let refusal = RecentRefusal {
+        workspace_id: workspace_id.to_owned(),
+        wall_ms,
+        more: 0,
+    };
+    state.refusals.insert(0, refusal);
 }
 
 /// The registered workspace holding `root`: the one with the longest root
@@ -173,11 +179,12 @@ pub(crate) fn repository_of<'a>(state: &'a State, workspace_id: &'a str) -> BTre
 /// The refusals at or after `from_ms` (wall clock) of the workspaces `ours`
 /// names.
 pub(crate) fn refusals_since(state: &State, from_ms: u64, ours: impl Fn(&str) -> bool) -> u32 {
-    let found = state
+    state
         .refusals
         .iter()
-        .filter(|refusal| refusal.wall_ms >= from_ms && ours(&refusal.workspace_id));
-    u32::try_from(found.count()).unwrap_or(u32::MAX)
+        .filter(|refusal| refusal.wall_ms >= from_ms && ours(&refusal.workspace_id))
+        .map(|refusal| 1 + refusal.more)
+        .sum()
 }
 
 /// The status line for the directory `root`, counting refusals at or after
