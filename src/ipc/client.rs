@@ -171,24 +171,27 @@ mod ipc {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Vec<u8>, ClientError> {
-        let next = |down| match super::running(state_dir) {
+        let next = |before: &str, after: &str| match super::running(state_dir) {
             Ok(true) => {
                 "the coordinator is starting or busy: wait a few seconds, then repeat the same call"
+                    .to_owned()
             }
-            _ => down,
+            _ => format!(
+                "{before} `langspan daemon --state-dir {}`{after}",
+                crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+            ),
         };
-        let start = "start `langspan daemon --state-dir <dir>`";
         crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
                 "coordination unavailable: {error}; {}",
-                next(start)
+                next("start", "")
             ))
         })?;
         let (endpoint, stream) = connect_endpoint(state_dir, deadline);
         let stream = stream.map_err(|error| {
             let message = format!(
                 "coordination unavailable at {endpoint}: {error}; {}",
-                next(start)
+                next("start", "")
             );
             lost(&error, message)
         })?;
@@ -200,7 +203,7 @@ mod ipc {
             .map_err(|error| {
                 let message = format!(
                     "coordination unavailable at {endpoint}: {error}; {}",
-                    next("once `langspan daemon --state-dir <dir>` is running, retry with the same request_id")
+                    next("once", " is running, retry with the same request_id")
                 );
                 lost(&error, message)
             })

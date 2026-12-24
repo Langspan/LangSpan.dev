@@ -37,7 +37,7 @@ state directories, or a host that doesn't run the hooks.*
 ### The coordinator isn't reachable
 
 ```text
-FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir <dir>`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
+FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no

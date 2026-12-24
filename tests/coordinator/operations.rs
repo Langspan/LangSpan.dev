@@ -149,6 +149,31 @@ impl Drop for World {
 }
 
 #[test]
+fn a_stopped_coordinator_is_named_with_the_command_that_starts_it() {
+    let base = support::scratch_dir("ls-stopped");
+    let state = base.join("my state");
+    let start = format!("start `langspan daemon --state-dir '{}'`", state.display());
+    for bound in [false, true] {
+        if bound {
+            support::private_dir(&state);
+            let socket = state.join("daemon.sock");
+            drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+            fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+                .unwrap();
+        }
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["workspace", "list", "--state-dir"])
+            .arg(&state)
+            .output()
+            .unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains(&start), "{bound}: {said}");
+    }
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn while_the_coordinator_starts_commands_say_to_wait_and_not_to_start_it() {
     let w = World::new();
     let _lock = support::held_daemon_lock(&w.base.join("state"));
