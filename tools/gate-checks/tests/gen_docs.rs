@@ -16,9 +16,9 @@ const CLAIMS: &str = "docs/claims.json";
 const FEATURE_MAP: &str = "docs/feature-map.json";
 const FEATURE_PAGE: &str = "docs/feature-map.md";
 
-const PROTOCOL: &str = "pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
-    (\"anchored_notes\", Some(PROTOCOL_VERSION_9)),
-    (\"recap_since\", None),
+const PROTOCOL: &str = "pub const CAPABILITIES: &[&str] = &[
+    \"anchored_notes\",
+    \"recap_since\",
 ];
 ";
 
@@ -177,11 +177,11 @@ fn takes_since_version_from_the_protocol_source() {
     ws.run(&[]);
     let adr = ws.read(CAPABILITY_DOC);
     assert!(
-        adr.contains("| `anchored_notes` | a note's `anchor` | 9 |\n"),
+        adr.contains("| `anchored_notes` | a note's `anchor` |\n"),
         "{adr}"
     );
     assert!(
-        adr.contains("| `recap_since` | a recap's `since` | none |\n"),
+        adr.contains("| `recap_since` | a recap's `since` |\n"),
         "{adr}"
     );
 }
@@ -232,7 +232,7 @@ fn a_capability_without_an_entry_fails_naming_it() {
     assert_eq!(code, 2, "{report}");
     assert!(
         report.contains(
-            "capability recap_since has no docs/tables/capabilities/recap_since.txt; write the fields it gates there"
+            "capability recap_since has no docs/tables/capabilities/recap_since.txt; write the fields it adds there"
         ),
         "{report}"
     );

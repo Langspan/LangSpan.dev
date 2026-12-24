@@ -5,7 +5,7 @@ mod roadmap;
 
 use pytext::{Failure, read, repr, strip};
 use regex::Regex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -38,9 +38,8 @@ options:
                         rewrite the roadmap index from gh's issue list
   --date DATE           the date the index names (default: today)";
 
-static CAPABILITY_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^\s*\("(\w+)", (?:None|Some\(PROTOCOL_VERSION_(\d+)\))\),\s*$"#).expect("pattern")
-});
+static CAPABILITY_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"^\s*"(\w+)",\s*$"#).expect("pattern"));
 
 fn entries(root: &Path, directory: &str) -> Result<BTreeMap<String, String>, Failure> {
     let mut found = BTreeMap::new();
@@ -72,7 +71,7 @@ fn listdir(root: &Path, directory: &str) -> Result<Vec<String>, Failure> {
     Ok(names)
 }
 
-fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
+fn capabilities(root: &Path) -> Result<BTreeSet<String>, Failure> {
     let text = read(root, PROTOCOL)?;
     let span = text.find("pub const CAPABILITIES").and_then(|start| {
         text[start..]
@@ -84,7 +83,7 @@ fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
             "{PROTOCOL}: no `pub const CAPABILITIES` array"
         )));
     };
-    let mut found = BTreeMap::new();
+    let mut found = BTreeSet::new();
     for line in pytext::splitlines(span).into_iter().skip(1) {
         let Some(found_line) = CAPABILITY_LINE.captures(line) else {
             return Err(Failure::unusable(format!(
@@ -92,8 +91,7 @@ fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
                 repr(strip(line))
             )));
         };
-        let since = found_line.get(2).map_or("none", |since| since.as_str());
-        found.insert(found_line[1].to_owned(), since.to_owned());
+        found.insert(found_line[1].to_owned());
     }
     Ok(found)
 }
@@ -111,23 +109,23 @@ fn mcp_table(root: &Path) -> Result<Vec<String>, Failure> {
 
 fn capability_table(root: &Path) -> Result<Vec<String>, Failure> {
     let cells = entries(root, CAPABILITIES_DIR)?;
-    let since = capabilities(root)?;
-    if let Some(missing) = since.keys().find(|name| !cells.contains_key(*name)) {
+    let known = capabilities(root)?;
+    if let Some(missing) = known.iter().find(|name| !cells.contains_key(*name)) {
         return Err(Failure::unusable(format!(
-            "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it gates there"
+            "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it adds there"
         )));
     }
-    if let Some(extra) = cells.keys().find(|name| !since.contains_key(*name)) {
+    if let Some(extra) = cells.keys().find(|name| !known.contains(*name)) {
         return Err(Failure::unusable(format!(
             "{CAPABILITIES_DIR}/{extra}.txt names no capability in {PROTOCOL}; remove it"
         )));
     }
     let mut body = vec![
-        "| Capability | Fields it gates | Since version |".to_owned(),
-        "| --- | --- | --- |".to_owned(),
+        "| Capability | Fields it adds |".to_owned(),
+        "| --- | --- |".to_owned(),
     ];
     for (name, cell) in &cells {
-        body.push(format!("| `{name}` | {cell} | {} |", since[name]));
+        body.push(format!("| `{name}` | {cell} |"));
     }
     Ok(body)
 }
