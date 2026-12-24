@@ -39,7 +39,6 @@
   "state": {
     "activity": {
       "claude-code.claude-1": {
-        "briefed": "23b647f7509a0435",
         "context": {
           "bytes": 1557,
           "largest_turn_bytes": 797,
@@ -149,7 +148,6 @@
         "wrote_since_boundary": true
       },
       "codex.codex-1": {
-        "briefed": "a55695eafb40d53c",
         "context": {
           "bytes": 2743,
           "largest_turn_bytes": 1444,

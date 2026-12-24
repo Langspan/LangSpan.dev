@@ -155,13 +155,12 @@ pub struct SessionActivity {
     /// `MAX_KNOWN`. A path that falls off the end is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<KnownVersion>,
-    /// Signature of the last briefing delivered to this session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub briefed: Option<String>,
-    /// Keys of the briefing items this session was last told, in briefing
-    /// order, at most `MAX_TOLD` (issue #222). A briefing asked for with
-    /// `changes_only` leaves out an item whose key is here. An item past
-    /// the bound is not remembered, so it is told again: never dropped.
+    /// A removed signature: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub briefed: Removed,
+    /// Keys of the briefing items this session was told and that still hold
+    /// (issue #222). A briefing asked for with `changes_only` leaves out an
+    /// item whose key is here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub told: Vec<u64>,
     /// When a briefing last placed items in this session's context: a
@@ -984,31 +983,26 @@ pub(crate) fn decide_confirm_told(
             "Confirm at most 256 briefing item keys at once",
         ));
     }
-    let mut events = Vec::new();
-    let mut confirmed = 0_usize;
-    if let Some(activity) = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        && let Some(signature) = &activity.briefed
-    {
-        let mut told = activity.told.clone();
-        for key in keys {
-            if told.len() < MAX_TOLD && !told.contains(key) {
-                told.push(*key);
-                confirmed += 1;
-            }
-        }
-        if confirmed > 0 {
-            events.push(Event::BriefingDelivered {
-                session_id: session_id.clone(),
-                signature: signature.clone(),
-                told,
-                told_at_ms: None,
-                paths: Vec::new(),
-            });
-        }
-    }
+    let activity = (state.activity.get(session_id))
+        .filter(|a| a.generation == state.generation && a.told_at_ms > 0);
+    let mut seen: BTreeSet<u64> = activity
+        .map(|activity| activity.told.iter().copied().collect())
+        .unwrap_or_default();
+    let told: Vec<u64> = (keys.iter().copied())
+        .filter(|key| activity.is_some() && seen.insert(*key))
+        .collect();
+    let confirmed = told.len();
+    let events = if told.is_empty() {
+        Vec::new()
+    } else {
+        vec![Event::BriefingDelivered {
+            session_id: session_id.clone(),
+            signature: None,
+            told,
+            told_at_ms: None,
+            paths: Vec::new(),
+        }]
+    };
     Ok(Decision {
         events,
         outcome: Outcome::ToldConfirmed {

@@ -964,6 +964,9 @@ pub(crate) fn render_peers_placed(
             "task points at your files",
             quote_all(&peer.target_overlap),
         );
+        if peer.more_shared > 0 {
+            line.push_str(&format!(" {} more shared next time;", peer.more_shared));
+        }
         placing.ends[2] = push_list(&mut line, "editing now", quote_all(&peer.editing));
         placing.ends[3] = push_list(
             &mut line,
@@ -1066,11 +1069,13 @@ pub(crate) fn render_peers_placed(
     if unshown > 0 {
         text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
-    if skipped > 0 {
-        text.push_str(&format!("({skipped} more notice(s) not shown.)\n"));
-    }
-    if omitted > 0 {
-        text.push_str(&format!("({omitted} more session(s) not shown.)\n"));
+    let rest: Vec<String> = [(omitted, "session(s)"), (skipped, "change(s)")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, kind)| format!("{count} other {kind}"))
+        .collect();
+    if !rest.is_empty() {
+        text.push_str(&format!("({}: `langspan brief`)\n", rest.join(", ")));
     }
     text.push_str(footer);
     if text.len() + command.len() <= whole_limit {
