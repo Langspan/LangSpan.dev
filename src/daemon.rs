@@ -7,6 +7,7 @@ mod endpoint;
 mod host_worker;
 mod index_queries;
 mod index_worker;
+mod line_worker;
 mod liveness_worker;
 mod plan_query;
 mod prepare;
@@ -34,6 +35,7 @@ mod unix {
         IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
         is_transfer, open_index,
     };
+    use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
@@ -587,9 +589,9 @@ mod unix {
                 }
             })?;
         {
-            let sender = sender.clone();
-            let directory = directory.clone();
+            let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
+            start_line_worker(sender.clone(), directory.clone())?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;

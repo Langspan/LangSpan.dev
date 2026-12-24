@@ -7,20 +7,21 @@ use crate::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
     },
+    ownership::own_folder::{ENDED, GIVEN, SENT, SESSION, outside_git, retention_days},
 };
 use std::{
     collections::BTreeSet,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub(super) const BASE: &str = "refs/worktree/langspan/base";
 const BACK: &str = "refs/worktree/langspan/back/";
 pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
 const HOOK: &str = "hook.langspan-line";
-const SENT: &str = "langspan-sent";
-pub(super) const GIVEN: &str = "langspan-given";
+pub(super) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const BUSY: [&str; 5] = [
     "rebase-merge",
     "rebase-apply",
@@ -29,14 +30,8 @@ const BUSY: [&str; 5] = [
     "REVERT_HEAD",
 ];
 
-pub(super) fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, Error> {
-    use crate::ownership::commit::git_hook::runs_configured_hooks;
-    let place = Place::at(state_dir, cwd)?;
-    if !runs_configured_hooks() {
-        return Err("folders for agents need Git 2.54 or later".into());
-    }
-    place.fetch()?;
-    let _lock = place.lock()?;
+pub(super) fn set_hook(state_dir: &Path, root: &Path) -> Result<(), Error> {
+    use crate::ownership::commit::git_hook::{follow_file, runs_configured_hooks};
     let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"));
     let program = quoted(&crate::install::installed_executable(
         &std::env::current_exe()?,
@@ -47,17 +42,42 @@ pub(super) fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, 
          [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
          {program} --state-dir {state} line follow || :"
     );
+    let Some(theirs) = follow_file(root, state_dir, &command, soon())? else {
+        return Ok(());
+    };
+    if !git::only_one() || !runs_configured_hooks() {
+        return Err(format!(
+            "{} is a hook of your own. Put this at its end, then try again:\n{command}",
+            theirs.display()
+        )
+        .into());
+    }
     let command_before_event = [("command", &*command), ("event", "post-commit")];
     for (key, value) in command_before_event {
         let key = format!("{HOOK}.{key}");
-        if run(&place.root, &["config", "--local", "--get", &key])
-            .ok()
-            .as_deref()
-            != Some(value)
-        {
-            run(&place.root, &["config", "--local", &key, value])?;
+        let set = run(root, &["config", "--local", "--get", &key]);
+        if set.ok().as_deref() != Some(value) {
+            run(root, &["config", "--local", &key, value])?;
         }
     }
+    Ok(())
+}
+
+pub(super) fn make(
+    state_dir: &Path,
+    cwd: &Path,
+    path: &Path,
+    session: Option<&str>,
+) -> Result<String, Error> {
+    let place = Place::at(state_dir, cwd)?;
+    if session.is_none() || place.tip().is_err() {
+        place.fetch()?;
+    }
+    let _lock = place.lock()?;
+    if session.is_some() && Folder::at(state_dir, path).is_ok_and(|made| made.is_ready()) {
+        return Ok(format!("{} is ready.", path.display()));
+    }
+    set_hook(state_dir, &place.root)?;
     let path = std::path::absolute(path)?;
     let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
     let tip = place.tip()?;
@@ -70,7 +90,11 @@ pub(super) fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, 
         return Err(format!("Git could not make the folder: {said}").into());
     }
     run(&path, &["update-ref", BASE, &tip])?;
-    Folder::at(state_dir, &path)?.note(GIVEN, &tip)?;
+    let folder = Folder::at(state_dir, &path)?;
+    if let Some(session) = session {
+        folder.note(SESSION, session)?;
+    }
+    folder.note(GIVEN, &tip)?;
     Ok(format!(
         "{name} is ready. Work there; a plain `git commit` finishes a piece."
     ))
@@ -78,6 +102,10 @@ pub(super) fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, 
 
 pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     let folder = Folder::at(state_dir, cwd)?;
+    if folder.place.is_off() {
+        let said = "langspan: the line is off: this commit stays here and does not go to main. Tell the person.";
+        return Ok((false, said.into()));
+    }
     let turn = folder.place.turn()?;
     folder.recover()?;
     let mut said = Vec::new();
@@ -91,7 +119,42 @@ pub(super) fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Err
     let folder = Folder::at(state_dir, cwd)?;
     let _turn = folder.place.turn()?;
     folder.recover()?;
-    folder.back(id)
+    folder.back(&folder.commit(id)?)
+}
+
+pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
+    let folder = Folder::at(state_dir, cwd)?;
+    let _lock = folder.place.lock()?;
+    folder.recover()
+}
+
+pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
+    let folder = Folder::at(state_dir, path)?;
+    let _lock = folder.place.lock()?;
+    if folder.place.is_called() {
+        return Ok(false);
+    }
+    let (caches, others) = outside_git(path)?;
+    for cache in caches {
+        fs::remove_dir_all(cache)?;
+    }
+    if !folder.is_done()? || others && !folder.is_over(retention_days(state_dir))? {
+        return Ok(false);
+    }
+    let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
+    let common = git::identity(path, soon())?.common_dir;
+    let (status, _) = git::network(
+        &common,
+        &[
+            "-c",
+            "status.showUntrackedFiles=all",
+            "worktree",
+            "remove",
+            name,
+        ],
+        soon(),
+    )?;
+    Ok(status.success())
 }
 
 pub(super) struct Folder {
@@ -109,6 +172,32 @@ impl Folder {
             return Err("this is not a folder that `langspan line folder` made".into());
         }
         Ok(Self { place, root, git })
+    }
+
+    fn is_ready(&self) -> bool {
+        self.git.join(GIVEN).exists()
+    }
+
+    fn is_over(&self, retention_days: Option<u32>) -> Result<bool, Error> {
+        let age = self
+            .git
+            .join(ENDED)
+            .metadata()?
+            .modified()?
+            .elapsed()
+            .unwrap_or_default();
+        Ok(retention_days.is_some_and(|days| age >= DAY * days))
+    }
+
+    fn is_done(&self) -> Result<bool, Error> {
+        let sent = self.sent();
+        let off = self.off_the_line()?;
+        let comes_back = |(id, _, _): &(String, _, _)| sent.iter().any(|(copy, _)| copy == id);
+        Ok(self.busy().is_none()
+            && !self.moves()
+            && self.returned()?.is_empty()
+            && !off.iter().any(comes_back)
+            && self.chain()?.is_empty())
     }
 
     pub(super) fn commit(&self, name: &str) -> Result<String, Error> {
@@ -201,6 +290,7 @@ impl Folder {
             return Ok(false);
         }
         for (own, from) in self.chain()? {
+            self.place.call()?;
             let piece = named(&self.root, &own);
             let why = match self.finish(writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {

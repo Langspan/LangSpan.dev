@@ -25,9 +25,13 @@ mod hold;
 #[cfg(unix)]
 mod line;
 #[cfg(unix)]
+mod line_keeper;
+#[cfg(unix)]
 mod own_folder;
 #[cfg(unix)]
 pub use line::line;
+#[cfg(unix)]
+pub(crate) use line_keeper::Keeper;
 mod quarantine;
 mod ready;
 mod retention;
