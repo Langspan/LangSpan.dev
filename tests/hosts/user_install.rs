@@ -1551,6 +1551,40 @@ fn a_skill_file_langspan_did_not_write_is_kept_and_the_rest_is_installed() {
 }
 
 #[test]
+fn prompts_kept_private_stay_so_until_the_person_shares_them() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let private = |file: &str| home.read(file).contains(" --prompt-summary off");
+    let tools = [
+        ".claude/settings.json",
+        ".codex/hooks.json",
+        ".grok/hooks/langspan.json",
+    ];
+    home.ok(&[
+        "install",
+        "--hosts",
+        "claude-code",
+        "--prompt-summary",
+        "off",
+        "--apply",
+    ]);
+    fs::create_dir_all(home.home().join(".grok")).unwrap();
+    let shown = home.ok(&["install", "--apply"]);
+    assert!(
+        shown.contains("`langspan install --prompt-summary on` shares them"),
+        "{shown}"
+    );
+    assert!(tools.iter().all(|file| private(file)), "{shown}");
+    for again in [
+        &["install", "--prompt-summary", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
+        home.ok(again);
+        assert!(!tools.iter().any(|file| private(file)));
+    }
+}
+
+#[test]
 fn a_skills_folder_that_cannot_be_written_stops_nothing_else() {
     let home = Home::new();
     home.claude_and_codex();

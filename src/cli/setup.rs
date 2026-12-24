@@ -177,14 +177,34 @@ fn project_registration(
 
 /// The options a user-level install writes into every hook command, read
 /// before the rest are checked; the executable is filled in once known.
+fn keeps_prompts_private(home: &UserHome) -> bool {
+    use crate::install::{self as hooks, UserRegistration, Vendor};
+    type Read<'a> = &'a dyn Fn(&serde_json::Value) -> Option<UserRegistration>;
+    let private = |file: &std::path::Path, read: Read| {
+        let off = |hook: &serde_json::Value| read(hook).is_some_and(|ours| !ours.share_prompt);
+        let settings = hooks::read(file).ok().flatten();
+        settings.is_some_and(|settings| !hooks::managed_hooks(&settings, off).is_empty())
+    };
+    let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
+    grok.is_some_and(|dir| private(&hooks::grok::hooks_path(&dir), &hooks::grok::registration))
+        || Vendor::ALL.into_iter().any(|vendor| {
+            let read = |hook: &serde_json::Value| hooks::parse_user_hook(vendor, hook);
+            private(&home.files(vendor).hooks, &read)
+        })
+}
+
 fn user_hook_options(
+    home: &UserHome,
     options: &mut BTreeMap<String, String>,
     state_dir: &std::path::Path,
 ) -> Result<crate::install::UserRegistration, crate::Error> {
     Ok(crate::install::UserRegistration {
         executable: PathBuf::new(),
         state_dir: state_dir.to_path_buf(),
-        share_prompt: switch(options, "--prompt-summary")?,
+        share_prompt: match options.contains_key("--prompt-summary") {
+            true => switch(options, "--prompt-summary")?,
+            false => !keeps_prompts_private(home),
+        },
         presence: presence(options)?,
     })
 }
@@ -581,7 +601,9 @@ fn user_install(
     let apply = mode.applies();
     let home = UserHome::new(options.remove("--home").map(PathBuf::from))?;
     let state_dir = std::path::absolute(home.state_dir(options.remove("--state-dir")))?;
-    let hook_options = user_hook_options(options, &state_dir)?;
+    let asked = options.contains_key("--prompt-summary");
+    let hook_options = user_hook_options(&home, options, &state_dir)?;
+    let private = install && !asked && !hook_options.share_prompt;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover =
@@ -643,6 +665,9 @@ fn user_install(
         }
     });
     let mut notes: Vec<String> = Vec::new();
+    notes.extend(private.then(|| {
+        "Prompt summaries stay off; `langspan install --prompt-summary on` shares them.".into()
+    }));
     let mut missing = Missing {
         install,
         ..Missing::default()
@@ -668,22 +693,11 @@ fn user_install(
         executable: executable.clone(),
         ..hook_options
     });
-    let servers: Vec<(Vendor, user_install::McpServer)> = if install {
-        vendors
-            .iter()
-            .map(|&vendor| {
-                (
-                    vendor,
-                    user_install::McpServer {
-                        executable: executable.clone(),
-                        state_dir: state_dir.clone(),
-                    },
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let server = install.then(|| user_install::McpServer {
+        executable: executable.clone(),
+        state_dir: state_dir.clone(),
+    });
+    let server = server.as_ref();
     let mut plans: Vec<FilePlan> = Vec::new();
     let registration = registration.as_ref();
     let hooks_remove = if install {
@@ -696,10 +710,6 @@ fn user_install(
         plans.extend(missing.planned(GROK, STATUS_LINE, line).flatten());
     }
     for &vendor in &vendors {
-        let server = servers
-            .iter()
-            .find(|(each, _)| *each == vendor)
-            .map(|(_, server)| server);
         let files = home.files(vendor);
         let native = grok
             .as_ref()
