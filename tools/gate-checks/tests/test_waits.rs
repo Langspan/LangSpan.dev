@@ -53,6 +53,7 @@ impl Tree {
         let (_, out) = self.ratchets(&["--check"]);
         out.lines()
             .filter_map(|line| line.strip_prefix("FAILED: "))
+            .filter(|line| !line.contains(" comment lines, 0 allowed"))
             .map(|line| {
                 line.split("; ")
                     .flat_map(|part| part.split(". "))

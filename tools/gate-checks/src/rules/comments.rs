@@ -139,13 +139,14 @@ fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
 }
 
 fn counted_sources(root: &str) -> Result<Vec<String>, String> {
-    let Some(listed) = git(root, &["ls-files", "-z"]) else {
+    let Some(listed) = git(root, &["ls-files", "-co", "--exclude-standard", "-z"]) else {
         return Err(format!(
-            "the comment ratchet lists tracked files with `git ls-files`, and {root} isn't a Git work tree"
+            "the comment ratchet lists files with `git ls-files`, and {root} isn't a Git work tree"
         ));
     };
     let mut paths: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
     paths.sort_unstable();
+    paths.dedup();
     Ok(paths
         .into_iter()
         .filter(|path| {

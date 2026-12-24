@@ -200,7 +200,6 @@ fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
     for (number, [path, text, wanted]) in planted.into_iter().enumerate() {
         let tree = Tree::clean(&number.to_string());
         tree.write(path, &format!("\n{text}\n"));
-        tree.git(&["add", "-A"]);
         let (code, out) = tree.check();
         assert_eq!(code, Some(1), "{path} {text}: {out}");
         let failed = out.lines().filter(|line| line.starts_with("FAILED: "));
