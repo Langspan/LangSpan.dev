@@ -55,7 +55,6 @@ jobs:
             tools/gate-checks
             scripts/gate-checks.sh
             scripts/content-blocklist.txt
-            scripts/ratchets/file-ceilings.tsv
             .github/workflows/decision-oracle.yml
             scripts/frozen-decision-oracle.sh
             .langspan/decision-approvals.json

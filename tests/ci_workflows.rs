@@ -164,12 +164,11 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 22] = [
+const HOSTED_GATE: [&str; 21] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
-    "scripts/ratchets/file-ceilings.tsv",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",

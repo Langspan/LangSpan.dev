@@ -154,8 +154,8 @@ jobs:
       contents: read
     steps:
       # Two commits deep, as check.yml's jobs are: a bare commit has no
-      # main ref, so tests/ratchets.rs gives the file-ceilings check the
-      # parent as its base, which fails closed with none (#1421).
+      # main ref, so tests/ratchets.rs compares with the parent to name
+      # the new places (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
