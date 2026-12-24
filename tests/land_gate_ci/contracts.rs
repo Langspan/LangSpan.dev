@@ -21,13 +21,13 @@ fn tier1_selects_the_contracts_that_read_each_path() {
         ("src/protocol/subscribe.rs", false, true, false),
         ("fixtures/swarm-ended-event-v10.json", false, true, false),
         (
-            "crates/langspan-core/tests/event_vectors.rs",
+            "crates/langspan-core/tests/core/event_vectors.rs",
             false,
             true,
             false,
         ),
         (
-            "crates/langspan-core/tests/tolerant_responses.rs",
+            "crates/langspan-core/tests/core/tolerant_responses.rs",
             false,
             true,
             false,
