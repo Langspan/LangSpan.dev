@@ -1,3 +1,5 @@
+#[path = "support/golden_stores.rs"]
+mod golden_stores;
 mod support;
 
 use langspan::store::Store;
@@ -1138,7 +1140,10 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
             .err()
             .expect("below-floor or invalid newest_writer must be refused")
             .to_string();
-        assert!(error.contains("LangSpan >= 0.70.0"), "{rejected}: {error}");
+        assert!(
+            error.contains("LangSpan 0.70.0 or later"),
+            "{rejected}: {error}"
+        );
         assert_eq!(newest_writer(&database), rejected, "{rejected}");
     }
 }
@@ -1806,15 +1811,16 @@ fn a_store_written_before_publication_payloads_were_kept_still_opens() {
     Store::open(&database.path()).expect("a store from the previous build opens");
 }
 
-/// The state files of both coordinators at the end of release 0.70.0's
+/// The state files of both coordinators at the end of a release's
 /// `scripts/demo-two-developers.sh` (`scripts/golden-stores.sh`). This build
 /// must open them: removing an event variant, renaming one, or making a field
 /// required that an older event lacks fails here.
 #[test]
 fn stores_written_by_the_release_before_still_open() {
-    for name in ["alice", "bob"] {
+    for (release, golden) in golden_stores::golden_stores() {
+        let name = golden.display();
         let database = Database::new();
-        fs::copy(golden(name), database.path()).unwrap();
+        fs::copy(&golden, database.path()).unwrap();
         assert!(event_count(&database.connection()) > 0);
         let store = Store::open(&database.path())
             .unwrap_or_else(|e| panic!("{name}'s store no longer opens: {e}"));
@@ -1825,20 +1831,43 @@ fn stores_written_by_the_release_before_still_open() {
         );
         drop(store);
         assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-        assert_eq!(oldest_writer(&database), "0.70.0");
+        assert_eq!(oldest_writer(&database), release);
     }
 }
 
-fn golden(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/store-0.70.0")
-        .join(format!("{name}.sqlite3"))
+/// `release-smoke upgrade` starts from the store its fixture holds, and runs
+/// only where a release is made: a floor above that store fails here first.
+#[cfg(unix)]
+#[test]
+fn the_release_smoke_test_starts_from_a_store_this_build_opens() {
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/release-smoke");
+    let source = fs::read_to_string(tool.join("src/upgrade.rs")).unwrap();
+    let named = source.split_once("join(\"fixtures/golden-").unwrap().1;
+    let release = named.split_once('"').unwrap().0;
+    let fixture = tool.join(format!("fixtures/golden-{release}"));
+    let database = Database::new();
+    let unpacked = std::process::Command::new("tar")
+        .arg("-xzf")
+        .arg(fixture.join("state.tar.gz"))
+        .arg("-C")
+        .arg(database.path().parent().unwrap())
+        .status()
+        .unwrap();
+    assert!(unpacked.success());
+    fs::rename(
+        database.path().with_file_name("state.sqlite3"),
+        database.path(),
+    )
+    .unwrap();
+    assert_eq!(newest_writer(&database), release);
+    Store::open(&database.path())
+        .unwrap_or_else(|e| panic!("golden-{release} no longer opens: {e}"));
 }
 
 /// Writes a store at `path` whose newest writer is a release this build no
 /// longer opens.
 fn write_store_below_the_floor(path: &Path) {
-    fs::copy(golden("alice"), path).unwrap();
+    fs::copy(&golden_stores::golden_stores()[0].1, path).unwrap();
     Connection::open(path)
         .unwrap()
         .execute("UPDATE newest_writer SET version = '0.69.0'", [])
@@ -2257,7 +2286,7 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
     }
     for needle in [
         expected_writer,
-        "LangSpan >= 0.70.0",
+        "LangSpan 0.70.0 or later",
         "stop the daemon",
         &path.display().to_string(),
         &wal,
@@ -2274,7 +2303,12 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
 
 #[test]
 fn a_store_last_written_before_the_floor_is_refused_untouched() {
-    for version in ["0.69.0", "0.69.9"] {
+    for (version, carried) in [
+        ("0.69.9", true),
+        ("0.69.0", true),
+        ("0.53.0", true),
+        ("0.52.9", false),
+    ] {
         let database = Database::new();
         let path = database.path();
         seed_v4_store_sql(
@@ -2288,6 +2322,11 @@ fn a_store_last_written_before_the_floor_is_refused_untouched() {
             .expect("older store must be refused")
             .to_string();
         assert_upgrade_floor_refusal(&error, &format!("LangSpan {version}"), &path);
+        assert_eq!(
+            error.contains("start LangSpan 0.70.0 once"),
+            carried,
+            "{error}"
+        );
         assert_eq!(
             fs::read(&path).unwrap(),
             before,
@@ -2632,7 +2671,7 @@ fn a_non_text_newest_writer_value_is_refused_as_unrecognized() {
         error.contains("an unrecognized LangSpan version"),
         "expected unrecognized version refusal, got: {error}"
     );
-    assert!(error.contains("LangSpan >= 0.70.0"), "{error}");
+    assert!(error.contains("LangSpan 0.70.0 or later"), "{error}");
     assert_eq!(fs::read(blob_db.path()).unwrap(), before);
 
     let int_db = Database::new();
@@ -2657,7 +2696,7 @@ fn a_non_text_newest_writer_value_is_refused_as_unrecognized() {
         error.contains("an unrecognized LangSpan version"),
         "expected unrecognized version refusal, got: {error}"
     );
-    assert!(error.contains("LangSpan >= 0.70.0"), "{error}");
+    assert!(error.contains("LangSpan 0.70.0 or later"), "{error}");
     assert_eq!(fs::read(int_db.path()).unwrap(), before);
 }
 

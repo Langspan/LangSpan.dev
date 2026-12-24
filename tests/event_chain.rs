@@ -3,6 +3,8 @@
 //! row that does not. These tests use a real SQLite file and edit it
 //! directly to stand in for tampering: persistence is what they verify.
 
+#[path = "support/golden_stores.rs"]
+mod golden_stores;
 mod support;
 
 use langspan::store::Store;
@@ -386,14 +388,13 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
     assert_eq!(verdict.broken_at, Some(next as u64), "{verdict:?}");
 }
 
-/// The stores release 0.70.0 wrote (`tests/fixtures/store-0.70.0/`): `verify`
-/// accepts each without writing it, and once this build opens it, every old
-/// event and the new boot check are chained.
+/// The golden stores (`tests/fixtures/store-<release>/`): `verify` accepts
+/// each without writing it, and once this build opens it, every old event and
+/// the new boot check are chained.
 #[test]
 fn every_golden_store_is_chained_when_this_build_opens_it() {
-    let stores = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/store-0.70.0");
-    for name in ["alice.sqlite3", "bob.sqlite3"] {
-        let fixture = stores.join(name);
+    for (_, fixture) in golden_stores::golden_stores() {
+        let name = fixture.display();
         let directory = Directory::new();
         fs::copy(&fixture, directory.store()).unwrap();
         let before = event_count(&directory.store());
