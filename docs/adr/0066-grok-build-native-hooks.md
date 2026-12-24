@@ -45,8 +45,8 @@ contents.
 
 ### Identity
 
-The coordinator records these sessions as Claude Code. Issue #1201 tracks
-native Grok attribution.
+A session's ID is `grok.<session_id>` (issue #1201). Before 24 December 2026
+it was `claude-code.<session_id>`; sessions stored under such an ID keep it.
 
 A Grok subagent has a `session_id` of its own. `SubagentStart` arrives in
 the parent's session and names the subagent in `agent_id`; no later event

@@ -78,7 +78,7 @@ pub(crate) fn plan_observation(
     pending_output: &[OutputConfirmation],
 ) -> WaitingAction {
     if subagent
-        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
+        || !Vendor::of_source(source).is_some_and(Vendor::supports_swarm)
         || !valid_host_id(host_session)
     {
         return WaitingAction::None;
@@ -180,7 +180,7 @@ pub(super) fn join_event<'a>(
         LifecycleKind::Start => (event_name != "SubagentStart").then_some("SessionStart"),
         LifecycleKind::Prompt {
             prompt: Some(_prompt_text_comes_only_with_its_first_model_call),
-        } if Vendor::from_name(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
+        } if Vendor::of_source(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
             Some(event_name)
         }
         _ => None,
@@ -200,7 +200,7 @@ pub(super) fn attach<T>(
 ) -> (bool, usize) {
     let joined = join_event.is_some_and(|join_event| {
         swarm_id()
-            .filter(|_| Vendor::from_name(source).is_some_and(Vendor::joins_swarm_on_start))
+            .filter(|_| Vendor::of_source(source).is_some_and(Vendor::joins_swarm_on_start))
             .is_some_and(|swarm_id| {
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
                 let refusal_worth_reporting = member.is_some() && join_event == "SessionStart";

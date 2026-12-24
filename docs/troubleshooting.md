@@ -5,7 +5,8 @@ message and wants to know what to do.
 **Covers:** each `langspan doctor` problem, each setup error, and each refusal
 an agent sees, with its cause and fix.
 **Before you start:** run `langspan doctor`. Each line starts with `ok` or
-`FIX`, and a `FIX` line names the command that fixes it.
+`FIX`, and a `FIX` line names the command that fixes it. The workspace of the
+current folder comes first; `langspan doctor --all` checks every other one too.
 
 Each quoted message is the output of a real run of a development build of 0.16.2, with
 the home directory shown as `~` and the state directory's path shortened. A

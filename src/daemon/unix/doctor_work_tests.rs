@@ -36,7 +36,8 @@ fn work_with_the_index_behind_over(events: usize) -> Work {
         }
     });
     let home = crate::install::user_install::detect::UserHome::new(Some(base.clone())).unwrap();
-    let found = crate::cli::doctor::findings(&state, Some(&root), &home, Duration::ZERO).unwrap();
+    let found =
+        crate::cli::doctor::findings(&state, Some(&root), &home, false, Duration::ZERO).unwrap();
     let work = crate::store::work::take(&path);
     work.reads_no_table_in_one_step(&path);
     fs::remove_dir_all(base).unwrap();

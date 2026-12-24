@@ -17,7 +17,10 @@ pub(super) fn findings(root: &Path) -> Vec<(bool, String)> {
     report(root, &Machine::observe(), Instant::now() + GIT_BUDGET)
 }
 
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+pub(super) fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<Option<R>> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = items.len().clamp(1, MAX_WORKERS);
     let done: Vec<(usize, R)> = std::thread::scope(|scope| {

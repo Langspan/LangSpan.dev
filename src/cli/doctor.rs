@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 mod build_report;
 mod in_use;
+mod others;
 mod stale_copy;
 mod state_split;
 
@@ -29,9 +30,10 @@ pub fn doctor(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+    every_workspace: bool,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let findings = all_findings(state_dir, root, home)?;
+    let findings = findings(state_dir, root, home, every_workspace, CHAIN_TIME)?;
     Ok(report(&findings, json))
 }
 
@@ -72,6 +74,8 @@ fn status_failure(
     }
 }
 
+const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
 pub fn all_findings(
@@ -79,15 +83,18 @@ pub fn all_findings(
     root: Option<&std::path::Path>,
     home: &UserHome,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
-    findings(state_dir, root, home, std::time::Duration::from_secs(1))
+    findings(state_dir, root, home, false, CHAIN_TIME)
 }
 
+/// The workspace of `root` or of the current folder comes first and in full.
 pub(crate) fn findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+    every_workspace: bool,
     chain_time: std::time::Duration,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
+    let mut first: Vec<(bool, String)> = Vec::new();
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
     note(
@@ -133,33 +140,9 @@ pub(crate) fn findings(
                     state.generation()
                 ),
             );
-            match ask(state_dir, "read".into(), Command::Version) {
-                Ok(Outcome::Version { version, pid }) => {
-                    let (ok, text) = coordinator_version(
-                        &version,
-                        pid,
-                        crate::install::binary_version::VERSION,
-                        &restart_hint(home, state_dir, Some(pid)),
-                    );
-                    note(ok, text);
-                    running = Some((version, pid));
-                }
-                // A coordinator from before `version` refuses it as a
-                // request it cannot parse.
-                answer => note(
-                    false,
-                    format!(
-                        "The coordinator does not report its version ({}), so it runs a build from before this one, {}; restart it: {}.",
-                        match answer {
-                            Ok(Outcome::Error { message, .. }) => message,
-                            Ok(other) => format!("unexpected answer {other:?}"),
-                            Err(error) => error.to_string(),
-                        },
-                        crate::install::binary_version::VERSION,
-                        restart_hint(home, state_dir, None)
-                    ),
-                ),
-            }
+            let ((ok, text), answered) = version_of_the_running(state_dir, home);
+            note(ok, text);
+            running = answered;
             let stale = state
                 .sessions()
                 .values()
@@ -179,7 +162,12 @@ pub(crate) fn findings(
                         .into(),
                 );
             }
-            index_pending = workspace_status_findings(state_dir, &state, &mut note);
+            let shown = others::shown(&state, root, every_workspace);
+            index_pending = workspace_status_findings(state_dir, &state, &shown, |ok, text| {
+                first.push((ok, text));
+            });
+            first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
+            first.extend(others::findings(&state, &shown, root));
             Some(state)
         }
     };
@@ -394,8 +382,15 @@ pub(crate) fn findings(
     ) {
         note(ok, text);
     }
-    stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
-    Ok(findings)
+    first.append(&mut findings);
+    if let Some(root) = root {
+        first.extend(stale_copy::unregistered_findings(
+            state_dir,
+            coordinator_state.as_ref(),
+            root,
+        ));
+    }
+    Ok(first)
 }
 
 const MAX_REQUEST_ID_CHARS: usize = 128;
@@ -410,6 +405,28 @@ fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
     } else {
         format!("{kind}-{episode}")
     }
+}
+
+fn version_of_the_running(
+    state_dir: &std::path::Path,
+    home: &UserHome,
+) -> ((bool, String), Option<(String, u32)>) {
+    let cli = crate::install::binary_version::VERSION;
+    let answer = match ask(state_dir, "read".into(), Command::Version) {
+        Ok(Outcome::Version { version, pid }) => {
+            let restart = restart_hint(home, state_dir, Some(pid));
+            let finding = coordinator_version(&version, pid, cli, &restart);
+            return (finding, Some((version, pid)));
+        }
+        Ok(Outcome::Error { message, .. }) => message,
+        Ok(other) => format!("unexpected answer {other:?}"),
+        Err(error) => error.to_string(),
+    };
+    let restart = restart_hint(home, state_dir, None);
+    let text = format!(
+        "The coordinator does not report its version ({answer}), so it runs a build from before this one, {cli}; restart it: {restart}."
+    );
+    ((false, text), None)
 }
 
 /// The coordinator's version against this command's own: an older
@@ -467,10 +484,11 @@ fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
+    shown: &[&langspan_core::Workspace],
     mut note: impl FnMut(bool, String),
 ) -> bool {
     let mut index_pending = false;
-    for workspace in state.workspaces().values() {
+    for workspace in shown {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);

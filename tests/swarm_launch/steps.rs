@@ -8,7 +8,10 @@ fn standins(f: &Fixture) {
     fs::create_dir(f.home().join(".claude")).unwrap();
     fs::write(f.home().join(".claude.json"), "{}").unwrap();
     fs::create_dir(f.home().join(".grok")).unwrap();
-    for (host, version) in [("claude", "2.1.337 (Claude Code)"), ("grok", "grok 1.0")] {
+    for (host, source, version) in [
+        ("claude", "claude-code", "2.1.337 (Claude Code)"),
+        ("grok", "grok", "grok 1.0"),
+    ] {
         support::write_executable(
             f.base.join("bin").join(host),
             format!(
@@ -32,7 +35,7 @@ sed "s/@SESSION@/$id/" "{base}/session-start.json" | sh -c "$(cat "{base}/{host}
 while read -r request; do
     case "$request" in
         hold|contend|retry)
-            "{BINARY}" admit "claude-code.$id" README.md --ttl-ms 60000 --request-id "$request" > "{base}/$request.tmp"
+            "{BINARY}" admit "{source}.$id" README.md --ttl-ms 60000 --request-id "$request" > "{base}/$request.tmp"
             echo "$?" >> "{base}/$request.tmp"
             mv "{base}/$request.tmp" "{base}/$request";;
     esac

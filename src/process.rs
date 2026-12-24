@@ -356,9 +356,10 @@ fn version_number(name: &str) -> bool {
 fn is_host(source: &str, name: &str) -> bool {
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => {
-            matches!(name, "claude" | "claude-code" | "grok" | "grok-native")
-                || version_number(name.strip_prefix("grok-").unwrap_or(name))
+        "claude-code" => matches!(name, "claude" | "claude-code") || version_number(name),
+        "grok" => {
+            matches!(name, "grok" | "grok-native")
+                || name.strip_prefix("grok-").is_some_and(version_number)
         }
         "antigravity" => matches!(name, "antigravity" | "agy"),
         _ => false,
@@ -369,7 +370,11 @@ fn is_host(source: &str, name: &str) -> bool {
 mod host_name_tests {
     #[test]
     fn claude_code_is_known_by_its_name_or_its_installed_version() {
-        for (host, name) in [("antigravity", "agy"), ("claude-code", "grok-native")] {
+        for (host, name) in [
+            ("antigravity", "agy"),
+            ("grok", "grok-native"),
+            ("grok", "grok-1.0.116"),
+        ] {
             assert!(super::is_host(host, name), "{name}");
         }
         for name in ["claude", "claude-code", "2.1.332", "10.0.1"] {
@@ -430,7 +435,7 @@ pub(crate) fn marker() -> bool {
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
-    let mut hosts = ["claude-code", "codex", "antigravity"].iter();
+    let mut hosts = ["claude-code", "codex", "antigravity", "grok"].iter();
     hosts.any(|host| is_host(host, name))
 }
 

@@ -147,7 +147,7 @@ impl Harness {
     }
 
     fn doctor_json(&self) -> Value {
-        let out = self.cli(&["doctor", "--json"]);
+        let out = self.cli(&["doctor", "--all", "--json"]);
         serde_json::from_slice(&out.stdout).expect("doctor json")
     }
 }

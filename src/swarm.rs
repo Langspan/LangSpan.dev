@@ -407,7 +407,7 @@ mod unix {
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
                 name: format!("{}{}", host.member_prefix, n + 1),
-                host: host.records_as.to_owned(),
+                host: host.id.to_owned(),
                 session_id: format!("{}{}", host.session_prefix, session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })

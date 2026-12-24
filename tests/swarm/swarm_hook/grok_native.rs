@@ -51,6 +51,8 @@ fn a_native_grok_member_joins_where_a_project_claude_hook_is_installed() {
     assert!(installed.status.success(), "{installed:?}");
     let mut members = roster();
     members[1].name = "grok-2".into();
+    members[1].host = "grok".into();
+    members[1].session_id = "grok.20000000-0000-4000-8000-000000000000".into();
     f.start_with(members);
     let pane = json!({"op":"observe_swarm","swarm_id":SWARM,
         "step":{"step":"started","member":"grok-2","pane_id":"%2","pid":1}});
@@ -64,7 +66,7 @@ fn a_native_grok_member_joins_where_a_project_claude_hook_is_installed() {
     assert_eq!(f.joined(), 0, "the plain user hook still defers");
 
     let (log, reply) = f.user_start(&["--caller", "grok"]);
-    let grok = format!("claude-code.{GROK_SESSION}");
+    let grok = format!("grok.{GROK_SESSION}");
     assert!(
         f.events().iter().any(|event| matches!(event,
             Event::SwarmMemberRebound { member, to, .. } if member == "grok-2" && *to == grok)),
@@ -72,9 +74,8 @@ fn a_native_grok_member_joins_where_a_project_claude_hook_is_installed() {
     );
     let context = context(&reply);
     assert!(
-        context.starts_with(&format!(
-            "Your LangSpan session ID is claude-code.{GROK_SESSION}."
-        )) && context.contains("grok-2"),
+        context.starts_with(&format!("Your LangSpan session ID is grok.{GROK_SESSION}."))
+            && context.contains("grok-2"),
         "{context}"
     );
 }

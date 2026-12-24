@@ -11,7 +11,7 @@ const TASK_MARKER: &str = "task:";
 pub(crate) const PROMPT_SCAN_BYTES: usize = 16 * 1024;
 
 /// Redacted, whitespace-collapsed, capped summaries of a prompt's leading non-empty lines.
-/// Empty when the prompt starts with a slash command.
+/// Empty when the prompt starts with a slash command or a background task's notification.
 pub struct PromptLines(pub Vec<String>);
 
 impl PromptLines {
@@ -37,12 +37,14 @@ impl PromptLines {
             })
             .filter(|line| !line.is_empty())
             .collect();
-        let command = lines.first().is_some_and(|line| {
-            line.split(' ')
-                .next()
-                .is_some_and(|word| word.starts_with('/') && word.matches('/').count() == 1)
+        let names_no_task = lines.first().is_some_and(|line| {
+            line.starts_with("<task-notification>")
+                || line
+                    .split(' ')
+                    .next()
+                    .is_some_and(|word| word.starts_with('/') && word.matches('/').count() == 1)
         });
-        Self(if command { Vec::new() } else { lines })
+        Self(if names_no_task { Vec::new() } else { lines })
     }
 
     /// Returns the text of the first line marked `Task:`, without the marker.

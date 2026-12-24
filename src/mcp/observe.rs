@@ -43,8 +43,8 @@ args_structs! {
     }
 
     struct DoctorArgs {
-        /// A workspace root to check for leftovers; omit to check the
-        /// registered ones.
+        /// A workspace root to check in full; omit to check the one the
+        /// server runs in.
         root: Option<String>,
         /// Continue from this finding index when an earlier reply was cut to fit
         /// one MCP frame; omit to start at 0.
