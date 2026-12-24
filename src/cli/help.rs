@@ -104,8 +104,8 @@ Usage: langspan --help
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
-                                 workspace out of status, briefings and the
-                                 dashboard; its events stay. Refused while a session
+                                 workspace out of status and briefings; its
+                                 events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
   session list [--json]          List sessions, generation and live lease counts
