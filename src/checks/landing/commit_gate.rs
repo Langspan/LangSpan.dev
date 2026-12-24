@@ -31,7 +31,7 @@ pub fn run(
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);
     let ran = with_checkout(root, commit, deadline, |dir| {
-        checkout::run_policy(dir, base, &config.gate, limit, &file, &[])
+        checkout::run_policy(dir, (base, base), &config.gate, limit, &file, &[])
     })?;
     Ok(match ran {
         Ran::Exited(0) => Verdict::Passed(log),

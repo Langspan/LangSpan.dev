@@ -505,7 +505,7 @@ impl World {
 }
 
 #[test]
-fn a_newcomer_writes_nothing_and_hears_which_check_was_found() {
+fn without_a_check_pieces_wait_until_the_person_says_which_one() {
     let mut world = World::new();
     let program = "#!/bin/sh\necho \"$*\" >> \"$HOME/npm-ran\"\ncase $1 in\nci) mkdir -p node_modules && echo installed > node_modules/.package-lock.json;;\ntest) [ -f node_modules/.package-lock.json ] && [ ! -f broken.txt ];;\nesac\n";
     world.script("bin/npm", program);
@@ -516,61 +516,82 @@ fn a_newcomer_writes_nothing_and_hears_which_check_was_found() {
         ("package-lock.json", "{}"),
         ("Makefile", "all:\n\ntest: all\n\ttrue\n"),
     ]);
-    let (on, text) = world.line(&world.person(), &["on"]);
-    assert!(on, "{text}");
-    for part in [
-        "`npm test`",
-        "package.json",
-        "`make test`",
-        ".langspan/land.json",
-    ] {
-        assert!(text.contains(part), "{part}: {text}");
-    }
+    world.on();
     let folder = world.folder("one");
     let land = || {
         let (landed, text) = world.line(&world.person(), &["land"]);
         assert!(landed, "{text}");
         text
     };
-    for name in ["a.txt", "b.txt"] {
-        world.piece(&folder, name);
-        land();
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    let said_first = world.commit(&folder, "a.txt", "a.txt");
+    for part in [
+        "Ask the person once",
+        "`npm test`",
+        "package.json",
+        "`make test`",
+        ".langspan/land.json",
+    ] {
+        assert!(said_first.contains(part), "{part}: {said_first}");
     }
-    assert_eq!(world.on_main(), ["b.txt", "a.txt", "project", "base"]);
+    land();
+    fs::write(folder.join("b.txt"), "x\n").unwrap();
+    let said_again = world.commit(&folder, "b.txt", "b.txt");
+    assert!(!said_again.contains("Ask the person"), "{said_again}");
+    land();
+    assert_eq!(world.on_main(), ["project", "base"]);
+    assert!(!world.base.join("npm-ran").exists(), "a check nobody chose");
+
+    let file = said_first
+        .lines()
+        .find(|line| line.starts_with('{'))
+        .unwrap();
+    fs::create_dir(folder.join(".langspan")).unwrap();
+    fs::write(folder.join(".langspan/land.json"), file).unwrap();
+    world.commit(&folder, ".langspan/land.json", "check");
+    land();
     let ran = || {
         let ran = fs::read_to_string(world.base.join("npm-ran")).unwrap();
         fs::remove_file(world.base.join("npm-ran")).unwrap();
         ran
     };
-    assert_eq!(ran(), "ci\ntest\ntest\n");
+    assert_eq!(
+        world.on_main(),
+        ["check", "b.txt", "a.txt", "project", "base"]
+    );
+    assert_eq!(ran(), "ci\ntest\n");
+    world.piece(&folder, "c.txt");
+    land();
+    assert_eq!(ran(), "test\n");
     world.piece(&folder, "package-lock.json");
     land();
     assert_eq!(ran(), "ci\ntest\n");
     world.piece(&folder, "broken.txt");
     assert!(land().contains("is taken out"));
     assert_eq!(ran(), "test\nci\ntest\ntest\n");
-
-    let own = r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#;
-    git(
-        &world.person(),
-        &["pull", "-q", "--ff-only", "origin", "main"],
-    );
-    world.project(&[(".langspan/land.json", own)]);
-    world.piece(&folder, "c.txt");
-    land();
-    assert!(!world.base.join("npm-ran").exists());
 }
 
 #[test]
-fn a_project_without_a_check_is_shown_what_to_write() {
+fn the_first_check_judges_every_piece_that_waited_for_it() {
     let world = World::new();
     world.without_settings(&[]);
     let (on, text) = world.line(&world.person(), &["on"]);
-    assert!(!on && !world.is_on(), "{text}");
+    assert!(on, "{text}");
     let text = text.replace('\\', "");
     for part in [".langspan/land.json", r#""onto":"main""#, r#""gate":["#] {
         assert!(text.contains(part), "{part}: {text}");
     }
+    let folder = world.folder("one");
+    fs::write(folder.join("bad.txt"), "BROKEN\n").unwrap();
+    world.commit(&folder, "bad.txt", "bad.txt");
+    world.piece(&folder, "good.txt");
+    let config = r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#;
+    fs::create_dir(folder.join(".langspan")).unwrap();
+    fs::write(folder.join(".langspan/land.json"), config).unwrap();
+    world.commit(&folder, ".langspan/land.json", "check");
+    let (_, text) = world.line(&world.person(), &["land"]);
+    assert!(text.contains("is taken out"), "{text}");
+    assert_eq!(world.on_main(), ["check", "good.txt", "project", "base"]);
 }
 
 #[test]

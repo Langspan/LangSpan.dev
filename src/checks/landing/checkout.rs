@@ -65,7 +65,7 @@ fn index_tree(dir: &Path, deadline: Instant) -> Result<String, Error> {
 
 pub(super) fn run_policy(
     candidate: &Path,
-    base: &str,
+    (policy_of, base): (&str, &str),
     argv: &[String],
     limit: std::time::Duration,
     log: &fs::File,
@@ -75,8 +75,8 @@ pub(super) fn run_policy(
     if argv.is_empty() {
         return Err("gate policy has no command".into());
     }
-    let paths = policy_paths(candidate, base, argv, deadline)?;
-    integrate::with_policy_checkout(candidate, base, &paths, deadline, |policy| {
+    let paths = policy_paths(candidate, policy_of, argv, deadline)?;
+    integrate::with_policy_checkout(candidate, policy_of, &paths, deadline, |policy| {
         if integrate::rehashed_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
             || git::output(
                 policy,

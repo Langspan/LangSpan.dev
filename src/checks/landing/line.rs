@@ -43,6 +43,8 @@ const LOCK: &str = "land.lock";
 const UNSIGNED: &str = "unsigned";
 const REFUSED: &str = "refused";
 const STUCK: &str = "stuck";
+const ASKED: &str = "asked";
+const ASKS_AGAIN: Duration = Duration::from_secs(60 * 60);
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
@@ -192,6 +194,31 @@ impl Place {
         Some(format!("langspan: {why} Tell the person."))
     }
 
+    /// Once in an hour at most, and once for each folder.
+    pub(super) fn asks(&self, by: &str) -> Result<Option<String>, Error> {
+        let Some(main) = commit_at(&self.root, &self.main) else {
+            return Ok(None);
+        };
+        let asked = self.own.join(ASKED);
+        let earlier = std::fs::read_to_string(&asked).unwrap_or_default();
+        let age = asked
+            .metadata()
+            .ok()
+            .and_then(|note| note.modified().ok()?.elapsed().ok());
+        let is_known = earlier.lines().any(|one| one == by);
+        if is_known
+            || age.is_some_and(|age| age < ASKS_AGAIN)
+            || found_check::policy_at(&self.root, &main, &self.tip()?).is_some()
+        {
+            return Ok(None);
+        }
+        std::fs::write(asked, format!("{earlier}{by}\n"))?;
+        let missing = found_check::is_missing(&self.root, &main, (&self.remote, &self.onto));
+        Ok(Some(format!(
+            "langspan: your piece waits: {missing}\nAsk the person once which command it is. Then commit that file here, and all that waits is checked and lands."
+        )))
+    }
+
     pub(super) fn is_off(&self) -> bool {
         let target = saved(&self.own);
         let here = (self.remote.clone(), self.onto.clone());
@@ -247,8 +274,8 @@ impl Place {
         self.own.join(CALLED).metadata().ok()?.modified().ok()
     }
 
-    fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
-        let config = found_check::check_of(&self.root, &self.own, main)?;
+    fn check(&self, by: (&str, &str), commit: &str) -> Result<Option<Passed>, Error> {
+        let config = Policy::read(&self.root, by.0, soon())?;
         let log = self.own.join("check.log");
         let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
@@ -259,7 +286,7 @@ impl Place {
             copy_included(&persons(&self.root)?, dir)?;
             let mut argv = config.gate.clone();
             let packages = Packages::put_back(&self.own, dir, &mut argv);
-            let ran = checkout::run_policy(dir, main, &argv, limit, &log, &env)?;
+            let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
                 packages.keep(dir)?;
             }
@@ -416,7 +443,13 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
     }
     let target = (&*place.remote, &*place.onto);
-    let check = found_check::look(&place.root, &place.own, &main, target)?;
+    let check = match found_check::policy_at(&place.root, &main, &main) {
+        Some(_) => String::new(),
+        None => format!(
+            "\nBut {}",
+            found_check::is_missing(&place.root, &main, target)
+        ),
+    };
     place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
     set_hook(state_dir, &place.root, &place.own)?;
@@ -636,6 +669,12 @@ impl Place {
         let Some(last) = pieces.last() else {
             return Ok(false);
         };
+        let Some(policy) = found_check::policy_at(&self.root, &main, &last.commit) else {
+            let target = (&*self.remote, &*self.onto);
+            say(found_check::is_missing(&self.root, &main, target));
+            return Ok(false);
+        };
+        let by = (policy, &*main);
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let commit = passed.0.clone();
@@ -647,7 +686,7 @@ impl Place {
             });
             Ok::<_, Error>(moved)
         };
-        if let Some(passed) = self.check(&main, &last.commit)? {
+        if let Some(passed) = self.check(by, &last.commit)? {
             push(passed, pieces.len())?;
             return Ok(true);
         }
@@ -655,7 +694,7 @@ impl Place {
         let (mut good, mut low, mut high) = (None, 0, pieces.len());
         while high - low > 1 {
             let middle = usize::midpoint(low, high);
-            match self.check(&main, &at(middle)?.commit)? {
+            match self.check(by, &at(middle)?.commit)? {
                 Some(passed) => (good, low) = (Some(passed), middle),
                 None => high = middle,
             }
@@ -664,13 +703,13 @@ impl Place {
             if !push(passed, low)? {
                 return Ok(true);
             }
-        } else if self.check(&main, &main)?.is_none() {
+        } else if self.check(by, &main)?.is_none() {
             let (onto, log) = (&self.onto, self.own.join("check.log"));
             let why = "itself fails its check, so nobody is blamed and nothing lands";
             return Err(format!("{onto} {why}: {}", log.display()).into());
         }
         let suspect = at(high)?;
-        if let Some(passed) = self.check(&main, &suspect.commit)? {
+        if let Some(passed) = self.check(by, &suspect.commit)? {
             push(passed, high - low)?;
             return Ok(true);
         }

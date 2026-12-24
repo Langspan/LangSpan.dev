@@ -4,7 +4,7 @@ use super::{found_check, gate_log};
 use crate::{
     Error,
     fs::local,
-    git::{self, line_writer::Answer},
+    git::{self, landing_policy::CONFIG_PATH, line_writer::Answer},
     process::bounded::poll_until,
 };
 use std::{
@@ -31,9 +31,11 @@ pub fn land_commits(
     let folder = Folder::of_named_commits(Place::at(state_dir, cwd)?)?;
     let place = &folder.place;
     let main = place.fetch()?;
-    let check = found_check::look(&place.root, &place.own, &main, (&place.remote, &place.onto))?;
-    if !check.is_empty() {
-        say(check.trim_start().to_owned());
+    let waiting = place.tip().ok().filter(|_| !place.is_off());
+    let mut has_check = commits.iter().chain(&waiting).chain([&main]);
+    if !has_check.any(|at| found_check::has(&place.root, at, CONFIG_PATH)) {
+        let target = (&*place.remote, &*place.onto);
+        return Err(found_check::is_missing(&place.root, &main, target).into());
     }
     if place.is_off() {
         let _lander = place.lander_after_the_one_before(say)?;
