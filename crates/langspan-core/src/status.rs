@@ -191,7 +191,6 @@ fn keep_adoptions(
 struct Trim {
     name: &'static str,
     trim: fn(&mut State) -> bool,
-    restore: fn(&mut State, &State),
 }
 
 /// A whole field of the state.
@@ -200,13 +199,11 @@ macro_rules! field {
         Trim {
             name: $name,
             trim: |state| take(&mut state.$field),
-            restore: |view, full| view.$field = full.$field.clone(),
         }
     };
 }
 
-/// One list of every session's activity: only the sessions in the view are
-/// given theirs back.
+/// One list of every session's activity.
 macro_rules! activity {
     ($name:literal, $field:ident) => {
         Trim {
@@ -216,13 +213,6 @@ macro_rules! activity {
                     .activity
                     .values_mut()
                     .fold(false, |any, activity| any | take(&mut activity.$field))
-            },
-            restore: |view, full| {
-                for (id, activity) in view.activity.iter_mut() {
-                    if let Some(complete) = full.activity.get(id) {
-                        activity.$field = complete.$field.clone();
-                    }
-                }
             },
         }
     };
@@ -250,7 +240,6 @@ const TRIMS: [Trim; 20] = [
     Trim {
         name: "adoptions",
         trim: |state| take(&mut state.adoptions),
-        restore: |view, full| view.adoptions = keep_adoptions(&full.adoptions, &view.sessions),
     },
     field!("messages", messages),
     field!("workspace_git", workspace_git),
@@ -258,10 +247,6 @@ const TRIMS: [Trim; 20] = [
     Trim {
         name: "workspaces",
         trim: trim_unused_workspaces,
-        restore: |view, full| {
-            view.workspaces = full.workspaces.clone();
-            view.scan_coverage = full.scan_coverage.clone();
-        },
     },
 ];
 
@@ -288,24 +273,6 @@ fn trim_unused_workspaces(state: &mut State) -> bool {
 
 fn take<T: Default + PartialEq>(value: &mut T) -> bool {
     mem::take(value) != T::default()
-}
-
-/// Put back into `view` each part named in `needed` that the bounded view
-/// left out, from `full`, the complete state read with `status --all`, and
-/// take its name off `summary.omitted`. A caller that decides from one of
-/// these parts reads it complete this way, and only when it was left out.
-pub fn restore_status(
-    view: &mut State,
-    summary: &mut StatusSummary,
-    full: &State,
-    needed: &[&str],
-) {
-    for part in &TRIMS {
-        if needed.contains(&part.name) && summary.omitted.iter().any(|name| name == part.name) {
-            (part.restore)(view, full);
-            summary.omitted.retain(|name| name != part.name);
-        }
-    }
 }
 
 /// Leave parts of the view out until `fits` accepts it, each counted or named

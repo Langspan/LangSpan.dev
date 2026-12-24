@@ -15,13 +15,13 @@ pub(super) fn start_line_worker(
 ) -> std::io::Result<()> {
     const EVERY: Duration = Duration::from_millis(500);
     let mut keeper = crate::checks::landing::Keeper::new(directory);
-    let state = move || {
+    let state = move |sessions: &std::collections::BTreeSet<&str>| {
         let read = |command| {
             ask(&sender, "read".into(), command)
                 .ok_or_else(|| crate::ipc::client::ClientError::Unavailable("no answer".into()))
         };
-        let needed = ["activity", "session_liveness"];
-        Some(crate::ipc::client::status_with(read, &needed).ok()?.0)
+        let kinds = ["session_liveness", "activity"];
+        crate::ipc::client::records_of(&kinds, sessions, read).ok()
     };
     let work = move || {
         panic_in_thread_for_test();

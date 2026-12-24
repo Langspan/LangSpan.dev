@@ -14,7 +14,8 @@ mod others;
 mod stale_copy;
 mod state_split;
 
-const REQUIRED_STATUS_PARTS: &[&str] = &["workspaces", "scan_failures", "adoptions", "activity"];
+/// What doctor reads whole beside the short view of who is at work.
+const ALL_OF: [&str; 3] = ["workspace", "scan_failure", "adoption"];
 
 /// Each fault that keeps this checkout from being coordinated, with the
 /// command that fixes it. Exit 0 only when nothing needs attention.
@@ -71,19 +72,12 @@ pub fn findings(
     let mut in_use: Option<InUse> = None;
     let mut running: Option<(String, u32)> = None;
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
-    let coordinator_state = match crate::ipc::client::status_with(
-        |command| {
-            let request = crate::protocol::Request::new("read", command);
-            let deadline = std::time::Instant::now() + status_timeout();
-            crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
-        },
-        REQUIRED_STATUS_PARTS,
-    ) {
+    let coordinator_state = match state_for_doctor(state_dir) {
         Err(error) => {
             note(false, status_failure(state_dir, error));
             None
         }
-        Ok((state, _)) => {
+        Ok(state) => {
             in_use = Some(InUse::new(&state));
             let (old, answered) = version_of_the_running(state_dir);
             old.into_iter().for_each(|text| note(false, text));
@@ -356,6 +350,19 @@ fn scan_findings<'a>(
             crate::install::quote(id)
         ))
     })
+}
+
+fn state_for_doctor(
+    state_dir: &std::path::Path,
+) -> Result<langspan_core::State, crate::ipc::client::ClientError> {
+    use crate::ipc::client::{ClientError, asking, read_kinds};
+    use langspan_core::{Command, Outcome};
+    let ask = |command| asking(state_dir, std::time::Instant::now() + status_timeout())(command);
+    match ask(Command::Status)? {
+        Outcome::Status { state, .. } => read_kinds(state, &ALL_OF, ask),
+        Outcome::Error { code, message } => Err(ClientError::Refused(format!("{code}: {message}"))),
+        other => Err(ClientError::Refused(format!("unexpected: {other:?}"))),
+    }
 }
 
 /// Print `doctor`'s findings, as text or `--json`, and its exit code: 1

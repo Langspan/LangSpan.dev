@@ -1922,3 +1922,44 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
     assert!(!shm.exists(), "doctor created -shm");
     let _ = fs::remove_dir_all(&base);
 }
+
+/// Issue #943: finding one workspace takes one question, however many others
+/// there are and however long their history is.
+#[test]
+fn one_workspace_is_found_with_one_question() {
+    use langspan::ipc::client::{read_kinds, records_of};
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    register(&mut store);
+    for n in 0..500 {
+        let id = format!("old-worktree-{n:03}");
+        let command = Command::WorkspaceRegister {
+            workspace_id: id.clone(),
+            root: format!("/projects/a-repository/worktrees/of-one-agent/{id}"),
+        };
+        execute(&mut store, &id, command, 1);
+    }
+    for n in 0..600 {
+        let id = format!("closed-{n}");
+        let command = admission("session", &format!("src/file-{n}.rs"), 60_000);
+        let admitted = execute(&mut store, &id, command, 1);
+        let Outcome::Admitted { lease } = admitted else {
+            panic!("{admitted:?}");
+        };
+        let command = Command::Complete {
+            session_id: "session".into(),
+            lease_id: lease.lease_id,
+        };
+        execute(&mut store, &format!("complete-{n}"), command, 1);
+    }
+    let mut questions = 0;
+    let mut ask = |command: Command| {
+        questions += 1;
+        Ok(execute(&mut store, "read", command, 2))
+    };
+    let one = records_of(&["workspace"], &["workspace"].into(), &mut ask).unwrap();
+    assert_eq!(one.workspaces()["workspace"].root, "/test-workspace");
+    let all = read_kinds(Default::default(), &["workspace", "adoption"], &mut ask).unwrap();
+    assert_eq!(all.workspaces().len(), 501);
+    assert!(questions <= 5, "1, and those for all 501: {questions}");
+}
