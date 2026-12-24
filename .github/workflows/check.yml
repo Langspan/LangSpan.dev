@@ -245,14 +245,10 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
-          AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-          AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
-            echo "audit-prefix=$AUDIT_PREFIX"
-            echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
           } >> "$GITHUB_OUTPUT"
       # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
@@ -268,23 +264,10 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      # cargo-audit is built, not downloaded, so it is cached too, in an
-      # entry of its own that leaves CACHE_PATHS alone. The same rules: only
-      # pushes to main save, and every run falls back to the latest
-      # trusted entry.
-      - name: Restore cargo-audit
-        id: audit-cache
-        if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan-ci-tools/cargo-audit
-          key: ${{ steps.keys.outputs.audit }}
-          restore-keys: ${{ steps.keys.outputs.audit-prefix }}
-      - name: Install the dependency policy, advisory and unused-dependency checkers and the test runner
-        id: tools
+      - name: Install the test runner
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit cargo-nextest
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       # No test sleeps a fixed 200 ms or more beyond the per-file counts in
       # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
@@ -296,13 +279,13 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
           LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
           LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
           LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
           LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}
-          # Job linux-lint runs lint beside this job.
+          # Job linux-lint runs these beside this job.
           LANGSPAN_CHECK_LINT: "false"
+          LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
@@ -356,12 +339,6 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      - name: Save cargo-audit
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan-ci-tools/cargo-audit
-          key: ${{ steps.keys.outputs.audit }}
       # After "Decide what the change touches" built or restored it.
       - name: Save the gate-checks build
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
@@ -369,7 +346,8 @@ jobs:
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-  # Linux lint (check.sh's `lint` lane: both clippy passes) in every lane,
+  # Linux lint (check.sh's `lint` lane: both clippy passes, format,
+  # dependency policy and the docs) in every lane,
   # beside the build job rather than before its test build, which shares
   # nothing with clippy's output. It decides what the change touches for
   # itself, as macOS does, and keeps a build cache of its own (the key
@@ -416,10 +394,14 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
+          AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-
+          AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
+            echo "audit-prefix=$AUDIT_PREFIX"
+            echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
           } >> "$GITHUB_OUTPUT"
       - name: Restore the build cache
         id: cache
@@ -429,10 +411,29 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      - name: Check lint
+      # cargo-audit is built, not downloaded, so it is cached too, in an
+      # entry of its own that leaves CACHE_PATHS alone. The same rules: only
+      # pushes to main save, and every run falls back to the latest
+      # trusted entry.
+      - name: Restore cargo-audit
+        id: audit-cache
+        if: steps.changes.outputs.code == 'true' && !inputs.cold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan-ci-tools/cargo-audit
+          key: ${{ steps.keys.outputs.audit }}
+          restore-keys: ${{ steps.keys.outputs.audit-prefix }}
+      - name: Install the dependency policy, advisory and unused-dependency checkers
+        id: tools
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Check formatting, dependencies, lint and the docs
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_CHECK_LANE: lint
+          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
         run: sh scripts/check.sh
       # As the build job, except that clippy builds no langspan binary: what
       # shows this run linted is langspan-core's lint output.
@@ -447,6 +448,12 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
+      - name: Save cargo-audit
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan-ci-tools/cargo-audit
+          key: ${{ steps.keys.outputs.audit }}
   # tools/gate-checks and tools/release-smoke, beside the lint and build jobs.
   linux-gate-checks:
     needs: lane
@@ -469,7 +476,7 @@ jobs:
       # tools/gate-checks, the landing gate's ratchet and content checks, is
       # a workspace of its own (Cargo.toml excludes it), so the workspace's
       # format, lint and tests never reach it. check.sh audits its lockfile
-      # in the build job. Its target directory is its own, outside the
+      # in the lint job. Its target directory is its own, outside the
       # checkout and the cache. Its tests run under cargo-nextest, every
       # binary at once: `cargo test` ran its 15 test binaries one after
       # another, 264 s of the lint job's 416 in merge group run 49187505588.

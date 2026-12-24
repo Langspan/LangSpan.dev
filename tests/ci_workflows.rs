@@ -3735,7 +3735,9 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         let restore = job
             .split("uses: actions/cache/restore@")
             .skip(1)
-            .find(|restore| !restore.contains(GATE_CHECKS_CACHE_KEY))
+            .find(|restore| {
+                restore.contains("restore-keys: ${{ steps.keys.outputs.build-prefix }}")
+            })
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
@@ -3789,13 +3791,13 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         ),
         "CACHE_PATHS changed; change it in a pull request of its own"
     );
-    let job = job(&text, "linux");
+    let job = job(&text, "linux-lint");
     let restore = job
         .split("- name: Restore cargo-audit\n")
         .nth(1)
-        .expect("linux doesn't restore cargo-audit");
+        .expect("linux-lint doesn't restore cargo-audit");
     for part in [
-        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n",
+        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-\n",
         "AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}\n",
         "echo \"audit-prefix=$AUDIT_PREFIX\"\n",
         "echo \"audit=$AUDIT_PREFIX$AUDIT_HASH\"\n",
@@ -3814,12 +3816,12 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
     }
     assert!(
         restore.contains("- name: Install the dependency policy"),
-        "linux restores cargo-audit after installing it"
+        "linux-lint restores cargo-audit after installing it"
     );
     let save = job
         .split("- name: Save cargo-audit\n")
         .nth(1)
-        .expect("linux doesn't save cargo-audit");
+        .expect("linux-lint doesn't save cargo-audit");
     assert!(save.starts_with(
         "        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
     ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
@@ -3992,8 +3994,8 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit"][..]),
-        ("linux-lint", &["build"][..]),
+        ("linux", &["build"][..]),
+        ("linux-lint", &["build", "audit"][..]),
         ("macos", &["build"][..]),
     ] {
         let job = job(&text, id);
@@ -4045,7 +4047,7 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     assert!(macos.contains(
         "\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
     ));
-    assert!(!job(&text, "linux").contains("LANGSPAN_CHECK_PORTABLE"));
+    assert!(!job(&text, "linux-lint").contains("LANGSPAN_CHECK_PORTABLE"));
     let check = read("scripts/check.sh");
     let portable: Vec<&str> = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -4053,6 +4055,8 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
         .map(|block| &block[..block.find("\nfi\n").expect("the block ends")])
         .collect();
     let skipped = portable.join("\n");
+    let lint_ends = check.find("if [ \"$lane\" = lint ]; then\n  leftovers\n");
+    assert!(check.find("cargo doc --workspace") < lint_ends);
     for command in [
         "cargo fmt --all -- --check",
         "cargo deny --locked check",
@@ -4106,7 +4110,7 @@ fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
     );
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.contains("the lint lane runs only lint, which LANGSPAN_CHECK_LINT=false skips"),
+        stderr.contains("the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips"),
         "{stderr}"
     );
 }
@@ -4177,13 +4181,13 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
         "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
-        "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
+        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
     assert!(!lint.contains("env.FAST_LANE != 'true'"), "{lint}");
     assert!(job(&text, "linux").contains(
-        "\n          LANGSPAN_CHECK_LINT: \"false\"\n        run: sh scripts/check.sh\n"
+        "\n          LANGSPAN_CHECK_LINT: \"false\"\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
     ));
     assert!(!job(&text, "macos").contains("LANGSPAN_CHECK_LINT"));
 }
@@ -5658,7 +5662,7 @@ fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
     );
     let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
     assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
-    assert!(job(&text, "linux").contains(&format!("          {setting}")));
+    assert!(job(&text, "linux-lint").contains(&format!("          {setting}")));
 
     let check = read("scripts/check.sh");
     let real = "  cargo audit --deny warnings $audit_flags\n";
