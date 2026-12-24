@@ -3,90 +3,16 @@
 use crate::support;
 
 use rustix::process::{Pid, Signal, getpgid, getpgrp, kill_process, kill_process_group};
-use serde_json::json;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use std::{fs, path::Path, process::Output};
-use support::{
-    alive, coordinator, git, hook_call, langspan_executable, private_dir, scratch_dir, wait_for,
-    wait_until,
-};
+use support::{World, alive, git, langspan_executable, private_dir, wait_for, wait_until};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
 fn numbered() -> String {
     (1..=20).map(|n| format!("line {n}\n")).collect()
-}
-
-fn coverage(output: &Output) -> String {
-    let stderr = String::from_utf8(output.stderr.clone()).unwrap();
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
-    let diagnostic: serde_json::Value =
-        serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-    diagnostic["coverage"].as_str().unwrap().to_owned()
-}
-
-fn admit(state: &Path, work: &Path, event: serde_json::Value) -> String {
-    coverage(&hook_call(
-        state,
-        "claude-code",
-        "work",
-        work,
-        &["--budget-ms", "4000"],
-        &event,
-    ))
-}
-
-fn edit(state: &Path, work: &Path, session: &str, call: &str, file: &str, old: &str, new: &str) {
-    let path = work.join(file);
-    let input = json!({"file_path": path, "old_string": old, "new_string": new});
-    let pre = admit(
-        state,
-        work,
-        json!({
-            "session_id": session, "cwd": work, "hook_event_name": "PreToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-        }),
-    );
-    assert_eq!(pre, "admitted", "{call}");
-    let content = fs::read_to_string(&path).unwrap();
-    fs::write(&path, content.replacen(old, new, 1)).unwrap();
-    let post = admit(
-        state,
-        work,
-        json!({
-            "session_id": session, "cwd": work, "hook_event_name": "PostToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }),
-    );
-    assert_eq!(post, "observed", "{call}");
-}
-
-fn write_new(state: &Path, work: &Path, session: &str, call: &str, file: &str, content: &str) {
-    let path = work.join(file);
-    let input = json!({"file_path": path, "content": content});
-    let pre = admit(
-        state,
-        work,
-        json!({
-            "session_id": session, "cwd": work, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call, "tool_input": input,
-        }),
-    );
-    assert_eq!(pre, "admitted", "{call}");
-    fs::write(&path, content).unwrap();
-    let post = admit(
-        state,
-        work,
-        json!({
-            "session_id": session, "cwd": work, "hook_event_name": "PostToolUse",
-            "tool_name": "Write", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }),
-    );
-    assert_eq!(post, "observed", "{call}");
 }
 
 fn session_of(id: &str) -> String {
@@ -110,49 +36,29 @@ fn check(state: &Path, work: &Path, session: &str, script: &str, target_dir: &st
 
 #[test]
 fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
-    let base = scratch_dir("ls-check-mine");
-    let work = base.join("work");
-    let state = base.join("state");
-    fs::create_dir(&work).unwrap();
-    private_dir(&state);
-    fs::write(work.join("shared.txt"), numbered()).unwrap();
-    fs::write(work.join("b.txt"), "beta\n").unwrap();
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-q", "-m", "start"]);
-    let _daemon = coordinator(&state);
+    let shared = numbered();
+    let w = World::files(
+        "ls-check-mine",
+        &[("shared.txt", shared.as_str()), ("b.txt", "beta\n")],
+    )
+    .committed()
+    .started(&[]);
+    let (work, state) = (w.work(), w.state_dir());
 
-    edit(
-        &state,
-        &work,
+    w.claude_edits(
         ALICE,
         "alice-1",
         "shared.txt",
         "line 2\n",
         "line 2, by Alice\n",
     );
-    edit(
-        &state,
-        &work,
-        BOB,
-        "bob-1",
-        "shared.txt",
-        "line 18\n",
-        "line 18, by Bob\n",
-    );
-    write_new(
-        &state,
-        &work,
-        BOB,
-        "bob-2",
-        "bob-new.txt",
-        "bob half-done\n",
-    );
+    w.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    w.claude_writes(BOB, "bob-2", "bob-new.txt", "bob half-done\n");
     let before_status = git(&work, &["status", "--porcelain=v1"]);
     let before_diff = git(&work, &["diff"]);
     let before_head = git(&work, &["rev-parse", "HEAD"]);
     let before_shared = fs::read_to_string(work.join("shared.txt")).unwrap();
-    let target = base.join("cargo-target");
+    let target = w.base.join("cargo-target");
     let script = "cat shared.txt; echo ---; if test -e bob-new.txt; then echo YES; else echo NO; fi; echo \"target:$CARGO_TARGET_DIR\"; pwd";
 
     let alice = check(&state, &work, ALICE, script, target.to_str().unwrap());
@@ -253,16 +159,10 @@ fn check_mine_removes_the_tree_and_stops_the_command_when_interrupted() {
 }
 
 fn interrupt_removes_the_tree(signal: Signal, code: i32) {
-    let base = scratch_dir("ls-check-mine-stop");
-    let work = base.join("work");
-    let state = base.join("state");
-    fs::create_dir(&work).unwrap();
+    let w = World::files("ls-check-mine-stop", &[("a.txt", "a\n")]).committed();
+    let (work, state) = (w.work(), w.state_dir());
     private_dir(&state);
-    fs::write(work.join("a.txt"), "a\n").unwrap();
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-q", "-m", "start"]);
-    let marker = base.join("marker");
+    let marker = w.base.join("marker");
     let mut run = Interrupt {
         langspan: Some(
             Command::new(langspan_executable())
@@ -397,19 +297,13 @@ impl Drop for Interrupt {
 
 #[test]
 fn check_mine_leaves_an_existing_tree_when_creation_collides() {
-    let base = scratch_dir("ls-check-mine-hit");
-    let work = base.join("work");
-    let state = base.join("state");
-    let taken = base.join("taken");
-    fs::create_dir(&work).unwrap();
+    let w = World::files("ls-check-mine-hit", &[("a.txt", "a\n")]).committed();
+    let (work, state) = (w.work(), w.state_dir());
+    let taken = w.base.join("taken");
     private_dir(&state);
     fs::create_dir(&taken).unwrap();
     let sentinel = taken.join("sentinel");
     fs::write(&sentinel, "keep\n").unwrap();
-    fs::write(work.join("a.txt"), "a\n").unwrap();
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-q", "-m", "start"]);
     let output = Command::new(langspan_executable())
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_CHECK_MINE_TREE", &taken)
@@ -431,15 +325,9 @@ fn check_mine_leaves_an_existing_tree_when_creation_collides() {
 
 #[test]
 fn check_mine_runs_a_child_that_receives_a_literal_help_flag() {
-    let base = scratch_dir("ls-check-mine-help");
-    let work = base.join("work");
-    let state = base.join("state");
-    fs::create_dir(&work).unwrap();
+    let w = World::files("ls-check-mine-help", &[("a.txt", "a\n")]).committed();
+    let (work, state) = (w.work(), w.state_dir());
     private_dir(&state);
-    fs::write(work.join("a.txt"), "a\n").unwrap();
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "."]);
-    git(&work, &["commit", "-q", "-m", "start"]);
     let output = Command::new(langspan_executable())
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["--state-dir"])

@@ -44,8 +44,6 @@ mod parser_properties;
 mod process_rules;
 #[path = "quick/protocol.rs"]
 mod protocol;
-#[path = "quick/public_claims.rs"]
-mod public_claims;
 #[path = "quick/skill_rules.rs"]
 mod skill_rules;
 #[path = "quick/store.rs"]

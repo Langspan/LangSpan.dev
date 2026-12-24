@@ -154,13 +154,13 @@ at once with the same scan unless a newer one waits, takes the rest.
 **Queries**, all read-only and bounded to 200 results, with index coverage in
 every answer:
 
-| CLI | MCP | Returns |
-| --- | --- | --- |
-| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | `langspan_symbol` (`detail`, `rank`, `session_id`) | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
-| `graph references WORKSPACE NAME` | `langspan_references` | Mentions of that name |
-| `graph impact WORKSPACE PATH [--depth N]` | `langspan_impact` (`depth`) | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
-| `graph blind-spots WORKSPACE` | `langspan_blind_spots` | The files the index cannot answer for, by reason (below) |
-| `graph history WORKSPACE NAME` | `langspan_history` | The recorded interface changes of that name, from the event log (below) |
+| CLI | Returns |
+| --- | --- |
+| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
+| `graph references WORKSPACE NAME` | Mentions of that name |
+| `graph impact WORKSPACE PATH [--depth N]` | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
+| `graph blind-spots WORKSPACE` | The files the index cannot answer for, by reason (below) |
+| `graph history WORKSPACE NAME` | The recorded interface changes of that name, from the event log (below) |
 
 **Symbol lookup with detail (added 25 November 2026, roadmap D1).** The
 indexer also stores, per definition, `body_digest`: the SHA-256 of the
@@ -224,8 +224,7 @@ counts in `totals`:
 After a coordinator restart, the index still holds the previous run's rows,
 and a file may have changed while the coordinator was down. Until the first
 scan of a workspace since the start has listed its files, coverage reports
-`current_files` as zero and `scan_running: true` (omitted when false, and
-sent under the same `blind_in_scope` request flag, for the same reason), and
+`current_files` as zero and `scan_running: true` (omitted when false), and
 the CLI says the startup scan is still running. The indexer empties
 each workspace's scan summary at start and the next scan rewrites it; no
 summary means no scan yet. Test:
@@ -236,21 +235,14 @@ Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
 Every query matches names across the whole workspace, so each of those files
 could hold a match the answer lacks; the field is the count of them, omitted
-when zero. Earlier builds read coverage with `deny_unknown_fields`, and the
-protocol has no negotiation, so an older CLI or a long-running MCP adapter
-would fail to read any answer that carried the field. As with symbol
-`detail`, the client asks: `graph_symbol`, `graph_references` and
-`graph_impact` take `blind_in_scope: true` (sent by this build's CLI and MCP
-tools), and `graph_blind_spots` always gets it. Every other answer that
-carries coverage (code context, call breaks, the dashboard) and every request
-without the flag gets the shape earlier builds know, the field absent; the
-daemon applies this in one place before it replies. Bumping the protocol
-version instead would have broken every command of an older client against
-this daemon, not only these. A request with the flag sent to an earlier
-daemon is refused as an unknown field, like `detail`; restart the daemon
-after upgrading. Test: `blind_spots_name_the_files_the_index_cannot_answer_for`
-(`tests/awareness/graph.rs`) reads every such answer with a strict copy of the earlier
-coverage, over the daemon's socket; it failed before the change. Paths only; nothing
+when zero. Every answer that carries coverage says it, also the names in a
+prompt and after a search: while a first map is being built those had said
+"complete", because the field went only to a client that asked for it. The
+request flag of that time is still read and changes nothing. Tests:
+`a_prompt_is_told_when_supported_files_are_not_read`
+(`tests/awareness/code_briefing.rs`) and
+`a_partial_index_is_called_partial_next_to_a_name`
+(`src/hook/code_briefing_text.rs`). Paths only; nothing
 guesses what a blind file contains. With no complete scan of the workspace's
 current registration ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md))
 the answer has `scanned: false`, and the last scan failure, if one is recorded, is in
@@ -276,8 +268,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/awareness/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/hosts/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -310,8 +301,7 @@ is the one earlier builds send. Nothing is stored. Tests:
 `impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so` in
 `src/daemon.rs`;
 `impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged`
-in `tests/awareness/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` in
-`tests/hosts/mcp.rs`; the request vectors in `tests/quick/protocol.rs`.
+in `tests/awareness/graph.rs`; the request vectors in `tests/quick/protocol.rs`.
 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
@@ -393,8 +383,7 @@ in `crates/langspan-graph/tests/languages/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/awareness/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/hosts/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
 `fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols

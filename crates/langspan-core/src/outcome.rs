@@ -17,8 +17,6 @@ use crate::{
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
-use crate::Collision;
-use crate::CollisionList;
 use crate::PushReason;
 use crate::RecordedDecision;
 
@@ -405,16 +403,6 @@ pub enum Outcome {
         summary: crate::StateSummary,
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         head_seq: u64,
-    },
-    /// The workspace's collisions, open ones first (roadmap B19).
-    Collisions {
-        workspace_id: String,
-        list: CollisionList,
-    },
-    /// One collision, marked resolved by hand, or already closed (nothing
-    /// was recorded then).
-    CollisionResolved {
-        collision: Collision,
     },
     StatusLine {
         line: StatusLine,

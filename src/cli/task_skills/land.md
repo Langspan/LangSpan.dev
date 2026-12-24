@@ -28,23 +28,20 @@ a minus in `git cherry REMOTE/BRANCH BRANCH` marks a patch on the remote.
 Gate cleanup removes ignored files, so keep build output outside the checkout.
 Allow one heavy build per three cores; pause workers if load exceeds cores.
 
-To bring the default branch into BRANCH use `langspan ship BRANCH --sync`.
-A plain Git merge can revive removed content.
 
 ## Land named branches on an explicit target
 
-1. Check the combined branches with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`
-   (MCP: `langspan_integrate_check`). Fix failures or conflict hunks on the branch.
+1. Check the combined branches with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`.
+   Fix failures or conflict hunks on the branch.
 2. Preview with `langspan land WORKSPACE --onto BRANCH --name NAME BRANCH...`.
    Exit 6: NAME lacks a pass on this tree; repeat step 1.
 3. Land with the same command and `--apply` (MCP: `langspan_land` with `apply`):
    it waits for the push turn, fetches, combines, pushes and records.
 4. Exit 7: nothing was pushed (turn busy, line full, wait ran out or
    canceled). Read the result and
-   `langspan land-queue WORKSPACE --onto BRANCH` (MCP: `langspan_land_queue`).
+   `langspan land-queue WORKSPACE --onto BRANCH`.
    Retry when the turn is free.
-   To give up a waiting landing: `langspan land-cancel WORKSPACE --onto BRANCH --request-id ID`
-   (MCP: `langspan_land_cancel`).
+   To give up a waiting landing: `langspan land-cancel WORKSPACE --onto BRANCH --request-id ID`.
 5. Exit 8 or 9: the push may have happened. Run the printed `git ls-remote`
    before landing again.
 

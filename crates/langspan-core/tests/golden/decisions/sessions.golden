@@ -104,8 +104,7 @@
         "notes": 0,
         "messages_pending": 0,
         "checks": 0,
-        "auto_check": false,
-        "remote_sharing": false
+        "auto_check": false
       },
       {
         "workspace_id": "app",
@@ -115,8 +114,7 @@
         "notes": 0,
         "messages_pending": 0,
         "checks": 0,
-        "auto_check": false,
-        "remote_sharing": false
+        "auto_check": false
       },
       {
         "workspace_id": "bad",
@@ -126,8 +124,7 @@
         "notes": 0,
         "messages_pending": 0,
         "checks": 0,
-        "auto_check": false,
-        "remote_sharing": false
+        "auto_check": false
       }
     ]
   }
@@ -146,8 +143,7 @@
         "notes": 0,
         "messages_pending": 0,
         "checks": 0,
-        "auto_check": false,
-        "remote_sharing": false
+        "auto_check": false
       }
     ]
   }

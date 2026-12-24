@@ -6,22 +6,15 @@
 
 use crate::support;
 
-use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::{Child, Command as Process, Output, Stdio},
-    time::{Duration, Instant},
+    path::Path,
+    process::{Command as Process, Output},
 };
-use support::git;
+use support::{World, git};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
-
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-}
 
 fn git_command(root: &Path) -> Process {
     let mut command = Process::new("git");
@@ -37,63 +30,26 @@ fn git_command(root: &Path) -> Process {
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
+crate::fixture!(Fixture);
 
 impl Fixture {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-githook");
-        let work = base.join("work");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("db.txt"), "alpha\n").unwrap();
-        fs::write(work.join("own.txt"), "beta\n").unwrap();
-        git(&work, &["init", "-q"]);
-        git(&work, &["config", "user.name", "Owner"]);
-        git(&work, &["config", "user.email", "owner@example.invalid"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "start"]);
-        let mut fixture = Self { base, child: None };
-        fixture.start_daemon();
-        fixture
-    }
-
-    fn start_daemon(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let socket = self.state().join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn stop_daemon(&mut self) {
-        let mut child = self.child.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let _ = fs::remove_file(self.state().join("daemon.sock"));
-    }
-
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
+        Fixture(
+            World::files(
+                "ls-githook",
+                &[("db.txt", "alpha\n"), ("own.txt", "beta\n")],
+            )
+            .committed()
+            .owned()
+            .started(&[]),
+        )
     }
 
     fn langspan(&self, arguments: &[&str]) -> Output {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
-            .arg(self.state())
+            .arg(self.state_dir())
             .args(arguments)
             .arg("--root")
             .arg(self.work())
@@ -101,47 +57,9 @@ impl Fixture {
             .unwrap()
     }
 
-    /// One Claude Code event through the hook, which must exit with 0.
-    fn hook_ok(&self, event: Value) {
-        let output = support::hook_call(
-            &self.state(),
-            "claude-code",
-            "work",
-            &self.work(),
-            &["--budget-ms", "4000"],
-            &event,
-        );
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    }
-
-    /// A whole Claude Code `Edit`: its pre hook, the edit, its post hook.
-    fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
-        let path = self.work().join(file);
-        let input = json!({"file_path": path, "old_string": old, "new_string": new});
-        self.hook_ok(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-        }));
-        let content = fs::read_to_string(&path).unwrap();
-        fs::write(&path, content.replacen(old, new, 1)).unwrap();
-        self.hook_ok(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-            "tool_name": "Edit", "tool_use_id": call, "tool_input": input,
-            "tool_response": {"filePath": path},
-        }));
-    }
-
     /// An agent's Bash call running `command`, as its pre and post hooks see it.
     fn bash(&self, session: &str, call: &str, command: &str) -> Output {
-        let event = |phase: &str| {
-            json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": phase,
-                "tool_name": "Bash", "tool_use_id": call,
-                "tool_input": {"command": command, "description": "test command"},
-                "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-            })
-        };
-        self.hook_ok(event("PreToolUse"));
+        self.claude_bash(session, "PreToolUse", call, command);
         let output = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-c", command])
@@ -150,7 +68,7 @@ impl Fixture {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .unwrap();
-        self.hook_ok(event("PostToolUse"));
+        self.claude_bash(session, "PostToolUse", call, command);
         output
     }
 
@@ -164,16 +82,6 @@ impl Fixture {
             &self.work(),
             &["show", "--name-only", "--format=%s", "HEAD"],
         )
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -246,7 +154,7 @@ fn install_follows_core_hooks_path_and_remove_deletes_only_its_own_hook() {
 fn a_terminal_commit_with_a_live_sessions_lines_fails_once_naming_them() {
     let f = Fixture::new();
     f.install();
-    f.edit(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
     let held = terminal_commit(&f);
     assert_eq!(held.status.code(), Some(1), "{}", stderr(&held));
     let said = stderr(&held);
@@ -280,12 +188,12 @@ fn a_commit_that_takes_no_session_lines_passes_silently() {
 fn commit_mine_passes_through_the_installed_hook() {
     let f = Fixture::new();
     f.install();
-    f.edit(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
     fs::write(f.work().join("own.txt"), "the owner's edit\n").unwrap();
     let command = format!(
         "'{}' --state-dir '{}' commit --mine -m 'Alice: alpha'",
         env!("CARGO_BIN_EXE_langspan"),
-        f.state().display()
+        f.state_dir().display()
     );
     let ran = f.bash(ALICE, "alice-2", &command);
     assert!(
@@ -306,8 +214,9 @@ fn commit_mine_passes_through_the_installed_hook() {
 fn with_the_daemon_stopped_the_commit_goes_through_and_says_the_check_did_not_run() {
     let mut f = Fixture::new();
     f.install();
-    f.edit(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
-    f.stop_daemon();
+    f.claude_edits(ALICE, "alice-1", "db.txt", "alpha", "alpha, by Alice");
+    f.stop();
+    fs::remove_file(f.state_dir().join("daemon.sock")).unwrap();
     let output = terminal_commit(&f);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(

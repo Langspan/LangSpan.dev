@@ -45,7 +45,6 @@ fn required(reader: &str) -> Option<Vec<&'static str>> {
         "langspan::engineering_knowledge" => vec!["tools/gate-checks/src/cmd/tier1.rs"],
         "langspan::readme_and_agent_docs" => vec![
             "README.md",
-            "docs/assets/recordings/launchctl.sh",
             "docs/install.md",
             "docs/usage/set-up-in-one-command.md",
         ],

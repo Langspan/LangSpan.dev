@@ -98,8 +98,6 @@ vectors! {
     Recall => "recall-outcome-v10.json",
     History => "history-outcome-v10.json",
     StateSummary => "state-summary-outcome-v10.json",
-    Collisions => "collisions-outcome-v10.json",
-    CollisionResolved => "collision-resolved-outcome-v10.json",
     StatusLine => "status-line-outcome-v10.json",
     RefusalRecorded => "refusal-recorded-outcome-v10.json",
     Policy => "policy-outcome-v10.json",

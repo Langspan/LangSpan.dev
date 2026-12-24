@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CollisionList, LivenessStatus, QueuedLanding, State};
+use crate::{Collision, LivenessStatus, QueuedLanding, State};
 
 /// Agent rows in one view, at most.
 pub const DASHBOARD_AGENTS: usize = 50;
@@ -126,8 +126,8 @@ pub struct Dashboard {
     pub push_turns: Vec<PushTurnRow>,
     /// Open collisions of every workspace, at most `COLLISIONS_OPEN`
     /// (roadmap B19). Filled by the store, from the log.
-    #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
-    pub collisions: CollisionList,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collisions: Vec<Collision>,
 }
 
 /// Bytes a string takes encoded as JSON, an upper bound.
@@ -373,7 +373,7 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         .0,
         denials: None,
         push_turns: push_turn_rows(state, now_ms),
-        collisions: CollisionList::default(),
+        collisions: Vec::new(),
     }
 }
 

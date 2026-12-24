@@ -38,16 +38,16 @@ state directories, or a host that doesn't run the hooks.*
 ### The coordinator isn't reachable
 
 ```text
-FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. …
+FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailable at ~/.local/state/langspan/daemon.sock: Connection refused (os error 61); start `langspan daemon --state-dir '/Users/you/.local/state/langspan'`. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here.
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no
 decision, and the host's own permission rules apply. Each agent session is told
 once that its edits are not coordinated, and once when they are again.
 
-**Fix:** run `langspan setup` to install the coordinator as a login service.
-To run it once in the foreground instead, run `langspan daemon`. A hook also
-starts one when it finds none, unless `LANGSPAN_AUTOSTART=off` is set.
+**Fix:** read the end of `daemon.log` in the state directory for why it did not
+start: a hook and `doctor` itself start one when they find none, unless
+`LANGSPAN_AUTOSTART=off` is set. `langspan daemon` runs it in the foreground.
 
 ### A hook or MCP server uses another state directory
 

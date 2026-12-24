@@ -39,5 +39,5 @@
 42: events.jsonl line 46: invalid_event: A delivery names 1 to 3 in-flight keys of at most 64 ASCII bytes
 43: events.jsonl line 48: invalid_event: A message is sent unacknowledged and not withdrawn
 44: events.jsonl line 92: invalid_event: A move names the workspace's current root and a different new one
-45: events.jsonl line 112: invalid_event: This session cannot take the pending handoff
-46: events.jsonl line 112: invalid_event: This session cannot take the pending handoff
+45: events.jsonl line 111: invalid_event: This session cannot take the pending handoff
+46: events.jsonl line 111: invalid_event: This session cannot take the pending handoff

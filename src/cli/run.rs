@@ -3,7 +3,7 @@
 use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
-use crate::land::{integrate, landing_queue, ship};
+use crate::land::{integrate, landing_queue};
 use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -192,6 +192,17 @@ fn project_hooks(
     Ok(None)
 }
 
+fn asks_the_coordinator(words: &[&str]) -> bool {
+    !matches!(
+        words,
+        [
+            "daemon" | "mcp" | "hooks" | "hosts" | "replay" | "statusline",
+            ..
+        ] | ["events", "verify"]
+            | ["doctor", "restore", ..]
+    )
+}
+
 async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let ParsedOptions {
         args,
@@ -213,6 +224,9 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let home_option = options.remove("--home").map(PathBuf::from);
     let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
+    if home_option.is_none() && asks_the_coordinator(before_command) {
+        langspan::cli::setup::start_for_a_command(&state_dir);
+    }
     match before_command {
         ["doctor", rest @ ..] if command.is_empty() => {
             return run_doctor(&state_dir, rest, home_option, &mut options, json);
@@ -257,7 +271,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
-        ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);

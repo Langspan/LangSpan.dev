@@ -189,6 +189,21 @@ fn an_unranked_answer_gives_no_line() {
     assert!(render_code_briefing(&[unranked], &coverage(), BRIEFING_LIMIT).is_none());
 }
 
+/// While a first map is being built, most files are not read yet.
+#[test]
+fn a_partial_index_is_called_partial_next_to_a_name() {
+    let partial = GraphCoverage {
+        blind_in_scope: 7,
+        ..coverage()
+    };
+    let prompt = render_code_briefing(&[upload()], &partial, BRIEFING_LIMIT).unwrap();
+    let search = search_context::render_search_briefing(&upload(), &partial).unwrap();
+    for text in [prompt, search] {
+        assert!(text.contains("the index is partial: 7 "), "{text}");
+        assert!(!text.contains("complete"), "{text}");
+    }
+}
+
 #[test]
 fn a_ranked_line_counts_the_files_and_definitions_it_leaves_out() {
     let mut ranked = upload();

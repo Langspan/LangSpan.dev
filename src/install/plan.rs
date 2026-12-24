@@ -12,10 +12,10 @@ fn remove_managed(
     settings: &mut Map<String, Value>,
     prune_empty: bool,
     ours: &dyn Fn(&Value) -> bool,
-) -> usize {
+) {
     let mut removed = 0;
     let Some(Value::Object(hooks)) = settings.get_mut(table) else {
-        return 0;
+        return;
     };
     for &event in events {
         let Some(Value::Array(groups)) = hooks.get_mut(event) else {
@@ -48,7 +48,6 @@ fn remove_managed(
     {
         settings.shift_remove(table);
     }
-    removed
 }
 
 /// Return the settings with LangSpan's entries replaced (install) or removed.
@@ -116,20 +115,6 @@ pub(super) fn plan_hooks(
         Some(_) => return Err("settings file must contain a JSON object".into()),
     };
     let table = if vendor == Vendor::Antigravity && !user {
-        let old = super::ANTIGRAVITY_HOOK_NAME;
-        if settings.get(old).is_some_and(|value| !value.is_object()) {
-            return Err(format!(
-                "settings `{old}` must be a JSON object; nothing was changed"
-            ));
-        }
-        let disabled =
-            settings.get(old).and_then(|group| group.get("enabled")) == Some(&Value::Bool(false));
-        let removed = remove_managed(vendor, &events, old, &mut settings, true, ours);
-        if command.is_some() && removed > 0 && disabled {
-            settings
-                .entry(super::ANTIGRAVITY_PROJECT_GROUP)
-                .or_insert(json!({"enabled":false}));
-        }
         super::ANTIGRAVITY_PROJECT_GROUP
     } else {
         vendor.table()

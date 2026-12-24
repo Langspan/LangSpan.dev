@@ -154,6 +154,13 @@ history.
 The opt-in WCP profile, a fixed list of six tools, was removed on 24 December
 2026 with the rest of WCP. Direct calls use the full router in every profile.
 
+**Amended 24 December 2026.** MCP serves only what an agent needs to announce
+its work, write, commit, land and talk to a peer: the names in `TOOL_NAMES`
+(`src/hosts/tool_names.rs`). Older decision records name tools that are gone;
+each has a `langspan` command. An agent with a shell can run it, and one list
+is cheaper in every session than one kept twice. A host whose sandbox closes
+the coordinator's socket to the shell has only these tools.
+
 - At launch, LangSpan coordinates only hooked hosts. The README and usage
   guide name them and no others.
 - When rules-file hosts are added, their limits must be stated as such: they

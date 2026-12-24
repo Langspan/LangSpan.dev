@@ -1,1 +1,0 @@
-Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags`

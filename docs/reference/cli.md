@@ -30,7 +30,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `LANGSPAN_STATE_DIR` | The state directory when `--state-dir` isn't given. |
 | `XDG_STATE_HOME` | The state directory is `$XDG_STATE_HOME/langspan` when neither of the above is set; otherwise `~/.local/state/langspan`. |
-| `LANGSPAN_AUTOSTART` | `off` stops a hook or `langspan mcp` from starting a coordinator when it finds none. |
+| `LANGSPAN_AUTOSTART` | `off` stops a hook, `langspan mcp` or a command from starting a coordinator when it finds none, and a coordinator that nobody needs from ending. |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Where `install` and `doctor` find Claude Code's and Codex's configuration. `--home DIR` ignores them. |
 
 The state directory can hold an owner-only `config.json`; see
@@ -89,7 +89,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
+| `langspan setup` | Shows one plan (hosts, files, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
@@ -137,7 +137,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan ship BRANCH COMMIT...` | Puts your `commit --mine` commits on a pull-request branch, never forced; with `--pr --title TEXT --body-file FILE [--base BRANCH]`, also opens or updates the pull request through `gh` without merging. | [Ship your commits](../usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
 | `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
@@ -179,8 +178,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
-| `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 
 ## Records
 

@@ -135,7 +135,6 @@
 {"id":"m-quiet-2","at_ms":126,"command":{"op":"send_message","workspace_id":"quiet","from":null,"to":null,"text":"Then update the changelog","paths":[]}}
 {"id":"session-quiet-woken","at_ms":60130,"command":{"op":"session_register","session_id":"woken","workspace_id":"work","headless":true}}
 {"event":{"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}}
-{"event":{"type":"collision_resolved","workspace_id":"app","collision_id":"c-41","session_id":"codex.a"}}
 {"id":"handoff-output","at_ms":60301,"command":{"op":"handoff","session_id":"woken","text":"Review the hook output","paths":[]}}
 {"event":{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}}
 {"at_ms":60400,"command":{"op":"swarm_start","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}]}}

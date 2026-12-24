@@ -51,7 +51,7 @@ impl Fixture {
             .to_owned()
     }
 
-    /// A real store with 10,000 completed admissions across 50 sessions,
+    /// A real store with 10,000 admissions a restart ended, across 50 sessions,
     /// written as the events the coordinator itself records, in one
     /// transaction so the fixture is quick to build.
     fn fill(&self) {
@@ -92,7 +92,7 @@ impl Fixture {
                 let lease_id = format!("edit-{session:02}-{edit:04}");
                 let granted = Event::LeaseGranted {
                     lease: Lease {
-                        lease_id: lease_id.clone(),
+                        lease_id,
                         session_id: format!("session-{session:02}"),
                         workspace_id: "w".into(),
                         paths: vec![format!("src/module_{session:02}/file_{edit:04}.rs")],
@@ -105,14 +105,12 @@ impl Fixture {
                         exclusive_files: false,
                     },
                 };
-                for event in [granted, Event::LeaseCompleted { lease_id }] {
-                    transaction
-                        .execute(
-                            "INSERT INTO events (event_json) VALUES (?1)",
-                            params![serde_json::to_string(&event).unwrap()],
-                        )
-                        .unwrap();
-                }
+                transaction
+                    .execute(
+                        "INSERT INTO events (event_json) VALUES (?1)",
+                        params![serde_json::to_string(&granted).unwrap()],
+                    )
+                    .unwrap();
             }
         }
         transaction.commit().unwrap();
@@ -369,7 +367,7 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Admission open-session-03"), "{text}");
     assert!(!text.contains("edit-00-0000"), "{text}");
-    assert!(text.contains("10000 closed admission(s)"), "{text}");
+    assert!(text.contains("10000 lately closed admission(s)"), "{text}");
     let (code, json) = f.cli(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     assert!(!json.contains("edit-00-0000"));
@@ -410,7 +408,7 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
         whole
             .leases()
             .values()
-            .filter(|lease| lease.status == LeaseStatus::Completed)
+            .filter(|lease| lease.status == LeaseStatus::Invalidated)
             .count(),
         SESSIONS * PER_SESSION
     );

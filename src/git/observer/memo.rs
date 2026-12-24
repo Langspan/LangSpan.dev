@@ -115,6 +115,9 @@ pub(crate) struct Memo {
     /// The folders with a listed file, and those below them with no file yet.
     folders: BTreeMap<String, Option<Stamp>>,
     files: HashMap<String, KeptFile>,
+    /// What the last scan had no time to read. Until nothing is, the files read
+    /// before are not looked at again.
+    left: HashSet<String>,
     published: Option<Arc<Snapshot>>,
     relisted: bool,
     auditing: bool,
@@ -124,11 +127,14 @@ pub(crate) struct Memo {
     began: Instant,
     audit: u32,
     since: Instant,
-    /// The longest a scan reads files, or as long as it took to find out which,
+    /// The longest a scan reads files, or four times what the rest of it takes,
     /// at most eight times this. Without one, half of its deadline.
     slice: Option<Duration>,
+    assembling: Duration,
     /// `SETTLE`, except where a test sets another.
     settle: Duration,
+    #[cfg(test)]
+    stamped: std::cell::Cell<usize>,
     /// What happens once Git has answered, before any file is read.
     #[cfg(test)]
     meanwhile: Option<fn(&Path)>,
@@ -144,6 +150,7 @@ impl Default for Memo {
             candidates: None,
             folders: BTreeMap::new(),
             files: HashMap::new(),
+            left: HashSet::new(),
             published: None,
             relisted: true,
             auditing: false,
@@ -152,7 +159,10 @@ impl Default for Memo {
             audit: 0,
             since: Instant::now(),
             slice: None,
+            assembling: Duration::ZERO,
             settle: SETTLE,
+            #[cfg(test)]
+            stamped: Default::default(),
             #[cfg(test)]
             meanwhile: None,
         }
@@ -278,6 +288,11 @@ impl Memo {
 
     fn list(&mut self, old: Option<Listing>, listing: Listing) {
         let same = old.as_ref().is_some_and(|old| old.lists(&listing));
+        if let Some(old) = old.as_ref().filter(|_| !same && !self.left.is_empty()) {
+            let files = self.files.keys();
+            let moved = files.filter(|path| old.index.get(*path) != listing.index.get(*path));
+            self.left.extend(moved.cloned());
+        }
         let kept = self.candidates.take().filter(|_| same);
         let candidates = kept.unwrap_or_else(|| listing.candidates());
         let there = candidates.paths.iter().filter(|path| listing.has(path));
@@ -295,14 +310,34 @@ impl Memo {
         let candidates = self.candidates.take().ok_or_else(unlisted)?;
         let waiting = self.waiting(&folder, &candidates.paths);
         self.auditing = false;
-        let done = if waiting.is_empty() && !self.relisted && self.published.is_some() {
+        let settled = waiting.is_empty() && self.left.is_empty() && !self.relisted;
+        let done = if settled && self.published.is_some() {
             Ok(None)
         } else {
-            self.read_waiting(&folder, waiting, deadline)
-                .and_then(|left| self.assemble(&candidates, &left).map(Some))
+            let read = self.read_all(&folder, waiting, &candidates.paths, deadline);
+            let began = Instant::now();
+            let whole = read.and_then(|()| self.assemble(&candidates).map(Some));
+            self.assembling = began.elapsed();
+            whole
         };
         self.candidates = Some(candidates);
         done
+    }
+
+    fn read_all(
+        &mut self,
+        folder: &OwnedFd,
+        waiting: Vec<Waiting>,
+        paths: &[String],
+        deadline: Instant,
+    ) -> Result<(), GitError> {
+        let went_on = !self.left.is_empty();
+        self.left = self.read_waiting(folder, waiting, deadline)?;
+        if went_on && self.left.is_empty() {
+            let since = self.waiting(folder, paths);
+            self.left = self.read_waiting(folder, since, deadline)?;
+        }
+        Ok(())
     }
 
     fn waiting(&self, folder: &OwnedFd, paths: &[String]) -> Vec<Waiting> {
@@ -311,12 +346,21 @@ impl Memo {
         };
         let mut waiting = Vec::new();
         for path in paths.iter().filter(|path| listing.has(path)) {
-            let stamp = stamp_below(folder, path);
-            let gone = listing.status.reported.get(path) == Some(&true);
+            let kept = self.files.get(path);
+            let reported = listing.status.reported.get(path);
+            let later = kept.is_some() && reported.is_none() && !self.left.contains(path);
+            if later && !self.left.is_empty() {
+                continue;
+            }
+            #[cfg(test)]
+            self.stamped
+                .set(self.stamped.get() + usize::from(kept.is_some()));
+            let stamp = kept.and_then(|_| stamp_below(folder, path));
+            let gone = reported == Some(&true);
             let as_was = |kept: &KeptFile| {
                 kept.seen.still(stamp) && (!gone || matches!(kept.content, Content::Missing))
             };
-            let rank = match self.files.get(path) {
+            let rank = match kept {
                 Some(kept) if !as_was(kept) => Rank::Changed,
                 Some(kept) if kept.audit == self.audit => continue,
                 Some(_) => Rank::Audited,
@@ -340,23 +384,28 @@ impl Memo {
     ) -> Result<HashSet<String>, GitError> {
         let now = Instant::now();
         let half = deadline.saturating_duration_since(now) / 2;
-        let spent = self.began.elapsed();
-        let slice = self.slice.map(|slice| slice.max(spent.min(slice * 8)));
+        let spent = self.began.elapsed() + self.assembling;
+        let slice = self
+            .slice
+            .map(|slice| slice.max((spent * 4).min(slice * 8)));
         let least = self.slice.unwrap_or_default();
         let until = now + slice.unwrap_or(half).min(half).max(least);
         let deadline = deadline.max(until);
         check_deadline(deadline)?;
         let object_length = self.found.as_ref().map(|found| found.place.object_length);
         let mut bytes = Vec::new();
-        let mut left = HashSet::new();
+        let mut left = HashSet::with_capacity(waiting.len());
         let mut ends = deadline;
         let mut over = false;
-        for file in waiting {
+        for mut file in waiting {
             over = over || Instant::now() >= ends;
             ends = until;
             let content = if over {
                 None
             } else {
+                if file.stamp.is_none() {
+                    file.stamp = stamp_below(folder, &file.path);
+                }
                 match observe_file(
                     folder,
                     &file.path,
@@ -390,11 +439,7 @@ impl Memo {
         Ok(left)
     }
 
-    fn assemble(
-        &self,
-        candidates: &Candidates,
-        left: &HashSet<String>,
-    ) -> Result<Snapshot, GitError> {
+    fn assemble(&self, candidates: &Candidates) -> Result<Snapshot, GitError> {
         let (Some(found), Some(listing)) = (&self.found, &self.listing) else {
             return Err("Git listing is missing; observation is incomplete".into());
         };
@@ -413,7 +458,7 @@ impl Memo {
         };
         for path in &candidates.paths {
             let content = self.files.get(path).map(|kept| &kept.content);
-            let reason = if left.contains(path) {
+            let reason = if self.left.contains(path) {
                 snapshot.coverage.omitted += 1;
                 Unread::Omitted
             } else if let Some(Content::TooLarge) = content {

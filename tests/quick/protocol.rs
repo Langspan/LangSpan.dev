@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 83, "{walked} vectors");
+    assert!(walked >= 86, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -792,7 +792,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
     ));
 }
 
-/// The keys of `value`'s objects, at any depth.
 /// Issue #283: two features each add a capability on a line of its own, in
 /// name order, and Git merges the two additions without a conflict.
 #[test]

@@ -55,8 +55,6 @@ impl Command {
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }
-            | Command::Collisions { .. }
-            | Command::CollisionResolve { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }

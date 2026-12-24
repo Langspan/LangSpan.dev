@@ -18,16 +18,19 @@ use serde_json::json;
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const NOTICE: &str = "LangSpan held this command: scope it to the files you changed";
+crate::fixture!(Fixture);
 
-impl World {
+impl Fixture {
     fn with_sources(files: &[&str]) -> Self {
         let files: Vec<_> = files
             .iter()
             .map(|file| (*file, format!("// {file}\n")))
             .collect();
-        World::files("ls-formatter", &files)
-            .committed()
-            .started(&[])
+        Fixture(
+            World::files("ls-formatter", &files)
+                .committed()
+                .started(&[]),
+        )
     }
 
     /// `session` changes `file` to a text no other write gave it.
@@ -78,7 +81,7 @@ fn alice() -> String {
 
 #[test]
 fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files() {
-    let fixture = World::with_sources(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs", "web/app.ts", "notes.txt"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
     fixture.write(ALICE, "notes.txt");
@@ -111,7 +114,7 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
 /// live sessions, Alice, seen longest ago, keeps her protection.
 #[test]
 fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_files_protected() {
-    let fixture = World::with_sources(&["src/lib.rs", "src/bob.rs", "notes.txt"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs", "notes.txt"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     for n in 1..=15 {
@@ -130,7 +133,7 @@ fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_files_protected()
 
 #[test]
 fn cargo_fmt_with_no_file_arguments_is_held() {
-    let fixture = World::with_sources(&["src/lib.rs", "src/bob.rs"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     let run = fixture.bash(BOB, "cargo fmt");
@@ -144,7 +147,7 @@ fn cargo_fmt_with_no_file_arguments_is_held() {
 /// the session's own tests is not.
 #[test]
 fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
-    let fixture = World::with_sources(&["tests/golden/alice.txt", "src/bob.rs"]);
+    let fixture = Fixture::with_sources(&["tests/golden/alice.txt", "src/bob.rs"]);
     fixture.write(ALICE, "tests/golden/alice.txt");
     fixture.write(BOB, "src/bob.rs");
     for command in [
@@ -168,7 +171,7 @@ fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
 
 #[test]
 fn a_formatter_given_only_this_sessions_files_is_not_held() {
-    let fixture = World::with_sources(&["src/lib.rs", "src/bob.rs", "web/app.ts", "web/bob.ts"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs", "web/app.ts", "web/bob.ts"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(ALICE, "web/app.ts");
     fixture.write(BOB, "src/bob.rs");
@@ -192,7 +195,7 @@ fn a_hold_names_at_most_eight_files_and_counts_the_rest() {
     let files: Vec<String> = (0..10).map(|n| format!("src/f{n}.rs")).collect();
     let mut all: Vec<&str> = files.iter().map(String::as_str).collect();
     all.push("src/bob.rs");
-    let fixture = World::with_sources(&all);
+    let fixture = Fixture::with_sources(&all);
     for file in &files {
         fixture.write(ALICE, file);
     }
@@ -209,7 +212,7 @@ fn a_hold_names_at_most_eight_files_and_counts_the_rest() {
 
 #[test]
 fn committed_changes_are_not_named() {
-    let fixture = World::with_sources(&["src/lib.rs", "src/bob.rs"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs"]);
     fixture.write(ALICE, "src/lib.rs");
     fixture.write(BOB, "src/bob.rs");
     git(&fixture.work(), &["commit", "-q", "-am", "both"]);
@@ -226,7 +229,7 @@ fn committed_changes_are_not_named() {
 /// later uncommitted change of the file still holds it.
 #[test]
 fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named() {
-    let fixture = World::with_sources(&["src/lib.rs"]);
+    let fixture = Fixture::with_sources(&["src/lib.rs"]);
     fixture.claude_writes(
         ALICE,
         "write-1",

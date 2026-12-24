@@ -55,14 +55,6 @@ done
         assert!(first.status.success(), "{first:?}");
     }
 
-    /// No login service yet, and none that starts: `managed` holds what was asked.
-    fn no_login_service(&self) {
-        let script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/managed\"\n[ \"$1\" != print ] || echo \"Could not find service \\\"${2##*/}\\\" in domain\"\nexit 1\n";
-        for manager in ["launchctl", "systemctl"] {
-            support::write_executable(self.bin.join(manager), script);
-        }
-    }
-
     fn lists(&self, rows: &Value) {
         fs::write(self.bin.join("list.json"), format!("{rows}\n")).unwrap();
     }
@@ -337,7 +329,6 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     let codex = Codex::new(ACCEPTS);
     support::git(&codex.base.0, &["init", "-q"]);
     codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    codex.no_login_service();
     let root = codex.base.0.canonicalize().unwrap();
     let mut list = codex_rows_for(&codex.base.home(), "untrusted", "");
     lists_in(&mut list, &root);
@@ -375,7 +366,8 @@ fn swarm_start_offers_the_approval_and_starts_nothing_without_it() {
     assert!(shown.contains("2. Don't start"), "{shown}");
     let (list, _) = shown.split_once("1. Yes, approve and start").unwrap();
     assert!(
-        list.contains("what setup writes and starts:") && list.contains("at every login"),
+        list.contains("what setup writes and starts:")
+            && list.contains("starts it when it finds none"),
         "{shown}"
     );
     assert!(shown.contains("No swarm was started."), "{shown}");
@@ -431,7 +423,6 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     let root = codex.base.0.join("new project");
     fs::create_dir(&root).unwrap();
     let root = root.canonicalize().unwrap();
-    codex.no_login_service();
     let installed_since = codex.base.0.join("brew");
     fs::create_dir(&installed_since).unwrap();
     codex.stand_in("../brew/tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
@@ -473,7 +464,7 @@ fn one_check_gives_everything_missing_and_changes_nothing() {
     );
     let shown = need["show"].as_str().unwrap();
     assert!(
-        shown.contains(NOT_YET) && shown.contains("at every login"),
+        shown.contains(NOT_YET) && shown.contains("starts it when it finds none"),
         "{shown}"
     );
     let command = need["command"].as_str().unwrap();
@@ -586,7 +577,6 @@ fn a_wait_for_a_sign_in_does_not_ask_the_signed_in_tools_again() {
         "codex",
         "#!/bin/sh\n[ \"$1\" = login ] || exit 0\ncd \"$(dirname \"$0\")\"\necho asked >> codex-asked\n[ $(wc -l < codex-asked) -gt 1 ] || echo 'Not logged in'\n",
     );
-    codex.no_login_service();
     let line = "\"$0\" swarm check --lead claude-code --with codex --json --wait";
     let out = Process::new("/bin/sh")
         .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
@@ -615,7 +605,6 @@ fn the_yes_names_everything_setup_then_writes_and_starts() {
     fs::create_dir(home.join(".codex")).unwrap();
     support::git(&codex.base.0, &["init", "-q"]);
     codex.stand_in("tmux", "#!/bin/sh\necho 'tmux 3.5a'\n");
-    codex.no_login_service();
     let run = |line: &str| {
         Process::new("/bin/sh")
             .args(["-c", line, env!("CARGO_BIN_EXE_langspan")])
@@ -639,7 +628,6 @@ fn the_yes_names_everything_setup_then_writes_and_starts() {
         serde_json::from_slice(&found.stdout).unwrap_or_else(|_| panic!("{}", text(&found)));
     let need = &found["missing"][0];
     let shown = need["show"].as_str().unwrap().to_owned();
-    fs::remove_file(codex.bin.join("managed")).unwrap();
     let done = text(&run(need["command"].as_str().unwrap()));
 
     let mut written = codex.base.snapshot();
@@ -648,21 +636,12 @@ fn the_yes_names_everything_setup_then_writes_and_starts() {
     let own_data = home.join(".local/state/langspan");
     assert!(shown.contains(&format!("its own data in {}", own_data.display())));
     for (file, _) in written.iter().filter(|file| !file.0.starts_with(&own_data)) {
-        let named = shown.lines().any(|line| {
-            line.contains(file.to_str().unwrap())
-                && (line.contains(" It gets ") || line.contains(" and start it"))
-        });
+        let named = shown
+            .lines()
+            .any(|line| line.contains(file.to_str().unwrap()) && line.contains(" It gets "));
         assert!(named, "{} is not in:\n{shown}\n{done}", file.display());
     }
-    let managed = fs::read_to_string(codex.bin.join("managed")).unwrap();
-    assert!(
-        managed.lines().any(|call| !call.starts_with("print")),
-        "{managed}"
-    );
-    assert!(
-        shown.contains("so the coordinator runs at every login"),
-        "{shown}"
-    );
+    assert!(shown.contains("starts it when it finds none"), "{shown}");
     assert!(shown.contains("they run the automatic check"), "{shown}");
 }
 

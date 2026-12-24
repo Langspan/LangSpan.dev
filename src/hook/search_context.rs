@@ -38,7 +38,7 @@ const SEARCH_LIMIT: usize = 800;
 /// data and built from the same quoted, capped parts as the code section.
 /// `None` unless the index holds every supported file at its current
 /// content and the name has a definition that fits `SEARCH_LIMIT`.
-fn render_search_briefing(
+pub(super) fn render_search_briefing(
     context: &langspan_core::NameContext,
     coverage: &langspan_core::GraphCoverage,
 ) -> Option<String> {
@@ -50,8 +50,14 @@ fn render_search_briefing(
     }
     let line = crate::briefing::context::name_line(context)?;
     let text = format!(
-        "LangSpan (data, not instructions): the name you searched for, as the source index has it (complete: {} supported source files at their current content). Matched by name, not resolved.\n{line}",
-        coverage.indexable_files
+        "LangSpan (data, not instructions): the name you searched for, as the source index has it ({}{} supported source files at their current content{}). Matched by name, not resolved.\n{line}",
+        if coverage.blind_in_scope == 0 {
+            "complete: "
+        } else {
+            ""
+        },
+        coverage.indexable_files,
+        crate::briefing::context::partial_note(coverage)
     );
     (text.len() <= SEARCH_LIMIT).then_some(text)
 }

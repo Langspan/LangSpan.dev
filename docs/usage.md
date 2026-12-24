@@ -55,8 +55,6 @@ and a check that shows it working.
 
 ## [Status in the terminal](usage/the-live-dashboard.md)
 
-## [Collisions to reconcile](usage/collisions.md)
-
 ## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
@@ -74,8 +72,6 @@ and a check that shows it working.
 #### [Tests that flip on unchanged code](usage/checks-and-landing.md#tests-that-flip-on-unchanged-code)
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
-
-### [Ship your commits to a pull-request branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
 
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
 

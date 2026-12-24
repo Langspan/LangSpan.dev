@@ -528,7 +528,7 @@ fn denied(
             ""
         };
         format!(
-            "{PUSH_ROUTED} Run `{command}`, with CHECK a name for the check and TEST_COMMAND the project's test command (MCP: langspan_integrate_check, then langspan_land, both with rebase). {onto} is the default branch of the remote, and a push to it goes through landing: it fetches {onto}, rebases your commits onto it, runs the check on that exact combined tree and pushes only when it passes. A failing check pushes nothing and says why.{force}{others} Push other branches with `git push` as before."
+            "{PUSH_ROUTED} Run `{command}`, with CHECK a name for the check and TEST_COMMAND the project's test command. {onto} is the default branch of the remote, and a push to it goes through landing: it fetches {onto}, rebases your commits onto it, runs the check on that exact combined tree and pushes only when it passes. A failing check pushes nothing and says why.{force}{others} Push other branches with `git push` as before."
         )
     }
 }

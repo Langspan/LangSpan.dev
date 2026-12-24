@@ -123,10 +123,7 @@ pub fn sign(
             sender_source,
             ..
         } => ("--session", author, sender_source),
-        Command::Remember { author, .. }
-        | Command::CollisionResolve {
-            session_id: author, ..
-        } => ("--session", author, &mut unsaid),
+        Command::Remember { author, .. } => ("--session", author, &mut unsaid),
         Command::EndDeadSession { ended_by, .. } => {
             let given = Some(std::mem::take(ended_by));
             let given = given.filter(|by| !["", OPERATOR].contains(&by.as_str()));
@@ -527,7 +524,6 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
         ("message" | "remember" | "decide" | "handoff" | "land" | "adopt", _) => first,
         ("commit", _) if mine || shared => first,
         ("status" | "check", _) if mine => first,
-        ("collision", Some("resolve")) => first,
         ("messages", Some("retract")) => "messages retract",
         ("session", Some("end")) => "session end",
         ("swarm", Some("message")) => "swarm message",

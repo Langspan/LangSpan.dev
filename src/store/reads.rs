@@ -55,9 +55,8 @@ impl Store {
 
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
         let mut conflicts = self.refused_conflicts(i64::from(DENIAL_WINDOW), -1)?;
-        for collision in self.all_collisions(true)?.items {
+        for collision in self.collisions()? {
             if collision.kind == langspan_core::CollisionKind::Conflict
-                && collision.state == langspan_core::CollisionState::Open
                 && let Some((requester, holders)) = collision.sessions.split_first()
             {
                 conflicts.push(DenialRecord {

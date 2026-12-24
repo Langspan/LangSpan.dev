@@ -67,8 +67,7 @@ pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
 pub use collisions::{
-    COLLISION_EXPIRY_MS, COLLISIONS_CLOSED, COLLISIONS_OPEN, Collision, CollisionKind,
-    CollisionList, CollisionQuery, CollisionState, collisions,
+    COLLISION_EXPIRY_MS, COLLISIONS_OPEN, Collision, CollisionKind, CollisionQuery, collisions,
 };
 pub use command::Command;
 pub use dashboard::{
@@ -779,8 +778,6 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::StateSummary { .. }
-        | Command::Collisions { .. }
-        | Command::CollisionResolve { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -828,7 +825,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => {
             decisions::forget_decision(state, workspace_id, decision_id);
         }
-        Event::CollisionResolved { .. } => {}
         Event::NoteAnchorChanged {
             workspace_id,
             note_id,

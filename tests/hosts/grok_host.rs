@@ -176,11 +176,7 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
         let cwd = h.base.join("cwd");
         fs::create_dir(&cwd).unwrap();
         let bin = h.base.join("bin");
-        support::fake_services(&bin);
-        support::write_executable(
-            bin.join("launchctl"),
-            "#!/bin/sh\nif [ \"$1\" = print ]; then echo 'Could not find service \"dev.langspan.coordinator\" in domain' >&2; exit 1; fi\n",
-        );
+        fs::create_dir(&bin).unwrap();
         support::write_executable(bin.join("grok"), "#!/bin/sh\nexit 0\n");
         let grok_home = match value {
             "missing-absolute" => h.base.join(value),
@@ -198,7 +194,6 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             .current_dir(&cwd)
             .env("PATH", &bin)
             .env("GROK_HOME", &grok_home)
-            .env("LANGSPAN_TEST_SERVICE_START_MS", "200")
             .output()
             .unwrap();
         assert!(output.status.success(), "{value}: {output:?}");

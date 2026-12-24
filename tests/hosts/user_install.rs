@@ -2534,51 +2534,6 @@ fn purge_removes_the_program_the_install_script_put_in_place() {
     );
 }
 
-/// Worker-commit grants an older LangSpan wrote (ADR 0062) go with a whole
-/// uninstall, whatever they hold; the rest of the state directory stays, and
-/// one host's uninstall leaves them.
-#[test]
-fn uninstall_removes_the_worker_commit_grants_an_older_build_left() {
-    let home = Home::new();
-    fs::create_dir(home.home().join(".claude")).unwrap();
-    let state = home.state_dir();
-    support::private_dir(&state);
-    let grants = state.join("worker-commit-policy.json");
-    let lock = state.join("worker-commit-policy.lock");
-    fs::write(
-        &grants,
-        r#"{"version":1,"grants":[{"worktree_root":"/w","branch":"refs/heads/b"}]}"#,
-    )
-    .unwrap();
-    fs::write(&lock, "").unwrap();
-    fs::write(state.join("config.json"), r#"{"dispatch":true}"#).unwrap();
-    fs::create_dir(state.join("dispatch")).unwrap();
-    fs::write(state.join("dispatch/started.jsonl"), "{}\n").unwrap();
-
-    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
-    assert!(grants.is_file() && lock.is_file());
-    let dry = home.ok(&["uninstall"]);
-    assert!(
-        dry.contains(&format!("{} would be removed.", grants.display())),
-        "{dry}"
-    );
-    assert!(
-        grants.is_file() && lock.is_file(),
-        "a dry run removes nothing"
-    );
-
-    let removed = home.ok(&["uninstall", "--apply"]);
-    assert!(
-        removed.contains(&format!("Removed {}.", grants.display())),
-        "{removed}"
-    );
-    assert!(!grants.exists() && !lock.exists());
-    assert!(state.join("config.json").is_file());
-    assert!(state.join("dispatch/started.jsonl").is_file());
-    let again = home.ok(&["uninstall", "--apply"]);
-    assert!(!again.contains("worker-commit"), "{again}");
-}
-
 /// `--purge` removes only a LangSpan state directory, and only on a whole
 /// uninstall: other hosts' hooks still use it after `--hosts`.
 #[test]

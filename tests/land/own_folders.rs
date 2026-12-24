@@ -23,8 +23,38 @@ pub(crate) struct World {
     pub(crate) path: std::ffi::OsString,
 }
 
+impl World {
+    pub(crate) fn end_landers(&self) {
+        let lines = fs::read_dir(self.base.join("state/line"));
+        for line in lines.into_iter().flatten().flatten() {
+            let Ok(mut lock) = fs::File::open(line.path().join("land.lock")) else {
+                continue;
+            };
+            let mut lander = String::new();
+            let is_noted = std::io::Read::read_to_string(&mut lock, &mut lander).is_ok();
+            if !is_noted || lander.is_empty() || lock.try_lock().is_ok() {
+                continue;
+            }
+            let check = fs::read(line.path().join("check.process")).unwrap_or_default();
+            let check = serde_json::from_slice::<serde_json::Value>(&check).unwrap_or_default();
+            let check = check["pid"].to_string();
+            let parent = Command::new("ps")
+                .args(["-o", "ppid=", "-p", &check])
+                .output();
+            let is_its_own =
+                parent.is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim() == lander);
+            let _ = Command::new("kill").args(["-9", &lander]).output();
+            if is_its_own {
+                let group = format!("-{check}");
+                let _ = Command::new("kill").args(["-9", "--", &group]).output();
+            }
+        }
+    }
+}
+
 impl Drop for World {
     fn drop(&mut self) {
+        self.end_landers();
         let a_lander_may_still_write = 100;
         for _ in 0..a_lander_may_still_write {
             if fs::remove_dir_all(&self.base).is_ok() || !self.base.exists() {
@@ -77,6 +107,7 @@ impl World {
             .env("PATH", &self.path)
             .env_remove("CLAUDE_CONFIG_DIR")
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")

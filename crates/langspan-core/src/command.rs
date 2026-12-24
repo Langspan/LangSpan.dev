@@ -654,23 +654,6 @@ pub enum Command {
         root: Option<String>,
         from_ms: u64,
     },
-    /// Read-only, answered from the event log: the collisions of one
-    /// workspace, refusals still to reconcile first (roadmap B19, capability
-    /// `collisions`). With `open_only`, the closed ones are left out.
-    Collisions {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        open_only: bool,
-    },
-    /// Mark one open collision of the workspace resolved by hand, naming
-    /// the resolving session (none for the owner's terminal). Answered from
-    /// the event log (capability `collision_resolve`).
-    CollisionResolve {
-        workspace_id: String,
-        collision_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
-    },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
     StatusLine {
@@ -737,9 +720,8 @@ pub enum Command {
         limit: u32,
         #[serde(default, skip_serializing_if = "is_false")]
         detail: bool,
-        /// The client reads `GraphCoverage::blind_in_scope`. A request
-        /// without it is one an earlier build sends, and its answer keeps
-        /// the coverage shape that build knows.
+        /// Still read, but every answer carries
+        /// `GraphCoverage::blind_in_scope`.
         #[serde(default, skip_serializing_if = "is_false")]
         blind_in_scope: bool,
         /// Rank the definitions as a code briefing does and give each the

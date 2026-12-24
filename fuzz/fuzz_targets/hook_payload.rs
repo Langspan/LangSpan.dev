@@ -59,6 +59,7 @@ fn config(vendor: Vendor, native_grok: bool) -> Config {
         presence: false,
         presence_window_ms: 0,
         native_grok,
+        registered: false,
         ..Config::new(
             root.join("not-a-dir"),
             "fuzz-work".to_owned(),

@@ -1859,8 +1859,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "recall",
         "decisions",
         "events",
-        "collisions",
-        "collision_resolve",
         "history",
         "status_records",
         "changes",

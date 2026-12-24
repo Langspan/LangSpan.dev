@@ -1,4 +1,4 @@
-/// The `--json` form of `findings`, which `langspan_doctor` returns too.
+/// The `--json` form of `findings`.
 pub(crate) fn findings_json(findings: &[(bool, String)]) -> serde_json::Value {
     let problems = findings.iter().filter(|(ok, _)| !ok).count();
     let items: Vec<serde_json::Value> = findings

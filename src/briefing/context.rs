@@ -17,6 +17,6 @@ pub(crate) use super::render::{
 };
 pub(crate) use super::render::{
     CONFLICT, STALE_SOURCE, SWARM_BRIEF_ROOM, UNREAD_LINES, compose_context_placed, has_content,
-    interface_impact_line, name_line, render_briefing_placed, reply_context_bytes, session_label,
-    shown_notice_ids, unplaced_keys,
+    interface_impact_line, name_line, partial_note, render_briefing_placed, reply_context_bytes,
+    session_label, shown_notice_ids, unplaced_keys,
 };

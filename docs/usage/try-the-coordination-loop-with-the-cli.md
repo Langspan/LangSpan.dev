@@ -87,7 +87,7 @@ launch agents. Stop the demo coordinator with Ctrl+C when finished.
 `status` shows what matters now, in one answer however long the coordinator has
 run: workspaces, sessions that hold an open admission, were active in the last
 hour, are seen alive or have just registered, and the admissions still open.
-Completed, expired and invalidated admissions are counted per session in the
+Lately completed, expired and invalidated admissions are counted per session in the
 `summary` (`closed_admissions`), not listed.
 
 If the current state is still too large for one 64 KiB answer, the summary
@@ -144,5 +144,4 @@ The second `admit` of `src/lib.rs` exits with code 2 and reports a conflict,
 ## Next steps
 
 - [Set up in one command](set-up-in-one-command.md)
-- [Collisions](collisions.md)
 - [Retries and recovery](retries-and-recovery.md)

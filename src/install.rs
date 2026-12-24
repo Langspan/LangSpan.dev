@@ -10,7 +10,6 @@ pub(crate) mod binary_version;
 pub(crate) mod grok;
 pub mod guidance;
 mod plan;
-pub(crate) mod service;
 mod settings;
 pub(crate) mod setup_connection;
 pub mod user_install;
@@ -1558,7 +1557,8 @@ mod tests {
         assert_eq!(plan_for(vendor, Some(project), None).unwrap(), original);
         let fresh = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
         assert_eq!(plan_for(vendor, Some(fresh), None).unwrap(), json!({}));
-        assert!(plan_for(vendor, Some(json!({"langspan": []})), None).is_err());
+        let malformed = json!({ANTIGRAVITY_PROJECT_GROUP: []});
+        assert!(plan_for(vendor, Some(malformed), None).is_err());
     }
 
     #[test]

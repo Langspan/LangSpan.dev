@@ -43,8 +43,6 @@ gen-docs`).
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) |
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
-| `collision_resolve` | the `collision_resolve` command, which marks an open collision resolved by hand, its `collision_resolved` outcome, and the `collision_resolved` event; `collisions` items carry `resolved_by` (roadmap B19) |
-| `collisions` | the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19) |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) |
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
@@ -136,12 +134,8 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest. A request it withdraws is another matter: a client that
-  outlives the update may rest a guard on the answer, so
-  `REFUSED_OF_0_70_0` in `tests/quick/protocol.rs` names each request of the last
-  release that is refused on purpose, and `recap` is still answered with the
-  live sessions for one release, as the state summary still carries three
-  counts of removed features, always 0, which 0.70.0 needs to read it. `briefing_outcomes`, `git_trouble`,
+  granted the rest. A request it withdraws is refused, as any other
+  request this build does not know. `briefing_outcomes`, `git_trouble`,
   `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
   `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
