@@ -10,15 +10,14 @@
 #
 # Environment: EVENT (github.event_name), CODE (the build job's `code`
 # output), BUILD and TESTS (the build job's and the shard matrix's result:
-# success, failure, cancelled or skipped), and LINT, the lint job's result
-# where lint has a job of its own, and on Linux the gate-checks job's after
-# it; when LINT is set, only success of each passes. The lint job decides
-# what the change touches for itself, so it succeeds without linting when
-# nothing is code. DIR holds the shards' JUnit reports, one directory each
-# (missing when no shard ran). Under GitHub Actions it writes the step
-# outputs `flaky` and `failed`, the tests every shard names (`gate-checks
-# flaky-tests`, scripts/ci-failed-tests.sh), for the issues check.yml opens
-# on main. The reports are this run's own output.
+# success, failure, cancelled or skipped), and LINT, the result of the lint
+# job and on Linux the gate-checks job's after it; when set, each must be
+# success. The lint job succeeds without linting when nothing is code. DIR
+# holds the shards' JUnit reports, one directory each (missing when no shard
+# ran). Under GitHub Actions it writes the step outputs `flaky` and `failed`,
+# the tests every shard names (`gate-checks flaky-tests`,
+# scripts/ci-failed-tests.sh), for the issues check.yml opens on main. The
+# reports are this run's own output.
 set -euo pipefail
 dir=${1:?usage: ci-shard-results.sh DIR}
 here=$(dirname "$0")
