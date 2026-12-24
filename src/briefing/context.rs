@@ -2,9 +2,6 @@ pub(crate) use super::output::try_lock as try_lock_output;
 pub(crate) use super::preview::fits_whole;
 #[cfg(test)]
 pub(crate) use super::preview::shows_all_inflight;
-#[cfg(test)]
-pub(crate) use super::recent::HEADING as RECENT_HEADING;
-pub(crate) use super::recent::confirm_left;
 pub use super::render::{
     BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
 };

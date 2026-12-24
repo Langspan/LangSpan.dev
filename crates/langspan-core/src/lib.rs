@@ -33,7 +33,6 @@ mod policy;
 mod protocol;
 mod rank;
 mod recall;
-mod recent;
 mod records;
 mod removed;
 mod rename_holds;
@@ -103,12 +102,6 @@ pub use rank::{
 };
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
-};
-pub use recent::{
-    ChangedPath, ContestedPath, LeftUncommitted, MAX_PATH_REFUSALS, MAX_RECENT_WINDOW_MS,
-    MIN_RECENT_WINDOW_MS, PathRefusal, RECENT_BYTES, RECENT_CHANGED, RECENT_CONTESTED,
-    RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
-    RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};

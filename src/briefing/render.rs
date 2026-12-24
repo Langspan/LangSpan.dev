@@ -646,6 +646,7 @@ pub(crate) fn render_briefing_placed(
 /// skill quotes them (`skill::MESSAGES`), so changing one changes it too.
 pub const BRIEFING: &str = "LangSpan: other agent sessions are working in this repository.";
 pub(crate) const BRIEFING_CHANGES: &str = "LangSpan changes";
+pub(crate) const GONE_CHANGED: &str = "Changed in the last 4 hours by sessions not at work now:";
 pub(crate) const CHECK_RESULT: &str = "LangSpan: the automatic check";
 pub(crate) const STALE_SOURCE: &str = "LangSpan stale source.";
 pub(crate) const UNREAD_LINES: &str = "LangSpan unread lines.";
@@ -709,6 +710,24 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     cut_message_line(line, message)
 }
 
+/// What sessions no longer shown changed: this session's files by name, the
+/// rest as a count.
+fn recent_line(recent: &langspan_core::RecentChanges) -> String {
+    let mut parts: Vec<String> = (recent.paths.iter())
+        .map(|path| format!("{} ({})", quoted(&path.path), age(path.age_ms)))
+        .collect();
+    if recent.others > 0 {
+        let more = if parts.len() < langspan_core::BRIEF_PATHS {
+            " (`langspan brief`)"
+        } else {
+            ""
+        };
+        parts.push(format!("{} other file(s){more}", recent.others));
+    }
+    let line = format!("{GONE_CHANGED} {}", parts.join(", "));
+    truncate(&line, PEER_LINE_LIMIT)
+}
+
 /// The one line for all that a briefing leaves out, or nothing.
 fn rest_line(sessions: usize, changes: usize) -> String {
     let rest: Vec<String> = [(sessions, "session(s)"), (changes, "change(s)")]
@@ -754,15 +773,15 @@ pub(crate) fn render_peers_placed(
         }
     }
     skipped += placement::swarm_items(briefing, &mut placed, &mut text, footer.len() + 96, limit);
-    let (recent, recent_unshown) = match &briefing.recent {
-        Some(recent) => super::recent::render(
-            recent,
-            super::recent::LIMIT.min(limit.saturating_sub(text.len() + footer.len() + 160)),
-        ),
-        None => (String::new(), 0),
-    };
-    skipped += recent_unshown;
-    let limit = limit.saturating_sub(recent.len() + usize::from(!recent.is_empty()));
+    if let Some(recent) = &briefing.recent {
+        let line = recent_line(recent);
+        if text.len() + line.len() + 1 + footer.len() + 96 > limit {
+            skipped += 1;
+        } else {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
     let mut inflight_bytes = 0;
     for (worktree, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
         line.push('\n');
@@ -1027,10 +1046,6 @@ pub(crate) fn render_peers_placed(
         }
         true
     });
-    if !recent.is_empty() {
-        text.push_str(&recent);
-        text.push('\n');
-    }
     if unshown > 0 {
         text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
@@ -1399,10 +1414,7 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.notes.is_empty()
         || !briefing.messages.is_empty()
         || !briefing.checkout_changes.is_empty()
-        || briefing
-            .recent
-            .as_ref()
-            .is_some_and(|recent| !recent.is_empty())
+        || briefing.recent.is_some()
         || !briefing.uncoordinated.is_empty()
         || !briefing.left_work.is_empty()
         || !briefing.tasks.is_empty()

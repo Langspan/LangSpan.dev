@@ -373,7 +373,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: false,
             confirm: false,

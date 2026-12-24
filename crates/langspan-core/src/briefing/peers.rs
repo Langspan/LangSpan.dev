@@ -1,13 +1,15 @@
 //! Which other sessions a briefing names: every one whose work touches the
 //! asking session's files, then a few of the rest.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::*;
 
-pub(super) struct Peers {
+pub(super) struct Peers<'a> {
     pub(super) named: Vec<PeerWork>,
     pub(super) omitted: u32,
+    /// Sessions of the repository with nothing current to show.
+    pub(super) gone: Vec<&'a Session>,
 }
 
 /// One session's current work, read in place.
@@ -134,13 +136,13 @@ impl Work<'_> {
 /// first have no limit here: what a delivery has no room for is cut after
 /// what was told is taken out (`super::fit`), so the next one carries it.
 /// In a larger crowd than `max_peers`, news of the others is their number.
-pub(super) fn peers(
-    state: &State,
+pub(super) fn peers<'a>(
+    state: &'a State,
     me: &Session,
     max_peers: u32,
     changes_only: bool,
     now_ms: u64,
-) -> Peers {
+) -> Peers<'a> {
     let mut held = held_paths(state, now_ms);
     let git = |workspace: &str| state.workspace_git.get(workspace);
     let repository = git(&me.workspace_id).map(|git| git.repository_id.as_str());
@@ -149,6 +151,7 @@ pub(super) fn peers(
     let mut mine = own_paths(state, me, now_ms);
     mine.extend(my_work.targets.iter().map(|path| (*path).to_owned()));
     let mut found = Vec::new();
+    let mut gone = Vec::new();
     for peer in state.sessions.values() {
         let related = peer.workspace_id == me.workspace_id
             || repository.is_some()
@@ -159,7 +162,6 @@ pub(super) fn peers(
             || peer.generation != state.generation
             || me.parent.as_deref() == Some(peer.session_id.as_str())
             || !related
-            || exited
             || !state.workspaces.contains_key(&peer.workspace_id)
         {
             continue;
@@ -167,7 +169,10 @@ pub(super) fn peers(
         let editing = held.remove(peer.session_id.as_str()).unwrap_or_default();
         let work = Work::of(state, peer, editing, now_ms);
         let task_known = super::relation(me, peer) == Some(PeerRelation::Subagent);
-        if !work.shows(task_known) {
+        if exited || !work.shows(task_known) {
+            if !task_known {
+                gone.push(peer);
+            }
             continue;
         }
         let overlap = work.overlap(&mine);
@@ -197,9 +202,49 @@ pub(super) fn peers(
     };
     found.truncate(touching.max(others));
     Peers {
+        gone,
         omitted: u32::try_from(total - found.len()).unwrap_or(u32::MAX),
         named: (found.into_iter())
             .map(|(_, work, overlap, targeted)| work.named(state, me, overlap, targeted, now_ms))
             .collect(),
     }
+}
+
+/// What the sessions in `gone` changed within `RECENT_WINDOW_MS`. A delivered
+/// briefing names this session's files and counts the rest; a look at one
+/// (`every`) names the newest of the others too.
+pub(super) fn recent(
+    state: &State,
+    gone: &[&Session],
+    concerned: &BTreeSet<String>,
+    every: bool,
+    now_ms: u64,
+) -> Option<RecentChanges> {
+    let since = now_ms.saturating_sub(RECENT_WINDOW_MS);
+    let mut files: BTreeMap<&str, u64> = BTreeMap::new();
+    let left = (gone.iter())
+        .filter_map(|session| state.activity.get(&session.session_id))
+        .filter(|activity| activity.generation == state.generation)
+        .flat_map(|activity| activity.touched.iter());
+    for touch in left.filter(|touch| touch.at_ms >= since) {
+        let at_ms = files.entry(&touch.path).or_default();
+        *at_ms = touch.at_ms.max(*at_ms);
+    }
+    let total = files.len();
+    let mut paths: Vec<(bool, RecentPath)> = (files.into_iter())
+        .map(|(path, at_ms)| {
+            let path = RecentPath {
+                path: path.to_owned(),
+                age_ms: now_ms.saturating_sub(at_ms),
+            };
+            (!concerned.contains(&path.path), path)
+        })
+        .filter(|(other, _)| every || !other)
+        .collect();
+    paths.sort_by_key(|(other, path)| (*other, path.age_ms));
+    paths.truncate(BRIEF_PATHS);
+    (total > 0).then(|| RecentChanges {
+        others: u32::try_from(total - paths.len()).unwrap_or(u32::MAX),
+        paths: paths.into_iter().map(|(_, path)| path).collect(),
+    })
 }

@@ -1,6 +1,6 @@
 //! Prepare the graph and delivery inputs for a briefing.
 use super::{brief_inflight, mentioned_anchors};
-use crate::daemon::unix::{RECENT_WINDOW_MS, now_ms};
+use crate::daemon::unix::now_ms;
 use langspan_core::{Command, State};
 
 /// `Brief` with what the index finds in flight in other worktrees for
@@ -18,7 +18,6 @@ pub(in crate::daemon) fn prepare_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         confirm,
@@ -67,11 +66,6 @@ pub(in crate::daemon) fn prepare_brief(
         deliver: *deliver,
         mid_turn: *mid_turn,
         recent: *recent,
-        recent_window_ms: if *recent {
-            RECENT_WINDOW_MS.get().copied()
-        } else {
-            *recent_window_ms
-        },
         mcp: *mcp,
         left: left.clone(),
         changes_only: *changes_only,

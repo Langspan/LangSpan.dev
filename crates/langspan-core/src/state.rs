@@ -12,10 +12,10 @@ use crate::Example;
 use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal, RecentRefusal,
-    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning,
-    Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
-    WorkspaceGit, WorkspaceId, WriteRun,
+    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, RecentRefusal, ScanCoverage,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Turn,
+    TurnWaiter, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit,
+    WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -185,11 +185,6 @@ pub struct State {
     /// line (roadmap H2). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) refusals: Shared<Vec<RecentRefusal>>,
-    /// Refusals of the current run with their paths, newest first, at most
-    /// `MAX_PATH_REFUSALS`, for a starting session's recent section
-    /// (roadmap C3). Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) path_refusals: Shared<Vec<PathRefusal>>,
     /// How many times each workspace ID has been moved or removed: its
     /// registration revision. With the root it names one registration, so
     /// what was derived outside the log during an earlier one (the source
@@ -302,10 +297,6 @@ impl State {
         &self.refusals
     }
 
-    pub fn path_refusals(&self) -> &[PathRefusal] {
-        &self.path_refusals
-    }
-
     pub fn workspace_revisions(&self) -> &BTreeMap<String, u32> {
         &self.workspace_revisions
     }
@@ -398,8 +389,8 @@ pub struct SnapshotRecord {
     clock_anchor: Option<ClockAnchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     refusals: Shared<Vec<RecentRefusal>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    path_refusals: Shared<Vec<PathRefusal>>,
+    #[serde(default, skip_serializing, rename = "path_refusals")]
+    _path_refusals: Removed,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workspace_revisions: Shared<BTreeMap<String, u32>>,
     /// The test results kept per workspace and check, for classifying a
@@ -438,7 +429,7 @@ impl SnapshotRecord {
             _reported_writes: Removed,
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
-            path_refusals: state.path_refusals.clone(),
+            _path_refusals: Removed,
             workspace_revisions: state.workspace_revisions.clone(),
             kept_tests: state.kept_tests.clone(),
             first_writes: state.first_writes.clone(),
@@ -456,7 +447,6 @@ impl SnapshotRecord {
         state.witnessed_hosts = self.witnessed_hosts;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;
-        state.path_refusals = self.path_refusals;
         state.workspace_revisions = self.workspace_revisions;
         state.kept_tests = self.kept_tests;
         state.first_writes = self.first_writes;

@@ -818,14 +818,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         mid_turn: bool,
         /// Add what changed recently in the repository (roadmap C3). Set
-        /// by session-start hooks and `langspan brief --recent` only; never
+        /// by session-start hooks and `langspan brief` only; never
         /// with `mid_turn`.
         #[serde(default, skip_serializing_if = "is_false")]
         recent: bool,
-        /// How far back `recent` looks. The daemon sets it from its
-        /// configuration; absent means `RECENT_WINDOW_MS`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        recent_window_ms: Option<u64>,
         /// True when the session asked through the MCP tool
         /// `langspan_brief`, so a message it carries is recorded as
         /// delivered that way (roadmap E12).
@@ -880,7 +876,6 @@ pub enum Command {
         deliver: bool,
         mid_turn: bool,
         recent: bool,
-        recent_window_ms: Option<u64>,
         mcp: bool,
         left: Vec<String>,
         changes_only: bool,

@@ -288,7 +288,6 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent"],
         values: &["--max-peers"],
         ..Flags::NONE
     },
@@ -578,7 +577,6 @@ mod option_tests {
         let options = parsed(&[
             "x",
             "--yes",
-            "--recent",
             "--create",
             "--event",
             "e",
@@ -593,7 +591,7 @@ mod option_tests {
             "--wait-ms",
             "300",
         ]);
-        for flag in ["--yes", "--recent", "--create"] {
+        for flag in ["--yes", "--create"] {
             assert_eq!(options[flag], "", "{flag}");
         }
         for (key, value) in [

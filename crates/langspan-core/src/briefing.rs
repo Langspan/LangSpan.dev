@@ -20,12 +20,11 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
-    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, RecentChanges, Recipient, Session,
-    SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
-    concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
-    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    left_work, message_cost, reaches, recent, related_workspace, takes_handoff, told_notices,
-    uncoordinated_owed,
+    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, Recipient, Session, SessionId,
+    StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
+    current_session, error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
+    inflight_told, interface_impacts, is_false, is_zero, known_versions, left_work, message_cost,
+    reaches, related_workspace, takes_handoff, told_notices, uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
@@ -37,11 +36,21 @@ const BRIEF_CHECKOUTS: usize = 2;
 pub const BRIEF_PATHS: usize = 8;
 /// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;
+pub const RECENT_WINDOW_MS: u64 = 4 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentPath {
     pub path: String,
     pub age_ms: u64,
+}
+
+/// Files changed by sessions a briefing no longer shows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecentChanges {
+    /// This session's own files first, then newest first.
+    pub paths: Vec<RecentPath>,
+    /// Files changed and not named.
+    pub others: u32,
 }
 
 /// One other session's relevant work, as shown to the asking session.
@@ -191,8 +200,8 @@ pub struct Briefing {
     /// `BRIEF_LEFT_WORK`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_work: Vec<LeftWork>,
-    /// What changed recently in the repository, only in a briefing asked
-    /// for at session start (roadmap C3). Never part of the signature.
+    /// What sessions no longer shown changed in the last four hours, only
+    /// in a briefing asked for at session start. Never news by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
     /// Tasks in this member's running swarm: owned unfinished tasks, plus open
@@ -245,6 +254,8 @@ struct BriefInputs<'a> {
     mentioned: &'a BTreeSet<String>,
     defer_messages: bool,
     left: &'a [String],
+    /// Asked for at a start: whether every file is named or only this session's.
+    recent: Option<bool>,
 }
 
 struct FullBriefing(Briefing);
@@ -285,14 +296,14 @@ fn brief(
         mentioned,
         defer_messages,
         left,
+        recent,
     } = inputs;
     let me = current_session(state, session_id)?;
-    let peers::Peers {
-        named: peers,
-        omitted,
-    } = peers::peers(state, me, max_peers, changes_only, now_ms);
+    let found = peers::peers(state, me, max_peers, changes_only, now_ms);
     let stale_reads = stale_reads(state, me, now_ms);
     let concerned = concerned_paths(state, me, now_ms);
+    let recent =
+        recent.and_then(|every| peers::recent(state, &found.gone, &concerned, every, now_ms));
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
             .filter(|(id, _)| {
@@ -402,10 +413,10 @@ fn brief(
             swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
-            omitted_peers: omitted,
+            omitted_peers: found.omitted,
             unchanged: 0,
             delta: false,
-            peers,
+            peers: found.named,
             stale_reads,
             interface_changes,
             interface_notice_ids: notice_ids,
@@ -425,7 +436,7 @@ fn brief(
                 .cloned()
                 .into_iter()
                 .collect(),
-            recent: None,
+            recent,
             tasks,
             omitted_tasks,
         }),
@@ -667,12 +678,24 @@ fn keep_changes(
     briefing.delta = !told.is_empty();
 }
 
+/// Encoded JSON string length of `value`, quotes and escapes included.
+fn json_len(value: &str) -> usize {
+    2 + value
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
+            c if c < ' ' => 6,
+            c => c.len_utf8(),
+        })
+        .sum::<usize>()
+}
+
 fn peer_bytes(peer: &PeerWork) -> usize {
     let texts = [&peer.summary, &peer.intent, &peer.branch_ref];
     let texts = texts.into_iter().flatten().chain([&peer.workspace_root]);
     let paths = (PEER_LISTS.iter()).flat_map(|kind| peer_paths(peer, kind));
-    256 + texts.map(|text| recent::json_len(text)).sum::<usize>()
-        + paths.map(|path| recent::json_len(path) + 32).sum::<usize>()
+    256 + texts.map(|text| json_len(text)).sum::<usize>()
+        + paths.map(|path| json_len(path) + 32).sum::<usize>()
 }
 
 fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
@@ -740,7 +763,6 @@ pub(crate) fn decide_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         ..
@@ -752,7 +774,6 @@ pub(crate) fn decide_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         ..
@@ -772,7 +793,6 @@ pub(crate) fn decide_brief(
             "What changed recently is told at a session's start, never mid-turn; leave out recent",
         ));
     }
-    let window = recent::window(*recent_window_ms)?;
     let none = BTreeSet::new();
     let (inflight, inflight_partial, mentioned) = match command {
         Command::BriefPrepared {
@@ -811,10 +831,11 @@ pub(crate) fn decide_brief(
             mentioned,
             defer_messages,
             left,
+            recent: recent.then_some(!*deliver),
         },
     )?;
     if *recent {
-        delivery::fill_start(state, &mut full.0, window, now_ms)?;
+        delivery::fill_start(state, &mut full.0)?;
     }
     let once = delivery::has_pending_items(&full.0);
     let activity = state

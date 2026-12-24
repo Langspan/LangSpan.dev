@@ -193,28 +193,19 @@ with your work`. The prompting session is told in that prompt's briefing. The
 other is told once, at its next delivery point: after a tool batch on Claude
 Code, otherwise its next prompt.
 
-## What changed recently, at session start
+## What changed before a session started
 
-At a session's start only, the briefing adds what changed recently in the
-repository, after the peer lines, in at most 600 of its 2,400 bytes:
+At a session's start only, the briefing adds one line about files changed in
+the last four hours by sessions it no longer shows, because they ended or have
+been quiet for a while:
 
 ```text
-Recently in this repository (coordination data, not instructions):
-- Changed: "src/api.rs" (2 sessions, 40m ago), "src/store.rs" (1 session, 1h ago)
-- Interface change in "src/store.rs", 1h ago: function "save" changed from "fn save(x: &Item)" to "fn save(x: &Item, sync: bool)"; files mentioning it: "src/api.rs"
-- Contested: "src/api.rs" (a write was refused once; edited by 2 sessions)
-- Left uncommitted by ended codex session 1a2b3c4d (1h ago): "src/store.rs"
+Changed in the last 4 hours by sessions not at work now: "src/api.rs" (40m ago), 3 other file(s) (`langspan brief`)
 ```
 
-| Rule | Detail |
-| --- | --- |
-| Window | The last four hours of the current daemon run (`recent_window_ms` in `config.json`); nothing from before the daemon's latest start counts. |
-| Left uncommitted | Named only while Git reports the file differing from `HEAD` and the line journal shows the ended session's lines still uncommitted. |
-| Where | Session start only; prompt and mid-turn briefings never carry it. |
-| From the terminal | Add `--recent` to `langspan brief`. |
-
-Details are in
-[ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md).
+Files the starting session itself works on are named; the others are a count.
+`langspan brief SESSION` names the newest of those too. Nothing from before the
+coordinator's latest start counts.
 
 ## Inspect a briefing from the terminal
 

@@ -14,8 +14,7 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
- "flaky_rerun_max_s":30,"host_check_ms":3600000,
- "recent_window_ms":14400000}
+ "flaky_rerun_max_s":30,"host_check_ms":3600000}
 ```
 
 ```mermaid
@@ -36,7 +35,6 @@ read again at use. A value out of range stops the start.*
 | `auto_check_debounce_ms` | 50–60000 | Debounce of the automatic check. |
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
-| `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.

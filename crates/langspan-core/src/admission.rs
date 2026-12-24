@@ -15,7 +15,7 @@ use crate::{
     Command, CoreError, Decision, Event, Outcome, REFUSAL_PATHS, Rebased, RefusalKind, SPARE_KNOWN,
     Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut, current_session,
     drop_unowed, error, interface_hold, is_hex_digest, known_session, known_versions,
-    last_peer_edit, lines, normalized_files, normalized_paths, policy, recent, status_line,
+    last_peer_edit, lines, normalized_files, normalized_paths, policy, status_line,
     validate::ensure, validate_batch, validate_canonical_paths, validate_id,
     validate_known_workspace, validate_tool_identity, wrote_since_boundary,
 };
@@ -1235,7 +1235,6 @@ pub(crate) fn apply_write_refused(
         "A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest",
     )?;
     status_line::remember(state, workspace_id, *at_ms, *generation);
-    recent::remember_refusal(state, workspace_id, paths, *at_ms, *generation);
     policy::remember_refusal(state, session_id, *kind, paths, *at_ms, *generation);
     Ok(())
 }

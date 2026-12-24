@@ -68,7 +68,6 @@ const STRICT: &[&str] = &[
     "readiness-outcome-v10.json /outcome/check",
     "readiness-outcome-v10.json /outcome/check/result",
     "recall-response-v10.json /outcome/recall/notes/N/anchor",
-    "recent-briefing-response-v10.json /outcome/briefing/recent/interface_changes/N/changes/N",
     "remembered-outcome-v10.json /outcome/note",
     "session-liveness-outcome-v10.json /outcome/liveness",
     "session-liveness-outcome-v10.json /outcome/liveness/process",

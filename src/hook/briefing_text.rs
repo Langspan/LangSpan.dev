@@ -439,24 +439,16 @@ fn a_partial_index_is_one_line_inside_the_cap() {
 }
 
 /// Both sides of a merge: an uncoordinated change and the recent section
-/// are each peer content alone, and the recent section follows the peer
-/// lines.
+/// are each peer content alone.
 #[test]
 fn uncoordinated_changes_and_the_recent_section_count_and_show() {
-    use langspan_core::{ChangedPath, RecentChanges, UncoordinatedNotice};
+    use langspan_core::{RecentChanges, UncoordinatedNotice};
     let recent = RecentChanges {
-        window_ms: 4 * 60 * 60_000,
-        root: "/repos/app".into(),
-        changed_paths: vec![ChangedPath {
+        paths: vec![RecentPath {
             path: "src/store.rs".into(),
-            sessions: 2,
             age_ms: 60_000,
-            elsewhere: false,
         }],
-        interface_changes: Vec::new(),
-        contested_paths: Vec::new(),
-        left_uncommitted: Vec::new(),
-        omitted: 0,
+        others: 0,
     };
     let mut only_recent = briefing(Vec::new());
     only_recent.recent = Some(recent.clone());
@@ -474,13 +466,7 @@ fn uncoordinated_changes_and_the_recent_section_count_and_show() {
     let mut both = briefing(vec![peer("alice", "src/token.rs")]);
     both.recent = Some(recent);
     let text = render_briefing(&both);
-    let peer_line = text
-        .find("session alice")
-        .unwrap_or_else(|| panic!("{text}"));
-    let section = text
-        .find(context::RECENT_HEADING)
-        .unwrap_or_else(|| panic!("{text}"));
-    assert!(peer_line < section, "{text}");
+    assert!(text.contains("session alice"), "{text}");
     assert!(text.contains("src/store.rs"), "{text}");
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
 }
@@ -505,20 +491,13 @@ fn a_change_of_more_files_than_are_named_says_how_many_there_are() {
 /// recent section and the text stays within the cap.
 #[test]
 fn left_work_and_the_recent_section_both_count_and_show() {
-    use langspan_core::{ChangedPath, LeftWork, RecentChanges};
+    use langspan_core::{LeftWork, RecentChanges};
     let recent = RecentChanges {
-        window_ms: 4 * 60 * 60_000,
-        root: "/repos/app".into(),
-        changed_paths: vec![ChangedPath {
+        paths: vec![RecentPath {
             path: "src/store.rs".into(),
-            sessions: 2,
             age_ms: 60_000,
-            elsewhere: false,
         }],
-        interface_changes: Vec::new(),
-        contested_paths: Vec::new(),
-        left_uncommitted: Vec::new(),
-        omitted: 0,
+        others: 0,
     };
     let left = LeftWork {
         session_id: "claude-code.alice".into(),
@@ -537,7 +516,7 @@ fn left_work_and_the_recent_section_both_count_and_show() {
         .find("Session claude-code.alice ended and left uncommitted work in this checkout")
         .unwrap_or_else(|| panic!("{text}"));
     let section = text
-        .find(context::RECENT_HEADING)
+        .find(crate::briefing::render::GONE_CHANGED)
         .unwrap_or_else(|| panic!("{text}"));
     assert!(told < section, "{text}");
     assert!(text.contains("Fix the upload handler"), "{text}");

@@ -96,7 +96,6 @@ fn brief(session: String) -> Command {
         mid_turn: false,
         left: Vec::new(),
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         changes_only: false,
         confirm: false,

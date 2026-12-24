@@ -106,7 +106,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--upstream-wins", None),
     ("--mine", None),
     ("--same-task", None),
-    ("--recent", None),
     ("--all", None),
     ("--skill", None),
     ("--purge", None),

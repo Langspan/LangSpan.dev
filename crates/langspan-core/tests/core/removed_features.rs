@@ -46,7 +46,7 @@ const LEAVING: [&str; 2] = ["policy_set", "refusal_settled"];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.
-fn snapshot_fields() -> [(&'static str, Value, bool); 20] {
+fn snapshot_fields() -> [(&'static str, Value, bool); 21] {
     let intent = json!([{"kind": "rename", "symbol": "send", "to": "transmit"}]);
     let trail = json!({"work": [{"session_id": "alice", "workspace_id": "work", "at_ms": 5,
         "generation": 1, "summary": "a task", "read": ["src/api.rs"], "taken_by": "dana"}]});
@@ -120,6 +120,11 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 20] {
         (
             "/state/presence",
             json!({"bob": {"shown": false, "window_ms": 60000}}),
+            false,
+        ),
+        (
+            "/path_refusals",
+            json!([{"workspace_id": "main", "paths": ["src/api.rs"], "at_ms": 5, "generation": 1}]),
             false,
         ),
         ("/state/intents/typed/parts", intent, false),

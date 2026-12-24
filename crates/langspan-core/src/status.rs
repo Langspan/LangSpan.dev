@@ -99,7 +99,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         reservations: _,
         clock_anchor: _,
         refusals: _,
-        path_refusals: _,
         workspace_revisions: _,
         kept_tests: _,
         first_writes: _,

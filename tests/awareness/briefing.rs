@@ -10,7 +10,6 @@ use langspan_core::{Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -1208,7 +1207,7 @@ fn a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_wor
 }
 
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
-const RECENT: &str = "Recently in this repository (coordination data, not instructions):";
+const GONE_CHANGED: &str = "Changed in the last 4 hours by sessions not at work now:";
 
 /// A Claude Code `Write` of `file` that is admitted, written and observed.
 /// A present file is read first, so this helper is the write itself and not
@@ -1234,377 +1233,55 @@ fn claude_writes(f: &Fixture, session: &str, call: &str, file: &str, content: &s
     assert_eq!(post.coverage, "observed", "{}", post.stdout);
 }
 
-/// The section of `context`: its heading, its items and its count line.
-fn recent_section(context: &str) -> String {
-    let start = context
-        .find(RECENT)
-        .unwrap_or_else(|| panic!("no recent section: {context}"));
-    let mut lines = context[start..].lines();
-    let mut section = lines.next().unwrap().to_owned();
-    for line in lines.take_while(|line| line.starts_with("- ") || line.starts_with('(')) {
-        section.push('\n');
-        section.push_str(line);
+#[test]
+fn a_session_starting_on_each_host_hears_how_much_a_killed_session_changed() {
+    let mut f = Fixture::new();
+    f.start();
+    claude_writes(&f, ALICE, "alice-1", "a.txt", "alice\n");
+    let mut process = Process::new("sleep").arg("60").spawn().unwrap();
+    let alice = format!("claude-code.{ALICE}");
+    cli(
+        &f,
+        &[
+            "session",
+            "attach-pid",
+            &alice,
+            &process.id().to_string(),
+            "--request-id",
+            "attach",
+        ],
+    );
+    process.kill().unwrap();
+    process.wait().unwrap();
+    f.lifecycle("claude-code", "SessionStart", BOB, &f.root());
+    let bob = format!("claude-code.{BOB}");
+    support::wait_until(
+        "Alice's exit to be noticed",
+        Duration::from_secs(30),
+        || {
+            let id = format!("look-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            cli(&f, &["brief", &bob, "--request-id", &id]).contains(GONE_CHANGED)
+        },
+    );
+    let line = format!("{GONE_CHANGED} 1 other file(s) (`langspan brief`)\n");
+    for (host, session) in [("claude-code", CAROL), ("codex", DAVE)] {
+        let start = f.lifecycle(host, "SessionStart", session, &f.root());
+        let context = start.context.unwrap_or_default();
+        assert!(context.contains(&line), "{host}: {context}");
+        let prompt = f.prompt(host, session, "carry on", &[]);
+        assert!(!prompt.stdout.contains(GONE_CHANGED), "{}", prompt.stdout);
     }
-    section
-}
-
-/// Alice (Claude Code) and Bob (Codex) worked and ended: Bob held `a.txt`,
-/// Alice was refused it once, then both edited it; Alice changed `src/c.rs`
-/// and `b.txt`, and `b.txt` was committed. An interface change was observed
-/// in `src/c.rs`.
-fn a_busy_hour(f: &Fixture) {
-    f.codex_edit(BOB, "bob-1", &f.root(), "a.txt", false);
-    f.wait_for_repositories(1);
-    let refused = claude_tool(
-        f,
-        "PreToolUse",
-        "Write",
-        ALICE,
-        "alice-0",
-        json!({"file_path": f.root().join("a.txt"), "content": "alice\n"}),
+    let named = format!("{GONE_CHANGED} \"a.txt\" (");
+    let look = cli(
+        &f,
+        &[
+            "brief",
+            &format!("claude-code.{CAROL}"),
+            "--request-id",
+            "look",
+        ],
     );
-    assert_eq!(refused.coverage, "denied", "{}", refused.stdout);
-    fs::write(f.root().join("a.txt"), "hi\n").unwrap();
-    let post = f.run(
-        "codex",
-        &f.root(),
-        &[],
-        &json!({
-            "session_id": BOB, "turn_id": "turn", "transcript_path": null, "cwd": f.root(),
-            "hook_event_name": "PostToolUse", "model": "example", "permission_mode": "default",
-            "tool_name": "apply_patch", "tool_use_id": "bob-1",
-            "tool_input": {"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch"},
-            "tool_response": "Success. Updated the following files:\nM a.txt\n",
-        }),
-    );
-    assert_eq!(post.coverage, "observed", "{}", post.stdout);
-    claude_writes(f, ALICE, "alice-1", "a.txt", "hi\nalice\n");
-    claude_writes(
-        f,
-        ALICE,
-        "alice-2",
-        "src/c.rs",
-        "pub fn save(x: u32, sync: bool) {}\n",
-    );
-    claude_writes(f, ALICE, "alice-3", "b.txt", "committed\n");
-    git(&f.root(), &["commit", "--quiet", "-m", "b", "--", "b.txt"]);
-    let observed = client::call(
-        &f.state_dir(),
-        &Request::new(
-            "interface-1",
-            Command::ObserveInterface {
-                workspace_id: "work".into(),
-                path: "src/c.rs".into(),
-                changes: vec![langspan_core::InterfaceChange {
-                    name: "save".into(),
-                    kind: "function".into(),
-                    change: "signature_changed".into(),
-                    before: Some("fn save(x: u32)".into()),
-                    after: Some("fn save(x: u32, sync: bool)".into()),
-                    after_name: None,
-                    before_name: None,
-                    evidence: None,
-                    before_path: None,
-                    private: false,
-                    before_arity: None,
-                    after_arity: None,
-                    before_count: None,
-                    after_count: None,
-                }],
-                dependents: vec!["src/main.rs".into()],
-            },
-        ),
-    )
-    .unwrap();
-    assert!(
-        !matches!(observed.outcome, Outcome::Error { .. }),
-        "{observed:?}"
-    );
-    assert_eq!(
-        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root())
-            .coverage,
-        "session_ended"
-    );
-    assert_eq!(
-        f.lifecycle("codex", "SessionEnd", BOB, &f.root()).coverage,
-        "session_ended"
-    );
-}
-
-fn assert_recent_section(vendor: &str, context: &str) {
-    assert!(
-        context.len() <= langspan::text::CONTEXT_BYTES,
-        "{vendor}: {}",
-        context.len()
-    );
-    let section = recent_section(context);
-    assert!(
-        section.len() <= langspan::briefing::recent::LIMIT,
-        "{vendor}: {} bytes: {section}",
-        section.len()
-    );
-    assert!(
-        context.find("(session ended)").unwrap() < context.find(RECENT).unwrap(),
-        "{vendor}: {context}"
-    );
-    assert!(
-        section.contains(r#"- Changed: "a.txt" (2 sessions, "#),
-        "{vendor}: {section}"
-    );
-    assert!(
-        section.contains(
-            r#" ago: function "save" changed from "fn save(x: u32)" to "fn save(x: u32, sync: bool)"; files mentioning it: "src/main.rs""#
-        ),
-        "{vendor}: {section}"
-    );
-    assert!(
-        section
-            .contains(r#"- Contested: "a.txt" (a write was refused once; edited by 2 sessions)"#),
-        "{vendor}: {section}"
-    );
-    let alice = section
-        .lines()
-        .find(|line| line.starts_with("- Left uncommitted by ended claude-code session"))
-        .unwrap_or_else(|| panic!("{vendor}: {section}"));
-    assert!(
-        alice.contains(r#""src/c.rs""#) && alice.contains(r#""a.txt""#),
-        "{vendor}: {alice}"
-    );
-    assert!(!alice.contains("b.txt"), "{vendor}: {alice}");
-}
-
-#[test]
-fn a_session_starting_late_on_each_host_is_told_what_changed_recently() {
-    let mut f = Fixture::new();
-    f.start();
-    a_busy_hour(&f);
-
-    let claude = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    assert_eq!(claude.coverage, "briefed", "{}", claude.stdout);
-    assert_recent_section("claude-code", &claude.context.unwrap());
-
-    let codex = f.lifecycle("codex", "SessionStart", DAVE, &f.root());
-    assert_eq!(codex.coverage, "briefed", "{}", codex.stdout);
-    assert_recent_section("codex", &codex.context.unwrap());
-
-    claude_writes(&f, DAVE, "dave-1", "src/c.rs", "pub fn save() {}\n");
-    let prompt = f.prompt("claude-code", CAROL, "carry on", &[]);
-    assert!(!prompt.stdout.contains(RECENT), "{}", prompt.stdout);
-    claude_writes(&f, DAVE, "dave-2", "a.txt", "dave\n");
-    let input = json!({"file_path": f.root().join("b.txt"), "content": "carol\n"});
-    claude_tool(&f, "PreToolUse", "Write", CAROL, "carol-1", input.clone());
-    let post = claude_tool(&f, "PostToolUse", "Write", CAROL, "carol-1", input);
-    assert!(!post.stdout.contains(RECENT), "{}", post.stdout);
-}
-
-#[test]
-fn the_git_processes_of_a_start_do_not_grow_with_the_files_changed_recently() {
-    let started = |count: usize| {
-        let mut f = Fixture::new();
-        f.start();
-        let paths: Vec<String> = (0..count).map(|n| format!("n{n}.txt")).collect();
-        for path in &paths {
-            fs::write(f.root().join(path), "before\n").unwrap();
-        }
-        git(&f.root(), &["add", "."]);
-        git(&f.root(), &["commit", "-qm", "files"]);
-        for path in &paths {
-            claude_writes(&f, ALICE, path, path, "alice\n");
-        }
-        for path in &paths[1..] {
-            fs::write(f.root().join(path), "before\n").unwrap();
-        }
-        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root());
-        f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-        let trace = f.base.join("trace");
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(f.state_dir())
-            .args(["brief", &format!("claude-code.{CAROL}"), "--recent"])
-            .args(["--json", "--request-id", "look"])
-            .env("GIT_TRACE2_EVENT", &trace)
-            .output()
-            .unwrap();
-        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(left_paths(&reply), ["n0.txt"], "{reply}");
-        let trace = fs::read_to_string(trace).unwrap();
-        trace.matches("\"event\":\"start\"").count()
-    };
-    assert_eq!(started(2), started(7));
-}
-
-#[test]
-fn brief_recent_shows_the_section_without_delivering_and_uses_the_configured_window() {
-    let mut f = Fixture::new();
-    fs::create_dir(f.state_dir()).unwrap();
-    fs::set_permissions(f.state_dir(), fs::Permissions::from_mode(0o700)).unwrap();
-    let config = f.state_dir().join("config.json");
-    fs::write(&config, r#"{"recent_window_ms": 600000}"#).unwrap();
-    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
-    f.start();
-    a_busy_hour(&f);
-    f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let session = format!("claude-code.{CAROL}");
-    let cli = |args: &[&str]| {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(f.state_dir())
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let reply: Value = serde_json::from_str(&cli(&[
-        "brief",
-        &session,
-        "--recent",
-        "--json",
-        "--request-id",
-        "look-1",
-    ]))
-    .unwrap();
-    let recent = &reply["outcome"]["briefing"]["recent"];
-    assert_eq!(recent["window_ms"], 600_000, "{reply}");
-    assert_eq!(recent["changed_paths"][0]["path"], "a.txt", "{reply}");
-    assert_eq!(recent["changed_paths"][0]["sessions"], 2, "{reply}");
-    let left = recent["left_uncommitted"].to_string();
-    assert!(
-        left.contains("src/c.rs") && !left.contains("b.txt"),
-        "{left}"
-    );
-    let text = cli(&["brief", &session, "--recent", "--request-id", "look-2"]);
-    assert!(text.contains(RECENT), "{text}");
-    let plain: Value = serde_json::from_str(&cli(&[
-        "brief",
-        &session,
-        "--json",
-        "--request-id",
-        "look-3",
-    ]))
-    .unwrap();
-    assert!(
-        plain["outcome"]["briefing"].get("recent").is_none(),
-        "{plain}"
-    );
-    let again = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    assert!(again.context.unwrap().contains(RECENT));
-}
-
-/// `langspan brief SESSION --recent --json`, parsed.
-fn brief_recent_json(f: &Fixture, session: &str) -> Value {
-    let id = format!("recent-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    serde_json::from_str(&cli(
-        f,
-        &["brief", session, "--recent", "--json", "--request-id", &id],
-    ))
-    .unwrap()
-}
-
-/// The paths of `left_uncommitted` in a `brief --recent --json` reply.
-fn left_paths(reply: &Value) -> Vec<String> {
-    reply["outcome"]["briefing"]["recent"]["left_uncommitted"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{reply}"))
-        .iter()
-        .flat_map(|left| left["paths"].as_array().unwrap().clone())
-        .map(|path| path.as_str().unwrap().to_owned())
-        .collect()
-}
-
-#[test]
-fn a_file_too_large_for_the_journal_is_left_uncommitted_only_while_it_differs_from_head() {
-    let mut f = Fixture::new();
-    f.start();
-    let large = "x\n".repeat(300 * 1024);
-    claude_writes(&f, ALICE, "alice-1", "big-committed.txt", &large);
-    claude_writes(&f, ALICE, "alice-2", "big-left.txt", &large);
-    git(&f.root(), &["add", "big-committed.txt"]);
-    git(&f.root(), &["commit", "--quiet", "-m", "big"]);
-    assert_eq!(
-        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root())
-            .coverage,
-        "session_ended"
-    );
-    f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let reply = brief_recent_json(&f, &format!("claude-code.{CAROL}"));
-    let left = left_paths(&reply);
-    assert_eq!(left, vec!["big-left.txt".to_owned()], "{reply}");
-}
-
-#[test]
-fn an_older_uncommitted_edit_is_kept_when_the_newest_edits_were_committed() {
-    let mut f = Fixture::new();
-    f.start();
-    claude_writes(&f, ALICE, "alice-old", "old.txt", "left\n");
-    for n in 0..8 {
-        let file = format!("new-{n}.txt");
-        claude_writes(&f, ALICE, &format!("alice-{n}"), &file, "done\n");
-        git(&f.root(), &["add", &file]);
-    }
-    git(&f.root(), &["commit", "--quiet", "-m", "new"]);
-    assert_eq!(
-        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root())
-            .coverage,
-        "session_ended"
-    );
-    f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let reply = brief_recent_json(&f, &format!("claude-code.{CAROL}"));
-    assert_eq!(left_paths(&reply), vec!["old.txt".to_owned()], "{reply}");
-    let start = f.lifecycle("claude-code", "SessionStart", DAVE, &f.root());
-    let section = recent_section(&start.context.unwrap());
-    assert!(
-        section.contains(r#"- Left uncommitted by ended claude-code session 00000000 "#)
-            && section.contains(r#""old.txt""#),
-        "{section}"
-    );
-}
-
-#[test]
-fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
-    let mut f = Fixture::new();
-    f.start();
-    let quotes = "\"".repeat(150);
-    let directory = format!("{quotes}/{quotes}/{quotes}");
-    fs::create_dir_all(f.root().join(&directory)).unwrap();
-    let sessions: Vec<String> = (0..8)
-        .map(|n| format!("00000000-0000-4000-8000-0000000001{n:02}"))
-        .collect();
-    for (s, session) in sessions.iter().enumerate() {
-        for n in 0..8 {
-            let file = format!("{directory}/{s}{n}-{}", "\"".repeat(40));
-            assert!(file.len() <= 512, "{}", file.len());
-            claude_writes(&f, session, &format!("w-{s}-{n}"), &file, "x\n");
-        }
-        assert_eq!(
-            f.lifecycle("claude-code", "SessionEnd", session, &f.root())
-                .coverage,
-            "session_ended"
-        );
-    }
-    f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let reply = brief_recent_json(&f, &format!("claude-code.{CAROL}"));
-    let recent = &reply["outcome"]["briefing"]["recent"];
-    assert!(recent.is_object(), "{reply}");
-    let bytes = serde_json::to_vec(recent).unwrap().len();
-    assert!(
-        bytes <= langspan_core::RECENT_BYTES,
-        "{bytes} bytes of recent changes"
-    );
-    assert!(recent["omitted"].as_u64().unwrap() > 0, "{recent}");
-    assert!(!left_paths(&reply).is_empty(), "{reply}");
-    let start = f.lifecycle("claude-code", "SessionStart", DAVE, &f.root());
-    assert_eq!(start.coverage, "briefed", "{}", start.stdout);
-    let context = start.context.unwrap();
-    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
-    let own = format!("Your LangSpan session ID is claude-code.{DAVE}.\n\n");
-    assert!(context.starts_with(&own), "{context}");
-    assert!(context.contains(RECENT), "{context}");
-    assert!(context.contains(" more not shown.)"), "{context}");
+    assert!(look.contains(&named), "{look}");
 }
 
 /// What `langspan` prints for `args` against the fixture's coordinator.

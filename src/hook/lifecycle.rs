@@ -404,6 +404,9 @@ fn lifecycle(
         code.as_ref()
             .map(|(matches, coverage)| (matches.as_slice(), coverage))
     };
+    let told = |briefing: &langspan_core::Briefing| {
+        has_content(briefing) && (starting || briefing.changed)
+    };
     let brief = |kind: &str, deliver: bool| match step(
         kind,
         Command::Brief {
@@ -413,7 +416,6 @@ fn lifecycle(
             mid_turn: false,
             left: left.clone(),
             recent: starting,
-            recent_window_ms: None,
             mcp: false,
             changes_only: !starting,
             confirm: deliver,
@@ -438,9 +440,7 @@ fn lifecycle(
         None
     } else {
         match brief("brief-preview", false) {
-            Ok(preview) => {
-                Some(session.confirm_recent(preview, &ids.session_id, starting, &mut String::new()))
-            }
+            Ok(preview) => Some(Some(preview).filter(told)),
             Err(reply) => return reply,
         }
     };
@@ -464,7 +464,7 @@ fn lifecycle(
                             .any(|notice| notice.output_key.is_some()))
                     .then_some(guard);
                     delivered = Some(briefing.clone());
-                    session.confirm_recent(briefing, &ids.session_id, starting, &mut targets_note)
+                    Some(briefing).filter(told)
                 }
                 Err(reply) => return reply,
             },
@@ -909,26 +909,6 @@ fn report_shown(
 }
 
 impl Session<'_> {
-    /// Confirm the journal section within its share of the hook deadline.
-    fn confirm_recent(
-        &self,
-        mut briefing: langspan_core::Briefing,
-        session_id: &str,
-        starting: bool,
-        note: &mut String,
-    ) -> Option<langspan_core::Briefing> {
-        if let Some(recent) = briefing.recent.as_mut() {
-            let share = (Instant::now() + self.config.budget / 4).min(self.deadline);
-            if let Err(reason) =
-                context::confirm_left(&self.config.state_dir, session_id, recent, share)
-            {
-                briefing.recent = None;
-                note.push_str(&format!("; recent changes left out: {reason}"));
-            }
-        }
-        (has_content(&briefing) && (starting || briefing.changed)).then_some(briefing)
-    }
-
     /// The briefing, if it differs from the last one delivered to this
     /// session. Any failure is no news.
     pub(super) fn news(
@@ -950,7 +930,6 @@ impl Session<'_> {
                     mid_turn: true,
                     left: Vec::new(),
                     recent: false,
-                    recent_window_ms: None,
                     mcp: false,
                     changes_only: true,
                     confirm: true,

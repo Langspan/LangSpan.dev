@@ -38,24 +38,6 @@
       }
     }
   },
-  "path_refusals": [
-    {
-      "at_ms": 70,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    },
-    {
-      "at_ms": 45,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    }
-  ],
   "refusals": [
     {
       "wall_ms": 1795000000070,

@@ -8,24 +8,6 @@
     "claude-code.claude-1": 0,
     "codex.codex-1": 2
   },
-  "path_refusals": [
-    {
-      "at_ms": 374950,
-      "generation": 1,
-      "paths": [
-        "src/upload.rs"
-      ],
-      "workspace_id": "app"
-    },
-    {
-      "at_ms": 374790,
-      "generation": 1,
-      "paths": [
-        "GUIDE.md"
-      ],
-      "workspace_id": "app"
-    }
-  ],
   "refusals": [
     {
       "wall_ms": 1798000887160,

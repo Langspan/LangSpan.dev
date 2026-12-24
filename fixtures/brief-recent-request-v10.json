@@ -1,1 +1,1 @@
-{"version":10,"request_id":"brief-3","command":{"op":"brief","session_id":"claude-code.carol","max_peers":6,"deliver":true,"recent":true,"recent_window_ms":14400000}}
+{"version":10,"request_id":"brief-3","command":{"op":"brief","session_id":"claude-code.carol","max_peers":6,"deliver":true,"recent":true}}

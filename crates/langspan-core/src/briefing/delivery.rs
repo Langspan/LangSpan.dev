@@ -35,14 +35,8 @@ pub(super) fn record_items(
     }));
 }
 
-pub(super) fn fill_start(
-    state: &State,
-    briefing: &mut Briefing,
-    window: u64,
-    now_ms: u64,
-) -> Result<(), CoreError> {
+pub(super) fn fill_start(state: &State, briefing: &mut Briefing) -> Result<(), CoreError> {
     let me = current_session(state, &briefing.session_id)?;
-    briefing.recent = Some(recent::recent(state, me, window, now_ms));
     crate::ledger::fill_rejoin_tasks(state, me, briefing);
     Ok(())
 }

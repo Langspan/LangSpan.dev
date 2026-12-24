@@ -338,7 +338,6 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
         deliver: true,
         mid_turn: true,
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         changes_only: true,
         confirm: false,

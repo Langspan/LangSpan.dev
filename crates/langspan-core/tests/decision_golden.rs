@@ -61,8 +61,6 @@ enum AdapterInput {
         #[serde(default)]
         recent: bool,
         #[serde(default)]
-        recent_window_ms: Option<u64>,
-        #[serde(default)]
         mcp: bool,
         #[serde(default)]
         left: Vec<String>,
@@ -150,7 +148,6 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,
@@ -164,7 +161,6 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,

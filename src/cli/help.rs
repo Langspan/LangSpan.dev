@@ -75,8 +75,7 @@ Usage: langspan --help
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
   brief SESSION                  Look at the peer work a session would be told about;
-                                 optional --max-peers N (1..16); --recent adds what changed
-                                 recently, as told at a session's start. Does not count as delivery
+                                 optional --max-peers N (1..16). Does not count as delivery
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on

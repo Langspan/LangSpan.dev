@@ -58,7 +58,7 @@ accepting connections starts `langspan daemon --state-dir DIR` itself:
   larger than the clock and is ignored.
 - **Bounded.** A hook spends at most half of what is left of its budget on
   this, including waiting for the lock and for the new coordinator to accept,
-  then handles its event as before. `langspan mcp` waits at most 2 seconds.
+  then handles its event as before. `langspan mcp` waits at most 2.5 seconds.
 - **Detached.** Its own process group; standard input and output are
   `/dev/null`, so the host never waits on the hook's output pipe; standard
   error appends to `daemon.log`; the working directory is `/`. Its

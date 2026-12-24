@@ -325,7 +325,6 @@ fn brief(
             confirm_inflight: false,
             defer_messages: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             inflight: Vec::new(),

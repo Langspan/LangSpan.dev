@@ -2178,7 +2178,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             changes_only: false,

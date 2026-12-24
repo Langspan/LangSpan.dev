@@ -2,21 +2,21 @@
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	9
 comment	rs	324
-comment	rs-doc	12804
+comment	rs-doc	12756
 comment	sh	185
 fn	crates/langspan-core/src/briefing.rs brief	162
-fn	crates/langspan-core/src/briefing.rs decide_brief	219
+fn	crates/langspan-core/src/briefing.rs decide_brief	217
 fn	crates/langspan-core/src/checks.rs decide_record_check	161
 fn	crates/langspan-core/src/lib.rs apply	332
 fn	crates/langspan-core/src/lib.rs decide_checked	536
-fn	src/briefing/render.rs render_peers_placed	315
+fn	src/briefing/render.rs render_peers_placed	311
 fn	src/checks/auto_check.rs worker	229
 fn	src/cli/doctor.rs findings	293
 fn	src/cli/doctor.rs user_level_findings	193
 fn	src/cli/render.rs print_human	462
-fn	src/cli/request.rs request	277
+fn	src/cli/request.rs request	256
 fn	src/cli/setup.rs user_install	310
-fn	src/daemon.rs run	162
+fn	src/daemon.rs run	161
 fn	src/hook/admit.rs pre	182
 fn	src/hook/lifecycle.rs lifecycle	233
 fn	src/hook/shell_hooks.rs shell_post	165
@@ -26,14 +26,14 @@ index	langspan-core	5
 index	langspan-graph	2
 lines	crates/langspan-core/src/checks.rs	1783
 process	langspan	1
-pub	langspan	510
-pub	langspan-core	493
+pub	langspan	506
+pub	langspan-core	476
 pub	langspan-graph	28
 sleep	langspan	2
 slice	langspan	77
 slice	langspan-core	1
 slice	langspan-graph	6
-string-error	langspan	89
+string-error	langspan	88
 string-error	langspan-graph	3
 suppression	langspan	12
 suppression	langspan-core	31

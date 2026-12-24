@@ -124,7 +124,7 @@ fn an_unknown_field_in_an_answer_is_ignored() {
     let rows = with_unknown_fields(
         r#"
 briefing-response-v10.json            "changed":true       ,"allow":true
-recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
+recent-briefing-response-v10.json     "age_ms":2400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
@@ -274,7 +274,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         Command::Brief {
             max_peers: 6,
             recent: false,
-            recent_window_ms: None,
             left,
             ..
         } if left.is_empty()
@@ -287,7 +286,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         command("brief-recent-request-v10.json"),
         Command::Brief {
             recent: true,
-            recent_window_ms: Some(14_400_000),
             mid_turn: false,
             ..
         }
@@ -313,11 +311,8 @@ fn the_briefing_vectors_keep_their_meaning() {
     let recent = briefing("recent-briefing-response-v10.json")
         .recent
         .unwrap();
-    assert_eq!(recent.changed_paths[0].sessions, 2);
-    assert!(recent.changed_paths[1].elsewhere);
-    assert_eq!(recent.contested_paths[0].refusals, 1);
-    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
-    assert_eq!(recent.omitted, 3);
+    assert_eq!(recent.paths[0].path, "src/api.rs");
+    assert_eq!(recent.others, 3);
 
     let messages = briefing("message-briefing-response-v10.json").messages;
     assert_eq!(messages.len(), 2);
