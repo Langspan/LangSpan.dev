@@ -29,10 +29,8 @@ pub fn authority(command: &Command) -> Authority {
         Command::GraphExport { .. } | Command::GraphImport { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
         Command::SwarmStop { .. } => Authority::Coordination,
-        Command::WakeDisable { .. }
-        | Command::TaskAdd { .. }
+        Command::TaskAdd { .. }
         | Command::TaskList { .. }
         | Command::TaskUpdate { .. }
         | Command::SwarmEnd { .. }
@@ -43,8 +41,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
         | Command::ObserveSessionWaiting { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. }
         | Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
@@ -179,8 +175,6 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
         Command::Compact { .. } => "deletes events and receipts",
-        Command::WakeEnable { .. } => "starts an agent unattended for an owner message nobody took",
-        Command::ObserveWake { .. } => "records a step of a wake the coordinator started",
         _ => "acts with the owner's authority",
     })
 }
@@ -203,8 +197,6 @@ mod tests {
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
             r#"{"op":"compact","keep_days":30}"#,
-            r#"{"op":"wake_enable","workspace_id":"w","setting":{"host":"claude-code","path":"/bin/claude","after_s":600,"max_per_day":4,"run_limit_s":1800}}"#,
-            r#"{"op":"observe_wake","workspace_id":"w","wake_id":"k","step":{"step":"finished","result":"exited"}}"#,
         ] {
             assert_eq!(authority(&command(json)), Authority::OwnerGrant, "{json}");
             let effect = owner_grant_effect(&command(json));

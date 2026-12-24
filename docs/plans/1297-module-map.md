@@ -145,20 +145,20 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `checks` | `definitions.rs`, `mod.rs` | Check findings | Settled |
 | `cli` | `check.rs`, `conformance.rs`, `demo.rs`, `dispatch.rs`, `dispatch_attempts.rs`, `doctor.rs`, `ember.rs`, `exit_signals.rs`, `flags.rs`, `help.rs` | CLI | Settled |
 | `cli` | `hook.rs`, `land.rs`, `live.rs`, `local.rs`, `mod.rs`, `options.rs`, `refactor.rs`, `render.rs`, `replay.rs`, `request.rs` | CLI | Settled |
-| `cli` | `ready.rs`, `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs`, `wake.rs` | CLI | Settled |
+| `cli` | `ready.rs`, `review.rs`, `run.rs`, `serve.rs`, `setup.rs`, `skill.rs`, `swarm.rs`, `task.rs` | CLI | Settled |
 | `cli/conformance` | `reference.rs`, `tests.rs` | CLI | Settled |
 | `cli/doctor` | `in_use.rs`, `stale_copy.rs` | CLI | Settled |
 | `cli/live` | `chart.rs`, `draw.rs`, `lanes.rs`, `logo.rs`, `palette.rs`, `start.rs`, `swarm.rs`, `term.rs`, `tests.rs`, `theme.rs` | CLI | Settled |
 | `cli/live` | `value.rs`, `value_detail.rs` | CLI | Settled |
 | `cli/render` | `decisions.rs`, `examples.rs`, `graph.rs`, `intents.rs`, `landing.rs`, `messages.rs`, `recaps.rs`, `remote.rs`, `state.rs`, `task.rs` | CLI | Settled |
-| `cli/render` | `wake.rs`, `workspaces.rs` | CLI | Settled |
+| `cli/render` | `workspaces.rs` | CLI | Settled |
 | `cli/review` | `git_delta.rs`, `render.rs`, `store.rs` | CLI | Settled |
 | `cli/run` | `option_matrix.rs`, `option_table.rs` | CLI | Settled |
 | `cli/setup` | `brand.rs`, `dashboard_offer.rs`, `guide.rs`, `inline.rs`, `native.rs`, `pace.rs`, `plan.rs`, `repo_create.rs`, `repo_inspect.rs` | CLI | Settled |
 | `cli/setup` | `repo_tests.rs`, `repository.rs`, `retired.rs` | CLI | Settled |
 | `client` | `setup_connection.rs` | Guided setup | Decision · Connection evidence |
 | `daemon` | `connection.rs`, `endpoint.rs`, `example_lookup.rs`, `index_queries.rs`, `index_worker.rs`, `plan_query.rs`, `prepare.rs`, `refusals.rs`, `remote_worker.rs`, `report_worker.rs` | Coordinator daemon | Settled |
-| `daemon` | `repository.rs`, `request_id.rs`, `scan_worker.rs`, `seen.rs`, `subscriptions.rs`, `symbol_message.rs`, `typed_mentions.rs`, `wake_worker.rs`, `websocket.rs`, `workspace_reader.rs` | Coordinator daemon | Settled |
+| `daemon` | `repository.rs`, `request_id.rs`, `scan_worker.rs`, `seen.rs`, `subscriptions.rs`, `symbol_message.rs`, `typed_mentions.rs`, `websocket.rs`, `workspace_reader.rs` | Coordinator daemon | Settled |
 | `daemon/index_queries` | `brief.rs`, `frame_tests.rs`, `inflight.rs`, `inflight_tests.rs`, `rename_callers.rs` | Coordinator daemon | Settled |
 | `daemon/subscriptions` | `queue_full_tests.rs`, `relay.rs` | Coordinator daemon | Settled |
 | `daemon/unix` | `capability_tests.rs`, `frame_tests.rs`, `liveness_tests.rs`, `registration_tests.rs`, `retire_tests.rs` | Coordinator daemon | Settled |
@@ -223,7 +223,7 @@ Paths in this table are relative to `crates/langspan-core/src/`. Callers use the
 | `.` | `count.rs`, `dashboard.rs`, `refusal_outcome.rs`, `report.rs`, `status.rs`, `status_line.rs`, `today.rs` | Person-facing projections | Settled |
 | `.` | `intent_overlaps.rs`, `observation.rs`, `refused.rs`, `replying.rs`, `sessions.rs`, `typed_parts.rs`, `workspaces.rs` | Workspaces and session activity | Settled |
 | `.` | `ledger.rs`, `swarm.rs` | Swarm membership and tasks | Settled |
-| `.` | `message_symbol.rs`, `messages.rs`, `push.rs`, `subscription.rs`, `wake.rs` | Messages and notifications | Settled |
+| `.` | `message_symbol.rs`, `messages.rs`, `push.rs`, `subscription.rs` | Messages and notifications | Settled |
 | `.` | `plan.rs` | Planned work | Settled |
 | `.` | `records.rs`, `usage.rs` | Hook records and token accounting | Settled |
 | `.` | `reservations.rs` | Repository number allocation | Settled |

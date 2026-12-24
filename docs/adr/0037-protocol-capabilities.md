@@ -25,8 +25,8 @@ so a field the other side does not know fails the whole message.
 ## Decision
 
 **The version changes only for a breaking change**: a field removed or
-redefined, or a capability withdrawn. It is 10, and the daemon answers no
-other.
+redefined. It is 10, and the daemon answers no other. A capability whose
+feature is removed is no longer named; its name is not used again.
 
 **A new wire field adds a named capability.** `CAPABILITIES` in
 `crates/langspan-core/src/protocol.rs` is one const array, one line per
@@ -101,7 +101,6 @@ gen-docs`).
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) |
-| `wake` | the `wake_enable`, `wake_disable`, `observe_wake`, `wake_attach` and `wake_answer` commands, the `wake` outcome, the `wake_enabled`, `wake_disabled`, `wake_started`, `wake_bound`, `wake_answered`, `wake_finished` and `wake_failed` events, and the status's `wakes` ([ADR 0049](0049-wake-an-agent-for-an-untaken-message.md), issue #22) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
 
 <!-- end generated -->
@@ -150,6 +149,7 @@ and response vector must encode to its own bytes.
   conflict.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
-- A capability can be added but not withdrawn without a version bump.
+- Withdrawing a capability needs no version bump: a client that asks for it is
+  granted the rest and goes on. `wake` was withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

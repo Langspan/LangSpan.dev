@@ -2180,8 +2180,8 @@ set -eu
 [ "$1 $2" = "nextest list" ]
 [ "$NEXTEST_PROFILE" = ci-fast ]
 case " $* " in
-  *' -E binary_id(=langspan::claude_wake) '*) ;;
-  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_wake ] ;;
+  *' -E binary_id(=langspan::claude_push) '*) ;;
+  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_push ] ;;
 esac
 status=mismatch
 case " $* " in
@@ -2191,7 +2191,7 @@ case " $* " in
     ;;
 esac
 echo '{"rust-suites":{
-  "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
+  "langspan::claude_push":{"testcases":{"push":{"filter-match":{"status":"'$status'"}}}},
   "langspan::swarm_control":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
   "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
@@ -2245,13 +2245,13 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
     fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
-    let path = "tests/live/claude_wake.rs";
+    let path = "tests/live/claude_push.rs";
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
     support::git(&repo.0, &["commit", "-qam", "edit live test"]);
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
-    assert_eq!(value("changed_binaries"), "langspan::claude_wake");
+    assert_eq!(value("changed_binaries"), "langspan::claude_push");
     let summary = repo.0.join("check-summary");
     let (out, _) = run_fast_check(
         "changed-owner-run",
@@ -2264,7 +2264,7 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
         ],
     );
     assert!(out.status.success(), "{out:?}");
-    let message = "selected, all tests ignored: langspan::claude_wake";
+    let message = "selected, all tests ignored: langspan::claude_push";
     assert!(
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -2305,7 +2305,7 @@ fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
         ("langspan::swarm_control", "0"),
         ("langspan::empty", "0"),
         ("langspan::mixed", "0"),
-        ("langspan::claude_wake", "1"),
+        ("langspan::claude_push", "1"),
     ] {
         let (out, _) = run_fast_check(
             "missing-changed",
