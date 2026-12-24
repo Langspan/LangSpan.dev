@@ -794,5 +794,4 @@ commits those and prints the commit it made.
 ## Next steps
 
 - [Checks and landing](checks-and-landing.md)
-- [Collisions to reconcile](collisions.md)
 - [Source versions](source-versions.md)

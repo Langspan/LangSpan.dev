@@ -2441,22 +2441,18 @@ fn a_landing_that_does_not_combine_is_a_collision_until_the_same_session_lands()
             ],
         ))
     };
-    let collisions = |open: bool| {
-        let mut args = vec!["collisions", "app", "--json"];
-        if open {
-            args.push("--open");
-        }
-        let (code, value) = w.json(&args);
+    let collisions = || {
+        let read = r#"{"version":10,"request_id":"read","command":{"op":"dashboard"}}"#;
+        let (code, value) = w.json(&["request", read]);
         assert_eq!(code, 0, "{value}");
-        value["outcome"]["list"]["items"].clone()
+        value["collisions"].clone()
     };
     let (code, report) = land("land-1");
     assert_eq!(code, 2, "{report}");
     assert_eq!(report["result"], "not_combinable", "{report}");
-    let open = collisions(true);
+    let open = collisions();
     assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
     assert_eq!(open[0]["kind"], "landing", "{open}");
-    assert_eq!(open[0]["state"], "open", "{open}");
     assert_eq!(open[0]["paths"], serde_json::json!(["a.txt"]), "{open}");
     assert_eq!(
         open[0]["sessions"],
@@ -2481,10 +2477,8 @@ fn a_landing_that_does_not_combine_is_a_collision_until_the_same_session_lands()
     let (code, report) = land("land-2");
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"], "landed", "{report}");
-    let open = collisions(true);
-    assert_eq!(open, serde_json::json!([]), "{open}");
-    let all = collisions(false);
-    assert_eq!(all[0]["state"], "resolved", "{all}");
+    let open = collisions();
+    assert!(open.is_null(), "{open}");
 }
 
 #[test]

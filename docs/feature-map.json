@@ -145,18 +145,6 @@
           "verify": "langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused"
         },
         {
-          "id": "collisions",
-          "name": "Collisions",
-          "status": "released",
-          "summary": "Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.",
-          "where": ["`langspan collisions WORKSPACE`", "`langspan collision resolve WORKSPACE ID`"],
-          "commands": ["collisions", "collision"],
-          "modules": ["src/person/collisions.rs", "crates/langspan-core/src/collisions.rs"],
-          "docs": ["docs/usage/collisions.md"],
-          "tests": ["tests/ownership/line_ownership.rs", "tests/land/landing.rs"],
-          "verify": "after a refusal, langspan collisions WORKSPACE --open lists it with both sessions"
-        },
-        {
           "id": "interface-alerts",
           "name": "Interface-break alerts",
           "status": "released",

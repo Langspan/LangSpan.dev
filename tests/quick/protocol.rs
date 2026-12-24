@@ -869,7 +869,7 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples git_trouble graph_export graph_import forget_remote intent_plan observe_remote observe_wake outline_read record_git_trouble \
+const REFUSED_OF_0_70_0: &str = "between_steps check_write collision_resolve collisions count examples git_trouble graph_export graph_import forget_remote intent_plan observe_remote observe_wake outline_read record_git_trouble \
     record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 

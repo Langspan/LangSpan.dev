@@ -1,18 +1,15 @@
-//! Queue of collided work to reconcile (roadmap B19), derived from the event log:
-//! refused writes/commits and uncombinable landings stay open until resolved or
-//! expired after a day. Refusals without a generation clock anchor count as `undated`.
+//! Refused writes and commits, and landings that did not combine, until the
+//! same session gets through or a day passes. Derived from the event log for
+//! the swarm view. A refusal without a generation clock anchor is left out.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    AttemptResult, ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome, Turn, is_zero,
-};
+use crate::{AttemptResult, ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome, Turn};
 
-/// Open and closed item caps, and open-item expiry window (24 hours).
+/// Item cap, and expiry window (24 hours).
 pub const COLLISIONS_OPEN: usize = 20;
-pub const COLLISIONS_CLOSED: usize = 20;
 pub const COLLISION_EXPIRY_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,25 +50,13 @@ impl AttemptResult {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum CollisionState {
-    Open,
-    Resolved,
-    Expired,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Collision {
-    pub id: String,
     pub kind: CollisionKind,
     pub workspace_id: String,
     pub paths: Vec<String>,
     pub sessions: Vec<String>,
     pub at_ms: u64,
-    pub state: CollisionState,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolved_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -80,39 +65,22 @@ pub struct CollisionQuery<'a> {
     pub events: &'a [RecordedEvent],
     pub anchors: &'a [ClockAnchor],
     pub now_ms: u64,
-    pub open_only: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CollisionList {
-    pub items: Vec<Collision>,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_open: u32,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub undated: u32,
-}
-
-impl CollisionList {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.omitted_open == 0 && self.undated == 0
-    }
-}
-
-fn mark_resolved(tracked: &mut [Collision], index: Option<usize>) {
+fn close(tracked: &mut [Option<Collision>], index: Option<usize>) {
     if let Some(entry) = index.and_then(|i| tracked.get_mut(i)) {
-        entry.state = CollisionState::Resolved;
+        *entry = None;
     }
 }
 
-/// Derive the collision list from the event log. Pure: every time and event is supplied.
-pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
+/// The open collisions, newest first. Pure: every time and event is supplied.
+pub fn collisions(query: &CollisionQuery<'_>) -> Vec<Collision> {
     let anchors: BTreeMap<u64, &ClockAnchor> =
         query.anchors.iter().map(|a| (a.generation, a)).collect();
-    let mut tracked: Vec<Collision> = Vec::new();
+    let mut tracked: Vec<Option<Collision>> = Vec::new();
     let mut open: BTreeMap<(&str, &str, CollisionKind, &[String]), usize> = BTreeMap::new();
     let mut landings: BTreeMap<(&str, Option<&str>, &str), usize> = BTreeMap::new();
     let mut turns: BTreeMap<&str, &Turn> = BTreeMap::new();
-    let mut undated = 0u32;
     for recorded in query.events {
         match &recorded.event {
             Event::WriteRefused {
@@ -129,7 +97,6 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                     continue;
                 };
                 let Some(anchor) = anchors.get(generation) else {
-                    undated = undated.saturating_add(1);
                     continue;
                 };
                 let wall = anchor.wall(*at_ms);
@@ -139,23 +106,20 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                     kind,
                     paths.as_slice(),
                 );
-                if let Some(entry) = open.get(&key).and_then(|&i| tracked.get_mut(i)) {
+                if let Some(entry) = open.get(&key).and_then(|&i| tracked.get_mut(i)?.as_mut()) {
                     entry.at_ms = wall;
                     continue;
                 }
                 let mut sessions = vec![session_id.clone()];
                 sessions.extend(peer_session_id.clone());
                 open.insert(key, tracked.len());
-                tracked.push(Collision {
-                    id: format!("c-{}", recorded.seq),
+                tracked.push(Some(Collision {
                     kind,
                     workspace_id: workspace_id.clone(),
                     paths: paths.clone(),
                     sessions,
                     at_ms: wall,
-                    state: CollisionState::Open,
-                    resolved_by: None,
-                });
+                }));
             }
             Event::RefusalSettled {
                 session_id,
@@ -172,24 +136,7 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                         kind,
                         paths.as_slice(),
                     );
-                    mark_resolved(&mut tracked, open.remove(&key));
-                }
-            }
-            Event::CollisionResolved {
-                workspace_id,
-                collision_id,
-                session_id,
-            } => {
-                if let Some(index) = tracked
-                    .iter()
-                    .position(|item| item.id == *collision_id && item.workspace_id == *workspace_id)
-                {
-                    if let Some(entry) = tracked.get_mut(index) {
-                        entry.state = CollisionState::Resolved;
-                        entry.resolved_by.clone_from(session_id);
-                    }
-                    open.retain(|_, &mut open_index| open_index != index);
-                    landings.retain(|_, &mut open_index| open_index != index);
+                    close(&mut tracked, open.remove(&key));
                 }
             }
             Event::TurnTaken { turn } => {
@@ -211,30 +158,29 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
                 );
                 match attempts.last().map(|last| &last.result) {
                     Some(AttemptResult::Landed {}) => {
-                        mark_resolved(&mut tracked, landings.remove(&key));
+                        close(&mut tracked, landings.remove(&key));
                     }
                     Some(AttemptResult::NotCombinable { paths }) if !paths.is_empty() => {
                         let Some(anchor) = anchors.get(&turn.generation) else {
-                            undated = undated.saturating_add(1);
                             continue;
                         };
                         let wall = anchor.wall(turn.taken_ms);
-                        if let Some(entry) = landings.get(&key).and_then(|&i| tracked.get_mut(i)) {
+                        if let Some(entry) = landings
+                            .get(&key)
+                            .and_then(|&i| tracked.get_mut(i)?.as_mut())
+                        {
                             entry.paths.clone_from(paths);
                             entry.at_ms = wall;
                             continue;
                         }
                         landings.insert(key, tracked.len());
-                        tracked.push(Collision {
-                            id: format!("c-{}", recorded.seq),
+                        tracked.push(Some(Collision {
                             kind: CollisionKind::Landing,
                             workspace_id: workspace_id.clone(),
                             paths: paths.clone(),
                             sessions: turn.session_id.iter().cloned().collect(),
                             at_ms: wall,
-                            state: CollisionState::Open,
-                            resolved_by: None,
-                        });
+                        }));
                     }
                     _ => {}
                 }
@@ -242,35 +188,11 @@ pub fn collisions(query: &CollisionQuery<'_>) -> CollisionList {
             _ => {}
         }
     }
-    listed(query, tracked, undated)
-}
-
-fn listed(query: &CollisionQuery<'_>, tracked: Vec<Collision>, undated: u32) -> CollisionList {
-    let mut open_items = Vec::new();
-    let mut closed = Vec::new();
-    for mut item in tracked {
-        if item.state == CollisionState::Open
-            && query.now_ms >= item.at_ms.saturating_add(COLLISION_EXPIRY_MS)
-        {
-            item.state = CollisionState::Expired;
-        }
-        if item.state == CollisionState::Open {
-            open_items.push(item);
-        } else if !query.open_only {
-            closed.push(item);
-        }
-    }
-    let newest = |a: &Collision, b: &Collision| (b.at_ms, &b.id).cmp(&(a.at_ms, &a.id));
-    open_items.sort_by(newest);
-    closed.sort_by(newest);
-    let omitted_open =
-        u32::try_from(open_items.len().saturating_sub(COLLISIONS_OPEN)).unwrap_or(u32::MAX);
-    open_items.truncate(COLLISIONS_OPEN);
-    closed.truncate(COLLISIONS_CLOSED);
-    open_items.extend(closed);
-    CollisionList {
-        items: open_items,
-        omitted_open,
-        undated,
-    }
+    let mut items: Vec<Collision> = (tracked.into_iter().flatten())
+        .filter(|item| query.now_ms < item.at_ms.saturating_add(COLLISION_EXPIRY_MS))
+        .collect();
+    items.sort_by_key(|item| item.at_ms);
+    items.reverse();
+    items.truncate(COLLISIONS_OPEN);
+    items
 }

@@ -11,7 +11,6 @@ mod state;
 mod task;
 mod workspaces;
 
-use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
     print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
@@ -506,8 +505,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
         Outcome::History { history } => print_history(history)?,
-        Outcome::Collisions { list, .. } => collisions::print(list),
-        Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
         Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
         Outcome::StatusLine { line } => println!("{}", line.text()),
         Outcome::RefusalRecorded { session_id } => {

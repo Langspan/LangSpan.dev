@@ -39,7 +39,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes",
     "docs/usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate",
     "docs/usage/checks-and-landing.md#tests-that-flip-on-unchanged-code",
-    "docs/usage/collisions.md",
     "docs/usage/commits-in-a-shared-checkout.md",
     "docs/usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell",
     "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch",

@@ -234,7 +234,7 @@ pushes.*
 | Any other program without `--from`: no terminal, `screen`, an agent whose session is not known, a variable that an agent's tool sets (such as `CLAUDECODE`), or running programs that cannot be listed | "unknown sender", never the owner. | Not stated. |
 | MCP | The session the call must give. | `"mcp"` |
 
-`remember`, `decide`, `messages retract`, `collision resolve`, `session end`,
+`remember`, `decide`, `messages retract`, `session end`,
 `commit --mine`, `commit --shared`, `adopt` and `land` find their session the
 same way, with `--session` in place of `--from` where that is the command's
 flag. `decide` and `messages retract` need a session or the owner's terminal;

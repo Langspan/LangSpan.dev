@@ -810,4 +810,3 @@ REMOTE/BRANCH`.
 ## Next steps
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
-- [Collisions to reconcile](collisions.md)

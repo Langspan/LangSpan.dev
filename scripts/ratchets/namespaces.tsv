@@ -91,7 +91,6 @@ allow	checks	checks::definitions
 namespace	briefing	application
 role	briefing::context	feature
 namespace	person	application
-role	person::collisions	module
 role	person::diagnostics	module
 role	person::status_line	module
 namespace	hook	application

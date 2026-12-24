@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 7 | 7 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
@@ -166,17 +166,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/coordination-policies.md](usage/coordination-policies.md), [docs/usage/source-versions.md](usage/source-versions.md), [docs/usage/try-the-coordination-loop-with-the-cli.md](usage/try-the-coordination-loop-with-the-cli.md)
 - **Tests:** `tests/coordinator/coordination_policy.rs`, `tests/hosts/stale_source.rs`, `tests/ownership/line_ownership.rs`
 - **Verify:** langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused
-
-### Collisions
-
-`collisions`: Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.
-
-- **Status:** released
-- **Where you meet it:** `langspan collisions WORKSPACE`, `langspan collision resolve WORKSPACE ID`
-- **Code:** `src/person/collisions.rs`, `crates/langspan-core/src/collisions.rs`
-- **Docs:** [docs/usage/collisions.md](usage/collisions.md)
-- **Tests:** `tests/ownership/line_ownership.rs`, `tests/land/landing.rs`
-- **Verify:** after a refusal, langspan collisions WORKSPACE --open lists it with both sessions
 
 ### Interface-break alerts
 

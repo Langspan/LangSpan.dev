@@ -16,8 +16,6 @@ pub const CAPABILITIES: &[&str] = &[
     "build_errors",
     "chained_events",
     "checkout_clock",
-    "collision_resolve",
-    "collisions",
     "confirmed_briefings",
     "delta_briefings",
     "exclusive_files",
