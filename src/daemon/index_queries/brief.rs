@@ -20,17 +20,14 @@ fn mentioned(
         return Mentioned::new();
     };
     let files: Vec<String> = files.into_iter().collect();
-    match graph.with_coverage(&of, |graph| {
-        graph.mentioned_among(workspace_id, names, &files)
-    }) {
-        Ok((found, _)) => found,
-        Err(error) => {
+    graph
+        .mentioned_among(&of, names, &files)
+        .inspect_err(|error| {
             crate::text::log_line::log_json(
                 &serde_json::json!({"level":"warn","event":"mentions_unavailable","detail":error.to_string()}),
             );
-            Mentioned::new()
-        }
-    }
+        })
+        .unwrap_or_default()
 }
 
 /// `AdmitTool` naming also the changed names the index finds in its files.
