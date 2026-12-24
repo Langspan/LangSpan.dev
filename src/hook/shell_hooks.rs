@@ -168,15 +168,7 @@ fn live_runs(
             let left = deadline.saturating_duration_since(Instant::now());
             let table =
                 crate::process::own_command_lines(left.min(crate::process::LISTING_TIMEOUT))?;
-            let (state, _) =
-                crate::ipc::client::status_from(state_dir, &["session_liveness"]).ok()?;
-            let agents = state
-                .session_liveness()
-                .values()
-                .filter(|seen| seen.status != langspan_core::LivenessStatus::Exited)
-                .map(|seen| (seen.session_id.clone(), seen.process.pid))
-                .collect();
-            Some((table, agents))
+            Some((table, worktree::processes(state_dir, deadline).ok()?))
         });
         match tables {
             None => Running::Writing,
