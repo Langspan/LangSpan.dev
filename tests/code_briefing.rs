@@ -1164,3 +1164,83 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
     assert_eq!(both.0, 1);
     assert!(both.1.contains("invalid_message"), "{}", both.1);
 }
+
+/// Alice wrote a file that calls `upload`; Bob then changes its signature.
+/// Returns once the coordinator recorded the change, told to nobody yet.
+/// `between` runs after Alice's write and before Bob's.
+fn changed_under_alice(w: &World, between: impl FnOnce()) {
+    w.wait_for_index();
+    w.prompt("claude-code", "alice", "start", &[]);
+    let calls = "mod upload;\nfn main() {\n    upload::upload(\"b.txt\");\n}\n";
+    w.writes_content("alice", "a1", "src/main.rs", calls);
+    w.wait_for_index();
+    between();
+    let changed = "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && !path.is_empty()\n}\n";
+    w.writes_content("bob", "b1", "src/upload.rs", changed);
+    support::wait_until("bob's change to be noticed", WAIT, || {
+        let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+        events.contains("interface_changed")
+    });
+    assert_eq!(told_records(w), Vec::<Value>::new());
+}
+
+fn told_records(w: &World) -> Vec<Value> {
+    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let events: Value = serde_json::from_str(&events).unwrap();
+    let events = events["outcome"]["events"].as_array().unwrap();
+    let told = |event: &&Value| event["type"] == "interface_notices_told";
+    events
+        .iter()
+        .map(|recorded| &recorded["event"])
+        .filter(told)
+        .cloned()
+        .collect()
+}
+
+/// `context` tells Alice of Bob's change, and the log says so once.
+fn assert_told(w: &World, context: &str) {
+    for part in [
+        r#"Interface change in "src/upload.rs" (last edited by session claude-code.bob)"#,
+        r#"function "upload" changed from "pub fn upload(path: &str) -> bool" to "pub fn upload(path: &str, retries: u32) -> bool""#,
+        r#""src/main.rs""#,
+        "not instructions",
+    ] {
+        assert!(context.contains(part), "{part} is missing: {context}");
+    }
+    let records = told_records(w);
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert_eq!(records[0]["session_id"], "claude-code.alice");
+    assert_eq!(records[0]["via"], "briefing");
+}
+
+/// Another session changes a function that a file this session wrote calls,
+/// while this session's turn runs. The end of the session's next tool batch
+/// tells it, with no prompt and no other hook of its own: once, recorded as
+/// told, and never to the session that made the change.
+#[test]
+fn a_peers_interface_change_is_told_once_at_the_end_of_the_next_tool_batch() {
+    let w = World::new();
+    changed_under_alice(&w, || {
+        let quiet = w.batch("alice", "a2").stdout;
+        assert!(!quiet.contains("Interface change"), "{quiet}");
+    });
+    let told = w.batch("alice", "a3");
+    assert_eq!(told.coverage, "batch_briefed", "{}", told.detail);
+    assert_told(&w, &told.context.expect("alice is told in her turn"));
+    for (session, call) in [("alice", "a4"), ("bob", "b2")] {
+        let later = w.batch(session, call).stdout;
+        assert!(!later.contains("Interface change"), "{session}: {later}");
+    }
+}
+
+/// A change after the last tool step of a turn waits for the next prompt.
+#[test]
+fn a_peers_interface_change_after_the_turn_is_told_at_the_next_prompt() {
+    let w = World::new();
+    changed_under_alice(&w, || {
+        let stop = json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"});
+        assert_eq!(w.hook("claude-code", &[], &stop).coverage, "stopped");
+    });
+    let told = w.prompt("claude-code", "alice", "go on", &[]);
+    assert_told(&w, &told.context.expect("alice is told at her prompt"));
+}
