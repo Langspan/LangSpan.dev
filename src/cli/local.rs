@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify`, `replay`, `notify` and `demo`.
+//! `events verify`, `replay` and `demo`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -340,54 +340,6 @@ pub(crate) fn replay(
         .map_err(|error| format!("could not replay the event log: {error}"))?;
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
     print_output(&told, json, |t| t.text())?;
-    Ok(0)
-}
-
-/// `notify on|off|status [--sound on|off]`: desktop notices (H3). Writes
-/// only `notify` and `notify_sound` in `config.json`; the daemon reads them
-/// at each notice.
-pub(crate) fn notify(
-    state_dir: &Path,
-    action: &str,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::notify;
-    let sound = match options.remove("--sound").as_deref() {
-        None => None,
-        Some("on") => Some(true),
-        Some("off") => Some(false),
-        Some(other) => return Err(format!("--sound takes on or off, not {other:?}").into()),
-    };
-    no_unused_options(options)?;
-    let (on, sound) = match (action, sound) {
-        ("on" | "off", sound) => notify::configure(state_dir, action == "on", sound)?,
-        ("status", None) => notify::configured(state_dir)?,
-        ("status", Some(_)) => {
-            return Err("--sound is valid with `notify on` and `notify off`".into());
-        }
-        _ => return Err(format!("notify takes on, off or status, not {action:?}").into()),
-    };
-    let found = notify::find(std::env::var_os("PATH").as_deref());
-    if json {
-        let notifier = found.as_ref().map(|(program, path)| {
-            serde_json::json!({"name": program.name(), "path": path.to_string_lossy()})
-        });
-        println!(
-            "{}",
-            serde_json::json!({"notify": on, "notify_sound": sound, "notifier": notifier})
-        );
-        return Ok(0);
-    }
-    let word = |on: bool| if on { "on" } else { "off" };
-    println!("notices: {}\nsound: {}", word(on), word(sound));
-    match &found {
-        Some((program, path)) => println!("notifier: {} ({})", program.name(), path.display()),
-        None => println!(
-            "notifier: none found (no {} on PATH); no notice can be shown",
-            notify::Program::here().name()
-        ),
-    }
     Ok(0)
 }
 

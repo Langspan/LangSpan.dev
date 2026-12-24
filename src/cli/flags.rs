@@ -333,11 +333,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["notify", _]),
-        values: &["--sound"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before.first() == Some(&"commit"),
         switches: &["--mine", "--same-task", "--shared"],
         values: &[

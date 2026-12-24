@@ -667,9 +667,10 @@ fn state_dir_findings(
 /// Says which keys of `config.json` belong to removed features: this build
 /// reads past them, so what they once turned on is off.
 fn removed_settings_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
-    let config = crate::person::notify::read_config(state_dir).ok()?;
-    let removed = ["dispatch", "websocket"].map(|key| config.contains_key(key).then_some(key));
-    let removed: Vec<&str> = removed.into_iter().flatten().collect();
+    let bytes = crate::fs::local::read_private(&state_dir.join("config.json"), 8192).ok()??;
+    let config: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    let mut removed = crate::fs::local::REMOVED_SETTINGS.to_vec();
+    removed.retain(|key| config.contains_key(*key));
     (!removed.is_empty()).then(|| {
         let shown = state_dir.join("config.json");
         let text = format!(
@@ -690,8 +691,10 @@ fn a_setting_of_a_removed_feature_is_named_and_a_current_one_is_not() {
         removed_settings_finding(&state)
     };
     assert_eq!(finding(r#"{"owner_grants":false}"#), None);
-    let (ok, text) = finding(r#"{"websocket":{"address":"127.0.0.1:0"}}"#).unwrap();
-    assert!(ok && text.contains("still has `websocket`"), "{text}");
+    for key in crate::fs::local::REMOVED_SETTINGS {
+        let (ok, text) = finding(&format!(r#"{{"{key}":1}}"#)).unwrap();
+        assert!(ok && text.contains(&format!("still has `{key}`")), "{text}");
+    }
     std::fs::remove_dir_all(state).unwrap();
 }
 

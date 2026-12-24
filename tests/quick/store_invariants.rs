@@ -3520,31 +3520,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         );
     }
 
-    let config_dir = scratch.root.join("config");
-    autostart::prepare_state_dir(&config_dir).expect("prepare config dir");
-    let config = config_dir.join("config.json");
-    let write = || langspan::person::notify::configure(&config_dir, true, None);
-    symlink(&outside, &config).expect("symlink config");
-    assert!(write().is_err());
-    assert_eq!(fs::read(&outside).expect("outside"), b"untouched");
-    fs::remove_file(&config).expect("rm link");
-    write().expect("write config");
-    assert_eq!(
-        fs::symlink_metadata(&config)
-            .expect("config meta")
-            .permissions()
-            .mode()
-            & 0o777,
-        0o600
-    );
-    for bad_mode in [0o644_u32, 0o700] {
-        fs::set_permissions(&config, fs::Permissions::from_mode(bad_mode)).expect("chmod config");
-        assert!(
-            write().is_err(),
-            "a config.json of mode {bad_mode:04o} must be refused"
-        );
-    }
-
     let log_dir = scratch.root.join("logs");
     autostart::prepare_state_dir(&log_dir).expect("prepare log dir");
     let log_path = log_dir.join("daemon.log");

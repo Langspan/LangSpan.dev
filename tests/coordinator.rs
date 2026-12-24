@@ -40,8 +40,6 @@ mod hot_path_bench;
 mod messages;
 #[path = "coordinator/no_network.rs"]
 mod no_network;
-#[path = "coordinator/notify.rs"]
-mod notify;
 #[path = "coordinator/operations.rs"]
 mod operations;
 #[path = "coordinator/owner_grants.rs"]

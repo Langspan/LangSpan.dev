@@ -478,15 +478,6 @@ Usage: langspan --help
                                  session's, no session's or not known; at most 200
                                  files. What commit --mine would commit and refuse;
                                  changes nothing. Session found as for commit --mine
-  notify on|off|status [--sound on|off]
-                                 Desktop notices for the person (off by default): a
-                                 refusal, a failed automatic check, a handoff not taken
-                                 up for 10 minutes. Shown by osascript (macOS) or
-                                 notify-send, at most one of a kind per 5 minutes and
-                                 10 an hour; workspace, session and paths only, at most
-                                 200 bytes. Sound off unless --sound on. Kept as notify
-                                 and notify_sound in config.json; status names the
-                                 notifier found on this PATH, or says none was
   statusline [--root DIR] [--deadline-ms N] [--width N]
                                  Working sessions, prompts needing you and
                                  refusals since midnight, as

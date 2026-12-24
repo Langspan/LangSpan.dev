@@ -170,4 +170,3 @@ and, for `wait`, its bound.
 ## Next steps
 
 - [Retries and recovery](retries-and-recovery.md)
-- [Desktop notices](desktop-notices.md)

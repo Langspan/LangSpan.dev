@@ -12,7 +12,7 @@ use crate::support;
 use langspan::cli::replay::Told;
 use langspan::store::Store;
 use langspan::store::rebuild::state_at;
-use langspan_core::{Command, Outcome, State, apply};
+use langspan_core::{Command, Event, Outcome, State, apply};
 use proptest::prelude::*;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -53,10 +53,7 @@ fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
         .open(path)
         .unwrap();
     let wall = wall.clone();
-    let mut store =
-        Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap();
-    store.tap(|_| true);
-    store
+    Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
 }
 
 fn head(path: &Path) -> u64 {
@@ -66,6 +63,17 @@ fn head(path: &Path) -> u64 {
             row.get::<_, i64>(0)
         })
         .unwrap() as u64
+}
+
+fn logged_after(path: &Path, seq: u64) -> Vec<Event> {
+    let connection = Connection::open(path).unwrap();
+    let mut rows = connection
+        .prepare("SELECT event_json FROM events WHERE seq > ?1 ORDER BY seq")
+        .unwrap();
+    rows.query_map([seq as i64], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|text| serde_json::from_str(&text.unwrap()).unwrap())
+        .collect()
 }
 
 /// The live state after every event of a run, by sequence.
@@ -89,7 +97,7 @@ impl Run {
         );
         let (&last, before) = self.0.last_key_value().unwrap();
         let mut state = before.clone();
-        let events = store.take_tapped();
+        let events = logged_after(path, last);
         for (offset, event) in events.iter().enumerate() {
             apply(&mut state, event).unwrap();
             self.0.insert(last + 1 + offset as u64, state.clone());

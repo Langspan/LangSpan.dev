@@ -99,7 +99,6 @@ namespace	person	application
 role	person::collisions	module
 role	person::diagnostics	module
 role	person::status_line	module
-role	person::notify	module
 namespace	hook	application
 namespace	hook_workspace	application
 role	hook::claude_code	adapter

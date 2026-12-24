@@ -21,7 +21,7 @@ such numbers to be measured.
 | Row | Capability | Decision | Reason |
 | --- | --- | --- | --- |
 | H2 | Status line: agents here, catches today | Built (amended below) | First not now: the launch is about coordination between agents; `status` and the local page cover the owner |
-| H3 | Desktop pings and a sound | Built 25 November 2026 ([issue #77](https://github.com/Langspan/LangSpan.dev/issues/77)): `langspan notify on\|off\|status [--sound on\|off]`; see "Desktop notices (H3)" below. Not yet run on a macOS or Linux desktop | First not now: needs OS integration outside the state directory |
+| H3 | Desktop pings and a sound | Removed 24 December 2026. Built 25 November 2026 ([issue #77](https://github.com/Langspan/LangSpan.dev/issues/77)): `langspan notify on\|off\|status [--sound on\|off]`; see "Desktop notices (H3)" below. Not yet run on a macOS or Linux desktop | First not now: needs OS integration outside the state directory |
 | H4 | A daily summary | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #78](https://github.com/Langspan/LangSpan.dev/issues/78)): `langspan today` and MCP `langspan_today`; see "Daily summary (H4)" below. Not yet run on a host over a working day | |
 | C10 | A "since you left" briefing | Withdrawn 23 December 2026. Built 27 November 2026 ([issue #47](https://github.com/Langspan/LangSpan.dev/issues/47)): `recap --since-away\|--since-seq SEQ`, MCP `langspan_recap`'s `since_away` and `since_seq`, and a section at session start; see "Since the last session (C10)" below. Not yet run on a host after an overnight gap | First not now: can be derived from events, and briefings already carry current peer work. Built when wanted, derived from the event log on request |
 | H5 | Monthly refusal count | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #79](https://github.com/Langspan/LangSpan.dev/issues/79)): `langspan count`, a line in `langspan today` and on the local page; see "Monthly refusal count (H5)" below. Not yet run on a host | First not now: a count of refusals is not evidence of rework avoided. Built as a count of what LangSpan did, which claims no outcome |
@@ -115,7 +115,9 @@ model's "Usage from a host transcript" section is that review. Decided:
 - *Built for J11 (issue #93).* A Claude Code `StopFailure` whose error type is `rate_limit` appends `session_limited` (capability `session_limits`) and marks the session limited. A peer's briefing line names it once; `recap` and `today` list it under the session and under open items; the session's next prompt clears the mark. Its intent stays set and nothing is held or refused.
 - *Not built.* Reading a limit notice from the transcript for other hosts or other error types, which needs J10 and its accepted STRIDE review. No real Claude Code run that reached a limit has been captured; the evidence is the hook's recorded `StopFailure` event through a real daemon.
 
-**Desktop notices (H3), built 25 November 2026.** The daemon shows a
+**Desktop notices (H3), built 25 November 2026, removed 24 December 2026.**
+Nobody had switched them on, and the hosts and the status line already say
+what needs a person. What follows is history. The daemon shows a
 desktop notice for facts it already records, so no host integration is
 needed and every host is covered:
 

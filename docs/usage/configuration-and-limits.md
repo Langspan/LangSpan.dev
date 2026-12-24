@@ -41,9 +41,7 @@ read again at use. A value out of range stops the start.*
 | `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
 | `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
 | `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
-| `notify_kind_interval_ms`, `notify_handoff_after_ms` | 1000–86400000 | For [desktop notices](desktop-notices.md#desktop-notices). `notify_handoff_after_ms` is read when the coordinator starts. |
-| `notify_hourly_limit` | 1–60 | For desktop notices. |
-| `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
+| `notify`, `notify_sound`, `notify_kind_interval_ms`, `notify_hourly_limit`, `notify_handoff_after_ms` | Anything | Desktop notices were removed and this build ignores the keys. Delete them. |
 | `dispatch` | on or off | `langspan dispatch` was removed and this build ignores the key. A loop still running from an older version reads it before each pass, so `false` still stops new starts. After upgrading, end such a loop: find it with `pgrep -fl "langspan.*dispatch run"` and `kill` its process ID. Agents it already started go on until they finish or you stop them. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
 | `websocket` | An address | The loopback WebSocket was removed and this build ignores the key: no port is opened. Delete the key, and `websocket-clients.json` beside it, which held its clients' token digests. `langspan doctor` names the key while it is there. |
 
@@ -304,4 +302,3 @@ or the chain, and `langspan events verify` prints `ok`.
 
 - [Start the coordinator](start-the-coordinator.md)
 - [Retries and recovery](retries-and-recovery.md)
-- [Desktop notices](desktop-notices.md)

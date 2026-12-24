@@ -31,8 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 11 | 11 | 0 | 0 |
-| [Swarms](#swarms) | 5 | 2 | 0 | 3 |
+| [Agent coordination](#agent-coordination) | 15 | 12 | 0 | 3 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
@@ -254,21 +253,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
-
-### Desktop notices
-
-`desktop-notices`: A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.
-
-- **Status:** released
-- **Where you meet it:** `langspan notify on|off|status`
-- **Code:** `src/person/notify.rs`
-- **Docs:** [docs/usage/desktop-notices.md](usage/desktop-notices.md)
-- **Tests:** `tests/coordinator/notify.rs`
-- **Verify:** langspan notify status says whether notices and sound are on
-
-## Swarms
-
-Start agents together on one task, track their tasks and keep work moving while you decide.
 
 ### Start a swarm
 
