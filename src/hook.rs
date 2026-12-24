@@ -118,9 +118,8 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
 /// What a write states about each file: its edits, and whole contents.
 type Writes<'a> = (&'a [(String, crate::regions::Edit)], &'a [(String, String)]);
 
-/// What the host shows its model after this tool call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnNews {
+pub(crate) enum TurnNews {
     Nothing,
     Messages,
     All,
@@ -137,7 +136,7 @@ pub struct Operation {
     /// file with no entry is held whole.
     pub edits: Vec<(String, crate::regions::Edit)>,
     pub phase: Phase,
-    pub turn_news: TurnNews,
+    pub(crate) turn_news: TurnNews,
     /// For a host subagent, the LangSpan session ID of the conversation that
     /// started it. `host_session` is then the subagent's own identity.
     pub parent: Option<String>,
