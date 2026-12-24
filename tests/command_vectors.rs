@@ -61,9 +61,6 @@ vectors! {
         RecordCheck => "record-check-command-v10.json",
         FlakyTests => "flaky-tests-command-v10.json",
         ForgetFlakyTest => "forget-flaky-test-command-v10.json",
-        Examples => "examples-command-v10.json",
-        RetireExample => "retire-example-command-v10.json",
-        ShowExample => "show-example-command-v10.json",
         AutoCheckEnable => "auto-check-enable-command-v10.json",
         AutoCheckDisable => "auto-check-disable-command-v10.json",
         TaskAdd => "task-add-command-v10.json",
@@ -176,7 +173,6 @@ vectors! {
         BriefPrepared => "brief_prepared",
         RememberPrepared => "remember_prepared",
         NoteAnchorsPrepared => "note_anchors_prepared",
-        RecordCheckPrepared => "record_check_prepared",
     }
 }
 
@@ -286,7 +282,7 @@ fn a_message_sent_now_round_trips_and_goes_only_to_a_daemon_that_pushes() {
 fn recorded_route(op: &str) -> Route {
     match op {
         "version" => Route::Internal,
-        "check_write" | "check_calls" | "examples" => Route::Index,
+        "check_write" | "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "git_trouble" | "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,

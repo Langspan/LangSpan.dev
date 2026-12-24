@@ -10,8 +10,6 @@ mod hook;
 mod land;
 #[path = "cli/local.rs"]
 mod local;
-#[path = "cli/refactor.rs"]
-mod refactor;
 #[path = "cli/report.rs"]
 mod report;
 #[path = "cli/request.rs"]

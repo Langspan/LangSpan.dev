@@ -373,26 +373,6 @@ pub enum Command {
         name: Option<String>,
         test: String,
     },
-    /// Read-only: the workspace's worked examples (roadmap C11), newest
-    /// first, each with whether the helpers it used are still indexed as
-    /// they were. Answered by the daemon with its source index; with
-    /// `session_id`, each says whether that session was offered it.
-    Examples {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
-    },
-    /// Retire a worked example: it is offered no more.
-    RetireExample {
-        workspace_id: String,
-        example_id: String,
-    },
-    /// The session's briefing offered it the worked example: recorded so
-    /// that it is offered once.
-    ShowExample {
-        session_id: String,
-        example_id: String,
-    },
     /// Run `argv` automatically after a session's writes in the workspace,
     /// recorded as check `name`. Replaces any earlier automatic check.
     AutoCheckEnable {
@@ -1341,16 +1321,6 @@ pub enum Command {
     NoteAnchorsPrepared {
         workspace_id: String,
         index: AnchorIndex,
-    },
-    /// Prepared adapter input only: the receipt stores the original
-    /// `RecordCheck`, held in `check`. `examples` is what the daemon's index
-    /// found for the sessions a passing check may leave a worked example of
-    /// (roadmap C11), and `wall_ms` the daemon's wall clock for their age.
-    #[serde(skip)]
-    RecordCheckPrepared {
-        check: Box<Command>,
-        examples: Vec<crate::ExampleFound>,
-        wall_ms: u64,
     },
     /// Read-only: the bounded view of what matters now. Closed admissions
     /// are counted, not listed; the answer always fits one frame.

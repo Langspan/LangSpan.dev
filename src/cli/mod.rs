@@ -11,7 +11,6 @@ pub mod options;
 mod ready;
 pub mod render;
 pub mod replay;
-mod review;
 pub mod setup;
 pub mod skill;
 mod swarm;
@@ -19,7 +18,6 @@ mod swarm_view;
 pub mod task_skills;
 mod touches;
 
-pub use review::run as review;
 pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};

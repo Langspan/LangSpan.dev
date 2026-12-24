@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 12 | 12 | 0 | 0 |
 | [Swarms](#swarms) | 6 | 3 | 0 | 3 |
 | [Live workspace](#live-workspace) | 3 | 3 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 7 | 1 | 0 |
@@ -299,28 +299,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/graph.rs`, `tests/graph_golden.rs`, `tests/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
 
-### Typed refactors
-
-`typed-refactors`: Rename a definition, add a parameter or move it, with every call site, as one admitted change; a dry run unless `--apply`.
-
-- **Status:** released
-- **Where you meet it:** `langspan refactor rename|add-parameter|move|recipe`, MCP `langspan_refactor`
-- **Code:** `src/refactor.rs`, `src/refactor`, `src/cli/refactor.rs`
-- **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md), [docs/common-tasks.md#rename-a-function-and-its-calls](common-tasks.md#rename-a-function-and-its-calls)
-- **Tests:** `tests/refactor.rs`
-- **Verify:** langspan refactor rename WORKSPACE --symbol OLD --to NEW prints the diff and writes nothing
-
-### Worked examples
-
-`worked-examples`: Definitions a session added and the helpers they call, kept when a check passed, offered to later prompts by name.
-
-- **Status:** released
-- **Where you meet it:** `langspan example list WORKSPACE`, `langspan example retire WORKSPACE ID`, a later session's briefing
-- **Code:** `crates/langspan-core/src/examples.rs`, `src/hook/example_offer.rs`
-- **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/protocol.rs`
-- **Verify:** langspan example list WORKSPACE
-
 ### Desktop notices
 
 `desktop-notices`: A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.
@@ -463,17 +441,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/auto_checks.rs`, `tests/wider_checks.rs`, `tests/build_errors_protocol.rs`
 - **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
-
-### Review handoff
-
-`review`: Compare a reviewed revision with the current candidate: deltas, tree-bound checks, missing evidence and unresolved concerns.
-
-- **Status:** released
-- **Where you meet it:** `langspan review`, `langspan review handoff --summary TEXT`, `langspan review resolve ID`
-- **Code:** `src/cli/review.rs`, `src/cli/review`
-- **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/review.rs`
-- **Verify:** langspan review prints the comparison; it writes nothing
 
 ### Combined check
 

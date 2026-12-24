@@ -2958,8 +2958,11 @@ fn the_reply_says_how_many_events_it_left_out() {
     let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
     let page: serde_json::Value =
         serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap()).unwrap();
-    assert_eq!(page["withheld"], 2, "read_outlined and note_anchor_changed");
-    assert_eq!(event_types(&page).len(), events.len() - 2);
+    assert_eq!(
+        page["withheld"], 5,
+        "read_outlined, note_anchor_changed and the removed example_* three"
+    );
+    assert_eq!(event_types(&page).len(), events.len() - 5);
     let all = Capabilities::ALL.names();
     let page: serde_json::Value =
         serde_json::from_slice(&encode_with(Capabilities::ALL, Some(&all), &response).unwrap())

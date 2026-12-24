@@ -158,24 +158,6 @@ Usage: langspan --help
                                  uncommitted lines, in a temporary tree, and leave
                                  this checkout as it is. Its exit code is COMMAND's.
                                  CARGO_TARGET_DIR is the one this process was given
-  review [--since REV] [--to REV] [--root DIR] [--workspace ID]
-                                 Read-only local comparison between a reviewed revision
-                                 (default: the last review handoff) and the current
-                                 candidate (default: the working tree). Shows commit
-                                 and tree identity, per-step deltas, tree-bound checks
-                                 (including failed runs), missing evidence, the last
-                                 reviewer handoff and unresolved concerns
-  review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
-                 [--concern TEXT]... [--rev REV] [--root DIR] [--submit --session ID]
-                                 Record a short local review handoff bound to REV
-                                 (default: current working tree) and append explicit
-                                 unresolved concerns while carrying earlier ones forward.
-                                 On acceptance, --submit starts the named producer's
-                                 landing for the full commit ID in --rev.
-  review resolve CONCERN_ID --disposition addressed|accepted|dismissed
-                 (--evidence TEXT | --note TEXT) [--root DIR]
-                                 Mark a recorded review concern resolved with an
-                                 explicit reviewer disposition and evidence or a note
   check auto WORKSPACE --name NAME [--timeout-s N] -- COMMAND... | --off
                                  Off by default. When on, the daemon runs COMMAND after
                                  a session's batch of writes (Claude Code PostToolBatch,
@@ -198,11 +180,6 @@ Usage: langspan --help
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one
-  example list WORKSPACE         Worked examples: a session's task, the definitions it
-                                 added and the helpers they call, kept when a check
-                                 passed after its last write. Names only, no code
-  example retire WORKSPACE ID --request-id ID
-                                 Offer that example to no later prompt
   integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
        -- COMMAND...
                                  Combine branches onto the remote's BRANCH without
@@ -344,38 +321,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  refactor rename WORKSPACE --symbol OLD --to NEW [--session ID] [--apply]
-                                 Dry run: a diff of OLD's one indexed definition and
-                                 every identifier written OLD, matched by name, and
-                                 the mentions left as they are (comments, strings,
-                                 other files). --apply --session ID writes it as one
-                                 admitted change of that session; a holder, unread
-                                 lines, an incomplete scan or an unresolved site
-                                 changes nothing
-  refactor add-parameter WORKSPACE --symbol NAME --parameter TEXT --default TEXT
-                         [--session ID] [--apply]
-                                 Dry run: a diff adding TEXT last to NAME's one
-                                 indexed definition and the default last to every
-                                 call, matched by name. As rename, --apply writes it
-                                 as one admitted change; a use that is not a call, or
-                                 a list ending in a spread, keyword or default item,
-                                 changes nothing
-  refactor move WORKSPACE --symbol NAME --to FILE [--session ID] [--apply]
-                                 Dry run: a diff moving NAME's one indexed definition
-                                 to FILE, an existing Rust or Go file beside it, and
-                                 rewriting each Rust path through the module it
-                                 leaves. As rename, --apply writes it as one admitted
-                                 change; a use a path rewrite cannot reach, or a name
-                                 the definition needs from the file it leaves,
-                                 changes nothing
-  refactor recipe WORKSPACE --name NAME [--session ID] [--apply]
-                                 Run recipes/NAME.json in the state directory, a
-                                 JSON array of rename, add_parameter and move steps;
-                                 never a file in the repository. Dry run: the first
-                                 step's plan. --apply --session ID writes each step
-                                 in order as its own admitted change, waiting for
-                                 the index between them, and stops at the first that
-                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.

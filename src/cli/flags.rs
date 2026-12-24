@@ -532,33 +532,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["refactor", "rename", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a rename names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "add-parameter", _]),
-        values: &["--parameter", "--default", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a parameter is added to one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "move", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a move names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "recipe", _]),
-        values: &["--name", "--session"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE
@@ -642,30 +615,6 @@ const COMMANDS: &[Flags] = &[
         apply: true,
         ..Flags::NONE
     },
-    Flags {
-        form: |_, before| before == ["review"],
-        values: &["--since", "--to", "--root", "--workspace"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["review", "handoff"],
-        switches: &["--submit"],
-        values: &[
-            "--session",
-            "--summary",
-            "--checking-for",
-            "--unverified",
-            "--concern",
-            "--rev",
-            "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["review", "resolve", _]),
-        values: &["--disposition", "--evidence", "--note", "--root"],
-        ..Flags::NONE
-    },
 ];
 
 /// The flags of the command `words` name: all the words, and `before`,
@@ -739,13 +688,13 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if matches!(arg.as_str(), "--concern" | "--path") && value.contains('\n') {
+                if arg == "--path" && value.contains('\n') {
                     return Err(format!("{arg} must not contain a line break").into());
                 }
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--concern" | "--person" => "\n",
+                        "--keep" | "--avoid" | "--person" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);

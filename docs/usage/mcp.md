@@ -57,7 +57,6 @@ The server includes the WCP skill in its initialization instructions.
 | `langspan_decisions` | List a workspace's standing decisions, newest first, with author and time |
 | `langspan_doctor` | Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events, publication; changes nothing, so a fix stays the person's own command |
 | `langspan_events` | Read an ordered page of persisted events |
-| `langspan_examples` | Read the worked examples finished, checked tasks left: task, files, the definitions added and the helpers they called, and whether each is still fresh |
 | `langspan_flaky_tests` | Read which tests are known to flip on unchanged code, with runs, flips and the age of the last flip |
 | `langspan_forget` | Remove a remembered note or a standing decision by ID |
 | `langspan_handoff` | Leave a message for the next other session to take up |
@@ -77,7 +76,6 @@ The server includes the WCP skill in its initialization instructions.
 | `langspan_policy` | Read the coordination policy table in effect for a workspace: each case, advisory, wait or refuse, whether it can be set, and a wait's bound |
 | `langspan_recall` | Search a workspace's remembered notes: every query word in a note's text or paths, without case; best first, at most 50 |
 | `langspan_recap` | Summarize one workspace's recorded activity, checks, notes and pending messages |
-| `langspan_refactor` | Plan a rename of one definition and the identifiers written as its name, or a new last parameter with a default argument in every call; with apply, write it as one admitted change of a session |
 | `langspan_references` | Find name mentions, with coverage and truncation |
 | `langspan_remember` | Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags` |
 | `langspan_report` | The coordination report: per session and per host kind, edits admitted and not compared, shell writes seen after, reads, intents, refusals, unchanged retries and briefings, within 2,400 bytes |
@@ -114,16 +112,7 @@ agents should not do this.
 ## Example calls
 
 These are `tools/call` arguments and the text each result carried, from
-langspan 0.16.0 serving `langspan mcp` in a temporary repository. A dry-run
-rename with `langspan_refactor`:
-
-```json
-{"request_id": "m1", "workspace_id": "demo", "operation": "rename", "symbol": "put_file", "to": "send_file"}
-```
-
-```json
-{"plan":{"from":"put_file","to":"send_file","definition":{"path":"src/net.rs","line":2},"files":[{"path":"src/cli.rs","lines":[4]},{"path":"src/net.rs","lines":[2]}],"unresolved":[]},"diff":"--- a/src/cli.rs\n+++ b/src/cli.rs\n@@ -4,1 +4,1 @@\n-    net::put_file(\"a.txt\", 3)\n+    net::send_file(\"a.txt\", 3)\n--- a/src/net.rs\n+++ b/src/net.rs\n@@ -2,1 +2,1 @@\n-pub fn put_file(path: &str, retries: u32) -> bool {\n+pub fn send_file(path: &str, retries: u32) -> bool {\n","applied":false,"exit_code":0,"request_id":"m1"}
-```
+langspan 0.16.0 serving `langspan mcp` in a temporary repository.
 
 A message to the sessions concerned with a file, with `langspan_send_message`.
 `paths` is required and may be empty; `to_paths` chooses the recipients:

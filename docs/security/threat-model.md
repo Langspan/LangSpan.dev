@@ -751,39 +751,6 @@ commits), both from repository text.
 | Denial of service | Rename detection compares at most 64 changed source files of at most 1 MiB each, reads a branch diff of at most 8 MiB, parses at most 16 further files to look for another definition, and lists at most 16 renames of 32 uses; past a bound it says the list is incomplete instead of reading more. A rebase replays at most 64 commits, each of at most 1 MiB. All of it runs within the landing's 120 s Git deadline. |
 | Elevation of privilege | Nothing runs that a landing did not already run: the check command is still the only program executed, and the push still uses the owner's credentials and pre-push hooks. An agent that calls `langspan_land` with `apply` and `adapt_renames` can publish a mechanical rewrite of its branch without asking; the host's permission prompt for the tool remains the gate, as for any landing. |
 
-### Typed renames in the working tree (roadmap B20)
-
-`refactor rename --apply` is the first LangSpan command that writes a
-session's files in the working tree: code LangSpan derived from repository
-text, written as the `--session` session's edit. The MCP tool
-`langspan_refactor` runs the same operation in the adapter process, so an
-agent can ask for it too. `refactor add-parameter --apply` writes the same way,
-and also writes the caller's `--parameter` and `--default` text into each
-definition and call: one line each, at most 256 bytes, no control characters,
-written as given and never run. It is the caller's own code, which it could
-write with its own tools; the admission and the journal are the same.
-`refactor move --apply` writes the same way, and also writes a file that need
-not mention the name: `--to`, which must be a relative path without `.` or
-`..` parts, naming an existing regular file (not a symbolic link) in the
-definition's own directory, so it cannot reach outside the workspace. Only the
-definition's own lines move, and only Rust path segments naming the module it
-leaves are rewritten.
-`refactor recipe` reads one more file, `recipes/NAME.json` in the state
-directory, never a repository's: NAME is letters, digits, `-` and `_`, so it
-cannot leave that folder; the file must be a regular file, not a symbolic link,
-of at most 64 KiB, holding 1 to 16 steps with no field besides the tool's. Each
-step is then checked and admitted as when run alone. Whoever can write the
-state directory can already act as the owner's sessions.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | `--session` (the tool's `session_id`) names any session; the CLI and the MCP adapter run as the owner, with the owner's access to the state directory, so either can journal a write as any of the owner's sessions, as `langspan hook` can. Nothing proves the session asked for it. |
-| Tampering | What is rewritten is decided by repository text: the index's definitions and the identifiers a parser finds, matched by name and not resolved, so an author of the code can shape which sites change. The write changes only identifier bytes of files `git grep` lists under the workspace root; a symbolic link, a file over 1 MiB or one that is not UTF-8 is never written. The files are admitted together first, so a holder, a peer's unread lines or a stale read refuses all of it; each file is compared with the version planned just before the write, and a failed write puts back the files written before it. Writes outside the hooks can still race it, as for any edit (admission is cooperative). |
-| Repudiation | The write is an ordinary admitted and observed edit with tool `refactor`, in the event log and the line journal under the named session. |
-| Information disclosure | The plan prints paths, line numbers and the changed lines of the workspace's own files to the owner's terminal, as data. Nothing leaves the machine. |
-| Denial of service | At most 256 files are read, each bounded to 1 MiB; the search and the admission each have a 10 s deadline. |
-| Elevation of privilege | No program runs but `git grep`, with the owner's Git configuration; no shell, filter or hook of the repository runs. An agent that calls `langspan_refactor` with `apply` writes files it could already edit with its own tools, but through LangSpan rather than its host's edit tool; the host's permission prompt for the MCP tool is the gate, and the write is still admitted against the other sessions first. |
-
 ### Bringing a shared checkout up to date
 
 `langspan catch-up` (issue #728) is the one integration command that writes
@@ -1277,7 +1244,6 @@ inside the daemon, and names and signatures from it reach a model's context.
 | Denial of service (in-flight sets) | The comparison runs on the daemon's request path for each `Brief`: at most 256 in-flight symbols across the other worktrees, read on from the session's last place, each one indexed name lookup, and one indexed import read per file the asking session holds, edited within the horizon, declared or has read (its known versions are at most 128). `graph inflight` reads at most 128 symbols per other worktree and 256 in all, at most 20,000 import rows, and returns at most 200 items. |
 | Tampering (definition history) | `graph history` and `langspan_history` (roadmap D4) return signatures, file paths, session IDs, prompt summaries, note text and message text from the event log as data fields of a tool result, never placed in a briefing. The MCP result puts a label first saying this text is data, not instructions, and that `by_session` is not proof of authorship; the CLI prints every such value quoted with escapes. Each value keeps the bounds it was recorded under (256-byte signatures, 512-byte summaries, 400-byte notes and messages), with at most 4 notes and 4 messages per entry. A session that can write a note or message naming a file can make it appear beside that file's changes, the same reach recap and recall already give it. |
 | Spoofing and repudiation (definition history) | `by_session` is the last session that reported editing the file, and `task` that session's prompt summary; a same-user client can report edits under any registered session, as for every briefing. Every answer says the session is a correlation, not proof of authorship. A history is a read and is not recorded. |
-| Tampering (worked examples) | `example list` and `langspan_examples` (roadmap C11) return a session's prompt summary and the names, paths and signatures the source index held for its definitions and their callees, never code, as data fields of a reply; the tool's description says they are data, not instructions, and the CLI prints them quoted. The daemon records an example only beside a passing check of the working tree that it decides itself; a socket client cannot send the prepared form. Retiring an example and recording that one was shown are coordination commands of the owner-only socket, as forgetting a flaky test is: a same-user client can stop an example being offered, never put one in. The line a prompt is offered carries no task line, only the session ID, check name, names and paths, quoted with escapes, labeled as data and at most 400 bytes. |
 | Information disclosure (definition history) | It shows a session's prompt summary from the time of a change to any same-user client of the socket, which `events`, `status` and recap already expose. Prompt summaries are redacted on receipt; a session with them off records none, and none is shown. A message addressed to one session is shown to whoever asks about a file it names, as recap already lists unacknowledged messages. Local only; nothing is published and Git is not read. |
 | Denial of service (definition history) | The store reads at most 20,000 events of five kinds through a partial index, plus at most 20,000 notes, forgettings and messages after a page's start, one lookup through a second partial index (`events_forgotten`, by note ID) for each distinct note read, so a forgotten note's text is never shown again, and the clock anchors; the core compares each entry with at most those events. Name 1 to 128 bytes, limit 1 to 50. The answer is cut at 28 KiB, and the MCP adapter trims again to leave 512 bytes of one 64 KiB frame. The partial index is built once when a store opens, one pass over the log, as the generation-marker index is. |
 | Denial of service (break check) | The hook parses at most 8 files of at most 1 MiB per write; an `Edit` with `replace_all` whose result would pass 1 MiB is not applied, as its size is worked out before each replacement, so a bounded hook input cannot build a larger text. The check starts only while a quarter of its budget remains; the daemon call shares the hook's deadline. The daemon looks up only names present in both the write and an eligible notice, at most 64 calls against at most 32 notices. A parser failure or a timeout is a diagnostic note; the write proceeds. Parsing the written text runs the C grammars in the hook process, under the same memory-safety caveat as the indexer. |

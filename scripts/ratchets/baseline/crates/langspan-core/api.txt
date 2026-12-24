@@ -11,7 +11,6 @@ AnchorLookup
 AnchorState
 Applicability
 Arity
-Asking
 AttemptResult
 Authority
 AutoCheck
@@ -100,16 +99,11 @@ Denials
 Dependent
 DiskObservation
 DueWake
-EXAMPLE_DEFINITIONS
-EXAMPLE_EXPIRY_MS
-EXAMPLE_LINE_BYTES
 EditRow
 ErrorCode
 Event
 Example
 ExampleDefinition
-ExampleFound
-ExampleSession
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -117,10 +111,8 @@ FLAKY_WINDOW_RUNS
 FailureClass
 FileKind
 FileState
-FinishedTask
 FlakyCount
 FlakyTest
-FoundDefinitions
 GIT_TROUBLE_EVENTS
 GitTrouble
 GitTroubleKind
@@ -183,7 +175,6 @@ LeftWork
 LimitKind
 Limited
 LineRange
-ListedExample
 LiveClaim
 LiveTrouble
 LivenessStatus
@@ -212,7 +203,6 @@ MAX_CHECK_TAIL_BYTES
 MAX_CONTEXT_RECORD_BYTES
 MAX_DEFINITION_COUNT
 MAX_ENDING_SESSIONS
-MAX_EXAMPLES
 MAX_FIXED_NAMED
 MAX_FLAKY_LISTED
 MAX_HOSTS
@@ -310,7 +300,6 @@ NOTICE_CHANGES
 NOTICE_DEPENDENTS
 NameContext
 NameRef
-NoExample
 Note
 NoteAnchor
 NoteRow
@@ -616,7 +605,6 @@ decide
 definition_history
 disjoint_holders
 due_wake
-example_sessions
 expiry_events
 host_kind
 in_flight_delivered
@@ -625,16 +613,12 @@ inflight_notice
 inflight_told
 is_graph_name
 is_qualifier
-is_test_path
-keep_example
 known_sessions
-listed_examples
 live_lease
 live_sessions
 live_trouble
 message_status
 messages_bytes
-offer_example
 open_intents
 owed_messages
 owner_grant_effect
@@ -643,7 +627,6 @@ rank_definitions
 rank_dependents
 rank_inputs
 recall_notes
-record_example
 remember_lookups
 rename_evidence_words
 renamed_to
