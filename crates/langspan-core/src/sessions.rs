@@ -142,7 +142,7 @@ pub struct SessionActivity {
     /// The owner's own words for the current task, capped by the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// Most recent successful edits, newest first, at most `MAX_TOUCHED`.
+    /// Most recent successful edits, newest first, one per file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
     /// For a touched file, the names of the definitions this session's edits
@@ -155,13 +155,12 @@ pub struct SessionActivity {
     /// `MAX_KNOWN`. A path that falls off the end is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<KnownVersion>,
-    /// Signature of the last briefing delivered to this session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub briefed: Option<String>,
-    /// Keys of the briefing items this session was last told, in briefing
-    /// order, at most `MAX_TOLD` (issue #222). A briefing asked for with
-    /// `changes_only` leaves out an item whose key is here. An item past
-    /// the bound is not remembered, so it is told again: never dropped.
+    /// A removed signature: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub briefed: Removed,
+    /// Keys of the briefing items this session was told and that still hold
+    /// (issue #222). A briefing asked for with `changes_only` leaves out an
+    /// item whose key is here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub told: Vec<u64>,
     /// When a briefing last placed items in this session's context: a
@@ -174,11 +173,11 @@ pub struct SessionActivity {
     #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
     pub context: ContextUse,
     /// Interface notices this session was alerted to at a write, newest
-    /// first, at most `MAX_ALERTED`. Each is alerted once (ADR 0029).
+    /// first. Each is alerted once (ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerted: Vec<String>,
     /// Interface notices told to this session by a briefing or a hold,
-    /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
+    /// newest first (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
     /// This and the next are a removed watcher's: read past, not kept.
@@ -984,31 +983,26 @@ pub(crate) fn decide_confirm_told(
             "Confirm at most 256 briefing item keys at once",
         ));
     }
-    let mut events = Vec::new();
-    let mut confirmed = 0_usize;
-    if let Some(activity) = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        && let Some(signature) = &activity.briefed
-    {
-        let mut told = activity.told.clone();
-        for key in keys {
-            if told.len() < MAX_TOLD && !told.contains(key) {
-                told.push(*key);
-                confirmed += 1;
-            }
-        }
-        if confirmed > 0 {
-            events.push(Event::BriefingDelivered {
-                session_id: session_id.clone(),
-                signature: signature.clone(),
-                told,
-                told_at_ms: None,
-                paths: Vec::new(),
-            });
-        }
-    }
+    let activity = (state.activity.get(session_id))
+        .filter(|a| a.generation == state.generation && a.told_at_ms > 0);
+    let mut seen: BTreeSet<u64> = activity
+        .map(|activity| activity.told.iter().copied().collect())
+        .unwrap_or_default();
+    let told: Vec<u64> = (keys.iter().copied())
+        .filter(|key| activity.is_some() && seen.insert(*key))
+        .collect();
+    let confirmed = told.len();
+    let events = if told.is_empty() {
+        Vec::new()
+    } else {
+        vec![Event::BriefingDelivered {
+            session_id: session_id.clone(),
+            signature: None,
+            told,
+            told_at_ms: None,
+            paths: Vec::new(),
+        }]
+    };
     Ok(Decision {
         events,
         outcome: Outcome::ToldConfirmed {

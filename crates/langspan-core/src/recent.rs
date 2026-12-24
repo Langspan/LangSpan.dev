@@ -442,7 +442,7 @@ mod tests {
             left_uncommitted: (0..RECENT_LEFT_CANDIDATES)
                 .map(|n| LeftUncommitted {
                     session_id: awkward(n),
-                    paths: (0..crate::MAX_TOUCHED).map(|p| awkward(p * 13)).collect(),
+                    paths: (0..32).map(|p| awkward(p * 13)).collect(),
                     age_ms: u64::MAX,
                 })
                 .collect(),

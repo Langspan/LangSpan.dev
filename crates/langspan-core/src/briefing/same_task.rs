@@ -75,7 +75,7 @@ pub(super) fn keep_told(
 
 /// One session's side: where its last recent prompt points (its prompt
 /// targets), and the files it holds (its claims).
-pub(super) type Work<'a> = (&'a BTreeSet<String>, &'a BTreeSet<String>);
+pub(super) type Work<'a> = (&'a BTreeSet<&'a str>, &'a BTreeSet<&'a str>);
 
 /// Whether `a` and `b` are on the same task: a file one's prompt points at
 /// is one the other's prompt points at or holds. Symmetric. Files both only
@@ -92,8 +92,8 @@ mod tests {
     use crate::briefing::{PeerWork, peer_path_key};
     use std::collections::BTreeSet;
 
-    fn set(paths: &[&str]) -> BTreeSet<String> {
-        paths.iter().map(|path| (*path).to_owned()).collect()
+    fn set<'a>(paths: &[&'a str]) -> BTreeSet<&'a str> {
+        paths.iter().copied().collect()
     }
 
     #[test]
@@ -112,6 +112,7 @@ mod tests {
             recent: Vec::new(),
             overlap: Vec::new(),
             target_overlap: Vec::new(),
+            more_shared: 0,
             same_task: false,
             relation: None,
             looking: Vec::new(),
