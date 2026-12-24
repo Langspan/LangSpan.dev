@@ -139,6 +139,8 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
+const LISTING_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DeadlineExceeded;
 
@@ -150,7 +152,8 @@ pub(crate) fn remaining_paths<'a>(
     deadline: Instant,
 ) -> impl FnMut(&str, &str) -> Result<bool, DeadlineExceeded> + 'a {
     let entries = journal::entries_for(state_dir, root, paths);
-    let mut differs = BTreeMap::new();
+    let paths = paths.to_vec();
+    let mut differing = None;
     let mut changes = BTreeMap::new();
     move |session, path| {
         if Instant::now() >= deadline {
@@ -162,17 +165,15 @@ pub(crate) fn remaining_paths<'a>(
         {
             return Ok(false);
         }
-        let differs_now = if let Some(&cached) = differs.get(path) {
-            cached
-        } else {
-            let value = differs_from_head(root, path, deadline);
-            if Instant::now() >= deadline {
-                return Err(DeadlineExceeded);
-            }
-            differs.insert(path.to_owned(), value);
-            value
-        };
-        if !differs_now {
+        let differing =
+            differing.get_or_insert_with(|| differing_from_head(root, &paths, deadline));
+        if Instant::now() >= deadline {
+            return Err(DeadlineExceeded);
+        }
+        if !differing
+            .iter()
+            .any(|entry| Path::new(entry).starts_with(path))
+        {
             return Ok(false);
         }
         if !changes.contains_key(path) {
@@ -192,25 +193,24 @@ pub(crate) fn remaining_paths<'a>(
     }
 }
 
-/// Whether `path` differs from `HEAD` (untracked included); `false` if Git times out or errors.
-fn differs_from_head(root: &Path, path: &str, deadline: Instant) -> bool {
-    let pathspec = format!(":(literal){path}");
-    crate::git::output(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--no-renames",
-            "--",
-            &pathspec,
-        ],
-        deadline,
-        4096,
-    )
-    .is_ok_and(|listing| !listing.is_empty())
+/// Which of `paths` differ from `HEAD` (untracked included); none if Git times out or errors.
+fn differing_from_head(root: &Path, paths: &[String], deadline: Instant) -> Vec<String> {
+    let mut args = vec![
+        "--literal-pathspecs",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+        "--no-renames",
+        "--",
+    ];
+    args.extend(paths.iter().map(String::as_str));
+    let listing = crate::git::output(root, &args, deadline, LISTING_BYTES).unwrap_or_default();
+    listing
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| Some(String::from_utf8_lossy(entry.get(3..)?).into_owned()))
+        .collect()
 }
 
 #[cfg(test)]
