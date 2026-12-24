@@ -67,7 +67,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence-minutes",
     "--statusline",
     "--mcp-tools",
-    "--accept-push",
 ];
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
@@ -164,7 +163,6 @@ const COMMANDS: &[Flags] = &[
             "--presence-minutes",
             "--statusline",
             "--mcp-tools",
-            "--accept-push",
             "--trust-codex-hooks",
         ],
         ..Flags::NONE
@@ -268,7 +266,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["mcp"],
-        values: &["--tools", "--host", "--accept-push"],
+        values: &["--tools", "--host"],
         ..Flags::NONE
     },
     Flags {
@@ -333,7 +331,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words.first() == Some(&"message"),
         values: &["--from", "--to", "--to-symbol"],
-        switches: &["--to-path", "--now"],
+        switches: &["--to-path"],
         ..Flags::NONE
     },
     Flags {

@@ -159,7 +159,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
                 to_paths: Vec::new(),
                 to_symbol: None,
                 sender_source: None,
-                now: false,
             },
         ),
     ];

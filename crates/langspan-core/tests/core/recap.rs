@@ -420,7 +420,6 @@ fn notes_and_messages_are_recorded_with_the_time_they_were_made() {
             to_paths: Vec::new(),
             to_symbol: None,
             sender_source: None,
-            now: false,
         },
         "m1",
         43,

@@ -184,7 +184,6 @@ pub(crate) fn message(
         to_paths: Vec::new(),
         to_symbol: None,
         sender_source: sender.source.map(str::to_owned),
-        now: false,
     }
 }
 

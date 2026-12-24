@@ -169,7 +169,6 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 to_paths: Vec::new(),
                 to_symbol: None,
                 sender_source: None,
-                now: false,
             },
         ),
     ];

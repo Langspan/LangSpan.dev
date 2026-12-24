@@ -2,10 +2,9 @@ use crate::generators as g;
 use langspan::protocol::{Request, encode, read_frame};
 use proptest::prelude::*;
 
-const SEEDS: [&str; 9] = [
+const SEEDS: [&str; 8] = [
     include_str!("../../fixtures/admit-whole-file-request-v10.json"),
     include_str!("../../fixtures/adopt-same-task-request-v10.json"),
-    include_str!("../../fixtures/send-message-now-request-v10.json"),
     include_str!("../../fixtures/swarm-rebind-request-v10.json"),
     include_str!("../../fixtures/admit-tool-request-v10.json"),
     include_str!("../../fixtures/admit-regions-request-v10.json"),

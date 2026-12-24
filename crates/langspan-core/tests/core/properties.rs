@@ -1479,7 +1479,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 to_paths: Vec::new(),
                 to_symbol: None,
                 sender_source: None,
-                now: false,
             })?;
         }
         BoundStep::AckMessage { session, index } => {
@@ -1494,7 +1493,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 run.decide_fast(Command::AckMessage {
                     session_id: session_id.into(),
                     message_id: id,
-                    pushed: false,
                 })?;
             }
         }

@@ -315,7 +315,6 @@ pub(crate) fn request(
             ["ack", session, message] => Command::AckMessage {
                 session_id: (*session).into(),
                 message_id: (*message).into(),
-                pushed: false,
             },
             ["messages", "show", workspace, message] => Command::ShowMessage {
                 workspace_id: (*workspace).into(),
@@ -491,7 +490,6 @@ fn message_command(
         to_symbol: options
             .remove("--to-symbol")
             .map(langspan_core::ToSymbol::named),
-        now: options.remove("--now").is_some(),
     })
 }
 

@@ -56,7 +56,7 @@ slow-timeout = { period = "120s", terminate-after = 11 }
 # start or to answer; each waits up to 330 s. They run only when asked for
 # (`--run-ignored only` with LANGSPAN_LIVE_CLAUDE=1 or LANGSPAN_LIVE_ANTIGRAVITY=1).
 [[profile.default.overrides]]
-filter = "binary(=live) & test(/^(claude_push|claude_plan_work|antigravity_whole_file_write)::/)"
+filter = "binary(=live) & test(/^(claude_plan_work|antigravity_whole_file_write)::/)"
 slow-timeout = { period = "120s", terminate-after = 4 }
 
 # `gate-checks ratchets` refuses a test whose own time limit is as long as

@@ -8,8 +8,6 @@ use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
-pub(super) mod relay;
-
 /// Frames waiting for one connection's writer before resync and close.
 pub(super) const QUEUE_FRAMES: usize = 256;
 const PASS_EVENTS: u32 = 512;
@@ -44,9 +42,9 @@ enum Control {
     Committed,
 }
 
-/// Handle to the subscription fan-out and the pushed-message relay (ADR 0048).
+/// Handle to the subscription fan-out.
 #[derive(Clone)]
-pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
+pub(super) struct Hub(mpsc::SyncSender<Control>);
 
 impl Hub {
     pub(super) fn start(
@@ -60,7 +58,7 @@ impl Hub {
         std::thread::Builder::new()
             .name("langspan-subscriptions".into())
             .spawn(move || fan_out(&controls, &reader))?;
-        Ok(Self(sender, relay::Relay::start()))
+        Ok(Self(sender))
     }
 
     /// Signals a commit without waiting: a full queue already schedules a pass.
