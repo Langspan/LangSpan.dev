@@ -1,6 +1,6 @@
 pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
-use super::{attribution::is_live, uncommitted};
+use super::{liveness::live_in, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
@@ -116,9 +116,9 @@ fn replaced_lines(
     if found.is_empty() {
         return Ok(found);
     }
-    let live =
-        crate::ownership::commit::live_sessions(config, deadline).map_err(crate::Error::from)?;
-    found.retain(|written| is_live(&live, &written.session_id));
+    let writers = found.iter().map(|written| written.session_id.as_str());
+    let live = live_in(&config.state_dir, &config.workspace_id, writers, deadline)?;
+    found.retain(|written| live.has(&written.session_id));
     found.sort_by_key(|written| written.age_ms);
     found.truncate(MAX_WRITTEN);
     Ok(found)

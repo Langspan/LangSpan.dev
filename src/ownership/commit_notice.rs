@@ -25,23 +25,20 @@ pub(super) fn notify_writers(
     }
     let recipients = workspace_at(state_dir, root, deadline).and_then(|id| {
         let workspace = id.ok_or("checkout has no registered workspace")?;
-        let live = live_in(state_dir, &workspace, deadline)?;
+        let asked = writers.iter().map(String::as_str);
+        let live = live_in(state_dir, &workspace, asked, deadline)?;
         Ok((workspace, live))
     });
-    for writer in writers {
+    for writer in &writers {
         let affected: Vec<_> = report
             .refused
             .iter_mut()
-            .filter(|r| r.sessions.contains(&writer))
+            .filter(|r| r.sessions.contains(writer))
             .collect();
         let outcome = match &recipients {
             Err(error) => format!("Could not queue a notice for {writer}: {error}."),
             Ok((workspace, live)) => {
-                let recipient = live
-                    .iter()
-                    .filter(|s| is_own(s, &writer))
-                    .max_by_key(|s| s.len());
-                if let Some(to) = recipient {
+                if let Some(to) = live.nearest(writer) {
                     let locations: Vec<_> = affected
                         .iter()
                         .map(|r| format!("{:?} ({})", r.path, r.lines))

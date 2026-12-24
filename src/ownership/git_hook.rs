@@ -185,7 +185,8 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
     if entries.is_empty() {
         return Ok(Verdict::Pass(None));
     }
-    let Some(live) = live_at(state_dir, top, deadline)? else {
+    let writers = entries.iter().map(|entry| entry.session_id.as_str());
+    let Some(live) = live_at(state_dir, top, writers, deadline)? else {
         return Ok(Verdict::Pass(None));
     };
     let (found, evidence) = live_lines(COMMITTER, top, &mut files, &entries, &live, deadline);

@@ -106,6 +106,28 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
     not_refused(&fixture.bash(BOB, "npx prettier --write ."));
 }
 
+/// The hold asks about the sessions whose files the command may rewrite,
+/// not about a list made for display, which names the 16 seen last: with 17
+/// live sessions, Alice, seen longest ago, keeps her protection.
+#[test]
+fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_files_protected() {
+    let fixture = World::new(&["src/lib.rs", "src/bob.rs", "notes.txt"]);
+    fixture.write(ALICE, "src/lib.rs");
+    fixture.write(BOB, "src/bob.rs");
+    for n in 1..=15 {
+        let session = format!("00000000-0000-4000-8000-0000000001{n:02}");
+        let input = json!({"file_path": fixture.work().join("notes.txt")});
+        let call = fixture.call_id();
+        let read = fixture.tool_event(&session, "PostToolUse", &call, "Read", input);
+        let read = fixture.hook("claude-code", read);
+        assert_eq!(read.coverage, "read_recorded", "{read:?}");
+    }
+    let run = fixture.bash(BOB, "cargo fmt --all");
+    let reason = held(&run);
+    assert!(reason.contains(&alice()), "{run:?}");
+    assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
+}
+
 #[test]
 fn cargo_fmt_with_no_file_arguments_is_held() {
     let fixture = World::new(&["src/lib.rs", "src/bob.rs"]);
