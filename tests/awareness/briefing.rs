@@ -273,6 +273,26 @@ fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes
     assert!(!context.contains("TOKEN"), "only the first line is shared");
 }
 
+/// Issue #944: the host submits a prompt of its own when a background task ends.
+#[test]
+fn a_background_tasks_notification_leaves_the_sessions_task_as_it_was() {
+    let mut f = Fixture::new();
+    f.start();
+    f.prompt("claude-code", BOB, "Fix the upload retry", &[]);
+    let ended =
+        "<task-notification>\n<task-id>b1</task-id>\nTask: run the suite\n</task-notification>";
+    assert_ne!(f.prompt("claude-code", BOB, ended, &[]).coverage, "unknown");
+    let state = f.state();
+    let bob = &state.activity()[&format!("claude-code.{BOB}")];
+    assert_eq!(bob.summary.as_deref(), Some("Fix the upload retry"));
+    let start = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
+    let context = start.context.unwrap();
+    assert!(
+        context.contains(r#"task: "Fix the upload retry""#),
+        "{context}"
+    );
+}
+
 #[test]
 fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_work() {
     let mut f = Fixture::new();
