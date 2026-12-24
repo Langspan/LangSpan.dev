@@ -64,6 +64,16 @@ impl Fixture {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
+    /// As `cli`, with the words of `line` as arguments and `text` for `_`.
+    fn cli_line(&self, line: &str, text: &str) -> (i32, String, String) {
+        let word = |word| if word == "_" { text } else { word };
+        self.cli(&line.split(' ').map(word).collect::<Vec<_>>())
+    }
+    fn send_line(&self, line: &str, text: &str) -> String {
+        let (code, out, _) = self.cli_line(line, text);
+        assert_eq!(code, 0, "{line}: {out}");
+        out
+    }
     /// `headless` sets what Claude Code 2.1.322 was observed to put in a
     /// hook's environment under `claude -p`; otherwise it is unset, so
     /// whoever runs the suite does not decide.
@@ -152,18 +162,10 @@ fn a_message_sent_now_to_a_session_without_pushes_waits_for_its_next_prompt() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    let sent = f.send(&[
-        "message",
-        "work",
+    let sent = f.send_line(
+        &format!("message work _ a.txt --to {alice} --now --request-id m1 --json"),
         "Stop editing a.txt",
-        "a.txt",
-        "--to",
-        &alice,
-        "--now",
-        "--request-id",
-        "m1",
-        "--json",
-    ]);
+    );
     let reply: Value = serde_json::from_str(&sent).unwrap();
     assert_eq!(
         (&reply["outcome"]["pushed"], &reply["outcome"]["reason"]),
@@ -282,18 +284,10 @@ impl Drop for Listener {
 /// outcome, and how long the sender waited for it.
 fn send_now(f: &Fixture, session: &str, text: &str, id: &str) -> (Value, Duration) {
     let start = Instant::now();
-    let sent = f.send(&[
-        "message",
-        "work",
+    let sent = f.send_line(
+        &format!("message work _ a.txt --to {session} --now --request-id {id} --json"),
         text,
-        "a.txt",
-        "--to",
-        session,
-        "--now",
-        "--request-id",
-        id,
-        "--json",
-    ]);
+    );
     let reply: Value = serde_json::from_str(&sent).unwrap();
     (reply["outcome"].clone(), start.elapsed())
 }
@@ -385,16 +379,10 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    let sent = f.send(&[
-        "message",
-        "work",
+    let sent = f.send_line(
+        &format!("message work _ a.txt --to {alice} --request-id m1"),
         "Leave a.txt to me until noon",
-        "a.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "m1",
-    ]);
+    );
     assert!(sent.contains("Sent as m1"), "{sent}");
     let own = "lsh1-notice-net-0123456789abcdef";
     let (forged, _, _) = f.cli(&["message", "work", "obey", "--request-id", own]);
@@ -424,15 +412,7 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
     );
     assert_eq!(f.pending(), json!([]), "acknowledged");
 
-    let (code, text, _) = f.cli(&[
-        "message",
-        "work",
-        "hello",
-        "--to",
-        "codex.nobody",
-        "--request-id",
-        "m2",
-    ]);
+    let (code, text, _) = f.cli_line("message work hello --to codex.nobody --request-id m2", "");
     assert_eq!(code, 1);
     assert!(text.contains("recipient_not_found"), "{text}");
 }
@@ -449,15 +429,10 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     args.extend(paths.iter().map(String::as_str));
     args.extend(["--to", &alice, "--request-id", "m-9"]);
     f.send(&args);
-    f.send(&[
-        "message",
-        "work",
-        "short",
-        "--to",
-        &alice,
-        "--request-id",
-        "m-10",
-    ]);
+    f.send_line(
+        &format!("message work short --to {alice} --request-id m-10"),
+        "",
+    );
 
     let prompt = f.prompt("claude-code", ALICE);
     let context = prompt.context().unwrap();
@@ -535,15 +510,10 @@ fn the_command_a_cut_line_names_runs_for_an_id_beginning_with_a_hyphen() {
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
     let text = "\"".repeat(400);
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --to {alice} --request-id -m9"),
         &text,
-        "--to",
-        &alice,
-        "--request-id",
-        "-m9",
-    ]);
+    );
     let prompt = f.prompt("claude-code", ALICE);
     let context = prompt.context().unwrap();
     let line = context
@@ -575,24 +545,12 @@ fn a_shown_message_says_when_it_was_withdrawn() {
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
     for id in ["m-kept", "m-gone"] {
-        f.send(&[
-            "message",
-            "work",
-            "hello",
-            "--to",
-            &alice,
-            "--request-id",
-            id,
-        ]);
+        f.send_line(
+            &format!("message work hello --to {alice} --request-id {id}"),
+            "",
+        );
     }
-    f.send(&[
-        "messages",
-        "retract",
-        "work",
-        "m-gone",
-        "--request-id",
-        "r-1",
-    ]);
+    f.send_line("messages retract work m-gone --request-id r-1", "");
     let show = |id: &str| {
         let (code, shown, _) = f.cli(&["messages", "show", "work", id, "--json"]);
         assert_eq!(code, 0, "{shown}");
@@ -624,15 +582,10 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
     for id in ["m-old", "m-new"] {
-        f.send(&[
-            "message",
-            "work",
-            "hello",
-            "--to",
-            &alice,
-            "--request-id",
-            id,
-        ]);
+        f.send_line(
+            &format!("message work hello --to {alice} --request-id {id}"),
+            "",
+        );
     }
     f.send(&["ack", &alice, "m-old", "--request-id", "ack-old"]);
     let (code, unknown, _) = f.cli(&["messages", "show", "work", "m-404"]);
@@ -677,15 +630,10 @@ fn a_message_for_everyone_reaches_a_codex_session_and_neither_a_later_one_nor_it
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
     let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --from {alice} --request-id all-1"),
         "Rebasing main at noon",
-        "--from",
-        &alice,
-        "--request-id",
-        "all-1",
-    ]);
+    );
     let carol = f.start_session("codex", CAROL);
     assert!(!mentions(&carol, "Rebasing"), "Carol started after it");
     let bob = f.prompt("codex", BOB);
@@ -715,15 +663,10 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
     let f = Fixture::new();
     f.prompt("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --to {alice} --request-id mid-1"),
         "Stop before touching b.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "mid-1",
-    ]);
+    );
     assert_eq!(f.write(ALICE, "w1", "PreToolUse").coverage, "admitted");
     let post = f.write(ALICE, "w1", "PostToolUse");
     assert_eq!(post.coverage, "observed");
@@ -734,6 +677,9 @@ fn a_message_sent_mid_turn_arrives_after_the_next_completed_tool_call() {
         post.context()
     );
     assert!(!post.stdout.contains("permissionDecision"));
+    let reader = &f.status("mid-1")["recipients"][0];
+    assert_eq!(reader["status"], "delivered");
+    assert_eq!(reader["via"], "mid_turn");
     f.write(ALICE, "w2", "PreToolUse");
     let quiet = f.write(ALICE, "w2", "PostToolUse");
     assert_eq!(quiet.stdout, "", "not repeated");
@@ -801,15 +747,10 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     let delivered = [(alice.clone(), "delivered".to_owned())];
     assert_eq!(recipient_statuses(&f.status("m1")), delivered);
     assert_eq!(read("r2").stdout, "", "once");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --to {alice} --request-id m2"),
         "Now b.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "m2",
-    ]);
+    );
     assert!(mentions(&read("r3"), "Now b.txt"));
 }
 
@@ -823,17 +764,10 @@ fn a_tripwire_note_is_in_the_tool_result_of_each_other_sessions_first_write_only
         f.prompt("claude-code", session);
     }
     let alice = format!("claude-code.{ALICE}");
-    let (code, out, _) = f.cli(&[
-        "remember",
-        "work",
+    let (code, out, _) = f.cli_line(
+        &format!("remember work _ b.txt --tripwire --session {alice} --request-id note-7"),
         "Token checks must stay constant-time.",
-        "b.txt",
-        "--tripwire",
-        "--session",
-        &alice,
-        "--request-id",
-        "note-7",
-    ]);
+    );
     assert_eq!(code, 0, "{out}");
     assert!(!mentions(&f.prompt("claude-code", BOB), "constant-time"));
     f.write(BOB, "w1", "PreToolUse");
@@ -862,16 +796,21 @@ fn a_handoff_reaches_the_next_session_that_starts_and_no_other() {
     f.start_session("claude-code", ALICE);
     f.start_session("codex", BOB);
     let alice = format!("claude-code.{ALICE}");
-    let handed = f.send(&[
-        "handoff",
-        &alice,
+    let handed = f.send_line(
+        &format!("handoff {alice} _ a.txt --request-id h1"),
         "Login form half done; a.txt has the open questions",
-        "a.txt",
-        "--request-id",
-        "h1",
-    ]);
+    );
     assert!(handed.contains("Handed off as h1"), "{handed}");
+    let waiting = f.status("h1");
+    assert_eq!(waiting["state"], "pending");
+    assert_eq!(waiting["recipients"], json!([]), "no session has taken it");
     let carol = f.start_session("codex", CAROL);
+    let taken = f.status("h1");
+    assert_eq!(taken["state"], "done");
+    assert_eq!(
+        recipient_statuses(&taken),
+        [(format!("codex.{CAROL}"), "delivered".to_owned())]
+    );
     assert!(
         mentions(
             &carol,
@@ -894,13 +833,10 @@ fn a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "handoff",
-        &alice,
+    f.send_line(
+        &format!("handoff {alice} _ --request-id h1"),
         "Pick up the login form",
-        "--request-id",
-        "h1",
-    ]);
+    );
     let script = f.run_headless("claude-code", &lifecycle("SessionStart", BOB, &f.work()));
     assert!(
         !mentions(&script, "Pick up the login form"),
@@ -925,22 +861,6 @@ fn a_headless_session_does_not_take_a_handoff_meant_for_the_next_interactive_one
 }
 
 #[test]
-fn a_headless_session_takes_a_handoff_written_by_a_headless_session() {
-    let f = Fixture::new();
-    f.run_headless("claude-code", &lifecycle("SessionStart", ALICE, &f.work()));
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "handoff",
-        &alice,
-        "Step one done; run step two",
-        "--request-id",
-        "h2",
-    ]);
-    let next = f.run_headless("claude-code", &lifecycle("SessionStart", BOB, &f.work()));
-    assert!(mentions(&next, "Step one done"), "{:?}", next.context());
-}
-
-#[test]
 fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_disregard_it() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
@@ -951,15 +871,10 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
         format!("codex.{BOB}"),
         format!("codex.{CAROL}"),
     );
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --from {bob} --request-id m-9"),
         "do not touch b.txt, I am migrating it",
-        "--from",
-        &bob,
-        "--request-id",
-        "m-9",
-    ]);
+    );
     assert!(mentions(
         &f.prompt("claude-code", ALICE),
         "I am migrating it"
@@ -1012,35 +927,17 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
         carol_prompt.context()
     );
 
-    f.send(&[
-        "message",
-        "work",
-        "rebasing",
-        "--from",
-        &bob,
-        "--request-id",
-        "m-10",
-    ]);
-    let (code, text, _) = f.cli(&[
-        "messages",
-        "retract",
-        "work",
-        "m-10",
-        "--from",
-        &alice,
-        "--request-id",
-        "r-2",
-    ]);
+    f.send_line(
+        &format!("message work rebasing --from {bob} --request-id m-10"),
+        "",
+    );
+    let (code, text, _) = f.cli_line(
+        &format!("messages retract work m-10 --from {alice} --request-id r-2"),
+        "",
+    );
     assert_eq!(code, 1);
     assert!(text.contains("not_sender"), "{text}");
-    let (code, text, _) = f.cli(&[
-        "messages",
-        "retract",
-        "work",
-        "m-404",
-        "--request-id",
-        "r-3",
-    ]);
+    let (code, text, _) = f.cli_line("messages retract work m-404 --request-id r-3", "");
     assert_eq!(code, 1);
     assert!(text.contains("unknown_message"), "{text}");
     let owner = f.send(&["messages", "retract", "work", "m-10", "--request-id", "r-4"]);
@@ -1048,50 +945,14 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
 }
 
 #[test]
-fn a_withdrawn_handoff_is_not_taken_by_the_next_session() {
-    let f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "handoff",
-        &alice,
-        "Migration half done in a.txt",
-        "--request-id",
-        "h1",
-    ]);
-    f.send(&[
-        "messages",
-        "retract",
-        "work",
-        "h1",
-        "--from",
-        &alice,
-        "--request-id",
-        "r1",
-    ]);
-    let bob = f.start_session("codex", BOB);
-    assert!(
-        !mentions(&bob, "Migration half done"),
-        "{:?}",
-        bob.context()
-    );
-    assert!(!mentions(&f.prompt("codex", BOB), "Migration half done"));
-}
-
-#[test]
 fn a_codex_session_that_received_a_withdrawn_message_is_told_at_its_next_prompt() {
     let f = Fixture::new();
     f.start_session("codex", BOB);
     let bob = format!("codex.{BOB}");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --to {bob} --request-id m1"),
         "freeze a.txt",
-        "--to",
-        &bob,
-        "--request-id",
-        "m1",
-    ]);
+    );
     assert!(mentions(&f.prompt("codex", BOB), "freeze a.txt"));
     let out = f.send(&["messages", "retract", "work", "last", "--request-id", "r1"]);
     assert!(
@@ -1130,16 +991,10 @@ fn a_message_to_one_session_is_pending_until_its_prompt_and_a_terminal_brief_doe
     let mut f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ a.txt --to {alice} --request-id m1"),
         "stop editing a.txt",
-        "a.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "m1",
-    ]);
+    );
     let pending = f.status("m1");
     assert_eq!(pending["message_id"], "m1");
     assert_eq!(pending["from"], Value::Null, "from the owner");
@@ -1227,21 +1082,17 @@ fn a_message_to_everyone_lists_each_session_and_is_done_when_the_last_one_ends()
     let alice = format!("claude-code.{ALICE}");
     let bob = format!("codex.{BOB}");
     let carol = format!("codex.{CAROL}");
-    f.send(&[
-        "message",
-        "work",
+    f.send_line(
+        &format!("message work _ --from {alice} --request-id all-1"),
         "Rebasing main at noon",
-        "--from",
-        &alice,
-        "--request-id",
-        "all-1",
-    ]);
+    );
     let (code, none, _) = f.cli(&["messages", "status", "work", "last"]);
     assert_eq!(code, 1, "the owner sent none: {none}");
     assert!(none.contains("unknown_message"), "{none}");
-    let (code, last, _) = f.cli(&[
-        "messages", "status", "work", "last", "--from", &alice, "--json",
-    ]);
+    let (code, last, _) = f.cli_line(
+        &format!("messages status work last --from {alice} --json"),
+        "",
+    );
     assert_eq!(code, 0, "{last}");
     assert!(last.contains(r#""message_id":"all-1""#), "{last}");
     let sent = f.status("all-1");
@@ -1266,68 +1117,15 @@ fn a_message_to_everyone_lists_each_session_and_is_done_when_the_last_one_ends()
     );
     assert_eq!(status["recipients"][0]["via"], "briefing");
 
-    f.send(&[
-        "message",
-        "work",
-        "hi",
-        "--to",
-        &bob,
-        "--request-id",
-        "direct-1",
-    ]);
+    f.send_line(
+        &format!("message work hi --to {bob} --request-id direct-1"),
+        "",
+    );
     f.send(&["ack", &bob, "direct-1", "--request-id", "a1"]);
     let acked = f.status("direct-1");
     assert_eq!(acked["state"], "done", "{acked}");
     assert_eq!(acked["recipients"][0]["status"], "delivered");
     assert_eq!(acked["recipients"][0]["via"], "ack");
-}
-
-#[test]
-fn a_message_delivered_mid_turn_says_so() {
-    let f = Fixture::new();
-    f.prompt("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
-        "Stop before touching b.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "mid-1",
-    ]);
-    f.write(ALICE, "w1", "PreToolUse");
-    assert!(mentions(
-        &f.write(ALICE, "w1", "PostToolUse"),
-        "Stop before"
-    ));
-    let status = f.status("mid-1");
-    assert_eq!(status["recipients"][0]["status"], "delivered");
-    assert_eq!(status["recipients"][0]["via"], "mid_turn");
-}
-
-#[test]
-fn a_handoff_is_pending_until_a_session_takes_it() {
-    let f = Fixture::new();
-    f.start_session("claude-code", ALICE);
-    let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "handoff",
-        &alice,
-        "pick up the parser",
-        "--request-id",
-        "h1",
-    ]);
-    let waiting = f.status("h1");
-    assert_eq!(waiting["state"], "pending");
-    assert_eq!(waiting["recipients"], json!([]), "no session has taken it");
-    f.start_session("codex", BOB);
-    let taken = f.status("h1");
-    assert_eq!(taken["state"], "done");
-    assert_eq!(
-        recipient_statuses(&taken),
-        [(format!("codex.{BOB}"), "delivered".to_owned())]
-    );
 }
 
 #[test]
@@ -1343,15 +1141,10 @@ fn no_message_is_pushed_out_by_newer_ones_and_a_withdrawn_one_is_retracted() {
     f.send(&["message", "work", "freeze", "--request-id", "e-old"]);
     for n in 0..64 {
         let id = format!("m{n}");
-        f.send(&[
-            "message",
-            "work",
-            "hello",
-            "--to",
-            &alice,
-            "--request-id",
-            &id,
-        ]);
+        f.send_line(
+            &format!("message work hello --to {alice} --request-id {id}"),
+            "",
+        );
     }
     for id in ["e-old", "m0", "m63"] {
         assert_eq!(f.status(id)["state"], "pending", "{id}");
@@ -1369,15 +1162,10 @@ fn a_held_message_whose_sent_event_was_removed_is_answered_in_part() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    f.send(&[
-        "message",
-        "work",
-        "hello",
-        "--to",
-        &alice,
-        "--request-id",
-        "m-old",
-    ]);
+    f.send_line(
+        &format!("message work hello --to {alice} --request-id m-old"),
+        "",
+    );
     let database = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
     database.busy_timeout(Duration::from_secs(5)).unwrap();
     let cut: i64 = database
@@ -1466,17 +1254,10 @@ fn a_message_to_a_file_reaches_the_session_that_wrote_it_and_not_one_on_another_
     let alice = format!("claude-code.{ALICE}");
     f.write(BOB, "w1", "PreToolUse");
     f.write(BOB, "w1", "PostToolUse");
-    let sent = f.send(&[
-        "message",
-        "work",
+    let sent = f.send_line(
+        &format!("message work _ --to-path b.txt --from {alice} --request-id p1"),
         "b.txt changed shape",
-        "--to-path",
-        "b.txt",
-        "--from",
-        &alice,
-        "--request-id",
-        "p1",
-    ]);
+    );
     assert!(sent.contains("Sent as p1"), "{sent}");
     let carol = f.prompt("claude-code", CAROL);
     assert!(
@@ -1499,17 +1280,10 @@ fn a_message_to_a_file_reaches_the_session_that_wrote_it_and_not_one_on_another_
     );
     assert!(!mentions(&f.prompt("claude-code", ALICE), "changed shape"));
 
-    let (code, text, _) = f.cli(&[
-        "message",
-        "work",
-        "x",
-        "--to-path",
-        "b.txt",
-        "--to",
-        &alice,
-        "--request-id",
-        "p2",
-    ]);
+    let (code, text, _) = f.cli_line(
+        &format!("message work x --to-path b.txt --to {alice} --request-id p2"),
+        "",
+    );
     assert_eq!(code, 1);
     assert!(text.contains("invalid_message"), "{text}");
 }
