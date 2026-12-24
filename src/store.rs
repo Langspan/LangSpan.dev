@@ -634,7 +634,7 @@ impl Store {
                     }
                     Outcome::Dashboard { mut dashboard } => {
                         dashboard.denials = Some(self.denials(now_ms)?);
-                        dashboard.collisions = self.all_collisions(true)?;
+                        dashboard.collisions = self.collisions()?;
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
@@ -698,15 +698,6 @@ impl Store {
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
             Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
-            Command::Collisions {
-                workspace_id,
-                open_only,
-            } => self.collisions(workspace_id, *open_only)?,
-            Command::CollisionResolve {
-                workspace_id,
-                collision_id,
-                session_id,
-            } => self.collision_resolve(workspace_id, collision_id, session_id.as_deref())?,
             Command::History {
                 workspace_id,
                 name,

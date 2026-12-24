@@ -42,5 +42,5 @@
 {"line": 47, "set": {"/keys": []}}
 {"line": 49, "set": {"/message/retracted": true}}
 {"line": 102, "set": {"/from_root": "/repos/elsewhere"}}
-{"line":142,"set":{"/session_id":"woken"}}
-{"line":142,"set":{"/workspace_id":"quiet"}}
+{"line":141,"set":{"/session_id":"woken"}}
+{"line":141,"set":{"/workspace_id":"quiet"}}

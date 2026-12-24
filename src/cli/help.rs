@@ -199,15 +199,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
-                                 (at most 20 open), each naming both sessions: open
-                                 until the refused session's retry is admitted, expired
-                                 after 24 hours. --open leaves out the closed ones.
-                                 Reads only
-  collision resolve WORKSPACE ID --request-id ID [--session SESSION]
-                                 Mark an open collision resolved by hand, naming
-                                 the session that did it (none from your own
-                                 terminal). One already closed is left as it is
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only

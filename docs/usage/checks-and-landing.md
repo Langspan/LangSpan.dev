@@ -359,8 +359,7 @@ langspan check flaky WORKSPACE --forget net::times_out [--name NAME] --request-i
 `--forget` clears what was learned about a test, including its last result, so
 its next failure is not labeled. A test or check name that looks like a secret
 is refused (`secret_in_test_name`) before anything is recorded: such a name is
-never learned, so there is nothing to forget. The MCP tool
-`langspan_flaky_tests` reads the same list.
+never learned, so there is nothing to forget.
 
 Only test names are kept, in the local event log; no output, and nothing is
 published. Names are read from at most 4 MiB of output (at most 100 names and
@@ -376,4 +375,3 @@ BRANCH.` for each commit.
 ## Next steps
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
-- [Collisions to reconcile](collisions.md)

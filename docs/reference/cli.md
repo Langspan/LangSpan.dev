@@ -171,8 +171,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
-| `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 
 ## Records
 

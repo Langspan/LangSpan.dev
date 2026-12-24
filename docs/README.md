@@ -60,7 +60,6 @@ take over an ended session's work.
 | Question | Guide |
 | --- | --- |
 | What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
-| Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
 
 ## Reference
 

@@ -228,7 +228,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             "decide work 'x' a.txt --keep alpha --request-id d",
             "--session",
         ),
-        ("collision resolve work c-1 --request-id c", "--session"),
         (&end, "--session"),
         (&land, "--session"),
     ]

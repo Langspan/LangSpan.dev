@@ -71,8 +71,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "graph blind-spots w",
     "graph inflight w",
     "graph history w name",
-    "collisions w",
-    "collision resolve w c-1 --request-id r1",
     "policy w",
     "policy set w conflict refuse --request-id r1",
     "remember w text --request-id r1",

@@ -605,11 +605,11 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
     );
     let mut dashboard = core.dashboard(6);
     let collision = |kind: &str, workspace: &str, session: &str| {
-        json!({"id":kind,"kind":kind,"workspace_id":workspace,"paths":["a.rs"],
-            "sessions":[session],"at_ms":1,"state":"open"})
+        json!({"kind":kind,"workspace_id":workspace,"paths":["a.rs"],
+            "sessions":[session],"at_ms":1})
     };
     let (one, two) = ("claude-code.agent1", "claude-code.agent2");
-    dashboard.collisions.items = serde_json::from_value(json!([
+    dashboard.collisions = serde_json::from_value(json!([
         collision("stale", "w", one),
         collision("unread_lines", "w", two),
         collision("commit", "w", one),

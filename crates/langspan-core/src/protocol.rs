@@ -16,8 +16,6 @@ pub const CAPABILITIES: &[&str] = &[
     "build_errors",
     "chained_events",
     "checkout_clock",
-    "collision_resolve",
-    "collisions",
     "confirmed_briefings",
     "delta_briefings",
     "exclusive_files",
@@ -157,18 +155,4 @@ pub struct Response {
     pub generation: u64,
     pub lease_valid: Option<bool>,
     pub outcome: Outcome,
-}
-
-impl Response {
-    /// The same response carrying another outcome: an answer cut to fit.
-    pub fn with_outcome(&self, outcome: Outcome) -> Self {
-        Self {
-            version: self.version,
-            request_id: self.request_id.clone(),
-            replayed: self.replayed,
-            generation: self.generation,
-            lease_valid: self.lease_valid,
-            outcome,
-        }
-    }
 }

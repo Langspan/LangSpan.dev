@@ -37,12 +37,6 @@ pub(crate) async fn mcp(
         )
     })
     .await?;
-    langspan::mcp::serve(
-        state_dir,
-        list,
-        accept_push,
-        langspan::cli::doctor::all_findings,
-    )
-    .await?;
+    langspan::mcp::serve(state_dir, list, accept_push).await?;
     Ok(0)
 }

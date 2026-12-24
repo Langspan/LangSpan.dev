@@ -326,15 +326,6 @@ pub(crate) fn request(
                 limit: u32::try_from(number(&mut options, "--limit", 50)?)
                     .map_err(|_| "--limit is too large")?,
             },
-            ["collisions", workspace] => Command::Collisions {
-                workspace_id: (*workspace).into(),
-                open_only: options.remove("--open").is_some(),
-            },
-            ["collision", "resolve", workspace, id] => Command::CollisionResolve {
-                workspace_id: (*workspace).into(),
-                collision_id: (*id).into(),
-                session_id: options.remove("--session"),
-            },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
                 Command::Recall {
@@ -465,7 +456,6 @@ pub(crate) fn request(
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
-                | Command::Collisions { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
                 | Command::Policy { .. }
