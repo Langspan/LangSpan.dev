@@ -42,7 +42,7 @@ pub const MESSAGES: [&str; 12] = [
     crate::ownership::formatter::NOTICE,
 ];
 
-/// The hosts `langspan install --skill` writes the skill for, at user level.
+/// The hosts `langspan install` writes the skill for, at user level.
 pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
@@ -81,17 +81,17 @@ pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
         Vendor::ClaudeCode => (
             format!("name: {NAME}\ndescription: \"{DESCRIPTION}\""),
-            "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->",
+            "<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->",
         ),
         // A rule file without valid frontmatter and a known `trigger` is
         // discarded silently; `always_on` puts it in every turn.
         Vendor::Antigravity => (
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
-            "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
+            "<!-- Written by `langspan install` or `langspan hooks install antigravity`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
         ),
         Vendor::Codex => {
             return format!(
-                "{BEGIN}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
+                "{BEGIN}\n<!-- Written by `langspan install`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
             );
         }
     };

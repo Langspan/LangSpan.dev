@@ -23,7 +23,7 @@ use std::{
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
-pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
+pub use crate::hosts::vendor::{HOST_TABLE, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub(crate) use settings::change_json;
 pub use settings::{

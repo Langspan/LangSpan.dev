@@ -94,14 +94,7 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
     let mut install = Command::new(langspan);
     isolated(&mut install);
     run(install
-        .args([
-            "install",
-            "--skill",
-            "--hosts",
-            "claude-code",
-            "--apply",
-            "--home",
-        ])
+        .args(["install", "--hosts", "claude-code", "--apply", "--home"])
         .arg(&home)
         .arg("--state-dir")
         .arg(&state));

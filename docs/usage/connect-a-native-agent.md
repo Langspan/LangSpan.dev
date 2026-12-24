@@ -143,7 +143,7 @@ gone at the next check.
 
 ### A status line in Claude Code
 
-`langspan install --statusline on` also sets Claude Code's `statusLine` in
+`langspan install` also sets Claude Code's `statusLine` in
 `~/.claude/settings.json`, so the person sees, under the prompt after each
 message:
 
@@ -159,8 +159,7 @@ Set `--width N` or `COLUMNS` to drop them when space runs out. Requests for
 input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
-own is never replaced, and the dry run says so. `install` without
-`--statusline` leaves the setting as it is; `--statusline off` and
+own is never replaced, and the dry run says so. `install --statusline off` and
 `uninstall --apply` remove LangSpan's line and nothing else. Grok Build gets the
 same line when its home exists. Codex and Antigravity have no status-line
 command; a shell prompt or terminal multiplexer can show the
@@ -178,22 +177,6 @@ langspan statusline --root /path/to/checkout --json
 | Coordinator down or slow | With no coordinator it prints `◆ langspan  paused · run langspan to restart`; with one that starts or is busy, `◆ langspan  starting or busy · wait a moment`. It exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
 | Local midnight | Follows the system's time zone (honoring `TZ`), so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. A `TZ` that names no zone counts as UTC. |
 | JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
-
-### A shorter MCP tool list
-
-`langspan install --mcp-tools hooked` writes the Claude Code and Codex MCP
-entries as `mcp --state-dir DIR --tools hooked --host claude-code` (or
-`codex`). Such a server leaves `langspan_admit`, `langspan_complete`,
-`langspan_session_register` and `langspan_workspace_register` out of its tool
-list while that host's hooks report for the workspace the host started the
-server in; see [the MCP section](mcp.md#mcp).
-
-| Rule | Detail |
-| --- | --- |
-| Other hosts | Keep every tool until their hooks are verified on a real host, and the dry run says so. |
-| Writing | Like every install, it writes nothing until `--apply`. |
-| Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
-| Default | `all`; LangSpan never switches it by itself. |
 
 ## One project
 
@@ -408,8 +391,8 @@ evidence and what is still unverified.
 ## The LangSpan skill
 
 The LangSpan skill teaches an agent how to work with LangSpan from its first
-session. Its one source text is [`src/skill.md`](../../src/skill.md). It is off
-by default.
+session. Its one source text is [`src/skill.md`](../../src/skill.md). `install`
+writes it with the hooks.
 
 | It teaches | Detail |
 | --- | --- |
@@ -420,18 +403,18 @@ by default.
 | Limits | What never to do. |
 
 ```sh
-langspan install --skill                 # dry run: shows each file and its size
-langspan install --skill --apply
-langspan hooks install antigravity --workspace demo --root /path/to/checkout --skill --apply
+langspan install                 # dry run: shows each file and its size
+langspan install --apply
+langspan hooks install antigravity --workspace demo --root /path/to/checkout --apply
 ```
 
 | Host | Written as | Removed by |
 | --- | --- | --- |
 | Claude Code | The skill `~/.claude/skills/langspan/SKILL.md` | `langspan uninstall --apply` |
 | Codex | A marked section of `~/.codex/AGENTS.md` | `langspan uninstall --apply` |
-| Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity --skill`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
+| Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
 
-For Claude Code, `install --skill` also writes the following task skills.
+For Claude Code, `install` also writes the following task skills.
 Each fits in 4 KiB.
 
 | Task skill | For |
@@ -458,7 +441,7 @@ command and tool they name is checked against the help and the MCP tool list.
 | Lines outside LangSpan's section in `AGENTS.md` | Left as they are; a file that held only the section is removed with it. |
 | An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Stops the install before any file is written. |
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
-| A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
+| A symlink | LangSpan never writes through one: `install`, `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `SKILL.md` or Grok Build `config.toml` as it is and say so, and do the rest. |
 
 `langspan doctor` reports, for each host, whether the skill is not installed,
 installed and up to date, or different from this version's (then run the

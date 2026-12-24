@@ -7,7 +7,7 @@
 //! configuration directory, that LangSpan writes and marks. A file of the
 //! same name without the mark is someone else's: an install stops before it
 //! writes anything, and an uninstall leaves it alone. They are written with
-//! `install --skill`, beside the general skill, and removed with `uninstall`.
+//! `install`, beside the general skill, and removed with `uninstall`.
 
 use crate::install;
 use std::{
@@ -62,7 +62,7 @@ pub fn render(skill: &TaskSkill, program: &Path) -> String {
 
 fn template(skill: &TaskSkill) -> String {
     format!(
-        "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->\n\n{}",
+        "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->\n\n{}",
         skill.name, skill.description, skill.body
     )
 }

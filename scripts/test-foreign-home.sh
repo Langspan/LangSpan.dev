@@ -102,7 +102,7 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 "${CARGO_TARGET_DIR:-target}/debug/langspan" install --home "$home" \
   --hosts claude-code,codex,antigravity --state-dir "$home/elsewhere" \
-  --skill --apply >/dev/null
+  --apply >/dev/null
 chmod -R a-w "$home"
 
 foreign() {

@@ -263,7 +263,7 @@ one reported event (`record_refusal`, a held commit).
 
 ## The LangSpan skill
 
-`langspan install --skill` writes agent guidance where each host reads it on
+`langspan install` writes agent guidance where each host reads it on
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md` and
 Antigravity's rule file. This text reaches the model directly, so it

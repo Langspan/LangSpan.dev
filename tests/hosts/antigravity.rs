@@ -571,7 +571,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     fs::write(root.join(".agents/mcp_config.json"), OWN_MCP).unwrap();
     fs::write(root.join(".agents/rules/style.md"), own_rule).unwrap();
 
-    let dry = hooks(&state, &root, "install", &["--skill"]);
+    let dry = hooks(&state, &root, "install", &[]);
     assert!(dry.contains("Dry run"), "{dry}");
     assert_eq!(
         fs::read_to_string(root.join(".agents/hooks.json")).unwrap(),
@@ -579,7 +579,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     );
     assert!(!root.join(".agents/rules/langspan.md").exists());
 
-    let applied = hooks(&state, &root, "install", &["--skill", "--apply"]);
+    let applied = hooks(&state, &root, "install", &["--apply"]);
     assert!(applied.contains(VERIFIED_NOTE), "{applied}");
     assert!(!applied.contains("not yet verified"), "{applied}");
     let installed: Value =
@@ -628,7 +628,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
         "the hook ran"
     );
 
-    let again = hooks(&state, &root, "install", &["--skill", "--apply"]);
+    let again = hooks(&state, &root, "install", &["--apply"]);
     assert_eq!(again.matches("already matches").count(), 3, "{again}");
 
     let removed = hooks(&state, &root, "remove", &["--apply"]);
@@ -667,7 +667,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
 fn doctor_reports_the_project_antigravity_install() {
     let f = Fixture::new();
     let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--skill", "--apply"]);
+    hooks(&state, &f.root(), "install", &["--apply"]);
     let home = f.base.join("home");
     let root = f.root();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -1161,7 +1161,6 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
             home_arg,
             "--hosts",
             "antigravity",
-            "--skill",
             "--apply",
         ],
     );

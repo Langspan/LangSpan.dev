@@ -438,13 +438,13 @@ fn install_leaves_a_status_line_of_the_persons_own_and_says_so() {
     let home = Home::new();
     let mine = "{\n  \"theme\": \"dark\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/my-line.sh\"\n  }\n}\n";
     fs::write(home.settings(), mine).unwrap();
-    let dry = home.langspan(&["install", "--statusline", "on"]);
+    let dry = home.langspan(&["install"]);
     assert!(
         dry.contains("Claude Code already has a status line"),
         "{dry}"
     );
     assert_eq!(fs::read_to_string(home.settings()).unwrap(), mine);
-    let applied = home.langspan(&["install", "--statusline", "on", "--apply"]);
+    let applied = home.langspan(&["install", "--apply"]);
     assert!(applied.contains("already has a status line"), "{applied}");
     let settings = home.read();
     assert_eq!(
@@ -464,10 +464,10 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
     let home = Home::new();
     let before = json!({"theme": "dark", "model": "m"});
     fs::write(home.settings(), before.to_string()).unwrap();
-    let dry = home.langspan(&["install", "--statusline", "on"]);
+    let dry = home.langspan(&["install"]);
     assert!(dry.contains("statusline"), "{dry}");
     assert_eq!(home.read(), before);
-    home.langspan(&["install", "--statusline", "on", "--apply"]);
+    home.langspan(&["install", "--apply"]);
     let settings = home.read();
     let command = settings["statusLine"]["command"].as_str().unwrap();
     assert_eq!(settings["statusLine"]["type"], "command");
@@ -484,8 +484,10 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
         text(&output),
         "◆ langspan  paused · run langspan to restart"
     );
-    home.langspan(&["install", "--apply"]);
+    home.langspan(&["install", "--statusline", "on", "--apply"]);
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
+    home.langspan(&["install", "--statusline", "off", "--apply"]);
+    assert!(home.read().get("statusLine").is_none());
     home.langspan(&["uninstall", "--apply"]);
     assert_eq!(home.read(), before);
 }

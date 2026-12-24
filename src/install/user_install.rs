@@ -72,10 +72,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
 pub struct McpServer {
     pub executable: PathBuf,
     pub state_dir: PathBuf,
-    /// `install --mcp-tools hooked` (roadmap I11): the host whose hooks
-    /// shorten the tool list, written as `--tools hooked --host NAME`.
-    /// `None` lists every tool.
-    pub hooked_host: Option<String>,
 }
 
 impl McpServer {
@@ -91,21 +87,22 @@ impl McpServer {
                 self.state_dir.to_string_lossy().into_owned(),
             ]);
         }
-        if let Some(host) = &self.hooked_host {
-            args.extend([
-                "--tools".into(),
-                "hooked".into(),
-                "--host".into(),
-                host.clone(),
-            ]);
-        }
         args
     }
 
     /// The server `args` describe, if this or an earlier install wrote them.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
         let args = match args {
-            [rest @ .., option, on] if option == REMOVED_OPTION && on == "on" => rest,
+            [rest @ .., option, on] if option == "--accept-push" && on == "on" => rest,
+            _ => args,
+        };
+        let args = match args {
+            [rest @ .., tools, hooked, option, host]
+                if [tools, hooked, option] == ["--tools", "hooked", "--host"]
+                    && Vendor::from_name(host).is_some() =>
+            {
+                rest
+            }
             _ => args,
         };
         let (state_dir, args) = match args {
@@ -115,23 +112,13 @@ impl McpServer {
             [mcp, rest @ ..] if mcp == "mcp" => (None, rest),
             _ => return None,
         };
-        let hooked_host = match args {
-            [] => None,
-            [tools, hooked, host_option, host]
-                if tools == "--tools"
-                    && hooked == "hooked"
-                    && host_option == "--host"
-                    && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
-            {
-                Some(host.clone())
-            }
-            _ => return None,
-        };
+        if !args.is_empty() {
+            return None;
+        }
         let named = state_dir.is_some();
         let server = Self {
             executable,
             state_dir: state_dir.or_else(super::unnamed_state_dir)?,
-            hooked_host,
         };
         Some((server, named))
     }
@@ -701,9 +688,7 @@ const FOLDERS: [&str; 3] = [".grok/hooks", ".gemini/config/rules", ".gemini/conf
 /// What `install --statusline` asks for Claude Code's `statusLine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatusLineChoice {
-    /// No `--statusline`: whatever is there stays.
-    Unchanged,
-    /// `--statusline on`: LangSpan's line, only where none is set.
+    /// The default: LangSpan's line, only where none is set.
     On {
         executable: PathBuf,
         state_dir: PathBuf,
@@ -729,21 +714,26 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
     )
 }
 
-const REMOVED_OPTION: &str = "--accept-push";
-
 pub(crate) fn mcp_has_removed_option(vendor: Vendor, mcp: &Path) -> bool {
-    vendor == Vendor::ClaudeCode
-        && super::read_mcp(vendor, mcp)
+    match vendor {
+        Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
             .ok()
             .flatten()
             .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
-            .filter(|entry| parse_claude_entry(entry).is_some())
             .is_some_and(|entry| {
-                entry
-                    .get("args")
-                    .and_then(Value::as_array)
-                    .is_some_and(|args| args.iter().any(|arg| arg == REMOVED_OPTION))
+                claude_entry_naming(&entry).is_some_and(|(server, named)| {
+                    entry.get("args") != Some(&json!(server.args_naming(named)))
+                })
+            }),
+        Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
+            parse_codex(&text).ok().flatten().is_some_and(|server| {
+                ![true, false]
+                    .map(|named| server.toml_args(named))
+                    .iter()
+                    .any(|args| text.contains(args))
             })
+        }),
+    }
 }
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
@@ -785,7 +775,6 @@ pub fn plan_status_line(
     let current = settings.get("statusLine");
     let ours = current.is_some_and(is_langspan_status_line);
     let note = match choice {
-        StatusLineChoice::Unchanged => None,
         StatusLineChoice::Off => {
             if ours {
                 settings.remove("statusLine");
@@ -824,14 +813,6 @@ mod tests {
         McpServer {
             executable: executable(),
             state_dir: state.into(),
-            hooked_host: None,
-        }
-    }
-
-    fn hooked(state: &str, host: &str) -> McpServer {
-        McpServer {
-            hooked_host: Some(host.into()),
-            ..server(state)
         }
     }
 
@@ -839,12 +820,9 @@ mod tests {
     fn an_entry_for_the_default_state_dir_names_none_and_an_old_one_is_read() {
         let home = |name: &str| (name == "HOME").then(|| std::ffi::OsString::from("/h"));
         let default = PathBuf::from("/h/.local/state/langspan");
-        let current = hooked(&default.to_string_lossy(), "claude-code");
+        let current = server(&default.to_string_lossy());
         let named = crate::install::names_state_dir_in(home, &default);
-        assert_eq!(
-            current.args_naming(named),
-            ["mcp", "--tools", "hooked", "--host", "claude-code"]
-        );
+        assert_eq!(current.args_naming(named), ["mcp"]);
         let unnamed = json!({
             "type": "stdio",
             "command": executable(),
@@ -855,14 +833,11 @@ mod tests {
             crate::install::unnamed_state_dir().map(|dir| (dir, false))
         );
         let codex = current.toml_args(named);
-        assert_eq!(
-            codex,
-            r#"args = ["mcp", "--tools", "hooked", "--host", "claude-code"]"#
-        );
+        assert_eq!(codex, r#"args = ["mcp"]"#);
         let old = json!({
             "type": "stdio",
             "command": executable(),
-            "args": ["mcp", "--state-dir", default, "--tools", "hooked", "--host", "claude-code"],
+            "args": ["mcp", "--state-dir", default],
         });
         let (parsed, named) = claude_entry_naming(&old).unwrap();
         assert!(named && !crate::install::names_state_dir_in(home, &parsed.state_dir));
@@ -877,78 +852,19 @@ mod tests {
         assert!(status_line_naming(&executable(), &default, true).contains("--state-dir"));
     }
 
-    /// `--mcp-tools hooked` entries round-trip, are replaced in place by a
-    /// plain one and removed exactly; an edited flag is not LangSpan's.
     #[test]
-    fn a_hooked_entry_is_recognised_replaced_and_removed() {
-        let original = json!({"mcpServers":{"other":{"command":"npx"}}});
-        let installed = plan_claude(original.clone(), Some(&hooked("/s", "claude-code"))).unwrap();
-        let entry = &installed["mcpServers"]["langspan"];
-        assert_eq!(
-            entry["args"],
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "hooked",
-                "--host",
-                "claude-code"
-            ])
-        );
-        assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
-        let plain = plan_claude(installed.clone(), Some(&server("/s"))).unwrap();
-        assert_eq!(
-            plain["mcpServers"]["langspan"]["args"]
-                .as_array()
-                .unwrap()
-                .len(),
-            3
-        );
-        assert_eq!(plan_claude(installed, None).unwrap(), original);
+    fn an_edited_option_of_an_earlier_version_is_not_ours() {
         for edited in [
-            json!(["mcp", "--state-dir", "/s", "--tools", "hooked"]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "hooked",
-                "--host",
-                "cursor"
-            ]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "all",
-                "--host",
-                "codex"
-            ]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--host",
-                "codex",
-                "--tools",
-                "hooked"
-            ]),
+            &["--tools", "hooked"][..],
+            &["--tools", "hooked", "--host", "cursor"],
+            &["--tools", "all", "--host", "codex"],
+            &["--host", "codex", "--tools", "hooked"],
+            &["--accept-push", "off"],
         ] {
-            let entry = json!({"command": executable(), "args": edited});
+            let args = [&["mcp", "--state-dir", "/s"][..], edited].concat();
+            let entry = json!({"command": executable(), "args": args});
             assert_eq!(parse_claude_entry(&entry), None, "{entry}");
         }
-
-        let text = plan_codex(None, Some(&hooked("/s", "codex"))).unwrap();
-        assert!(
-            text.contains("args = [\"mcp\", \"--state-dir\", \"/s\", \"--tools\", \"hooked\", \"--host\", \"codex\"]"),
-            "{text}"
-        );
-        assert_eq!(parse_codex(&text).unwrap(), Some(hooked("/s", "codex")));
-        let plain = plan_codex(Some(&text), Some(&server("/s"))).unwrap();
-        assert_eq!(parse_codex(&plain).unwrap(), Some(server("/s")));
-        assert_eq!(plan_codex(Some(&text), None).unwrap(), "");
     }
 
     #[test]
@@ -1002,7 +918,6 @@ mod tests {
         let renamed = McpServer {
             executable: executable().with_file_name("langspan-0.2"),
             state_dir: "/s".into(),
-            hooked_host: None,
         };
         assert!(plan_claude(json!({}), Some(&renamed)).is_err());
     }

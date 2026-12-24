@@ -319,7 +319,7 @@ pub(crate) fn findings(
                     vendor,
                     &crate::cli::skill::project_path(vendor, root),
                     &format!(
-                        "langspan hooks install {name} --workspace ID --root {} --skill --apply",
+                        "langspan hooks install {name} --workspace ID --root {} --apply",
                         root.display()
                     ),
                 );
@@ -1038,7 +1038,7 @@ fn user_skill_findings(
         findings.push(skill_finding(
             vendor,
             &path,
-            &format!("langspan install --skill --hosts {name} --apply"),
+            &format!("langspan install --hosts {name} --apply"),
         ));
         if vendor == crate::install::Vendor::Codex
             && let Some(problem) = crate::cli::skill::codex_unread(&files.config_dir)
@@ -1304,8 +1304,7 @@ fn settings_problems(
     off.into_iter().chain(unwritten)
 }
 
-/// What `doctor` says about the LangSpan skill in the file at `path`. Not
-/// installing it is a choice (it is off by default), not a problem.
+/// What `doctor` says about the LangSpan skill in the file at `path`.
 fn skill_finding(
     vendor: crate::install::Vendor,
     path: &std::path::Path,
@@ -1317,7 +1316,7 @@ fn skill_finding(
         Ok(State::Absent) => (
             true,
             format!(
-                "{name}: the LangSpan skill is not installed in {} (optional; `{install}` writes it).",
+                "{name}: the LangSpan skill is not installed in {} (`{install}` writes it).",
                 path.display()
             ),
         ),
