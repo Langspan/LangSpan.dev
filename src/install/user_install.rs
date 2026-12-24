@@ -2,7 +2,7 @@
 //! and LangSpan's MCP server entry in it.
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
-//! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
+//! generated command and arguments in JSON (Claude Code's `~/.claude.json`, whose
 //! tolerance of unknown keys is not documented, and Antigravity's MCP file)
 //! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
@@ -180,25 +180,17 @@ fn is_langspan_executable(command: &str) -> bool {
     path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
-/// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
-/// `type` stdio (or absent), an absolute `langspan` executable, the three
-/// generated arguments and at most an empty `env`. Anything else is the user's.
+/// The server a Claude Code entry runs, if LangSpan writes it so: `type` stdio
+/// (or absent), an absolute `langspan` executable and the generated arguments.
+/// Other keys are the person's and change nothing about that.
 pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
     claude_entry_naming(entry).map(|(server, _)| server)
 }
 
 pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     let entry = entry.as_object()?;
-    for (key, value) in entry {
-        let fits = match key.as_str() {
-            "type" => value == "stdio",
-            "env" => value.as_object().is_some_and(Map::is_empty),
-            "command" | "args" => true,
-            _ => false,
-        };
-        if !fits {
-            return None;
-        }
+    if entry.get("type").is_some_and(|kind| kind != "stdio") {
+        return None;
     }
     let command = entry.get("command")?.as_str()?;
     if !is_langspan_executable(command) {
@@ -266,7 +258,10 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
                 .or_insert_with(|| Value::Object(Map::new()))
                 .as_object_mut()
                 .ok_or("`mcpServers` must be a JSON object")?;
-            servers.insert(SERVER_NAME.into(), entry);
+            let current = servers.entry(SERVER_NAME).or_insert_with(|| json!({}));
+            if let (Some(current), Value::Object(ours)) = (current.as_object_mut(), entry) {
+                current.extend(ours);
+            }
             Ok(Value::Object(config))
         }
         (None, Some(true)) => {
@@ -1010,7 +1005,6 @@ mod tests {
             json!({"command":"/usr/bin/other","args":["mcp","--state-dir","/s"]}),
             json!({"command":executable(),"args":["mcp","--state-dir"]}),
             json!({"command":executable(),"args":["mcp","--host","/s"]}),
-            json!({"command":executable(),"args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
             json!({"type":"http","url":"https://example.invalid"}),
             json!({"command":"langspan","args":["mcp","--state-dir","/s"]}),
         ] {

@@ -1581,6 +1581,36 @@ fn a_program_under_another_name_is_entered_nowhere() {
 }
 
 #[test]
+fn keys_a_person_added_to_our_mcp_entries_stay_and_the_entries_stay_ours() {
+    let home = Home::new();
+    home.claude_and_codex();
+    fs::create_dir_all(home.home().join(".gemini/antigravity")).unwrap();
+    home.ok(&["install", "--apply"]);
+    let files = [".claude.json", ".gemini/config/mcp_config.json"];
+    for file in files {
+        let read = || serde_json::from_str::<Value>(&home.read(file)).unwrap();
+        let mut mine = read();
+        let entry = &mut mine["mcpServers"]["langspan"];
+        entry["disabled"] = json!(true);
+        entry["env"] = json!({"K": "v"});
+        let mut old = mine.clone();
+        let args = &mut old["mcpServers"]["langspan"]["args"];
+        args.as_array_mut()
+            .unwrap()
+            .extend([json!("--accept-push"), json!("on")]);
+        home.write(file, &old.to_string());
+        home.ok(&["install", "--apply"]);
+        assert_eq!(read(), mine);
+    }
+    let doctor = home.doctor_lines();
+    assert!(!doctor.contains("did not write"), "{doctor}");
+    home.ok(&["uninstall", "--apply"]);
+    for file in files {
+        assert!(!home.read(file).contains("langspan"), "{file}");
+    }
+}
+
+#[test]
 fn prompts_kept_private_stay_so_until_the_person_shares_them() {
     let home = Home::new();
     home.claude_and_codex();
