@@ -235,9 +235,9 @@ and asks `git status` which files differ from the index.
   branches, and of the folders below them that hold no file yet. When none moved, Git's last listing stands and no Git process
   starts, also after a file was edited. A setting, or a file in a folder that
   held only ignored ones, does not show there. For those a second thread asks
-  Git for the untracked files alone, one checkout at a time, each about once a
-  minute or later, with half a percent of a core for all of them. No scan waits
-  for it; where it names other files than those known, the next scan asks Git.
+  Git for the untracked files alone, one checkout at a time, with half a percent
+  of a core for all of them: each about once a minute, or later where Git is slow
+  in that checkout, but every half hour. No scan waits for it; where it names other files than those known, the next scan asks Git.
 - When Git is asked, it answers from a copy of the index made for that scan,
   `<state>/scanned-index`, so that all it says is about the same index. The
   user's index is only read.

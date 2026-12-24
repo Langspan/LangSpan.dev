@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, mpsc},
     time::{Duration, Instant},
 };
@@ -21,7 +21,7 @@ pub(super) struct Scanned {
 
 impl Scanned {
     pub(super) fn of(
-        root: &std::path::Path,
+        root: &Path,
         previous: Previous,
         snapshot: Arc<Snapshot>,
     ) -> StoreResult<Self> {
@@ -60,42 +60,59 @@ const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
 /// setting, or later: all of them share half a percent of a core for it.
 const ASK_EVERY: Duration = Duration::from_secs(60);
 
+const LONGEST_ASK: Duration = Duration::from_secs(30 * 60);
+
 /// The untracked files Git last named in each checkout. It is asked beside the
 /// scans, which never wait for it, and look closer where they know others.
 #[derive(Default)]
-struct Asked(Mutex<BTreeMap<PathBuf, Option<BTreeSet<String>>>>);
+struct Asked(Mutex<BTreeMap<PathBuf, Answer>>);
+
+struct Answer {
+    told: Option<BTreeSet<String>>,
+    due: Instant,
+}
 
 impl Asked {
-    fn all(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Option<BTreeSet<String>>>> {
+    fn all(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Answer>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn ask_next(&self, last: &mut Option<PathBuf>) {
-        use std::ops::Bound::{Excluded, Unbounded};
-        let next = {
-            let all = self.all();
-            let after = last
-                .iter()
-                .flat_map(|last| all.range::<PathBuf, _>((Excluded(last), Unbounded)));
-            after.chain(all.iter()).next().map(|(root, _)| root.clone())
-        };
-        let Some(root) = next else { return };
-        let told = observer::untracked(&root, Instant::now() + MOST_PATIENCE).ok();
-        if let Some(answer) = self.all().get_mut(&root) {
-            *answer = told;
+    fn next(&self) -> Option<(Instant, PathBuf)> {
+        let all = self.all();
+        let due = all.iter().map(|(root, answer)| (answer.due, root));
+        due.min().map(|(due, root)| (due, root.clone()))
+    }
+
+    fn ask(&self, root: &Path) {
+        let began = Instant::now();
+        let told = observer::untracked(root, began + MOST_PATIENCE).ok();
+        self.take(root, told, began.elapsed());
+    }
+
+    fn take(&self, root: &Path, told: Option<BTreeSet<String>>, took: Duration) {
+        let mut all = self.all();
+        let rest = took * 200 * all.len() as u32;
+        if let Some(answer) = all.get_mut(root) {
+            answer.told = told;
+            answer.due = Instant::now() + rest.clamp(ASK_EVERY, LONGEST_ASK);
         }
-        *last = Some(root);
     }
 
     fn keep_asking(&self, stop: &mpsc::Receiver<()>) {
-        let (mut last, mut pause) = (None, ASK_EVERY);
+        let mut pause = ASK_EVERY;
         while stop.recv_timeout(pause) == Err(mpsc::RecvTimeoutError::Timeout) {
             let checkouts = self.all().len().max(1) as u32;
-            let began = Instant::now();
-            self.ask_next(&mut last);
-            pause = (ASK_EVERY / checkouts).max(began.elapsed() * 200);
+            let mut next = self.next();
+            if let Some((_, root)) = next.take_if(|(due, _)| *due <= Instant::now()) {
+                self.ask(&root);
+                next = self.next();
+            }
+            let wait = next.map(|(due, _)| due.saturating_duration_since(Instant::now()));
+            pause = wait
+                .unwrap_or(ASK_EVERY)
+                .clamp(ASK_EVERY / checkouts, ASK_EVERY);
         }
     }
 }
@@ -106,7 +123,7 @@ const MOST_PATIENCE: Duration = Duration::from_secs(32);
 const SLICE: Duration = Duration::from_millis(500);
 
 impl Memos {
-    fn new(state: &std::path::Path) -> Self {
+    fn new(state: &Path) -> Self {
         Self {
             kept: Default::default(),
             aside: state.join("scanned-index"),
@@ -114,12 +131,16 @@ impl Memos {
         }
     }
 
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &Path) -> StoreResult<Arc<Snapshot>> {
         self.kept.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
         let told = {
             let mut all = self.asked.all();
             all.retain(|root, _| self.kept.contains_key(root));
-            all.entry(root.to_path_buf()).or_default().take()
+            let answer = all.entry(root.to_path_buf()).or_insert_with(|| Answer {
+                told: None,
+                due: Instant::now() + ASK_EVERY,
+            });
+            answer.told.take()
         };
         let kept = self.kept.entry(root.to_path_buf());
         kept.or_insert_with(|| Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE)))
@@ -145,11 +166,7 @@ impl Kept {
     }
 
     /// `told`: the untracked files, where Git was asked since the last scan.
-    fn scan(
-        &mut self,
-        root: &std::path::Path,
-        told: Option<BTreeSet<String>>,
-    ) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &Path, told: Option<BTreeSet<String>>) -> StoreResult<Arc<Snapshot>> {
         self.used = Instant::now();
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
         let deadline = Instant::now() + self.patience;

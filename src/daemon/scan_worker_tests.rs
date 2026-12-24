@@ -86,6 +86,33 @@ fn a_first_map_reads_on_without_asking_git_again() {
     fs::remove_dir_all(&base).unwrap();
 }
 
+#[test]
+fn a_checkout_where_git_is_slow_puts_off_only_itself() {
+    let asked = Asked::default();
+    let now = Instant::now();
+    for root in ["fast", "slow"] {
+        let answer = Answer {
+            told: None,
+            due: now,
+        };
+        asked.all().insert(root.into(), answer);
+    }
+    let left = |root: &str| asked.all()[Path::new(root)].due - now;
+    asked.take(Path::new("fast"), None, Duration::from_millis(100));
+    asked.take(Path::new("slow"), None, MOST_PATIENCE);
+    assert!(
+        left("fast") < ASK_EVERY + PATIENCE,
+        "{:?} until Git is asked about the fast checkout",
+        left("fast")
+    );
+    assert_eq!(asked.next().unwrap().1, Path::new("fast"));
+    let slow = left("slow");
+    assert!(
+        slow < Duration::from_secs(31 * 60),
+        "{slow:?} for the slow one"
+    );
+}
+
 /// Git waits here for somebody to open a pipe that a setting names.
 #[test]
 fn a_look_does_not_wait_for_an_asking_that_is_held() {
@@ -111,7 +138,7 @@ fn a_look_does_not_wait_for_an_asking_that_is_held() {
     fs::write(root.join(".git/info/exclude"), "new.rs\n").unwrap();
     fs::write(root.join("a.rs"), "fn b() {}\n").unwrap();
     let (asked, at) = (memos.asked.clone(), root.clone());
-    let asker = std::thread::spawn(move || asked.ask_next(&mut None));
+    let asker = std::thread::spawn(move || asked.ask(&asked.next().unwrap().1));
     let (sender, looks) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         sender.send(memos.scan(&at).unwrap()).unwrap();
