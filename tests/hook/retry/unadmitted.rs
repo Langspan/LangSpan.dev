@@ -78,4 +78,18 @@ fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
     });
     observe_edit(&f, &f.state_dir(), "observed_unadmitted");
     check_counts(&f, 0, 1);
+    let every_record = Command::StatusRecords {
+        after: None,
+        page_bytes: None,
+    };
+    let records = serde_json::to_string(&f.call("read", every_record).outcome).unwrap();
+    assert!(
+        records.contains(r#""edits_observed_unadmitted":1"#),
+        "{records}"
+    );
+
+    f.stop();
+    start_with_reader_gate(&mut f);
+    let (_, out, _) = support::cli(&f.state_dir(), &["status"]);
+    assert!(!out.contains("this generation: 1"), "{out}");
 }
