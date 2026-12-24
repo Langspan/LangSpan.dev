@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Leads a LangSpan swarm. Talks with the person, hands each work task to a worker in the background and tracks the results. Start it with `claude --agent lead`.
+description: Leads a team of agents. Talks with the person, hands each work task to a worker in the background and tracks the results. Start it with `claude --agent lead`.
 tools: Agent(worker), SendMessage
 ---
 
