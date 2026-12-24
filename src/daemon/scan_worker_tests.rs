@@ -1,5 +1,5 @@
 use super::*;
-use crate::git::{observer::memo::tests::quick_in, test_support::git};
+use crate::git::{observer::memo::tests::quick, test_support::git};
 use std::{fs, path::PathBuf};
 
 fn repository(name: &str) -> (PathBuf, PathBuf) {
@@ -20,7 +20,7 @@ fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
         git(&root, arguments);
     }
     fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
-    let mut kept = Kept::new(quick_in(base.join("state"), None));
+    let mut kept = Kept::new(quick(base.join("index"), None));
     let scan = |kept: &mut Kept| {
         std::thread::sleep(Duration::from_millis(15));
         kept.scan(&root).unwrap()
@@ -60,7 +60,7 @@ fn a_first_map_reads_on_without_asking_git_again() {
     }
     git(&root, &["add", "."]);
     git(&root, &["commit", "-qm", "x"]);
-    let mut kept = Kept::new(quick_in(base.join("state"), Some(Duration::ZERO)));
+    let mut kept = Kept::new(quick(base.join("index"), Some(Duration::ZERO)));
     kept.scan(&root).unwrap();
     kept.scan(&root).unwrap();
     let asked = kept.asked;

@@ -342,8 +342,6 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
 }
 
 #[cfg(unix)]
-const LOOKS: usize = 3;
-
 /// `scan_with_limits`, reading only what changed since the scan that last
 /// used `memo`. Once every file has been read its answer is the one a scan
 /// without a memo gives; until then it names what is still unread. What a
@@ -355,19 +353,8 @@ pub(crate) fn scan_with_memo(
     memo: &mut memo::Memo,
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
-    for looks_left in (0..LOOKS).rev() {
-        if !memo.look(root, deadline)? {
-            continue;
-        }
-        let snapshot = memo.read(deadline)?;
-        if looks_left == 0 || memo.still() {
-            return Ok(memo.publish(snapshot));
-        }
-    }
-    Err(
-        "Git repository metadata changed during observation; observation is incomplete; retry"
-            .into(),
-    )
+    memo.look(root, deadline)?;
+    memo.go_on(deadline)
 }
 
 #[cfg(unix)]
@@ -430,14 +417,14 @@ fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, cra
         "--no-renames",
     ]);
     let mut changed = BTreeSet::new();
-    git_records(root, &arguments, deadline, |record| {
-        match record.split_at_checked(3) {
-            Some((letters, path)) if letters.ends_with(b" ") && !path.is_empty() => {
-                changed.insert(path_text(path)?);
-                Ok(())
-            }
-            _ => Err("Git status enumeration is malformed".into()),
+    crate::git::records(root, &raw(&arguments), &[], deadline, |record| match record
+        .split_at_checked(3)
+    {
+        Some((letters, path)) if letters.ends_with(b" ") && !path.is_empty() => {
+            changed.insert(path_text(path)?);
+            Ok(())
         }
+        _ => Err("Git status enumeration is malformed".into()),
     })?;
     Ok(changed)
 }
@@ -541,22 +528,6 @@ fn git_output(root: &Path, args: &[&str], within: (Instant, Limits)) -> Result<V
         .map_err(String::from)
 }
 
-fn git_records(
-    root: &Path,
-    args: &[&str],
-    deadline: Instant,
-    each: impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<(), crate::git::GitError> {
-    crate::git::records(
-        root,
-        &raw(args),
-        &[],
-        crate::git::Locks::None,
-        deadline,
-        each,
-    )
-}
-
 #[cfg(unix)]
 struct Listing {
     head_tree: Option<String>,
@@ -595,8 +566,7 @@ fn branches(
             .iter()
             .map(|commit| format!("{commit}^{{tree}}\n"))
             .collect();
-        let (_, told) =
-            crate::git::run_with_input(root, &arguments, &[], asked, deadline, usize::MAX)?;
+        let (_, told) = crate::git::run_with_input(root, &arguments, asked, deadline, usize::MAX)?;
         let told = String::from_utf8_lossy(&told);
         trees.extend(new.into_iter().zip(told.lines().map(str::to_owned)));
     }
@@ -685,16 +655,7 @@ struct Entry {
     mode: Mode,
 }
 
-impl Mode {
-    fn octal(self) -> &'static str {
-        match self {
-            Self::File => "100644",
-            Self::Executable => "100755",
-            Self::Symlink => "120000",
-            Self::Gitlink => "160000",
-        }
-    }
-}
+impl Mode {}
 
 impl Entry {
     fn new(mode: &str, object: &str) -> Result<Self, String> {
@@ -730,8 +691,6 @@ struct Indexed {
     conflicted: bool,
     /// Outside a sparse checkout (`S` in `ls-files -t`).
     skip_worktree: bool,
-    /// The owner told Git not to look for changes (lower case in `-v`).
-    assumed: bool,
 }
 
 fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
@@ -756,11 +715,13 @@ fn sparse(root: &Path, within: (Instant, Limits)) -> Result<bool, String> {
 
 fn index(
     root: &Path,
+    at: &Path,
     deadline: Instant,
 ) -> Result<BTreeMap<String, Indexed>, crate::git::GitError> {
     let mut entries: BTreeMap<String, Indexed> = BTreeMap::new();
     let arguments = ["ls-files", "--cached", "--stage", "-v", "-z"];
-    git_records(root, &arguments, deadline, |record| {
+    let at = [("GIT_INDEX_FILE", at.as_os_str())];
+    crate::git::records(root, &raw(&arguments), &at, deadline, |record| {
         let (fields, path) = fields(record)?;
         let [status, mode, object, stage @ ("0" | "1" | "2" | "3")] = fields[..] else {
             return Err("Git index enumeration is malformed".into());
@@ -776,7 +737,6 @@ fn index(
                 entry,
                 conflicted: stage != "0",
                 skip_worktree: status.eq_ignore_ascii_case("S"),
-                assumed: status.starts_with(|letter: char| letter.is_ascii_lowercase()),
             });
         Ok(())
     })?;

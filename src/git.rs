@@ -2,9 +2,6 @@
 pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
-#[cfg(unix)]
-mod index_times;
-pub(crate) mod kept_index;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod oid;
@@ -279,7 +276,6 @@ pub fn run_with_errors(
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
-    env: &[(&str, &std::ffi::OsStr)],
     input: String,
     deadline: Instant,
     limit: usize,
@@ -293,7 +289,7 @@ pub(crate) fn run_with_input(
     run_fed(
         cwd,
         args,
-        env,
+        &[],
         reader.into(),
         (deadline, limit),
         Locks::None,
@@ -764,11 +760,10 @@ pub(crate) fn records(
     cwd: &Path,
     args: &[&str],
     env: &[(&str, &std::ffi::OsStr)],
-    locks: Locks,
     deadline: Instant,
     mut each: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), GitError> {
-    let (status, bytes, errors) = run_locking(cwd, args, env, deadline, usize::MAX, locks)?;
+    let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, usize::MAX)?;
     if !status.success() {
         return Err(unanswered(args, status));
     }

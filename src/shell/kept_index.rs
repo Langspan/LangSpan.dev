@@ -2,14 +2,11 @@
 //! cache ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
 
 use crate::git::GitError;
-use std::{
-    path::Path,
-    time::{Instant, SystemTime},
-};
+use std::{path::Path, time::Instant};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Copy {
-    Make(SystemTime),
+    Make,
     Find,
 }
 
@@ -29,13 +26,13 @@ pub(crate) fn status(
 }
 
 #[cfg(unix)]
-pub(crate) mod unix {
+mod unix {
     use super::Copy;
     use crate::{
         fs::local::{new_private_directory, private_directory},
-        git::index_times::settled,
         git::{Locks, oid::Oid, run_locking},
         ids::wire_id,
+        shell::index_times::settled,
     };
     use std::{
         collections::BTreeSet,
@@ -78,7 +75,7 @@ pub(crate) mod unix {
         "core.splitIndex=false",
     ];
 
-    pub(crate) struct Source {
+    pub(super) struct Source {
         pub(super) index: PathBuf,
         pub(super) found: Metadata,
     }
@@ -97,7 +94,12 @@ pub(crate) mod unix {
         {
             return None;
         }
-        let source = Source::of(&git_dir.join("index"))?;
+        let index = git_dir.join("index");
+        let found = fs::symlink_metadata(&index).ok()?;
+        if !found.is_file() {
+            return None;
+        }
+        let source = Source { index, found };
         let folder = state_dir.join("git-index");
         let checkout = wire_id("index", &[&root.to_string_lossy()]);
         let kept = folder.join(format!("{checkout}.{}", stamp(&source.found)));
@@ -108,49 +110,40 @@ pub(crate) mod unix {
                 run_locking(root, &args, &env, deadline, limit, locks).ok()?;
             (status.success() && warned.is_empty()).then_some(printed)
         };
-        let usable = |found: Metadata| matches!(copy, Copy::Find) || younger(&found, RENEW);
+        let usable = |found: Metadata| copy == Copy::Find || younger(&found, RENEW);
         let printed = if fs::symlink_metadata(&kept).is_ok_and(usable) {
             let printed = ask(&kept, &[], Locks::None)?;
             fs::symlink_metadata(&kept).ok()?;
             printed
+        } else if copy == Copy::Find {
+            return None;
         } else {
-            let Copy::Make(clock) = copy else {
-                return None;
-            };
+            let clock = UNIX_EPOCH + Duration::from_millis(crate::shell::now_ms());
             let making = Making::new(&folder, &checkout, &source, clock)?;
             let printed = ask(&making.index(), &APART, Locks::Optional)?;
             making.publish(&kept, hash_length(&printed));
             prune(&folder, &checkout, &kept);
             printed
         };
-        let still = {
-            let mut untracked = printed
-                .split(|byte| *byte == 0)
-                .filter_map(|entry| entry.strip_prefix(b"? "))
-                .map(|path| Path::new(OsStr::from_bytes(path)));
-            source.unmoved() && repositories_still(root, &mut untracked)
-        };
-        still.then_some(printed)
+        (source.unmoved() && repositories_still(root, &printed)).then_some(printed)
     }
 
     /// The cache does not see a directory become a repository or stop being one.
-    pub(crate) fn repositories_still<P: AsRef<Path>>(
-        root: &Path,
-        mut untracked: impl Iterator<Item = P>,
-    ) -> bool {
+    fn repositories_still(root: &Path, printed: &[u8]) -> bool {
         let mut plain = BTreeSet::new();
-        untracked.all(|path| {
-            let path = path.as_ref();
-            if path.as_os_str().as_bytes().ends_with(b"/") {
-                return is_repository(&root.join(path));
-            }
-            path.ancestors()
-                .skip(1)
-                .take_while(|folder| {
-                    !folder.as_os_str().is_empty() && plain.insert(folder.to_path_buf())
-                })
-                .all(|folder| !is_repository(&root.join(folder)))
-        })
+        printed
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| entry.strip_prefix(b"? "))
+            .all(|path| {
+                let path = Path::new(OsStr::from_bytes(path));
+                if path.as_os_str().as_bytes().ends_with(b"/") {
+                    return is_repository(&root.join(path));
+                }
+                path.ancestors()
+                    .skip(1)
+                    .take_while(|folder| !folder.as_os_str().is_empty() && plain.insert(*folder))
+                    .all(|folder| !is_repository(&root.join(folder)))
+            })
     }
 
     fn hash_length(printed: &[u8]) -> Option<usize> {
@@ -169,14 +162,6 @@ pub(crate) mod unix {
     }
 
     impl Source {
-        pub(crate) fn of(index: &Path) -> Option<Self> {
-            let found = fs::symlink_metadata(index).ok()?;
-            found.is_file().then(|| Self {
-                index: index.to_path_buf(),
-                found,
-            })
-        }
-
         fn unmoved(&self) -> bool {
             fs::symlink_metadata(&self.index).is_ok_and(|now| stamp(&now) == stamp(&self.found))
         }
@@ -201,7 +186,7 @@ pub(crate) mod unix {
             .is_ok_and(|then| then.elapsed().is_ok_and(|age| age < limit))
     }
 
-    pub(crate) struct Making {
+    pub(super) struct Making {
         directory: PathBuf,
         started: SystemTime,
         copied: u64,
@@ -214,7 +199,7 @@ pub(crate) mod unix {
     }
 
     impl Making {
-        pub(crate) fn new(
+        pub(super) fn new(
             folder: &Path,
             checkout: &str,
             source: &Source,
@@ -238,7 +223,7 @@ pub(crate) mod unix {
             source.unmoved().then_some(making)
         }
 
-        pub(crate) fn index(&self) -> PathBuf {
+        pub(super) fn index(&self) -> PathBuf {
             self.directory.join("index")
         }
 
@@ -252,13 +237,12 @@ pub(crate) mod unix {
 
         /// Git replaces an index it writes. One it left as it was copied must
         /// not get a later date: that would hide what changed before it.
-        pub(crate) fn publish(&self, kept: &Path, hash: Option<usize>) -> bool {
+        pub(super) fn publish(&self, kept: &Path, hash: Option<usize>) {
             let written =
                 fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
-            written
-                && self.settled(hash) == Some(true)
-                && self.date(self.started).is_some()
-                && fs::rename(self.index(), kept).is_ok()
+            if written && self.settled(hash) == Some(true) && self.date(self.started).is_some() {
+                let _ = fs::rename(self.index(), kept);
+            }
         }
 
         fn settled(&self, hash: Option<usize>) -> Option<bool> {
@@ -285,7 +269,7 @@ pub(crate) mod unix {
 
     /// FAT, for one, keeps no directory times.
     #[cfg(target_os = "macos")]
-    pub(crate) fn stamps_folders(root: &Path) -> bool {
+    fn stamps_folders(root: &Path) -> bool {
         rustix::fs::statfs(root).is_ok_and(|stat| {
             let name: Vec<u8> = stat
                 .f_fstypename
@@ -298,7 +282,7 @@ pub(crate) mod unix {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub(crate) fn stamps_folders(root: &Path) -> bool {
+    fn stamps_folders(root: &Path) -> bool {
         File::open(root).is_ok_and(|root| crate::git::ref_lock::local_filesystem(&root))
     }
 }

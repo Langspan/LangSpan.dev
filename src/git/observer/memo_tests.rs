@@ -43,11 +43,11 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
 }
 
 /// A memo that trusts a file after 5 ms.
-pub(crate) fn quick_in(state: std::path::PathBuf, slice: Option<Duration>) -> Memo {
+pub(crate) fn quick(aside: PathBuf, slice: Option<Duration>) -> Memo {
     Memo {
+        aside: Some(aside),
         slice,
         settle: Duration::from_millis(5),
-        asker: Asker::new(Some(state)),
         ..Memo::default()
     }
 }
@@ -115,15 +115,7 @@ impl Repo {
     }
 
     fn quick(&self) -> Memo {
-        quick_in(self.root.with_extension("state"), None)
-    }
-
-    /// Git compares times by the second, so it sees no change made in the same
-    /// second as the one before it. `SETTLE` covers that, but not `quick`.
-    fn settle_in_copy(&self, memo: &mut Memo) {
-        next_second();
-        self.warm(memo);
-        assert!(memo.asker.kept.is_some());
+        quick(self.root.with_extension("index"), None)
     }
 
     fn fresh(&self) -> Snapshot {
@@ -649,7 +641,7 @@ fn a_hard_link_to_a_file_as_young_as_the_copy_is_seen_at_once() {
 fn a_hard_link_to_a_remembered_file_leaves_it_out() {
     let repo = Repo::new("hard-link");
     let mut memo = repo.quick();
-    repo.settle_in_copy(&mut memo);
+    repo.warm(&mut memo);
     fs::hard_link(repo.root.join("src/a.rs"), repo.base.join("other-name")).unwrap();
     let linked = repo.remembering(&mut memo);
     assert_eq!(linked.coverage.unreadable_paths, ["src/a.rs"]);
@@ -822,7 +814,7 @@ fn a_scan_is_published_while_the_index_and_head_move_all_the_time() {
         heads.push(fs::read(repo.root.join(".git/refs/heads/main")).unwrap());
     }
     let mut memo = repo.quick();
-    repo.settle_in_copy(&mut memo);
+    repo.warm(&mut memo);
     let git = repo.root.join(".git");
     let index = fs::read(git.join("index")).unwrap();
     let put = |name: &str, bytes: &[u8]| {
@@ -874,7 +866,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     repo.write("src/a.rs", "pub fn edited() {}\n");
     std::thread::sleep(Duration::from_millis(15));
     memo.begin(crate::store::wall_now_ms());
-    assert!(memo.look(&repo.root, far()).unwrap());
+    memo.look(&repo.root, far()).unwrap();
     assert!(memo.read(far()).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
@@ -952,7 +944,7 @@ fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();
     memo.begin(crate::store::wall_now_ms());
-    assert!(memo.look(&repo.root, far()).unwrap());
+    memo.look(&repo.root, far()).unwrap();
     let nothing = memo.read(Instant::now() + Duration::from_micros(1));
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
 }
@@ -1004,26 +996,6 @@ fn an_audit_goes_on_until_every_file_was_read() {
         repo.remembering(&mut memo);
     }
     assert!(memo.files.values().all(|file| file.audit == memo.audit));
-}
-
-#[test]
-fn a_new_entry_is_put_into_the_copy_of_the_index() {
-    let repo = Repo::new("put");
-    let mut memo = repo.quick();
-    repo.warm(&mut memo);
-    std::thread::sleep(Duration::from_millis(1100));
-    repo.remembering(&mut memo);
-    let first = memo.asker.copies;
-    for text in ["fn one() {}\n", "fn two() {}\n"] {
-        repo.write("src/a.rs", text);
-        repo.remembering(&mut memo);
-        repo.git(&["add", "."]);
-        repo.remembering(&mut memo);
-        repo.commit("next");
-        assert_eq!(repo.remembering(&mut memo), repo.fresh());
-    }
-    assert!(memo.asker.kept.is_some());
-    assert_eq!(memo.asker.copies, first, "another copy was made");
 }
 
 #[test]
@@ -1140,7 +1112,7 @@ fn a_repository_that_comes_where_git_lists_no_file_is_named() {
     fs::create_dir(repo.root.join("bare")).unwrap();
     repo.commit("rules");
     let mut memo = repo.quick();
-    repo.settle_in_copy(&mut memo);
+    repo.warm(&mut memo);
     for folder in ["bare", "ignored"] {
         repo.git(&["init", "-q", folder]);
         assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{folder}");
@@ -1156,7 +1128,7 @@ fn tracked_files_that_return_to_a_repository_inside_are_seen() {
     repo.git(&["init", "-q", "sub"]);
     repo.git(&["rm", "-q", "--cached", "sub/f.rs"]);
     let mut memo = repo.quick();
-    repo.settle_in_copy(&mut memo);
+    repo.warm(&mut memo);
     repo.git(&["reset", "-q"]);
     repo.write("sub/new.rs", "fn new() {}\n");
     let fresh = repo.fresh();
@@ -1171,7 +1143,7 @@ fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
     use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new("back");
     let mut memo = repo.quick();
-    repo.settle_in_copy(&mut memo);
+    repo.warm(&mut memo);
     for mode in [0o755, 0o644] {
         let path = repo.root.join("src/a.rs");
         next_second();
@@ -1326,7 +1298,7 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     if way == 2 {
         met = random_step(repo, dice);
     }
-    if memo.look(&repo.root, far()).is_ok_and(|looked| looked) {
+    if memo.look(&repo.root, far()).is_ok() {
         if way == 3 {
             met = random_step(repo, dice);
         }
@@ -1435,11 +1407,9 @@ fn random_history(seed: u64) {
     }
     let failed = history.iter().filter(|step| step.contains("same error"));
     println!(
-        "seed {seed}: {} steps, {} errors, {} copies, {} times without one",
+        "seed {seed}: {} steps, {} errors",
         history.len(),
-        failed.count(),
-        memo.asker.copies,
-        memo.asker.without
+        failed.count()
     );
 }
 

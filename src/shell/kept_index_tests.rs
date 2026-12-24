@@ -61,7 +61,7 @@ impl Checkout {
         let state = self.0.join("state");
         let deadline = Instant::now() + Duration::from_secs(30);
         status(
-            super::Copy::Make(SystemTime::now()),
+            super::Copy::Make,
             &state,
             (root, git_dir),
             &STATUS,
@@ -316,6 +316,7 @@ fn found() -> Vec<Vec<Step>> {
     ]
 }
 
+/// How many answers came from a copy, if every answer was right.
 fn follow(checkout: &Checkout, steps: &[Step]) -> Result<usize, String> {
     let mut from_copies = 0;
     let same = |asked: &[u8], step: Option<&Step>| {
@@ -352,6 +353,7 @@ fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     })
 }
 
+/// All histories wait for the same second.
 fn follow_all(histories: &[Vec<Step>]) -> Result<usize, String> {
     let numbered: Vec<_> = histories.iter().enumerate().collect();
     let ready = each(&numbered, |(n, steps)| {
@@ -470,7 +472,7 @@ fn files_after_a_command(checkout: &Checkout) -> Vec<String> {
         checkout.0.join("state"),
         Instant::now() + Duration::from_secs(30),
     );
-    let seen = crate::shell::snapshot(&state, &checkout.root(), deadline).unwrap();
+    let seen = crate::shell::snapshot::snapshot(&state, &checkout.root(), deadline).unwrap();
     seen.files.into_keys().collect()
 }
 
@@ -626,6 +628,7 @@ fn an_index_of_an_unknown_version_or_in_two_parts_is_not_judged() {
 
 const CHILD: &str = "LS_KEPT_INDEX_TEST_CHILD";
 
+/// Run by `an_inherited_refusal_of_optional_locks_hides_no_change`.
 #[test]
 fn copies_hold_the_cache_in_this_environment() {
     if std::env::var_os(CHILD).is_none() {
@@ -645,7 +648,7 @@ fn an_inherited_refusal_of_optional_locks_hides_no_change() {
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "git::kept_index::tests::copies_hold_the_cache_in_this_environment",
+            "shell::kept_index::tests::copies_hold_the_cache_in_this_environment",
         ])
         .env(CHILD, "1")
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -779,6 +782,8 @@ fn a_moved_worktree_is_listed_where_it_is() {
     agrees(&first, &again);
 }
 
+/// `change` in the second in which a first hook asked, once `before` was done
+/// in it too; what the next hook is told, and what Git says.
 fn in_one_second(name: &str, before: fn(&Path), change: fn(&Path)) -> (Vec<u8>, Vec<u8>) {
     loop {
         let checkout = Checkout::new(name);

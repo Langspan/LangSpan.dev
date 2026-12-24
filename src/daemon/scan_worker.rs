@@ -41,8 +41,10 @@ pub(super) struct ScanResult {
 /// What the last scan of each checkout read. A checkout not scanned for
 /// `MEMO_FOR` was removed or retired.
 #[cfg(unix)]
-#[derive(Default)]
-struct Memos(std::collections::HashMap<std::path::PathBuf, Kept>);
+struct Memos {
+    kept: std::collections::HashMap<std::path::PathBuf, Kept>,
+    aside: std::path::PathBuf,
+}
 
 #[cfg(unix)]
 struct Kept {
@@ -68,15 +70,18 @@ const SLICE: Duration = Duration::from_millis(500);
 
 #[cfg(unix)]
 impl Memos {
-    fn scan(
-        &mut self,
-        state: &std::path::Path,
-        root: &std::path::Path,
-    ) -> StoreResult<Arc<Snapshot>> {
-        self.0.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
-        let kept = self.0.entry(root.to_path_buf());
-        let memo = || observer::memo::Memo::sliced(&state.join("git-index"), SLICE);
-        kept.or_insert_with(|| Kept::new(memo())).scan(root)
+    fn new(state: &std::path::Path) -> Self {
+        Self {
+            kept: Default::default(),
+            aside: state.join("scanned-index"),
+        }
+    }
+
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+        self.kept.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
+        let kept = self.kept.entry(root.to_path_buf());
+        kept.or_insert_with(|| Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE)))
+            .scan(root)
     }
 }
 
@@ -118,40 +123,30 @@ impl Kept {
 }
 
 #[cfg(not(unix))]
-#[derive(Default)]
 struct Memos;
 
 #[cfg(not(unix))]
 impl Memos {
-    fn scan(
-        &mut self,
-        state: &std::path::Path,
-        root: &std::path::Path,
-    ) -> StoreResult<Arc<Snapshot>> {
+    fn new(_state: &std::path::Path) -> Self {
+        Self
+    }
+
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
         Ok(Arc::new(observer::scan(root, Instant::now() + PATIENCE)?))
     }
 }
 
-pub(super) fn start(
-    state: std::path::PathBuf,
-    jobs: mpsc::Receiver<ScanJob>,
-    results: mpsc::SyncSender<ScanResult>,
-) -> std::io::Result<()> {
-    let reader = std::thread::Builder::new().name("langspan-git-reader".into());
-    reader.spawn(move || run(&state, jobs, results)).map(drop)
-}
-
-fn run(
+pub(super) fn run(
     state: &std::path::Path,
     jobs: mpsc::Receiver<ScanJob>,
     results: mpsc::SyncSender<ScanResult>,
 ) {
-    let mut memos = Memos::default();
+    let mut memos = Memos::new(state);
     for (of, previous) in jobs {
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let snapshot = memos.scan(state, &of.root)?;
+            let snapshot = memos.scan(&of.root)?;
             let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
             scanned.checked.scanned_from_ms = Some(from);
             Ok(scanned)

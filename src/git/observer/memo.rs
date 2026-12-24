@@ -10,16 +10,16 @@
 use super::{
     Candidates, Content, Limits, Listing, Snapshot, Unread, branches, check_deadline, head_tree,
     index, observe_file, open_root, sparse,
-    status::{Asker, Moved, Place},
+    status::{self, Place},
 };
 use crate::git::GitError;
 use rustix::fd::OwnedFd;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     hash::{Hash, Hasher},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 /// How much older than a read a change must be for its stamp to be trusted.
@@ -108,9 +108,11 @@ struct Found {
 
 pub(crate) struct Memo {
     limits: Limits,
+    /// Where Git reads a copy of the index: it answers more than one question
+    /// from it, whatever happens to the index meanwhile.
+    aside: Option<PathBuf>,
     found: Option<Found>,
     listing: Option<Listing>,
-    asker: Asker,
     candidates: Option<Candidates>,
     files: HashMap<String, KeptFile>,
     /// The files that `git status` alone does not vouch for: not read yet, not
@@ -136,9 +138,9 @@ impl Default for Memo {
     fn default() -> Self {
         Self {
             limits: Limits::default(),
+            aside: None,
             found: None,
             listing: None,
-            asker: Asker::new(None),
             candidates: None,
             files: HashMap::new(),
             unsure: BTreeSet::new(),
@@ -176,10 +178,9 @@ impl Memo {
         }
     }
 
-    /// Keep a copy of the index in `folder`, and read files for at most `slice`.
-    pub(crate) fn sliced(folder: &Path, slice: Duration) -> Self {
+    pub(crate) fn sliced(aside: PathBuf, slice: Duration) -> Self {
         Self {
-            asker: Asker::new(Some(folder.to_path_buf())),
+            aside: Some(aside),
             slice: Some(slice),
             ..Self::default()
         }
@@ -204,7 +205,7 @@ impl Memo {
         }
     }
 
-    pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<bool, GitError> {
+    pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<(), GitError> {
         let within = (deadline, self.limits);
         let dot_git = stamp_of(&root.join(".git"));
         let held = self.found.take().filter(|found| {
@@ -223,12 +224,14 @@ impl Memo {
         };
         let stamp = stamp_of(&found.place.index);
         let old = self.listing.take().filter(|_| known);
-        let moved = !known || !found.index.still(stamp);
+        let aside = self.aside.as_ref();
+        let aside = aside.filter(|aside| std::fs::copy(&found.place.index, aside).is_ok());
+        let still = |found: &Found| stamp_of(&found.place.index) == stamp;
+        let moved = !known || !found.index.still(stamp) || !still(&found);
+        let at = aside.unwrap_or(&found.place.index).clone();
         if moved {
             found.sparse = sparse(&found.place.identity.root, within)?;
         }
-        let clock = Duration::from_millis(self.now_ms) + self.began.elapsed();
-        let clock = SystemTime::UNIX_EPOCH + clock;
         let place = &found.place;
         let root = &place.identity.root;
         let same = |old: &&Listing| {
@@ -237,17 +240,14 @@ impl Memo {
         let index = match old.as_ref().filter(same) {
             Some(old) => old.index.clone(),
             None => {
-                let new = Arc::new(index(root, deadline)?);
+                let new = Arc::new(index(root, &at, deadline)?);
                 let same = old.as_ref().map(|old| &old.index);
                 same.filter(|old| **old == new).cloned().unwrap_or(new)
             }
         };
-        if !known {
-            self.asker.kept = None;
-        }
         let known = old.as_ref().map_or(&[][..], |old| &old.branches);
         let mut branches = branches(root, known, deadline)?;
-        let (status, changed) = self.asker.ask(place, &index, (clock, deadline))?;
+        let status = status::ask(place, &at, deadline)?;
         let head_tree = head_tree(root, status.head.as_ref(), &branches, within)?;
         let on = branches
             .iter_mut()
@@ -262,16 +262,15 @@ impl Memo {
             status,
         };
         found.index = self.seen(stamp);
-        let as_listed = changed.is_some() || stamp_of(&found.place.index) == stamp;
-        if !as_listed {
-            self.asker.kept = None;
+        if aside.is_none() && !still(&found) {
+            return Err("Git repository metadata changed during observation; observation is incomplete; retry".into());
         }
         self.found = Some(found);
-        self.list(old, listing, changed);
-        Ok(as_listed)
+        self.list(old, listing);
+        Ok(())
     }
 
-    fn list(&mut self, old: Option<Listing>, listing: Listing, moved: Moved) {
+    fn list(&mut self, old: Option<Listing>, listing: Listing) {
         let same = old.as_ref().is_some_and(|old| old.lists(&listing));
         if !same || self.candidates.is_none() {
             let candidates = listing.candidates();
@@ -286,10 +285,8 @@ impl Memo {
             self.unsure.extend(new.map(|path| (*path).clone()));
             self.candidates = Some(candidates);
         }
-        let any = || self.files.keys().cloned().collect();
-        self.unsure.extend(moved.unwrap_or_else(any));
-        let named = listing.status.reported.keys();
-        self.unsure.extend(named.cloned());
+        self.unsure.extend(self.files.keys().cloned());
+        self.unsure.extend(listing.status.reported.keys().cloned());
         self.unsure.retain(|path| listing.has(path));
         self.relisted |= !same || !old.is_some_and(|old| old.refs() == listing.refs());
         self.listing = Some(listing);
@@ -328,12 +325,7 @@ impl Memo {
             };
             let rank = match self.files.get(&path) {
                 Some(kept) if !as_was(kept) => Rank::Changed,
-                Some(kept) if kept.audit == self.audit => {
-                    if !listing.vouches(&path, &kept.content) {
-                        self.unsure.insert(path);
-                    }
-                    continue;
-                }
+                Some(kept) if kept.audit == self.audit => continue,
                 Some(_) => Rank::Audited,
                 None if listing.changed(&path) => Rank::Changed,
                 None => Rank::Unread,
@@ -397,11 +389,7 @@ impl Memo {
                 content,
                 audit: self.audit,
             };
-            let sure = kept.seen.trusted && {
-                let listing = self.listing.as_ref();
-                listing.is_some_and(|listing| listing.vouches(&file.path, &kept.content))
-            };
-            if sure {
+            if kept.seen.trusted {
                 self.unsure.remove(&file.path);
             }
             self.files.insert(file.path, kept);
@@ -456,13 +444,6 @@ impl Memo {
             snapshot.unobserved.insert(path.clone());
         }
         Ok(snapshot)
-    }
-
-    /// Whether the index is still the one this scan began with. File contents
-    /// are point-in-time reads, not an atomic tree.
-    pub(super) fn still(&self) -> bool {
-        let found = self.found.as_ref();
-        found.is_some_and(|found| stamp_of(&found.place.index) == found.index.stamp)
     }
 
     /// What the file system says of all that is known here, as one number. It

@@ -728,7 +728,7 @@ a target after it would be relative to a directory not tracked.
 Most of a snapshot's `git status` was listing directories for untracked files.
 Git has a cache for that, kept in the index, and only a command that writes
 the index fills it. The hook writes neither the user's index nor their
-configuration, so `src/git/kept_index.rs` keeps a copy of the index in
+configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
 `STATE/git-index/`, one per checkout, and passes `core.untrackedCache` with
 `-c`. Median `git status` on the development Mac under load, 20 to 30 runs:
 
@@ -762,7 +762,7 @@ configuration, so `src/git/kept_index.rs` keeps a copy of the index in
 - Git compares change times by the second. When a file or directory changes in
   the second Git noted for it and its modification time is put back (`rsync
   -a`, `tar`, `cp -Rp`, `touch -r`), Git could not tell. So after Git has
-  written a copy, `src/git/index_times.rs` reads the times it noted in it.
+  written a copy, `src/shell/index_times.rs` reads the times it noted in it.
   The copy is kept only if every change time is from a second before the copy
   was begun, or the modification time is no earlier than that second, which
   makes Git look again. A later change then always has another change time.

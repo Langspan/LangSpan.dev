@@ -142,8 +142,8 @@ pub(crate) fn differing(
             .chain(within)
             .copied()
             .collect();
-        crate::git::kept_index::status(
-            crate::git::kept_index::Copy::Find,
+        super::kept_index::status(
+            super::kept_index::Copy::Find,
             state_dir,
             (root, &git_dir),
             &args,
@@ -192,7 +192,6 @@ fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
 /// trust its timestamp. Every failure and every bound is an error: an
 /// incomplete snapshot is never used.
 pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snapshot, String> {
-    let clock = std::time::UNIX_EPOCH + std::time::Duration::from_millis(super::now_ms());
     let git_dir = git_dir_of_top(root, deadline).map_err(|e| e.to_string())?;
     let in_progress = [
         "MERGE_HEAD",
@@ -203,8 +202,8 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
     ]
     .iter()
     .any(|marker| git_dir.join(marker).symlink_metadata().is_ok());
-    let listing = crate::git::kept_index::status(
-        crate::git::kept_index::Copy::Make(clock),
+    let listing = super::kept_index::status(
+        super::kept_index::Copy::Make,
         state_dir,
         (root, &git_dir),
         &STATUS,

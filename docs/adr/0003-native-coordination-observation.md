@@ -233,26 +233,22 @@ and asks `git status` which files differ from the index.
 - Before it asks Git it looks at the stamps of every file and folder it knows,
   of the index, `HEAD`, the packed refs and the folders of the branches. When
   none moved, the last answer stands or the reading goes on where it stopped,
-  and no Git process starts. A setting, or a
-  file in a folder that held only ignored ones, does not show there: Git is
-  asked once a minute anyway.
-- Git answers from a private copy of the index in `<state>/git-index`, which
-  holds Git's untracked cache and what Git last saw of every file. The user's
-  index is only read. When entries of it change, the copy is brought to it entry
-  by entry.
-- A file Git does not name keeps the content that was read, if that is what the
-  index holds and the file's stamp was three seconds old when it was read. Every
-  other file is looked at itself and read when its stamp moved.
-- Git's own trace says how many folders and files it looked into. When those are
-  more than it names, the copy is made again.
+  and no Git process starts. A setting, or a file in a folder that held only
+  ignored ones, does not show there: Git is asked once a minute anyway.
+- When Git is asked, it answers from a copy of the index made for that scan,
+  `<state>/scanned-index`, so that all it says is about the same index. The
+  user's index is only read.
+- A file keeps the content that was read while its stamp is the same, if that
+  was three seconds old when it was read. Every other file is read.
 - The branches are listed by name and commit; only a commit not seen before is
   opened for its tree.
-- While `HEAD` or the index moves all the time, what was read is published: the
-  listing is the one the private copy gave, and the next scan asks again.
+- While `HEAD` or the index moves all the time, what was read is published, and
+  the next scan asks again.
 - Every half hour everything is asked and, as time allows, read again, for what
   no stamp shows.
 
-Git's listings may have any length. A scan reads files for half a second, or as long as it took to find out which, at most four seconds. What is left is counted
+Git's listings may have any length. A scan reads files for half a second, or
+as long as it took to find out which, at most four seconds. What is left is counted
 as `omitted`, the scan is partial and says so, and the next goes on from there:
 first what changed, then what was never read. When Git takes longer than the
 deadline (four seconds), what is known is kept and the next scan of that
