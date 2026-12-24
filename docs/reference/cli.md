@@ -86,7 +86,6 @@ A successful task command exits 0. A refused change exits 1 and gives the reason
 | `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
-| `langspan demo` | Shows a real refusal with no agent, then removes everything it made. | [Quickstart](../quickstart.md) |
 
 ## Workspaces and sessions
 

@@ -22,7 +22,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "task done t1 --session s1 --request-id r1",
     "task reopen t1 --session s1 --request-id r1",
     "task list --session s1",
-    "demo",
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",

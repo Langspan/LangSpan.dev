@@ -1393,11 +1393,10 @@ const JOINED: [&str; 8] = [
     "shipped",
 ];
 
-const ALONE: [&str; 13] = [
+const ALONE: [&str; 12] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
-    "demo",
     "engineering_knowledge",
     "formal_model_sources",
     "install_script",
