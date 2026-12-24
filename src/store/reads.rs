@@ -33,7 +33,7 @@ type ReportHistory = (
 /// see a refusal abandoned without waiting 30 minutes. Not a setting: it is
 /// undocumented for users and can only shorten the window.
 fn refusal_window_ms() -> u64 {
-    std::env::var("LANGSPAN_TEST_REFUSAL_WINDOW_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_REFUSAL_WINDOW_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map(|ms| ms.clamp(100, langspan_core::REFUSAL_WINDOW_MS))

@@ -1,8 +1,9 @@
 use super::*;
+use crate::store::work::Work;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 
-fn steps_with_the_index_behind_over(events: usize) -> u64 {
+fn work_with_the_index_behind_over(events: usize) -> Work {
     let base = std::path::PathBuf::from(format!("/tmp/ls-dw-{}-{events}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let (state, root) = (base.join("state"), base.join("app"));
@@ -16,19 +17,7 @@ fn steps_with_the_index_behind_over(events: usize) -> u64 {
         root: root.to_str().unwrap().into(),
     };
     store.execute("app", &register, &register, 1).unwrap();
-    let mut db = rusqlite::Connection::open(&path).unwrap();
-    let tx = db.transaction().unwrap();
-    let latest = "SELECT digest, event_json FROM events ORDER BY seq DESC LIMIT 1";
-    let (mut head, event): (String, String) = tx
-        .query_row(latest, [], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap();
-    for _ in 0..events {
-        head = crate::store::chain::link(&head, &event);
-        let row = "INSERT INTO events(event_json, digest) VALUES (?1, ?2)";
-        tx.execute(row, [&event, &head]).unwrap();
-    }
-    tx.commit().unwrap();
-    drop(db);
+    crate::store::work::lengthen(&path, events);
     let index = crate::graph::Index::open(&state.join("graph.sqlite3")).unwrap();
     let socket = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
@@ -49,11 +38,7 @@ fn steps_with_the_index_behind_over(events: usize) -> u64 {
     let home = crate::install::user_install::detect::UserHome::new(Some(base.clone())).unwrap();
     let found = crate::cli::doctor::findings(&state, Some(&root), &home, Duration::ZERO).unwrap();
     let work = crate::store::work::take(&path);
-    let db = rusqlite::Connection::open(&path).unwrap();
-    for sql in &work.statements {
-        assert!(!reads_a_table_in_one_step(&db, sql), "{sql}");
-    }
-    drop(db);
+    work.reads_no_table_in_one_step(&path);
     fs::remove_dir_all(base).unwrap();
     for text in [
         "Coordinator reachable",
@@ -63,23 +48,16 @@ fn steps_with_the_index_behind_over(events: usize) -> u64 {
     ] {
         assert!(found.iter().any(|(_, t)| t.starts_with(text)), "{found:#?}");
     }
-    work.steps
-}
-
-fn reads_a_table_in_one_step(db: &rusqlite::Connection, sql: &str) -> bool {
-    let mut program = db.prepare(&format!("EXPLAIN {sql}")).unwrap();
-    let mut rows = program.raw_query();
-    while let Some(row) = rows.next().unwrap() {
-        if ["Count", "IntegrityCk"].contains(&row.get_ref(1).unwrap().as_str().unwrap()) {
-            return true;
-        }
-    }
-    false
+    work
 }
 
 #[test]
-fn doctor_does_the_same_work_over_a_log_ten_times_longer() {
-    let short = steps_with_the_index_behind_over(2_000);
-    assert!(short > 1_000, "{short} steps counted");
-    assert_eq!(short, steps_with_the_index_behind_over(20_000));
+fn doctor_does_the_same_work_beside_the_chain_check_over_a_log_ten_times_longer() {
+    let short = work_with_the_index_behind_over(2_000);
+    assert!(
+        short
+            .steps
+            .contains_key("SELECT version FROM oldest_writer")
+    );
+    assert_eq!(short.steps, work_with_the_index_behind_over(20_000).steps);
 }

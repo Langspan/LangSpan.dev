@@ -108,8 +108,11 @@ fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notic
 impl Owner {
     pub(super) fn start(parts: Parts, clock: &impl Clock) -> Self {
         let handoffs = notify::Handoffs::default();
-        let (scan_every, urgent_after) =
-            scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
+        let (scan_every, urgent_after) = scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        );
         let next_scan = clock.instant();
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();

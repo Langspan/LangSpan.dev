@@ -48,7 +48,11 @@ fn parse_call_timeout_override(value: Option<&str>) -> Option<Duration> {
 
 #[cfg(debug_assertions)]
 fn call_timeout_from_env() -> Option<Duration> {
-    parse_call_timeout_override(std::env::var(CALL_TIMEOUT_OVERRIDE_ENV).ok().as_deref())
+    parse_call_timeout_override(
+        crate::text::test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)
+            .ok()
+            .as_deref(),
+    )
 }
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
@@ -1114,7 +1118,7 @@ const TOOL_DIRS: &str = "/opt/homebrew/bin:/usr/local/bin";
 pub(crate) fn search_path() -> Option<OsString> {
     let dirs = TOOL_DIRS.to_owned();
     #[cfg(debug_assertions)]
-    let dirs = std::env::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
+    let dirs = crate::text::test_setting::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
     with_dirs(std::env::var_os("PATH").as_deref(), &dirs)
 }
 

@@ -21,7 +21,7 @@ fn conflict_wait_from(wait_ms: u32, override_ms: Option<&str>) -> Duration {
 fn conflict_wait(wait_ms: u32) -> Duration {
     conflict_wait_from(
         wait_ms,
-        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+        crate::text::test_setting::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .ok()
             .as_deref(),
     )
@@ -1026,7 +1026,7 @@ mod tests {
                 conflict_wait_from(2_000, Some("30000")),
                 Duration::from_millis(30_000)
             );
-            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+            if crate::text::test_setting::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
                 assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
             }
         }

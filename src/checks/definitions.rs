@@ -31,7 +31,7 @@ const COMPARE_OVER_BUDGET: &str = "comparing the branches' definitions reached i
 
 /// The indexing budget, or a shorter test-only override.
 pub(crate) fn budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_SYMBOL_BUDGET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_SYMBOL_BUDGET_MS")
         .ok()
         .and_then(|ms| ms.parse().ok())
         .map(Duration::from_millis)
