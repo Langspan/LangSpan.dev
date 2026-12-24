@@ -57,7 +57,6 @@ mod unix {
     pub(super) struct Config {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
-        max_clients: usize,
         /// The daemon compacts the event log when it starts and once a day,
         /// keeping this many days (ADR 0025, J7).
         retention_days: u32,
@@ -76,7 +75,6 @@ mod unix {
             Self {
                 io_timeout_ms: 2000,
                 request_timeout_ms: 4000,
-                max_clients: 32,
                 retention_days: langspan_core::MIN_RETENTION_DAYS,
                 host_check_ms: 3_600_000,
                 recent_window_ms: langspan_core::RECENT_WINDOW_MS,
@@ -115,7 +113,6 @@ mod unix {
             };
             if !(100..=5000).contains(&result.io_timeout_ms)
                 || !(100..=5000).contains(&result.request_timeout_ms)
-                || !(1..=128).contains(&result.max_clients)
                 || !(100..=86_400_000).contains(&result.host_check_ms)
                 || !(langspan_core::MIN_RECENT_WINDOW_MS..=langspan_core::MAX_RECENT_WINDOW_MS)
                     .contains(&result.recent_window_ms)
@@ -123,7 +120,7 @@ mod unix {
                     .contains(&result.retention_days)
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
                         .into(),
                 );
             }
@@ -300,6 +297,17 @@ mod unix {
         Ok(asked)
     }
 
+    /// Each connection is an open file, and launchd starts a process with 256.
+    fn allow_open_files() {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        let mut files = getrlimit(Resource::Nofile);
+        let most = files.maximum.map_or(10_240, |most| most.min(10_240));
+        if files.current.is_some_and(|now| now < most) {
+            files.current = Some(most);
+            let _ = setrlimit(Resource::Nofile, files);
+        }
+    }
+
     /// Makes a panic on any of the coordinator's threads end the process
     /// with status 1 (issue #329). Unwinding would end only that thread and
     /// leave the socket accepting requests nobody answers; a removed
@@ -399,6 +407,7 @@ mod unix {
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let _ = RECENT_WINDOW_MS.set(config.recent_window_ms);
         let asked_to_stop = stop_on_signal()?;
+        allow_open_files();
         open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
         open_private(&graph_path)?;
@@ -413,7 +422,7 @@ mod unix {
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
         stop_on_panic(directory.clone());
-        let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
+        let (sender, receiver) = mpsc::channel::<Job>();
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
         let liveness_worker = LivenessWorker::start(
             sender.clone(),
@@ -433,12 +442,10 @@ mod unix {
                 .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
-        let slots = Arc::new(Semaphore::new(config.max_clients));
         let owner_directory = directory.clone();
         let held = Arc::new(Semaphore::new(MAX_HELD));
-        let (owner_slots, owner_held) = (slots.clone(), held.clone());
+        let clients = Arc::downgrade(&held);
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
-        let max_clients = config.max_clients;
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -461,9 +468,7 @@ mod unix {
             asked_to_stop,
             anchor,
             idle_limit,
-            slots: owner_slots,
-            held: owner_held,
-            max_clients,
+            clients,
             activity: owner_activity,
             retention_days,
         };
@@ -498,7 +503,7 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        let context = Context::new(sender, config, directory, hub, held, activity);
         super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
@@ -508,7 +513,7 @@ mod unix {
 
     /// Ask the single state owner, exactly as a socket client would.
     pub(super) fn ask(
-        sender: &mpsc::SyncSender<Job>,
+        sender: &mpsc::Sender<Job>,
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
@@ -518,14 +523,14 @@ mod unix {
     /// Ask the state owner to record what a worker learned during the
     /// registration `of`: refused if the workspace is no longer in it.
     pub(super) fn ask_as(
-        sender: &mpsc::SyncSender<Job>,
+        sender: &mpsc::Sender<Job>,
         of: Option<Registration>,
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
         let (reply, receive) = oneshot::channel();
         sender
-            .try_send(Job {
+            .send(Job {
                 request: Request::new(request_id, command),
                 reply,
                 of,

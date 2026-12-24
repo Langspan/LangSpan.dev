@@ -142,8 +142,8 @@ The delivery rules:
   the gap through `events --after` first.
 - **Bounded.** A connection that subscribed is held open and carries at
   most 64 subscriptions, with one queue of at most 256 frames. The daemon
-  holds at most 64 such connections, apart from the request slots the hooks
-  use, so subscribers never crowd out a hook. When a queue fills, the daemon
+  holds at most 64 such connections; other connections are not counted, so
+  subscribers never crowd out a hook. When a queue fills, the daemon
   writes one `resync` frame with the last `seq` it sent and closes the
   connection. The client then reads the gap through `events --after`. Every
   write to a subscriber has the daemon's I/O timeout. A subscriber that

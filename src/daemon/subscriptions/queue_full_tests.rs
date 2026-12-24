@@ -1,13 +1,13 @@
 //! Exercise queue overflow independently of the socket write deadline.
 use super::*;
-use crate::daemon::connection::{Context, hold};
+use crate::daemon::connection::{Context, hold, serve_socket};
 use crate::daemon::unix::{Activity, Config};
 use crate::store::Store;
 use langspan_core::{Command, FileState, Outcome};
 use serde_json::{Value, json};
 use std::{fs, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
     sync::Semaphore,
     time::timeout,
@@ -30,7 +30,7 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
     store.execute("register", &register, &register, 1).unwrap();
 
     let (control, controls) = mpsc::sync_channel(CONTROLS);
-    let (jobs, _jobs) = mpsc::sync_channel(1);
+    let (jobs, _jobs) = mpsc::channel();
     let held = Arc::new(Semaphore::new(1));
     let permit = held.clone().try_acquire_owned().unwrap();
     let context = Context::new(
@@ -38,7 +38,7 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
         Config::default(),
         directory.clone(),
         Hub(control),
-        (Arc::new(Semaphore::new(1)), held),
+        held,
         Activity::new(),
     );
     let (client, server) = UnixStream::pair().unwrap();
@@ -113,4 +113,48 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
 
     drop((reader, store));
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_whose_caller_closed_is_no_longer_waited_for() {
+    let directory = std::env::temp_dir();
+    let (control, _controls) = mpsc::sync_channel(CONTROLS);
+    let (jobs, asked) = mpsc::channel();
+    let held = Arc::new(Semaphore::new(1));
+    let context = Context::new(
+        jobs,
+        Config::default(),
+        directory,
+        Hub(control),
+        held,
+        Activity::new(),
+    );
+    for only_done_writing in [true, false] {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let context = context.clone();
+        let served = tokio::spawn(async move { serve_socket(server.into_split(), &context).await });
+        let request = crate::protocol::Request::new("r-1", Command::Status);
+        client
+            .write_all(&crate::protocol::encode(&request).unwrap())
+            .await
+            .unwrap();
+        let mut job = loop {
+            match asked.try_recv() {
+                Ok(job) => break job,
+                Err(_) => tokio::task::yield_now().await,
+            }
+        };
+        if only_done_writing {
+            client.shutdown().await.unwrap();
+            let gone = timeout(Duration::from_millis(100), job.reply.closed()).await;
+            assert!(gone.is_err(), "it still reads the answer");
+        } else {
+            drop(client);
+            timeout(Duration::from_secs(2), job.reply.closed())
+                .await
+                .expect("noticed long before the request timeout");
+        }
+        drop(job);
+        let _ = served.await;
+    }
 }

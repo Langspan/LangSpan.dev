@@ -30,9 +30,6 @@ use tokio::{
     time::timeout,
 };
 
-/// Held connections. Each holds one of these instead
-/// of a request slot, so subscribers never crowd out the hooks; `held` in
-/// `Context` starts with this many.
 pub(super) const MAX_HELD: usize = 64;
 /// Subscriptions on one held connection.
 pub(super) const PER_CONNECTION: usize = 64;
@@ -40,22 +37,21 @@ pub(super) const PER_CONNECTION: usize = 64;
 /// What every connection needs, cloned into each.
 #[derive(Clone)]
 pub(super) struct Context {
-    pub(super) sender: mpsc::SyncSender<Job>,
+    pub(super) sender: mpsc::Sender<Job>,
     pub(super) config: Config,
     pub(super) directory: PathBuf,
     pub(super) hub: Hub,
-    pub(super) slots: Arc<Semaphore>,
     pub(super) held: Arc<Semaphore>,
     pub(super) activity: Activity,
 }
 
 impl Context {
     pub(super) fn new(
-        sender: mpsc::SyncSender<Job>,
+        sender: mpsc::Sender<Job>,
         config: Config,
         directory: PathBuf,
         hub: Hub,
-        (slots, held): (Arc<Semaphore>, Arc<Semaphore>),
+        held: Arc<Semaphore>,
         activity: Activity,
     ) -> Self {
         Self {
@@ -63,7 +59,6 @@ impl Context {
             config,
             directory,
             hub,
-            slots,
             held,
             activity,
         }
@@ -76,19 +71,29 @@ pub(super) async fn accept_socket(
     context: Context,
 ) -> Result<(), crate::Error> {
     crate::ipc::autostart::became_ready(&context.directory);
+    let mut served = tokio::task::JoinSet::new();
     loop {
-        let accepted = listener.accept().await?;
-        context.activity.touch();
-        let Some(stream) = accepted else {
-            continue;
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            Some(_) = served.join_next() => continue,
         };
-        let Ok(permit) = context.slots.clone().try_acquire_owned() else {
-            drop(stream);
-            continue;
+        context.activity.touch();
+        let stream = match accepted {
+            Ok(Some(stream)) => stream,
+            Ok(None) => continue,
+            Err(error) => {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"accept_failed","detail":error.to_string()}),
+                );
+                if served.join_next().await.is_none() {
+                    return Err(error.into());
+                }
+                continue;
+            }
         };
         let context = context.clone();
-        tokio::spawn(async move {
-            serve_socket(stream, permit, &context).await;
+        served.spawn(async move {
+            serve_socket(stream, &context).await;
             context.activity.touch();
         });
     }
@@ -122,9 +127,8 @@ pub(super) async fn read_line(
     Ok(Some(bytes))
 }
 
-async fn serve_socket(
+pub(super) async fn serve_socket(
     (reader, mut writer): (EndpointReader, EndpointWriter),
-    permit: OwnedSemaphorePermit,
     context: &Context,
 ) {
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
@@ -141,7 +145,6 @@ async fn serve_socket(
     if let Ok(bytes) = &read
         && is_subscribe(bytes)
     {
-        drop(permit);
         let first = bytes.clone();
         let Ok(held) = context.held.clone().try_acquire_owned() else {
             let full = refusal(&first, ErrorCode::SubscriptionsFull, full_message());
@@ -151,8 +154,23 @@ async fn serve_socket(
         hold((reader, writer), held, first, context).await;
         return;
     }
-    let bytes = answer(read, context).await;
+    let bytes = tokio::select! {
+        biased;
+        bytes = answer(read, context) => bytes,
+        () = caller_closed(&mut reader, &writer) => return,
+    };
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
+}
+
+async fn caller_closed(reader: &mut BufReader<EndpointReader>, writer: &EndpointWriter) {
+    while matches!(reader.fill_buf().await, Ok(more) if !more.is_empty()) {
+        let sent = reader.buffer().len();
+        reader.consume(sent);
+    }
+    let closed = writer.ready(tokio::io::Interest::WRITABLE).await;
+    if !closed.is_ok_and(|ready| ready.is_write_closed()) {
+        std::future::pending::<()>().await;
+    }
 }
 
 fn full_message() -> String {
@@ -317,7 +335,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 );
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
-                match sender.try_send(Job::new(request, tx)) {
+                match sender.send(Job::new(request, tx)) {
                     Ok(()) => {
                         let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {

@@ -180,7 +180,21 @@ mod ipc {
                 next("start", "")
             ))
         })?;
-        let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+        let (endpoint, stream) = loop {
+            let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+            match stream {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::WouldBlock
+                    ) && matches!(super::running(state_dir), Ok(true)) =>
+                {
+                    let again = Instant::now() + Duration::from_millis(5);
+                    crate::time::pause::wait_for_deadline(again.min(deadline));
+                }
+                stream => break (endpoint, stream),
+            }
+        };
         let stream = stream.map_err(|error| {
             let message = format!(
                 "coordination unavailable at {endpoint}: {error}; {}",
