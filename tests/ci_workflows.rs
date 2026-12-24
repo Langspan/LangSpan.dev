@@ -1961,6 +1961,108 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
     }
 }
 
+fn write_test_workspace(dir: &Path) -> Vec<String> {
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
+    };
+    let tests = |file: &str, count: usize| {
+        let names: Vec<String> = (0..count).map(|n| format!("{file}_{n}")).collect();
+        let bodies = names.iter().map(|name| {
+            format!(
+                "#[test]\nfn {name}() {{\n    use std::io::Write;\n    let ran = std::env::var(\"RAN\").unwrap();\n    let mut ran = std::fs::OpenOptions::new().append(true).open(ran).unwrap();\n    ran.write_all(b\"{name}\\n\").unwrap();\n}}\n"
+            )
+        });
+        (bodies.collect::<String>(), names)
+    };
+    let mut all = Vec::new();
+    for (path, name, count) in [
+        ("src/lib.rs", "lib", 1),
+        ("tests/many.rs", "many", 5),
+        ("tests/few.rs", "few", 2),
+        ("crates/inner/src/lib.rs", "inner", 3),
+    ] {
+        let (text, names) = tests(name, count);
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+        all.extend(names);
+    }
+    let root = format!(
+        "{}[workspace]\nmembers = [\"crates/inner\"]\n",
+        package("langspan")
+    );
+    fs::write(dir.join("Cargo.toml"), root).unwrap();
+    fs::write(dir.join("crates/inner/Cargo.toml"), package("inner")).unwrap();
+    let lock = "version = 4\n\n[[package]]\nname = \"inner\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"langspan\"\nversion = \"0.0.0\"\n";
+    fs::write(dir.join("Cargo.lock"), lock).unwrap();
+    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    all.sort();
+    all
+}
+
+#[cfg(unix)]
+#[test]
+fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
+    let dir = temp_dir("shards-cover");
+    let every_test = write_test_workspace(&dir);
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    for script in ["check.sh", "test-foreign-home.sh"] {
+        fs::copy(
+            root().join("scripts").join(script),
+            dir.join("scripts").join(script),
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("scripts/gate-checks.sh"),
+        "echo /cache/key/gate-checks\n",
+    )
+    .unwrap();
+    let ran = dir.join("ran");
+    let run = |script: &str, archive: &Path, env: &[(&str, &str)]| {
+        let mut command = Command::new("sh");
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy().into_owned();
+            if name.starts_with("NEXTEST") || name.starts_with("LANGSPAN_") {
+                command.env_remove(name);
+            }
+        }
+        let out = command
+            .arg(format!("scripts/{script}"))
+            .current_dir(&dir)
+            .env("CARGO_TARGET_DIR", dir.join("target"))
+            .env("LANGSPAN_TEST_ARCHIVE", archive)
+            .env("RAN", &ran)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{script} {env:?}: {out:?}");
+    };
+    let built_in_place = dir.join("archive");
+    fs::create_dir_all(&built_in_place).unwrap();
+    for archive in [built_in_place, dir.join("tests.tar.zst")] {
+        let archive_stage = [
+            ("LANGSPAN_TEST_STAGE", "archive"),
+            ("LANGSPAN_GATE_ONLY", "1"),
+        ];
+        run("test-foreign-home.sh", &archive, &archive_stage);
+        fs::write(&ran, "").unwrap();
+        for shard in 1..=3 {
+            let partition = format!("slice:{shard}/3");
+            let lane = [
+                ("LANGSPAN_CHECK_LANE", "shard"),
+                ("LANGSPAN_TEST_PARTITION", partition.as_str()),
+            ];
+            run("check.sh", &archive, &lane);
+        }
+        let ran = fs::read_to_string(&ran).unwrap();
+        let mut ran: Vec<&str> = ran.lines().collect();
+        ran.sort();
+        assert_eq!(ran, every_test, "{}", archive.display());
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_with() {
     let text = workflow("check.yml");
@@ -2513,7 +2615,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
             "{stderr}"
         );
     }
-    for partition in ["", "1/4", "count:1/4", "hash:1/4", "time:0/4", "time:1"] {
+    for partition in ["", "1/4", "count:1/4", "hash:1/4", "slice:0/4", "slice:1"] {
         let (code, stderr) = check_sh_refusal(
             "check-partition",
             &[
@@ -2525,7 +2627,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
         assert_eq!(code, Some(2), "{partition}: {stderr}");
         assert!(
             stderr.contains(&format!(
-                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs time:K/N"
+                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"
             )),
             "{stderr}"
         );
@@ -2533,7 +2635,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
 }
 
 #[test]
-fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_selects() {
+fn the_shard_stage_refuses_to_run_without_its_shard() {
     let dir = temp_dir("foreign-home-shard");
     let out = Command::new("sh")
         .arg(root().join("scripts/test-foreign-home.sh"))
@@ -2550,13 +2652,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
             .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
         "{out:?}"
     );
-    let script = read("scripts/test-foreign-home.sh");
-    for line in [
-        "    if [ \"$selected\" != \"$expected\" ]; then\n",
-        "      exit 1\n    fi\n    set -- \"$@\" -E \"$filter\"\n",
-    ] {
-        assert!(script.contains(line), "test-foreign-home.sh lacks {line}");
-    }
 }
 
 #[cfg(unix)]

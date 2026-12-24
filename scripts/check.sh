@@ -14,8 +14,7 @@
 # `build` runs everything `full` does except the tests themselves, building
 # them into the nextest archive LANGSPAN_TEST_ARCHIVE instead; `shard` runs
 # only the tests of that archive that the partition LANGSPAN_TEST_PARTITION
-# (`time:K/N`: shard K of N, by measured test time; gate-checks ci-shards)
-# selects. `leftovers` runs only the leftover-process sweep, so the gate can
+# (`slice:K/N`: every Nth test from the Kth, nextest's own) selects. `leftovers` runs only the leftover-process sweep, so the gate can
 # finish several shards then sweep once.
 #
 # `lint` runs the two clippy passes and the portable checks below, and
@@ -82,9 +81,9 @@ esac
 partition=${LANGSPAN_TEST_PARTITION:-}
 if [ "$lane" = shard ]; then
   case $partition in
-    time:[1-9]*/[1-9]*) ;;
+    slice:[1-9]*/[1-9]* | time:[1-9]*/[1-9]*) ;;
     *)
-      echo "check.sh: LANGSPAN_TEST_PARTITION is '$partition'; the shard lane needs time:K/N" >&2
+      echo "check.sh: LANGSPAN_TEST_PARTITION is '$partition'; the shard lane needs slice:K/N" >&2
       exit 2
       ;;
   esac
@@ -140,7 +139,7 @@ fi
 # A shard runs its part of the tests the build lane archived, under the
 # same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
-  LANGSPAN_TEST_SHARD=${partition#time:} sh "$policy_scripts/test-foreign-home.sh"
+  LANGSPAN_TEST_SHARD=${partition#*:} sh "$policy_scripts/test-foreign-home.sh"
   if [ "${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}" != true ]; then
     leftovers
   fi
