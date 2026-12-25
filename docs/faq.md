@@ -47,6 +47,12 @@ the reason for each change.
 
 ## When two agents want the same file
 
+### What if two agents want the same file?
+
+Normally each agent has its own copy. Both can work, and a clash comes back to
+the one that commits second. In a shared folder, one waits a moment or is told
+who has the file. The next answers say how that works.
+
 ### How much is locked?
 
 The whole file, but only while one edit is being written. This applies to
@@ -74,18 +80,29 @@ turn. If many agents need the same file, it's better to split the work.
 
 ### Does LangSpan merge for me?
 
-If you turn landing on, finished work that fits together is combined and goes
+If you let LangSpan push, finished work that fits together is combined and goes
 to your main branch after your own check passes. If lines clash, an
 agent has to sort it out.
 
 ## Worktrees
 
-### How is this different from Git worktrees?
+### I already give each agent its own worktree. Why would I need this?
 
-Worktrees keep agents out of each other's files, but the agents don't know
-what the others are doing. LangSpan can make worktrees for you too (Codex
-stays in your checkout), and it tells each agent about changes the others haven't merged yet. It can still miss
-something, such as a change made seconds ago.
+Worktrees keep agents out of each other's files, but the surprise is still
+there when you merge. LangSpan tells each agent what the others are working on,
+before anything is merged. It also makes the worktrees for you; Codex stays in
+your project folder. It can still miss something, such as a change made seconds
+ago.
+
+### Where do the copies live, and what about my `.env` files?
+
+In `~/.local/state/langspan/folders` on your computer. They're Git worktrees,
+so each one starts with what's in Git. Name your `.env` in a
+`.worktreeinclude` file in the project, one pattern per line as in
+`.gitignore`, and LangSpan copies it along. Your agent installs the
+dependencies there, as after a fresh clone. When the session
+has ended and its work is in, the copy goes away. If other files that Git
+ignores are left in it, it stays for seven days (`retention_days`).
 
 ### How does it see a rename that isn't committed?
 
@@ -106,6 +123,21 @@ session.
 Yes. A note says what an agent wrote, and nobody checks whether it was done.
 Trust the files and commits over the words.
 
+## Next to the tools you have
+
+### Can't Claude Code do this by itself?
+
+Partly. Its sessions can send each other messages. LangSpan also connects
+Codex, Grok Build and Antigravity, tells agents about each other without anyone
+writing a message, and tests and pushes what they finish.
+
+### I already have CI and pull requests. What's left for LangSpan?
+
+The time before the pull request. CI finds a clash once the work is done.
+LangSpan tells the agents about each other while they're still writing. You can
+use only that part: `langspan line off` turns the pushing off, and your agents
+then work in your folder.
+
 ## Setup, cost and privacy
 
 ### Does it work with plain Claude Code in the terminal?
@@ -117,16 +149,22 @@ that project.
 
 ### Do more agents mean more to review?
 
-They can, and LangSpan doesn't measure or limit that. If you turn landing on,
+They can, and LangSpan doesn't measure or limit that. If you let LangSpan push,
 work that fails your check stays off the main branch, but what passes goes in
 without waiting for you to read it. Start with a few agents.
 
 ### What does it cost?
 
-LangSpan costs nothing and needs no account. You still pay for your own AI
-tools, and they use some more tokens, because agents read short notes about
-each other's work. `langspan status` shows an estimate of what the notes
-added. We haven't measured the total in real projects.
+LangSpan is free. Your AI tools use some more tokens, because agents read short
+notes about each other's work. `langspan status` shows an estimate of how much
+the notes added. We haven't measured the total in real projects.
+
+### How do I get rid of it?
+
+Run `langspan uninstall --purge` to see what would go, and add `--apply` to do
+it. If an agent still has work that isn't on main, it stops and shows you where
+that work is. If you installed with Homebrew or npm, remove the program there
+too.
 
 ### Is it private and safe?
 

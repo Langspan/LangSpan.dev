@@ -7,7 +7,8 @@ What each release changed, and when, is in [CHANGELOG.md](../CHANGELOG.md).
 
 What LangSpan does today is described by the [command reference](reference/cli.md),
 the [feature map](feature-map.md) and the [guides](README.md). Tests hold the
-first two to the code. What it doesn't cover is in [limits](concepts/limits.md).
+first two to the code. [What LangSpan sees and what it doesn't](concepts/limits.md)
+has the rest.
 
 ## Runs with real agents
 
