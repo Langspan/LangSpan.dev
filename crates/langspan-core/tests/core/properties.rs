@@ -115,6 +115,7 @@ enum Step {
     },
     /// The daemon restarts: the store records the next generation.
     Boot,
+    Restart,
     /// The previous command again, under its request ID, at the same time.
     Retry,
 }
@@ -148,6 +149,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => (session.clone(), paths).prop_map(|(session, paths)| Step::Intent { session, paths }),
         3 => (1_u64..=300).prop_map(|ms| Step::Advance { ms }),
         1 => Just(Step::Boot),
+        2 => Just(Step::Restart),
         2 => Just(Step::Retry),
     ]
 }
@@ -433,21 +435,45 @@ impl Run {
                 Ok(())
             }
             Step::Boot => {
-                let generation = self.state.generation() + 1;
-                self.last = None;
-                self.record(Event::Booted { generation })
+                self.start(Vec::new())?;
+                prop_assert_eq!(self.active_until(), Vec::new(), "a boot keeps no hold");
+                Ok(())
+            }
+            Step::Restart => {
+                let mut held = self.active_until();
+                held.retain(|(_, until)| *until > self.now_ms);
+                let leases = self.state.leases();
+                let kept = leases.not_over_and_not_from_before_a_reboot(self.now_ms);
+                self.start(kept.map(str::to_owned).collect())?;
+                prop_assert_eq!(self.active_until(), held, "a restart changes a hold");
+                Ok(())
             }
             Step::Retry => self.retry(),
         }
     }
 
     /// Property 4, at the current time.
+    fn start(&mut self, kept: Vec<String>) -> Result<(), TestCaseError> {
+        let generation = self.state.generation() + 1;
+        self.last = None;
+        self.record(Event::Booted { generation })?;
+        for lease_id in kept {
+            self.record(Event::LeaseKept { lease_id })?;
+        }
+        Ok(())
+    }
+
+    fn active_until(&self) -> Vec<(String, u64)> {
+        let leases = self.state.leases().values();
+        let active = leases.filter(|lease| lease.status == LeaseStatus::Active);
+        let active = active.map(|lease| (lease.lease_id.clone(), lease.expires_at_ms));
+        active.collect()
+    }
+
     fn one_holder(&self) -> Result<(), TestCaseError> {
         let mut holders: BTreeMap<(&str, &str), Vec<(&str, bool)>> = BTreeMap::new();
         for lease in self.state.leases().values().filter(|lease| {
-            lease.status == LeaseStatus::Active
-                && lease.generation == self.state.generation()
-                && lease.expires_at_ms > self.now_ms
+            lease.status == LeaseStatus::Active && lease.expires_at_ms > self.now_ms
         }) {
             for path in &lease.paths {
                 holders
@@ -494,9 +520,7 @@ impl Run {
                 return Err(TestCaseError::fail(format!("unknown holder {holder:?}")));
             };
             prop_assert!(
-                lease.status == LeaseStatus::Active
-                    && lease.generation == self.state.generation()
-                    && lease.expires_at_ms > self.now_ms,
+                lease.status == LeaseStatus::Active && lease.expires_at_ms > self.now_ms,
                 "the refusal names a lease that is not live at {}: {lease:?}",
                 self.now_ms
             );
@@ -549,15 +573,6 @@ impl Run {
             "the generation went back from {generation} to {}",
             self.state.generation()
         );
-        for lease in self.state.leases().values() {
-            prop_assert!(
-                lease.status != LeaseStatus::Active || lease.generation == self.state.generation(),
-                "lease {} is active from generation {} in generation {}",
-                lease.lease_id,
-                lease.generation,
-                self.state.generation()
-            );
-        }
         Ok(())
     }
 

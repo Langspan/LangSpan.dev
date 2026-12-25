@@ -38,7 +38,7 @@ error names that ID: the same command with it is done once. `land` and
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after
-completion, expiry or restart. It is not a fresh admission. Validity is
+completion or expiry. It is not a fresh admission. Validity is
 observed when the response is produced and cannot fence a later write.
 
 Receipts are kept until [retention](configuration-and-limits.md#retention)
@@ -50,7 +50,7 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 12 and the SQLite schema marker version 11. The daemon answers version 12 only. A session that began
+The current wire protocol is version 12 and the SQLite schema marker version 12. The daemon answers version 12 only. A session that began
 before the upgrade still runs the older build's tools: each of its calls says so and asks
 to restart the session.
 
@@ -115,7 +115,7 @@ installed hook or MCP entry names, without running it:
 
 ```text
 $ langspan doctor --root /work/app
-FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
+FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: each session is coordinated again when it next acts).
 ```
 
 A version difference, or an executable that records no version (a build from

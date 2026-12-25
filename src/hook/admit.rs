@@ -40,7 +40,6 @@ fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Vec<Conflict>> {
     match admitted {
         Ok(Response {
             outcome: Outcome::Conflict { holders, .. },
-            replayed: false,
             ..
         }) => Some(holders.clone()),
         _ => None,
@@ -390,7 +389,7 @@ impl Session<'_> {
 
     fn check_replayed_write(
         &self,
-        reply: Response,
+        mut reply: Response,
         ids: &Identities,
         keys: &[String],
     ) -> Result<Response, Failure> {
@@ -401,7 +400,7 @@ impl Session<'_> {
                 Outcome::Admitted { .. } | Outcome::Conflict { .. }
             )
         {
-            self.call(
+            let now = self.call(
                 "read".into(),
                 Command::Holders {
                     session_id: ids.session_id.clone(),
@@ -410,6 +409,13 @@ impl Session<'_> {
                     regions: Vec::new(),
                 },
             )?;
+            if let (Outcome::Conflict { holders, .. }, Outcome::Holders { holders: now }) =
+                (&mut reply.outcome, now.outcome)
+                && !now.is_empty()
+            {
+                *holders = now;
+                reply.replayed = false;
+            }
         }
         Ok(reply)
     }

@@ -189,7 +189,6 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
 pub struct Identities {
     pub session_id: String,
     pub operation_id: String,
-    pub register: String,
     pub admit: String,
     pub complete: String,
 }

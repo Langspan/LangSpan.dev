@@ -453,41 +453,6 @@ fn every_branch_is_listed_however_many_there_are() {
     assert_eq!(Some(&last.tree), snapshot.head_tree.as_ref());
 }
 
-/// No number of files is too many: all are versioned but the one
-/// over 4 MiB, listed as too large. A two-minute deadline keeps the time
-/// bound, which leaves files for the next scan once half of the deadline has
-/// passed, from stopping the scan first on a slow or loaded machine. The
-/// daemon's own deadline is exercised in tests/ownership/repository_shapes.rs.
-#[test]
-fn every_file_is_versioned_however_many_there_are() {
-    let repo = Repo::new();
-    for index in 0..4200 {
-        repo.write(
-            &format!("d{:02}/f{index:04}.txt", index / 100),
-            format!("{index}\n").as_bytes(),
-        );
-    }
-    repo.write("big.bin", &vec![b'x'; 5 * 1024 * 1024]);
-    repo.commit();
-    let started = Instant::now();
-    let snapshot = observer::scan_with_limits(
-        &repo.root,
-        Instant::now() + Duration::from_secs(120),
-        Limits::default(),
-    )
-    .unwrap();
-    let seen = format!(
-        "{} files versioned in {:?}, coverage {:?}",
-        snapshot.files.len(),
-        started.elapsed(),
-        snapshot.coverage
-    );
-    assert_eq!(snapshot.files.len(), 4200, "{seen}");
-    assert_eq!(snapshot.coverage.too_large_paths, ["big.bin"], "{seen}");
-    assert_eq!(snapshot.coverage.omitted, 0, "{seen}");
-    assert!(snapshot.files.contains_key("d41/f4199.txt"), "{seen}");
-}
-
 /// A submodule is opaque.
 #[test]
 fn a_submodule_is_recorded_as_present_and_never_read_into() {

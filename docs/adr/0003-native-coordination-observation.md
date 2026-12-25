@@ -52,9 +52,11 @@ the same daemon and pure-core commands as CLI/MCP.
 - Legacy untyped admissions and observations remain readable. Replaying older
   observations does not retroactively change their historical classification.
 
-The adapter emits a JSON denial only for a newly returned conflict. Other
-outcomes supply no permission decision; it never answers `allow`. A replayed
-historical conflict is not represented as a newly checked current holder. A
+The adapter emits a JSON denial only for a conflict with a current holder. Other
+outcomes supply no permission decision; it never answers `allow`. A call
+delivered again after a conflict goes by who holds the file now: it is refused
+again, or waits where the policy says so, since the run that was first told may
+have died before it answered. With no holder left it gets no decision. A
 supported post callback may complete an admission only while it remains valid.
 An expired or invalidated callback is a late observation, not proof of the exact
 time a filesystem write happened. Optional process reporting runs after the
@@ -129,7 +131,9 @@ installed checkout's common directory, then decides under the worktree
 install's workspace ID and root. A session there is coordinated in the same
 workspace as sessions the worktree's own install covers (for example Claude
 Code there), and a host that turns out to run both reaches one decision for
-one workspace: the same call is the same idempotent request. A prompt-summary
+one workspace: the same call is the same idempotent request. If the second
+run asks only after another agent, for whom the first waits, has written, the file
+differs, so it gets `request_id_conflict` and prints nothing; the first run decides. A prompt-summary
 or code-briefing opt-out in either install holds: the prompt's summary and
 names are derived only after the workspace is resolved, from its settings, in
 every host adapter. An unconfirmed host
@@ -381,8 +385,8 @@ there at all.
   `a_scan_out_of_time_reads_changed_files_first_and_reports_coverage`,
   `a_scan_out_of_time_leaves_clean_files_out_before_changed_ones`,
   `a_partial_scan_asks_git_for_changes_without_running_repository_filters`),
-  `tests/ownership/git_observer.rs` (`every_file_is_versioned_however_many_there_are`,
-  `a_submodule_is_recorded_as_present_and_never_read_into`,
+  `tests/ownership/git_observer.rs`
+  (`a_submodule_is_recorded_as_present_and_never_read_into`,
   `a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted`,
   `a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts`),
   `src/store/scan.rs`

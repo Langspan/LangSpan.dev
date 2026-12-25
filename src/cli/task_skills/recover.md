@@ -9,7 +9,7 @@ request ID and arguments. If `langspan doctor` names the state owner, run
 doctor again to check whether its queue has drained.
 
 Before restarting a stuck coordinator, save a stack sample and the tail of
-`daemon.log` outside the state directory. A restart ends every session's leases.
+`daemon.log` outside the state directory.
 If macOS denies even Terminal access to the checkout, have the owner check
 the app's volume permission and restart affected processes after restoring
 access. To continue an ended worker's task, inspect its diff and use
@@ -17,9 +17,9 @@ access. To continue an ended worker's task, inspect its diff and use
 
 After a restart:
 
-1. Look at the state: `langspan status` and `langspan doctor`. Admissions
-   and leases do not survive a restart; sessions, recorded events and the
-   commits that wait to land do.
+1. Look at the state: `langspan status` and `langspan doctor`. Sessions,
+   recorded events and the commits that wait to land survive a restart. So
+   do leases until they run out, except over a reboot.
 2. Reattach your session: call `langspan_session_register` with your own
    session ID. It reattaches; it does not make a second participant.
 3. Refresh what you are working on: `langspan intent set SESSION PATH... --summary TEXT`

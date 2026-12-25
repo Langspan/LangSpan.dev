@@ -82,6 +82,16 @@ impl Fixture {
     fn told(&self) -> String {
         self.says("moved under your work")
     }
+    fn until_nothing_is_new(&self) -> String {
+        let notes = self.state_dir().join("main-moved");
+        let _ = fs::remove_dir_all(&notes);
+        let mut told = String::new();
+        support::wait_for("a prompt with nothing new", WAIT, || {
+            told += &self.prompt();
+            let answered = fs::read_dir(&notes).is_ok_and(|mut kept| kept.next().is_some());
+            answered.then(|| told.clone()).ok_or_else(|| told.clone())
+        })
+    }
     fn git_stalls_at(&self, at: &str) {
         let bin = self.base.join("bin");
         let _ = fs::remove_dir_all(&bin);
@@ -154,8 +164,8 @@ fn a_matching_remote_main_does_not_hide_a_change_on_the_remote_default() {
     git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     git(&root, &["pack-refs", "--all"]);
     git(&root, &["checkout", "--quiet", "--detach"]);
-    assert!(f.prompt().contains("moved under your work"));
-    assert!(!f.prompt().contains("moved under your work"));
+    f.told();
+    assert!(!f.until_nothing_is_new().contains("moved under your work"));
 }
 
 #[test]
@@ -187,11 +197,13 @@ fn the_remote_default_must_resolve_to_a_commit_before_it_outranks_main() {
             &root,
             &["update-ref", "refs/remotes/origin/HEAD", revision.trim()],
         );
-        assert_eq!(
-            f.prompt().contains("moved under your work"),
-            expect_notice,
-            "{kind}"
-        );
+        if expect_notice {
+            f.told();
+        } else {
+            known::logging(&f, "");
+            let context = known::until_git_was_asked(&f, "merge-base");
+            assert!(!context.contains("moved under your work"), "{context}");
+        }
     }
 }
 
@@ -407,7 +419,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
     );
-    assert!(!f.prompt().contains("moved under your work"));
+    assert!(!f.until_nothing_is_new().contains("moved under your work"));
     f.on_main(
         &[
             ("src/lib.rs", Some("pub fn helper() -> u32 {\n    1\n}\n")),
@@ -422,11 +434,11 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
     let told = f.told();
     assert!(
         told.contains(&format!(
-            "`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you go on or land:\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit {commit})"
+            "`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you land. If you can't merge here, go on and say so at the end:\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit {commit})"
         )),
         "{told}"
     );
-    assert!(!f.prompt().contains("moved under your work"));
+    assert!(!f.until_nothing_is_new().contains("moved under your work"));
     f.on_main(
         &[(
             "src/state.rs",
@@ -448,7 +460,7 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
         )],
         "widen",
     );
-    assert!(!f.prompt().contains("moved under your work"));
+    assert!(!f.until_nothing_is_new().contains("moved under your work"));
 }
 
 /// A Git read the hook had to stop at its deadline is no answer. A `git`
@@ -592,7 +604,7 @@ fn a_file_main_renamed_is_told_again_when_main_changes_it_there() {
     let moved = "\n- `src/lib.rs` moved to `src/moved.rs` (commit ";
     let told = f.told();
     assert!(told.contains(moved), "{told}");
-    assert!(!f.prompt().contains("moved under your work"));
+    assert!(!f.until_nothing_is_new().contains("moved under your work"));
     f.on_main(
         &[("src/moved.rs", Some(&LIB.replace("    1\n", "    2\n")))],
         "change moved",
@@ -628,6 +640,6 @@ fn upstream_changes_to_code_the_session_did_not_edit_are_not_told() {
         &[("src/lib.rs", Some(&LIB.replace("    1\n", "    2\n")))],
         "another function",
     );
-    let context = f.prompt();
+    let context = f.until_nothing_is_new();
     assert!(!context.contains("moved under your work"), "{context}");
 }

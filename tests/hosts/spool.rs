@@ -259,7 +259,7 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     assert!(f.spool().is_empty(), "nothing is owed any more");
     let recorded = f.observations(ALICE, "b.txt");
     assert_eq!(recorded.len(), 1, "{recorded:?}");
-    assert_eq!(recorded[0]["lease_relation"], "invalidated");
+    assert_eq!(recorded[0]["lease_relation"], "current");
 
     let again = f.write(BOB, "PreToolUse", "bob-2", "d.txt");
     assert!(!again.detail.contains("sent again"), "{again:?}");
@@ -328,7 +328,7 @@ fn hooks_go_on_while_a_start_carries_an_older_store_along_and_a_kill_there_costs
             support::daemon_started(&state, f.child.as_mut().unwrap());
         }
     }
-    assert_eq!(held().0, 11);
+    assert_eq!(held().0, 12);
     let next = f.write(BOB, "PreToolUse", "bob-1", "d.txt");
     assert!(next.detail.contains("1 earlier"), "{next:?}");
     f.write(BOB, "PreToolUse", "bob-2", "e.txt");

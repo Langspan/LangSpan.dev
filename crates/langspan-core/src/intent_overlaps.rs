@@ -114,7 +114,7 @@ fn intent_overlaps(state: &State, me: &Session, intent: &Intent, now_ms: u64) ->
         let held = state
             .leases
             .of_session(&peer.session_id)
-            .filter(|l| live_lease(state, l, now_ms))
+            .filter(|l| live_lease(l, now_ms))
             .flat_map(|l| &l.paths);
         push(OverlapKind::Admission, shared(&mine, held));
         if let Some(targets) = activity

@@ -67,8 +67,14 @@ compares them.
 - A snapshot is `git status --porcelain=v1 -z --untracked-files=all
   --ignore-submodules=all --no-renames` plus the SHA-256 of each listed file.
   Only listed files are read, so its cost follows the number of changed
-  files, not the repository's size. A file Git does not list is, on disk, as
-  in `HEAD`. Git's own racy-clean check compares the content of a file too
+  files, not the repository's size. The snapshot stores `warned` when Git
+  wrote to stderr. Older records default to false. If Git warned before the
+  command, an untracked file listed only afterwards may have been hidden.
+  No session gets credit for it and it gets no journal entry.
+  No copy of the index is kept from a listing with a warning: Git's untracked
+  cache takes a folder it could not open for an empty one, warns once only and
+  hides the folder's files after it is opened again.
+  Git's own racy-clean check compares the content of a file too
   recently modified to trust its timestamp.
 - A file listed in both snapshots changed when its content changed. A file
   listed only before is compared, on disk now, with its earlier content.
@@ -141,7 +147,8 @@ session: a later edit from that session's old read was then admitted, and
 every edit tool call that is not refused leaves an *edit mark* in
 `STATE/shell/edits/`: its session, its workspace's canonical root, when it
 started and finished, and each file's version just before the call (taken by
-the pre-tool hook) and after it (taken by the post-tool hook). The shell
+the pre-tool hook once the edit is admitted, since it may have waited while
+another session changed the file) and after it (taken by the post-tool hook). The shell
 post-tool hook reads the marks of other sessions in the same workspace that
 overlapped the run (finished after it started, or still going and younger
 than a shell call's supported lifetime). For each changed file one or more of those marks touched:
@@ -445,7 +452,7 @@ records that outcome rather than comparing again. Each daemon step has a
 request ID derived from the tool call, so a retry never records twice. Only a
 recorded outcome makes a later delivery answer "already handled". Tested with
 a daemon that stops answering and resumes (`tests/hosts/shell_writes.rs`). A daemon
-that restarts in between has already invalidated the admission and marks the
+that restarts in between keeps the admission until it runs out and marks the
 session stale until its next tool call registers it again; a peer's briefing
 may not name a change recorded in that window. Since
 [ADR 0014](0014-observation-spool.md) the next tool-call hook run of any

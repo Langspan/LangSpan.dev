@@ -688,6 +688,26 @@ fn open_mark(state_dir: &Path, operation_id: &str) -> PathBuf {
         .join(format!("{operation_id}.json"))
 }
 
+fn unfinished_places(state_dir: &Path, operation_id: &str) -> [PathBuf; 2] {
+    let beside = marks(state_dir).join(format!("{operation_id}.json"));
+    [open_mark(state_dir, operation_id), beside]
+}
+
+fn finished_places(state_dir: &Path, operation_id: &str) -> impl Iterator<Item = PathBuf> {
+    let now = now_ms();
+    (0..=KEPT_MS / FOLDER_MS).map(move |n| {
+        finished_folder(state_dir, now.saturating_sub(n * FOLDER_MS))
+            .join(format!("{operation_id}.json"))
+    })
+}
+
+pub(crate) fn edit_mark(state_dir: &Path, operation_id: &str) -> Option<EditMark> {
+    unfinished_places(state_dir, operation_id)
+        .into_iter()
+        .chain(finished_places(state_dir, operation_id))
+        .find_map(|place| read_json(&place))
+}
+
 fn finished_folder(state_dir: &Path, finished_ms: u64) -> PathBuf {
     marks(state_dir).join((finished_ms / FOLDER_MS).to_string())
 }
@@ -774,20 +794,18 @@ pub fn edit_finished(
     root: &Path,
     after: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
-    let open = open_mark(state_dir, operation_id);
-    let name = format!("{operation_id}.json");
-    let beside = marks(state_dir).join(&name);
+    let [open, beside] = unfinished_places(state_dir, operation_id);
     let path = if beside.exists() { beside } else { open };
     let mut mark = read_json::<EditMark>(&path)
         .filter(|mark| mark.session_id == session_id)
         .unwrap_or_else(|| starting_now(session_id, root));
     let now = now_ms();
-    let mut lately = (0..=KEPT_MS / FOLDER_MS).map(|n| now.saturating_sub(n * FOLDER_MS));
-    if lately.any(|at| finished_folder(state_dir, at).join(&name).exists()) {
+    if finished_places(state_dir, operation_id).any(|place| place.exists()) {
         return Ok(());
     }
-    let moved = |finished| {
-        into_its_folder(state_dir, &path, finished).map_err(|e| format!("edit mark: {e}"))
+    let moved = |finished| match into_its_folder(state_dir, &path, finished) {
+        Err(error) if path.exists() => Err(format!("edit mark: {error}")),
+        _ => Ok(()),
     };
     if let Some(finished) = mark.finished_ms {
         return moved(finished);
@@ -1369,6 +1387,7 @@ mod diff {
                     )
                 })
                 .collect(),
+            warned: false,
             in_progress: false,
         }
     }

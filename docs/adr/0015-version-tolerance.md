@@ -69,7 +69,7 @@ Receipts are never read leniently to get an answer. The crash windows:
   stops it opening; a corrupt page elsewhere fails the retry with a store
   error, which never repeats an effect. Only damaged bytes inside an intact page reach a retry: in a receipt the
   retry is settled as above; in an event the store does not open, or, at format 9
-  or 10, is set aside.
+  to 11, is set aside.
 
 Tests (`tests/quick/store.rs`):
 `a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
@@ -80,10 +80,10 @@ Tests (`tests/quick/store.rs`):
 `a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused`
 and `a_retry_whose_events_a_compaction_removed_is_refused`.
 
-**Golden stores of 0.71.0 only.** A build carries stores of format 9 and 10 along
+**Golden stores of 0.71.0 and 0.72.0 only.** A build carries stores of format 9 to 11 along
 ([ADR 0038](0038-store-rollback.md)), so two stores that 0.71.0 wrote
-(`tests/fixtures`) and one of each event it knew
-(`crates/langspan-core/tests/fixtures/stored-9`) are kept as tests. A synthetic log in the core's suite applies every event type
+(`tests/fixtures`) and one of each event that 0.71.0 and 0.72.0 knew
+(`stored-9` and `stored-11` in `crates/langspan-core/tests/fixtures`) are kept as tests. A synthetic log in the core's suite applies every event type
 (`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving

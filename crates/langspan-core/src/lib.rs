@@ -93,9 +93,7 @@ pub use status::{
     STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, shrink_status,
     status_records, status_view,
 };
-pub use status_line::{
-    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
-};
+pub use status_line::{ClockAnchor, REFUSAL_PATHS, RecentRefusal, RefusalKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -706,9 +704,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             generation,
             ..
         } => admission::apply_source_observed(state, session_id, files, at_ms, generation)?,
-        Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
-            admission::apply_lease_ended(state, event, lease_id)?
-        }
+        Event::LeaseCompleted { lease_id }
+        | Event::LeaseExpired { lease_id }
+        | Event::LeaseKept { lease_id } => admission::apply_lease_status(state, event, lease_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
@@ -719,8 +717,13 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
 
 /// Return stable, lease-ID ordered expiration events; do not change state.
 pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
+    let mut events = lease_expiries(state, now_ms);
+    events.extend(sessions::lifecycle::idle_session_ends(state, now_ms));
+    events
+}
+
+pub fn lease_expiries(state: &State, now_ms: u64) -> Vec<Event> {
     (state.leases.expired(now_ms).into_iter())
         .map(|lease_id| Event::LeaseExpired { lease_id })
-        .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }

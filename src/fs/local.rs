@@ -170,14 +170,14 @@ pub(crate) fn replace_private(
 /// directory `fsync`.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
     let sync = if sync { Sync::Disk } else { Sync::No };
-    replace_file_inner(path, bytes, sync, None)
+    replace_file_inner(path, bytes, sync)
 }
 
 /// As `replace_file` with `sync`, but as durable as `state.sqlite3` is:
 /// `fsync(2)`, without the flush of the disk's own cache that
 /// `File::sync_all` adds on macOS, several milliseconds a call.
 pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace_file_inner(path, bytes, Sync::Store, None)
+    replace_file_inner(path, bytes, Sync::Store)
 }
 
 pub(crate) fn private_directory_as_store(path: &Path) -> Result<(), crate::Error> {
@@ -193,6 +193,12 @@ pub(crate) fn private_directory_as_store(path: &Path) -> Result<(), crate::Error
 #[cfg(test)]
 thread_local! {
     static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static DISK_FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn disk_flushes() -> usize {
+    DISK_FLUSHES.with(|done| done.replace(0))
 }
 
 #[cfg(test)]
@@ -211,6 +217,8 @@ impl Sync {
     fn apply(self, file: &File) -> io::Result<()> {
         #[cfg(test)]
         FLUSHES.with(|done| done.set(done.get() + usize::from(self != Self::No)));
+        #[cfg(test)]
+        DISK_FLUSHES.with(|done| done.set(done.get() + usize::from(self == Self::Disk)));
         match self {
             Self::No => Ok(()),
             Self::Store => rustix::fs::fsync(file).map_err(Into::into),
@@ -219,26 +227,9 @@ impl Sync {
     }
 }
 
-/// Replaces `path` whole with `bytes`, owner-only, setting the temporary
-/// file's modification time to `modified` before calling `File::sync_all`,
-/// renaming it into place, and running best-effort parent-directory sync as
-/// in `replace_file`.
-pub(crate) fn replace_file_with_modified(
-    path: &Path,
-    bytes: &[u8],
-    modified: SystemTime,
-) -> io::Result<()> {
-    replace_file_inner(path, bytes, Sync::Disk, Some(modified))
-}
-
-fn replace_file_inner(
-    path: &Path,
-    bytes: &[u8],
-    sync: Sync,
-    modified: Option<SystemTime>,
-) -> io::Result<()> {
+fn replace_file_inner(path: &Path, bytes: &[u8], sync: Sync) -> io::Result<()> {
     let parent = replacement_parent(path)?;
-    let temporary = write_temporary(path, bytes, sync, modified)?;
+    let temporary = write_temporary(path, bytes, sync, None)?;
     rename_or_cleanup(&temporary, path)?;
     if sync == Sync::No {
         return Ok(());
@@ -311,6 +302,40 @@ pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile
         temporary: Some(write_temporary(path, bytes, Sync::Disk, None)?),
         target: path.to_owned(),
     })
+}
+
+/// Replaces each file whole, owner-only, with the given modification time. All
+/// of the new contents are on the disk before the first file changes.
+pub(crate) fn replace_all(files: &[(PathBuf, Vec<u8>, SystemTime)]) -> io::Result<()> {
+    let mut written = Vec::new();
+    for (path, bytes, modified) in files {
+        replacement_parent(path)?;
+        written.push(PreparedFile {
+            temporary: Some(write_temporary(path, bytes, Sync::Store, Some(*modified))?),
+            target: path.clone(),
+        });
+    }
+    let Some(last) = written.last().and_then(|file| file.temporary.as_ref()) else {
+        return Ok(());
+    };
+    Sync::Disk.apply(&File::open(last)?)?;
+    for file in &mut written {
+        if let Some(temporary) = &file.temporary {
+            fs::rename(temporary, &file.target)?;
+        }
+        file.temporary = None;
+    }
+    let mut folders: Vec<&Path> = files
+        .iter()
+        .filter_map(|(path, ..)| path.parent())
+        .collect();
+    folders.sort_unstable();
+    folders.dedup();
+    let last = folders.pop();
+    for folder in folders {
+        sync_parent_by(folder, Sync::Store)?;
+    }
+    last.map_or(Ok(()), |folder| sync_parent_by(folder, Sync::Disk))
 }
 
 fn write_temporary(
@@ -877,7 +902,7 @@ mod owner_only {
     }
 
     #[test]
-    fn replace_file_with_modified_preserves_mtime_and_skips_existing_temp_name() {
+    fn replace_all_preserves_mtime_and_skips_existing_temp_name() {
         let scratch = Scratch::new("mtime");
         let state = scratch.0.join("state");
         private_directory(&state).unwrap();
@@ -895,7 +920,7 @@ mod owner_only {
         fs::write(&pre_existing, b"occupied").unwrap();
 
         let past = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        replace_file_with_modified(&target, b"{\"kept\":true}", past).unwrap();
+        replace_all(&[(target.clone(), b"{\"kept\":true}".to_vec(), past)]).unwrap();
 
         assert_eq!(
             read_private(&target, 64).unwrap().as_deref(),

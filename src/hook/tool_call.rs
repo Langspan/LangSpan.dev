@@ -62,6 +62,14 @@ fn not_here(
     super::own_folder::before(operation, config, ids, deadline)
 }
 
+fn versions(
+    root: &Path,
+    paths: &[String],
+) -> std::collections::BTreeMap<String, Option<langspan_core::FileState>> {
+    let version = |path: &String| (path.clone(), file_state(root, path));
+    paths.iter().map(version).collect()
+}
+
 pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
     let ids = identities_for(
         &operation.source,
@@ -78,15 +86,9 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         tool: operation.tool,
         input_digest: operation.input_fingerprint,
     };
-    // An edit's files, for a shell run of another session going at the same
-    // time (ADR 0011): before a call, the versions it starts from; after
-    // one, what it left. Both are read here, on entry and before any daemon
-    // call, so that a shell write landing while this hook waits on the
-    // daemon is not taken for the edit's result.
-    let versions = matches!(operation.phase, Phase::Pre | Phase::Post(_)).then(|| {
-        let version = |path: &String| (path.clone(), file_state(&config.root, path));
-        operation.paths.iter().map(version).collect()
-    });
+    // Before any daemon call: another session's command may write meanwhile (ADR 0011).
+    let left =
+        matches!(operation.phase, Phase::Post(_)).then(|| versions(&config.root, &operation.paths));
     let files = match operation.phase {
         Phase::Post(ToolResult::Succeeded) | Phase::Read => {
             observed_files(&config.root, &operation.paths)
@@ -142,6 +144,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             &operation.edits,
         )
     });
+    let (state, root) = (&config.state_dir, &config.root);
+    let mut marked = left.map_or(Ok(()), |after| {
+        crate::shell::edit_finished(state, &ids.operation_id, &ids.session_id, root, after)
+    });
     let mut reply = match operation.phase {
         Phase::Pre => {
             let reply = session.pre(
@@ -156,10 +162,11 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                     BreakCheck::Off
                 },
             );
-            let state = &config.state_dir;
             let reply = held_unanswered(reply, state, &ids.session_id);
             if !reply.coverage.starts_with("denied") {
-                worktree::before_edit(state, &ids.operation_id, &config.root, &operation.paths);
+                let (call, paths) = (&ids.operation_id, &operation.paths);
+                marked = worktree::before_edit(state, call, &ids.session_id, root, paths)
+                    .map_err(|error| error.to_string());
             }
             reply
         }
@@ -186,17 +193,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(Err(error)) = journaled {
         reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
-    let (state, operation_id) = (&config.state_dir, &ids.operation_id);
-    let (session_id, root) = (&ids.session_id, &config.root);
-    let marked = match (operation.phase, versions) {
-        (Phase::Pre, Some(before)) if !reply.coverage.starts_with("denied") => {
-            crate::shell::edit_started(state, operation_id, session_id, root, before)
-        }
-        (Phase::Post(_), Some(after)) => {
-            crate::shell::edit_finished(state, operation_id, session_id, root, after)
-        }
-        _ => Ok(()),
-    };
     if let Err(error) = marked {
         reply.detail = format!("{}; edit mark: {error}", reply.detail);
     }
@@ -328,10 +324,10 @@ fn resend_owed(
 }
 
 /// Make the report an entry stands for, as the run that kept it would have,
-/// with the versions it read then. Every call has the request ID that run
+/// with the versions it read then. Every report has the request ID that run
 /// used, so whatever the daemon already recorded is answered from its
 /// receipt. A session that runs in several repositories has one identity in each, so
-/// the entry's is asked for again; its admission ended with a restart.
+/// the entry's is asked for again.
 fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super::spool::Sent {
     let adopted = crate::hook_workspace::adopted_workspace_id(config, &entry.root, until.into());
     let config = Config {
@@ -342,8 +338,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
     };
     let (host, parent) = (entry.host_session.clone(), entry.parent.clone());
     let (host, parent) = enter_session(&config, &entry.source, host, parent, until);
-    let mut ids = identities_for(&entry.source, &host, &entry.tool_use_id);
-    ids.register = wire_id("resend", &[&ids.register, &config.workspace_id]);
+    let ids = identities_for(&entry.source, &host, &entry.tool_use_id);
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: entry.source.clone(),

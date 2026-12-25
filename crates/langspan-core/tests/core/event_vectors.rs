@@ -38,6 +38,7 @@ vectors! {
     IntentSet => "intent-set-event-v12.json",
     IntentEnded => "intent-ended-event-v12.json",
     LeaseGranted => "lease-granted-event-v12.json",
+    LeaseKept => "lease-kept-event-v12.json",
     LeaseCompleted => "lease-completed-event-v12.json",
     LeaseExpired => "lease-expired-event-v12.json",
     OperationObserved => "operation-observed-event-v12.json",

@@ -686,8 +686,7 @@ fn alertable<'a>(
             Some(Standing::Unmerged) => true,
             Some(Standing::Uncommitted) | None => false,
         };
-        if notice.generation != state.generation
-            || peer == session_id
+        if peer == session_id
             || (!committed
                 && (now_ms.saturating_sub(notice.at_ms) > BRIEF_HORIZON_MS || !live(peer)))
         {
@@ -918,9 +917,7 @@ pub(crate) fn apply_interface_changed(
             .position(|older| older.path == held.path && older.by_session == held.by_session)
         {
             let mut older = notices.remove(at);
-            if older.generation == held.generation
-                && held.at_ms.saturating_sub(older.at_ms) <= BRIEF_HORIZON_MS
-            {
+            if held.at_ms.saturating_sub(older.at_ms) <= BRIEF_HORIZON_MS {
                 let of = |change: &InterfaceChange| (change.name.clone(), change.kind.clone());
                 let newer: BTreeSet<_> = held.changes.iter().map(of).collect();
                 older.changes.retain(|change| !newer.contains(&of(change)));

@@ -57,7 +57,7 @@ What a build promises to builds before and after it.
   doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
   A build opens stores of its own format, `user_version`, and carries those of
-  format 9 and later along (see schema marker 11 below). An earlier build opens a later
+  format 9 and later along (see schema markers 11 and 12 below). An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -179,7 +179,7 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |
 | `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and revision, with the revision advice added |
 | `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
-| `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
+| `journal/…` entries | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
 | `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
 | `review/REPO.json` | Refused | Refused |
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
@@ -244,3 +244,10 @@ the program before it. Its MCP server or a hook of a second installation
 may still start its daemon when no daemon runs; at marker 11 that daemon stops before it reads
 or writes anything, so two builds never take turns on one store. For this
 reason `tests/quick/versions_in_docs.rs` refuses a new wire protocol with a marker that a release had.
+
+**Amended 25 December 2026 (schema marker 12).** The program after 0.72.0 writes `lease_kept`,
+an event 0.72.0 does not know. At marker 11 it would read such a store until it met one; at
+marker 12 it stops at once and names the store file. A stored scan may now name a file by
+Git's blob ID alone, without a digest, which 0.72.0 cannot read either. A store of marker 9, 10 or 11 is carried
+along as above. Every open lease ends at that start, also when it is an ordinary update without
+a reboot: the lease was given by another program, and an agent only asks once more.

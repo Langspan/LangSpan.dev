@@ -15,8 +15,7 @@
 //! written or seen) or, for a file Git did not list, its `HEAD` content.
 //!
 //! Layout under `STATE/journal/`: `blobs/<sha256>` (file versions of at most
-//! 512 KiB, the "before" of a later write), `pre/<operation>` (the versions
-//! an edit tool call started from), and `<workspace>/<path>/<entry>` (one
+//! 512 KiB, the "before" of a later write) and `<workspace>/<path>/<entry>` (one
 //! entry per write and path, in a directory per path, so that a write hook
 //! reads only the entries of the files it writes). Everything is owner-only.
 //! Entries expire after a week; `commit --mine` removes the committing
@@ -283,6 +282,9 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() && meta.len() == content.len() as u64 => {
             let file = crate::fs::local::private_file(&path, true).map_err(err)?;
+            if read_private(&path, MAX_FILE_BYTES).is_some_and(|kept| kept != content) {
+                write_private(&blobs(state_dir), &digest, content).map_err(err)?;
+            }
             let _ = file.set_modified(SystemTime::now());
         }
         Ok(meta) if !meta.is_file() => {
@@ -332,18 +334,6 @@ pub(crate) fn read_file(root: &Path, path: &str) -> Option<Option<Vec<u8>>> {
     crate::fs::file_state::read_within(root, path, MAX_FILE_BYTES)
 }
 
-/// The versions an edit tool call starts from, kept by its pre-tool hook.
-/// `None` for a file that cannot be read within the bound.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Before {
-    files: BTreeMap<String, Option<FileState>>,
-    at_ms: u64,
-}
-
-fn pre_dir(state_dir: &Path) -> PathBuf {
-    root(state_dir).join("pre")
-}
-
 fn last_edits(state_dir: &Path) -> PathBuf {
     root(state_dir).join("last-edit")
 }
@@ -359,23 +349,27 @@ pub(crate) fn last_edit(state_dir: &Path, root: &Path, path: &str) -> Option<Ent
 }
 
 /// Before an edit tool runs: keep the files it names as they are now.
-pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[String]) {
-    let files = paths
-        .iter()
-        .map(|path| {
-            let state = read_file(root, path).and_then(|content| match content {
-                None => Some(FileState::Missing),
-                Some(bytes) => keep_blob(state_dir, &bytes).ok(),
-            });
-            (path.clone(), state)
-        })
-        .collect();
-    if let Ok(bytes) = serde_json::to_vec(&Before {
-        files,
-        at_ms: now_ms(),
-    }) {
-        let _ = write_unflushed(&pre_dir(state_dir), operation_id, &bytes);
-    }
+pub fn before_edit(
+    state_dir: &Path,
+    operation_id: &str,
+    session_id: &str,
+    root: &Path,
+    paths: &[String],
+) -> Result<(), crate::Error> {
+    let version = |path: &String| {
+        let state = match read_file(root, path) {
+            Some(Some(bytes)) => {
+                let _ = keep_blob(state_dir, &bytes);
+                Some(version_of(Some(&bytes)))
+            }
+            Some(None) => Some(FileState::Missing),
+            None => crate::fs::file_state::file_state(root, path),
+        };
+        (path.clone(), state)
+    };
+    let before = paths.iter().map(version).collect();
+    crate::shell::edit_started(state_dir, operation_id, session_id, root, before)
+        .map_err(Into::into)
 }
 
 /// Before a shell command runs: keep the content of each changed file its
@@ -441,15 +435,9 @@ pub(crate) fn record_with_edits(
     origin: Origin<'_>,
     edits: &[(String, crate::regions::Edit)],
 ) -> Result<usize, crate::Error> {
-    let (before, operation) = match &origin {
-        Origin::Edit { operation_id } => {
-            let path = pre_dir(state_dir).join(operation_id);
-            let kept: Option<Before> = read_private(&path, ENTRY_LIMIT_BYTES)
-                .and_then(|b| crate::text::read_or_skip(&path, &b));
-            let _ = fs::remove_file(path);
-            (kept, (*operation_id).to_owned())
-        }
-        Origin::Shell { .. } => (None, String::new()),
+    let operation = match &origin {
+        Origin::Edit { operation_id } => operation_id,
+        Origin::Shell { .. } => "",
     };
     let directory = workspace_dir(state_dir, root);
     if paths.len() > MAX_PATHS_PER_WRITE {
@@ -467,7 +455,16 @@ pub(crate) fn record_with_edits(
             missed = paths.len() - index;
             break;
         }
-        let (after, lines, partial) = match read_file(root, path) {
+        let now = read_file(root, path);
+        let marked = marked(state_dir, session_id, &origin, path);
+        let is_recorded = || {
+            let name = entry_name(session_id, operation, path, "");
+            !operation.is_empty() && read_entry(&path_dir(&directory, path).join(name)).is_some()
+        };
+        if marked.as_ref().is_some_and(|file| file.after.is_some()) || is_recorded() {
+            continue;
+        }
+        let (after, lines, partial) = match now {
             None => {
                 let Some(after) = crate::fs::file_state::file_state(root, path) else {
                     continue;
@@ -476,11 +473,9 @@ pub(crate) fn record_with_edits(
             }
             Some(after) => {
                 let start = match &origin {
-                    Origin::Edit { .. } => match before.as_ref().and_then(|b| b.files.get(path)) {
-                        Some(Some(FileState::Missing)) => Some(Vec::new()),
-                        Some(Some(FileState::Present { digest, .. })) => blob(state_dir, digest),
-                        _ => None,
-                    },
+                    Origin::Edit { .. } => marked
+                        .and_then(|file| file.before)
+                        .and_then(|before| kept_version(state_dir, &before)),
                     Origin::Shell {
                         snapshot,
                         committed,
@@ -517,7 +512,7 @@ pub(crate) fn record_with_edits(
         if entry.lines.is_some() && already_credited(&kept, &entry) {
             continue;
         }
-        write_entry(&directory, &operation, &entry)?;
+        write_entry(&directory, operation, &entry)?;
         if let Ok(bytes) = serde_json::to_vec(&entry) {
             let name = last_edit_name(state_dir, root, path);
             let _ = write_unflushed(&last_edits(state_dir), &name, &bytes);
@@ -525,6 +520,21 @@ pub(crate) fn record_with_edits(
     }
     prune(state_dir, &directory);
     Ok(missed)
+}
+
+fn marked(
+    state_dir: &Path,
+    session_id: &str,
+    origin: &Origin<'_>,
+    path: &str,
+) -> Option<crate::shell::MarkedFile> {
+    let Origin::Edit { operation_id } = origin else {
+        return None;
+    };
+    crate::shell::edit_mark(state_dir, operation_id)
+        .filter(|mark| mark.session_id == session_id)?
+        .files
+        .remove(path)
 }
 
 /// Of `entries`, those written at or after `started_ms`: where a credit of
@@ -745,16 +755,17 @@ fn head_blob(
     Some(Some(bytes))
 }
 
+fn entry_name(session_id: &str, operation: &str, path: &str, time: &str) -> String {
+    crate::ids::wire_id("journal-entry", &[session_id, operation, path, time])
+}
+
 fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), crate::Error> {
     let time = if operation.is_empty() {
         entry.at_ms.to_string()
     } else {
         String::new()
     };
-    let name = crate::ids::wire_id(
-        "journal-entry",
-        &[&entry.session_id, operation, &entry.path, &time],
-    );
+    let name = entry_name(&entry.session_id, operation, &entry.path, &time);
     let bytes = serde_json::to_vec(entry)?;
     let directory = path_dir(directory, &entry.path);
     // Once more if pruning removed the path's directory as the write began.
@@ -813,7 +824,6 @@ fn prune(state_dir: &Path, directory: &Path) {
     for (mut files, limit, age) in [
         (workspace_listing(directory), MAX_ENTRIES, WEEK_MS),
         (listing(&blobs(state_dir)), MAX_BLOBS, WEEK_MS),
-        (listing(&pre_dir(state_dir)), MAX_ENTRIES, DAY_MS),
         (listing(&last_edits(state_dir)), MAX_ENTRIES, WEEK_MS),
     ] {
         files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
@@ -828,6 +838,27 @@ fn prune(state_dir: &Path, directory: &Path) {
             let _ = fs::remove_dir(path);
         }
     }
+    clear_starts_of_0_71(&root(state_dir).join("pre"), now);
+}
+
+fn clear_starts_of_0_71(folder: &Path, now: u64) {
+    if !fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) {
+        return;
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let own = name.trim_start_matches('.').starts_with("lsh1-op-");
+        let file = entry
+            .metadata()
+            .ok()
+            .filter(|_| own)
+            .filter(fs::Metadata::is_file);
+        let written = file.as_ref().and_then(modified_ms);
+        if written.is_some_and(|at| now.saturating_sub(at) > DAY_MS) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let _ = fs::remove_dir(folder);
 }
 
 /// Every entry kept for the physical workspace at `root`.
@@ -961,6 +992,7 @@ pub(crate) fn discount(
     let mut added = committed.added.clone();
     let mut removed = committed.removed.clone();
     let directory = path_dir(&workspace_dir(state_dir, root), path);
+    let mut rewritten = Vec::new();
     for (file, modified) in listing(&directory) {
         let Some(mut entry) = read_entry(&file) else {
             continue;
@@ -978,7 +1010,15 @@ pub(crate) fn discount(
             continue;
         }
         let kept = !lines.added.is_empty() || !lines.removed.is_empty();
-        if !kept || rewrite_entry(&file, &entry, modified).is_err() {
+        match serde_json::to_vec(&entry) {
+            Ok(bytes) if kept => rewritten.push((file, bytes, written_at(modified))),
+            _ => {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
+    if crate::fs::local::replace_all(&rewritten).is_err() {
+        for (file, ..) in rewritten {
             let _ = fs::remove_file(file);
         }
     }
@@ -1024,6 +1064,7 @@ pub(crate) fn reassign(
 ) -> Result<BTreeSet<String>, String> {
     let directory = workspace_dir(state_dir, root);
     let mut moved = BTreeSet::new();
+    let mut rewritten = Vec::new();
     for (file, modified) in workspace_listing(&directory) {
         let Some(mut entry) = read_entry(&file) else {
             continue;
@@ -1039,21 +1080,16 @@ pub(crate) fn reassign(
             .adopted_from
             .get_or_insert_with(|| entry.session_id.clone());
         entry.session_id = to.to_owned();
-        rewrite_entry(&file, &entry, modified)?;
+        let bytes = serde_json::to_vec(&entry).map_err(err)?;
+        rewritten.push((file, bytes, written_at(modified)));
         moved.insert(entry.path);
     }
+    crate::fs::local::replace_all(&rewritten).map_err(err)?;
     Ok(moved)
 }
 
-/// Replace one entry file, keeping its modification time.
-fn rewrite_entry(file: &Path, entry: &Entry, modified_ms: u64) -> Result<(), String> {
-    let bytes = serde_json::to_vec(entry).map_err(err)?;
-    crate::fs::local::replace_file_with_modified(
-        file,
-        &bytes,
-        UNIX_EPOCH + Duration::from_millis(modified_ms),
-    )
-    .map_err(err)
+fn written_at(modified_ms: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(modified_ms)
 }
 
 /// Whether `session_id` was already told about `fingerprint`; if not, it is
@@ -1196,12 +1232,100 @@ mod tests {
     }
 
     #[test]
+    fn what_edits_started_from_in_0_71_goes_and_nothing_else_does() {
+        let dirs = Dirs::new("old-starts");
+        let old = root(&dirs.state).join("pre");
+        let kept = dirs.root.join("kept");
+        let own = "lsh1-op-0123456789abcdef0123456789abcdef";
+        let prune_now = || {
+            let _ = fs::remove_file(root(&dirs.state).join(".pruned"));
+            prune(&dirs.state, &workspace_dir(&dirs.state, &dirs.root));
+        };
+        let leave = |place: PathBuf| {
+            fs::write(&place, "{}").unwrap();
+            let days = SystemTime::now() - Duration::from_millis(2 * DAY_MS);
+            fs::File::open(place).unwrap().set_modified(days).unwrap();
+        };
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&kept).unwrap();
+        leave(kept.join(own));
+        leave(old.join(own));
+        leave(old.join(format!(".{own}.tmp-1-2")));
+        leave(old.join("notes.txt"));
+        fs::write(old.join(format!("{own}-of-today")), "{}").unwrap();
+        std::os::unix::fs::symlink(kept.join(own), old.join("lsh1-op-link")).unwrap();
+        prune_now();
+        let mut left: Vec<_> = fs::read_dir(&old)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [&format!("{own}-of-today"), "lsh1-op-link", "notes.txt"]
+        );
+        for name in left {
+            fs::remove_file(old.join(name)).unwrap();
+        }
+        prune_now();
+        assert!(!old.exists());
+        std::os::unix::fs::symlink(&kept, &old).unwrap();
+        prune_now();
+        assert!(kept.join(own).exists() && old.is_symlink());
+    }
+
+    fn ten_entries(name: &str) -> (Dirs, PathBuf) {
+        let dirs = Dirs::new(name);
+        let directory = workspace_dir(&dirs.state, &dirs.root);
+        for n in 0..10 {
+            let entry = entry_of("a", &format!("f{n}"), now_ms());
+            write_entry(&directory, "op", &entry).unwrap();
+        }
+        crate::fs::local::disk_flushes();
+        (dirs, directory)
+    }
+
+    #[test]
+    fn the_disk_is_flushed_as_often_for_ten_entries_as_for_one() {
+        let (dirs, _) = ten_entries("flush-once");
+        let moved = reassign(&dirs.state, &dirs.root, "a", &[], "b").unwrap();
+        assert_eq!(moved.len(), 10);
+        assert_eq!(crate::fs::local::disk_flushes(), 2);
+        assert!(
+            entries(&dirs.state, &dirs.root)
+                .iter()
+                .all(|entry| entry.session_id == "b")
+        );
+    }
+
+    #[test]
+    fn an_adoption_that_stops_in_the_middle_moves_no_entry() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dirs, directory) = ten_entries("stops");
+        let (last, _) = workspace_listing(&directory).pop().unwrap();
+        let folder = last.parent().unwrap();
+        let allow = |mode| fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+        allow(0o500);
+        let stopped = reassign(&dirs.state, &dirs.root, "a", &[], "b");
+        allow(0o700);
+        assert!(stopped.is_err());
+        let kept = entries(&dirs.state, &dirs.root);
+        assert_eq!(
+            kept.iter().filter(|entry| entry.session_id == "a").count(),
+            10
+        );
+        let moved = reassign(&dirs.state, &dirs.root, "a", &[], "b").unwrap();
+        assert_eq!(moved.len(), 10);
+    }
+
+    #[test]
     fn files_not_reached_in_time_are_counted_as_not_recorded() {
         let dirs = Dirs::new("late");
         let snapshot = crate::shell::Snapshot {
             head: None,
             branch: None,
             files: BTreeMap::new(),
+            warned: false,
             in_progress: false,
         };
         let paths = ["a.txt", "b.txt"].map(String::from);
@@ -1344,7 +1468,7 @@ mod tests {
 
     fn edits(dirs: &Dirs, call: &str, before: &str, after: &str) {
         fs::write(dirs.root.join("f"), before).unwrap();
-        before_edit(&dirs.state, call, &dirs.root, &["f".into()]);
+        before_edit(&dirs.state, call, "s", &dirs.root, &["f".into()]).unwrap();
         leaves(dirs, call, after);
     }
 
@@ -1383,14 +1507,35 @@ mod tests {
     }
 
     #[test]
+    fn a_result_that_comes_after_its_call_was_closed_is_still_recorded() {
+        let dirs = Dirs::new("closed");
+        fs::write(dirs.root.join("f"), "a\n").unwrap();
+        before_edit(&dirs.state, "1", "s", &dirs.root, &["f".into()]).unwrap();
+        assert_eq!(crate::shell::close_edits(&dirs.state, "s"), 1);
+        leaves(&dirs, "1", "b\n");
+        let kept = entries(&dirs.state, &dirs.root);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].lines, diff_lines(b"a\n", b"b\n"));
+    }
+
+    #[test]
+    fn a_result_told_again_after_a_crash_takes_nothing_written_since() {
+        let dirs = Dirs::new("told-again");
+        edits(&dirs, "1", "a\n", "b\n");
+        let first = entries(&dirs.state, &dirs.root);
+        leaves(&dirs, "1", "b\nanother's\n");
+        assert_eq!(entries(&dirs.state, &dirs.root), first);
+    }
+
+    #[test]
     fn a_record_that_a_power_failure_cut_short_is_not_believed() {
         for keep in [|_| 0, |bytes| bytes / 2, |bytes| bytes - 1] {
             let dirs = Dirs::new("cut");
             let path = ["f".to_owned()];
             let all = || entries_for(&dirs.state, &dirs.root, &path);
             edits(&dirs, "1", "a\n", "b\n");
-            before_edit(&dirs.state, "2", &dirs.root, &path);
-            cut_files(&pre_dir(&dirs.state), keep);
+            before_edit(&dirs.state, "2", "s", &dirs.root, &path).unwrap();
+            cut_files(&dirs.state.join("shell/edits/open"), keep);
             leaves(&dirs, "2", "c\n");
             assert_eq!(by_file(&all())["f"].unknown, BTreeSet::from(["s"]));
             cut_files(&blobs(&dirs.state), keep);
@@ -1408,15 +1553,17 @@ mod tests {
     }
 
     #[test]
-    fn a_version_cut_short_is_kept_again() {
+    fn a_version_the_disk_lost_is_kept_again() {
         let dirs = Dirs::new("blob-torn");
         let content = b"the whole version\n";
         let digest = sha256::hex(&sha256::digest(content));
-        keep_blob(&dirs.state, content).unwrap();
-        fs::write(blobs(&dirs.state).join(&digest), b"").unwrap();
-        assert_eq!(blob(&dirs.state, &digest), None);
-        keep_blob(&dirs.state, content).unwrap();
-        assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
+        for left in [&b""[..], &[0; 18]] {
+            keep_blob(&dirs.state, content).unwrap();
+            fs::write(blobs(&dirs.state).join(&digest), left).unwrap();
+            assert_eq!(blob(&dirs.state, &digest), None);
+            keep_blob(&dirs.state, content).unwrap();
+            assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
+        }
     }
 
     #[test]

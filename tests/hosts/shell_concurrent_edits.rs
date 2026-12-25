@@ -868,6 +868,45 @@ fn a_command_older_than_a_shell_calls_lifetime_is_credited_with_nothing() {
     assert!(f.credited(ALICE, "Bash").is_empty());
 }
 
+impl Fixture {
+    fn bobs_post_hook_meets<T: Send + 'static>(
+        &mut self,
+        meanwhile: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        self.stop();
+        let socket = self.state_dir().join("daemon.sock");
+        let _ = fs::remove_file(&socket);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let coordinator = std::thread::spawn(move || {
+            let mut incoming = listener.incoming().map(Result::unwrap);
+            let _connection = incoming
+                .find(|caller| {
+                    langspan::protocol::read_frame(caller)
+                        .is_ok_and(|frame| String::from_utf8_lossy(&frame).contains("workspace-op"))
+                })
+                .unwrap();
+            meanwhile()
+        });
+        self.write_event(BOB, "PostToolUse", "bob-1", "a.txt", "Bob's line\n");
+        let _ = fs::remove_file(&socket);
+        coordinator.join().unwrap()
+    }
+}
+
+#[test]
+fn an_edits_mark_is_finished_before_the_coordinator_can_end_its_hold() {
+    let mut f = Fixture::new();
+    f.claude_reads(BOB, "bob-1-read", "a.txt");
+    let pre = f.write_event(BOB, "PreToolUse", "bob-1", "a.txt", "Bob's line\n");
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    let open = f.state_dir().join("shell/edits/open");
+    let unfinished = move || fs::read_dir(&open).unwrap().count();
+    assert_eq!(unfinished(), 1);
+    fs::write(f.work().join("a.txt"), "Bob's line\n").unwrap();
+    assert_eq!(f.bobs_post_hook_meets(unfinished), 0);
+}
+
 /// A shell write that lands while an edit's post hook waits on the daemon
 /// is not part of that edit: the edit's mark keeps the version the post hook
 /// found on entry, so the file is not taken for the editor's alone.
@@ -880,26 +919,10 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("a.txt"), "Bob's line\n").unwrap();
 
-    f.stop();
-    let socket = f.state_dir().join("daemon.sock");
-    let _ = fs::remove_file(&socket);
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     let work = f.work();
-    let holder = std::thread::spawn(move || {
-        let mut incoming = listener.incoming().map(Result::unwrap);
-        let connection = incoming
-            .find(|caller| {
-                langspan::protocol::read_frame(caller)
-                    .is_ok_and(|frame| String::from_utf8_lossy(&frame).contains("workspace-op"))
-            })
-            .unwrap();
+    f.bobs_post_hook_meets(move || {
         fs::write(work.join("a.txt"), "Bob's line\nshell\n").unwrap();
-        drop(connection);
     });
-    f.write_event(BOB, "PostToolUse", "bob-1", "a.txt", "Bob's line\n");
-    holder.join().unwrap();
-    let _ = fs::remove_file(&socket);
     f.start(&[]);
     held.release();
 

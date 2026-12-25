@@ -40,7 +40,7 @@ fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::Client
             if detail.starts_with(langspan_core::ErrorCode::CoordinationUnavailable.as_str()) =>
         {
             format!(
-                "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained. A restart ends active leases."
+                "Coordinator at {directory} reports {detail}. Run `langspan doctor` again to check whether the queue has drained."
             )
         }
         error if accepts_connections(state_dir) => format!(
@@ -526,7 +526,7 @@ fn restart_hint(pid: Option<u32>) -> String {
         None => "stop the `langspan daemon` process".to_owned(),
     };
     format!(
-        "{stop}, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts)"
+        "{stop}, and the next agent step starts it again (do it between agents' turns: each session is coordinated again when it next acts)"
     )
 }
 

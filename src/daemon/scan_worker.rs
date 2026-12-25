@@ -11,7 +11,14 @@ use std::{
 };
 
 /// With the only files to look at, or none for all of them.
-pub(super) type ScanJob = (Registration, (StoreResult<Previous>, Vec<String>));
+pub(super) type ScanJob = (Registration, (StoreResult<Previous>, Looked));
+
+/// To look at `named` alone, if any, and to read `again` in any case.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Looked {
+    pub(super) named: Vec<String>,
+    pub(super) again: Vec<String>,
+}
 
 pub(super) struct Scanned {
     pub(super) snapshot: Arc<Look>,
@@ -154,10 +161,11 @@ impl Memos {
         scanned
     }
 
-    fn look(&mut self, root: &Path, named: &[String]) -> StoreResult<(Arc<Look>, bool)> {
+    fn look(&mut self, root: &Path, asked: Looked) -> StoreResult<(Arc<Look>, bool)> {
         if let Some(mut kept) = self.kept.remove(root) {
+            kept.memo.doubt(asked.again);
             let others: Vec<_> = self.kept.values().map(|other| &other.memo).collect();
-            let look = kept.look_at(named, &others);
+            let look = kept.look_at(&asked.named, &others);
             self.kept.insert(root.to_path_buf(), kept);
             if let Some(look) = look {
                 return Ok((look, false));
@@ -209,7 +217,7 @@ impl Kept {
             return None;
         }
         self.looked = Instant::now();
-        self.memo.begin(crate::store::wall_now_ms(), false);
+        self.memo.begin(crate::store::wall_now_ms());
         let deadline = Instant::now() + self.patience;
         let look = observer::look_at(named, deadline, &mut self.memo, others);
         self.glance = self.glance.filter(|_| !self.memo.borrowed_young);
@@ -223,7 +231,7 @@ impl Kept {
         others: &[&observer::memo::Memo],
     ) -> StoreResult<Arc<Look>> {
         self.looked = Instant::now();
-        self.memo.begin(crate::store::wall_now_ms(), told.is_some());
+        self.memo.begin(crate::store::wall_now_ms());
         let patience = if self.whole {
             self.patience
         } else {
@@ -263,7 +271,7 @@ pub(super) fn start(
 
 fn run(mut memos: Memos, jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanResult>) {
     loop {
-        let (of, (previous, named)) = match jobs.recv_timeout(ASK_EVERY) {
+        let (of, (previous, asked)) = match jobs.recv_timeout(ASK_EVERY) {
             Ok(job) => job,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 memos.leave(Instant::now());
@@ -279,7 +287,7 @@ fn run(mut memos: Memos, jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSende
                 memos.know(&of.root, scan);
             }
             let from = now_ms();
-            let (snapshot, whole) = memos.look(&of.root, &named)?;
+            let (snapshot, whole) = memos.look(&of.root, asked)?;
             let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
             scanned.whole = whole;
             scanned.checked.scanned_from_ms = Some(from);

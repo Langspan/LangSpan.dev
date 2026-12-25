@@ -1163,7 +1163,67 @@ fn a_solo_edit_commits_the_bytes_its_post_hook_found_on_disk() {
 
 #[test]
 fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
+    bob_waits_for_alice_and_each_commits_their_own(1, false);
+}
+
+#[test]
+fn a_waited_edit_whose_hook_runs_again_commits_only_its_replacement() {
+    bob_waits_for_alice_and_each_commits_their_own(1, true);
+}
+
+#[test]
+fn a_waited_edit_with_two_hooks_at_once_is_one_edit() {
+    bob_waits_for_alice_and_each_commits_their_own(2, false);
+}
+
+fn a_second_post_hook(after_bobs_edit: bool) {
     let f = Fixture::new();
+    let path = f.work().join("shared.txt");
+    let hook = |phase: &str, (session, old, new): (&str, &str, &str)| {
+        let event = json!({
+            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": session,
+            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+        });
+        f.hook("claude-code", event).coverage
+    };
+    let edits = |edit: (&str, &str, &str)| {
+        assert_eq!(hook("PreToolUse", edit), "admitted");
+        fs::write(&path, f.read("shared.txt").replace(edit.1, edit.2)).unwrap();
+        assert_eq!(hook("PostToolUse", edit), "observed");
+    };
+    let alice = (ALICE, "line 2\n", "alice\n");
+    edits(alice);
+    if !after_bobs_edit {
+        hook("PostToolUse", alice);
+    }
+    edits((BOB, "line 18\n", "bob\n"));
+    if after_bobs_edit {
+        hook("PostToolUse", alice);
+    }
+    let alices = numbered().replace(alice.1, alice.2);
+    for (session, expected) in [(ALICE, alices), (BOB, f.read("shared.txt"))] {
+        let output = f.commit_mine(session, session);
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(f.head("shared.txt"), expected);
+    }
+}
+
+#[test]
+fn a_second_post_hook_run_leaves_the_edits_lines_as_they_were() {
+    a_second_post_hook(false);
+}
+
+#[test]
+fn a_second_post_hook_run_takes_no_line_written_since() {
+    a_second_post_hook(true);
+}
+
+fn bob_waits_for_alice_and_each_commits_their_own(his_hooks: usize, one_runs_again: bool) {
+    let f = Fixture::new();
+    let long = "while [ ! -f never ]; do sleep 1; done";
+    let carol = |phase| f.claude_bash(CAROL, phase, "c", long);
+    assert_eq!(carol("PreToolUse").coverage, "shell_observing");
     let path = f.work().join("shared.txt");
     let edits = [
         (ALICE, "a", "line 2\n", "alice\n"),
@@ -1183,7 +1243,8 @@ fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
     let both = alice.replace(edits[1].2, edits[1].3);
     assert_eq!(hook("PreToolUse", edits[0]).coverage, "admitted");
     std::thread::scope(|threads| {
-        let bob = threads.spawn(|| hook("PreToolUse", edits[1]));
+        let bob =
+            Vec::from_iter((0..his_hooks).map(|_| threads.spawn(|| hook("PreToolUse", edits[1]))));
         let db = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
         let until = Instant::now() + support::DAEMON_START_HANG;
         loop {
@@ -1204,22 +1265,51 @@ fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
                 break;
             }
             assert!(
-                !bob.is_finished() && Instant::now() < until,
+                !bob.iter().any(|hook| hook.is_finished()) && Instant::now() < until,
                 "Bob did not reach admission"
             );
             std::thread::yield_now();
         }
         fs::write(&path, &alice).unwrap();
         assert_eq!(hook("PostToolUse", edits[0]).coverage, "observed");
-        let pre = bob.join().unwrap();
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        assert!(pre.detail.contains("after waiting"), "{pre:?}");
-        assert_eq!(hook("PreToolUse", edits[1]).coverage, "admitted");
+        let pre = Vec::from_iter(bob.into_iter().map(|hook| hook.join().unwrap()));
+        let asked_late = |pre: &HookRun| {
+            his_hooks > 1 && pre.detail.starts_with("request_id_conflict") && pre.stdout.is_empty()
+        };
+        assert!(
+            (pre.iter()).all(|pre| pre.coverage == "admitted" || asked_late(pre)),
+            "{pre:?}"
+        );
+        assert!(
+            (pre.iter())
+                .any(|pre| { pre.coverage == "admitted" && pre.detail.contains("after waiting") }),
+            "{pre:?}"
+        );
+        if one_runs_again {
+            assert_eq!(hook("PreToolUse", edits[1]).coverage, "admitted");
+        }
     });
     let current = f.read("shared.txt");
     fs::write(&path, current.replace(edits[1].2, edits[1].3)).unwrap();
     assert_eq!(f.read("shared.txt"), both);
-    assert_eq!(hook("PostToolUse", edits[1]).coverage, "observed");
+    std::thread::scope(|threads| {
+        let bob =
+            Vec::from_iter((0..his_hooks).map(|_| threads.spawn(|| hook("PostToolUse", edits[1]))));
+        let post = Vec::from_iter(bob.into_iter().map(|hook| hook.join().unwrap()));
+        assert!(
+            post.iter().all(|post| post.coverage == "observed"),
+            "{post:?}"
+        );
+    });
+    let recorded = f.events().into_iter().filter(|event| {
+        matches!(event, langspan_core::Event::OperationObserved { observation, .. }
+            if observation.session_id == format!("claude-code.{BOB}"))
+    });
+    assert_eq!(recorded.count(), 1);
+    let carol = carol("PostToolUse");
+    assert_eq!(carol.coverage, "shell_observed", "{carol:?}");
+    let edited = "0 changed file(s) attributed to this session; 1 to another session's edit";
+    assert!(carol.detail.contains(edited), "{carol:?}");
     for (session, expected) in [(ALICE, alice), (BOB, both)] {
         let output = f.commit_mine(session, session);
         assert!(output.status.success(), "{}", said(&output));
@@ -2649,7 +2739,14 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     for (n, file) in files[2..].iter().enumerate() {
         let path = std::slice::from_ref(file);
         let operation = format!("bob-noise-{n}");
-        langspan::ownership::journal::before_edit(&f.state_dir(), &operation, &f.work(), path);
+        langspan::ownership::journal::before_edit(
+            &f.state_dir(),
+            &operation,
+            &bob,
+            &f.work(),
+            path,
+        )
+        .unwrap();
         langspan::ownership::journal::record(
             &f.state_dir(),
             &f.work(),

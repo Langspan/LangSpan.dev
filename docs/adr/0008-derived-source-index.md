@@ -134,8 +134,9 @@ the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
 **Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
-row for each distinct pair of file digest and language in a project (a Git
-common directory, so all worktrees of a repository), and `files` names the
+row for each distinct pair of file identity and language in a project (a Git
+common directory, so all worktrees of a repository), with the SHA-256 of the
+bytes that were parsed, and `files` names the
 content of each file of each workspace, and the content of its last version
 that parsed cleanly, its baseline. `symbols` has one row for a definition in a
 content. `mentions` has one row for a name in a
@@ -150,16 +151,37 @@ file that has it, now or as its baseline, is changed or removed, in the same tra
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
 drops the tables it knows, starts its own and leaves `mentions` and `contents`
 unread; the next newer build replaces the file again.
-A new folder of files known from another is neither read nor parsed: what Git
-calls unchanged takes the digest another folder read of the same blob, unless its
-size differs (line endings) or it has a filter or another encoding, and only its
-`files` rows are written. It is read once Git no longer calls it unchanged.
+
+**A file Git vouches for is not read to be known (25 December 2026).** A file's
+identity is the ID of the blob with its bytes. For a file that differs from the
+index a scan works it out from the bytes. For another it takes the ID the index
+holds, if all of this is so: Git calls the file unchanged and was not told to skip
+it; it has no filter, no `ident` and no other encoding, in whatever file that is
+said; its size is the blob's, which any change of line endings alters; it has one
+link; and it is older than the index, since Git's times show nothing of a write in
+the same tick. When in doubt the file is read. A new folder of files known from
+another is therefore neither read nor parsed: only its `files` rows are written.
+The kind of hash is part of an ID's length, so a SHA-1 and a SHA-256 ID never
+compare as equal. Events and hooks go on naming the SHA-256: for a change Git
+gives the bytes nobody read, and if it dropped them the event says that the
+earlier version is unknown.
+This guards against accidents, not against somebody who forges a blob. A wrong
+ID can let no write through, since a hook compares the SHA-256 of the bytes that
+were read, and the index parses only bytes that have the ID: a file that turns out
+not to have it (a filter that keeps the length, removed after the checkout) is
+read in the next scan. A write through a memory map that is still open moves no
+time a scan could see. If a file changes without changing size in the same
+second that `git add` hashed it, Git can miss the edit and so can the first
+scan. So the files that sessions read or edited, and no others,
+are read again every 30 minutes. Not tried: network drives, and a memory map on
+Linux.
 
 **Updating.** After each complete Git scan, the daemon hands the indexer the
-supported files and their digests. The indexer, the index's only writer, runs
-on its own thread, removes files that are gone, and parses files whose digest
-differs from the indexed one: at most 1,000 per pass, within 2 s, only if the
-file on disk still has exactly the scanned digest. The next pass, which starts
+supported files and their identities. The indexer, the index's only writer, runs
+on its own thread, removes files that are gone, and parses files whose identity
+differs from the indexed one, only if the file on disk still has exactly that
+identity. Each pass starts one batch and begins more files for up to 2 s
+from the start of parsing. Comparing with `HEAD` has 2 s of its own. The next pass, which starts
 at once with the same scan unless a newer one waits, takes the rest.
 A pass reads the rows of the files that differ from the scan the workspace was
 last indexed at, of those the last pass had not finished and of those that differ
@@ -270,9 +292,7 @@ To answer from one snapshot, the index keeps what the last complete scan did
 not read: up to 4,096 such supported-language paths with the reason, the full
 counts, and the language counts (tables `unread` and `scan_summary`; the paths
 are rewritten only when they change). A file between 1 and 4 MiB is marked
-too large for its scanned digest, so it is not retried every pass and no
-longer takes one of a pass's 1,000 places, which could stall indexing behind
-1,000 such files. The mark is set only after the file's bytes, read up to the
+too large for its scanned digest, so it is not read again every pass. The mark is set only after the file's bytes, read up to the
 scan's 4 MiB bound, are confirmed to be that digest: a file scanned small that
 grew before the pass ran is left for the next scan, so its scanned version is
 not skipped if it returns (`a_small_scanned_version_is_not_marked_too_large_by_a_later_large_file`). A complete scan with no supported file now counts as

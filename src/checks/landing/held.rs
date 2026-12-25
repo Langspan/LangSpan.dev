@@ -66,3 +66,50 @@ impl Place {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Held;
+
+    fn on_main_that_failed(times: u32) -> Held {
+        let mut held = Held::default();
+        held.looks_at("main");
+        (0..times).for_each(|_| held.fails("main"));
+        held
+    }
+
+    #[test]
+    fn a_new_main_forgets_what_failed_on_the_one_before() {
+        let mut held = on_main_that_failed(2);
+        held.fails("tip");
+        held.fails("tip");
+        held.looks_at("main");
+        assert!(held.rests_at("tip").is_some());
+        held.looks_at("repaired");
+        held.fails("repaired");
+        held.fails("repaired");
+        assert!(!held.is_known_to_fail("tip") && held.rests_at("tip").is_none());
+    }
+
+    #[test]
+    fn a_main_that_passes_forgets_what_failed_on_it() {
+        let mut held = on_main_that_failed(1);
+        held.fails("piece");
+        held.fails("piece");
+        held.main_passes();
+        held.fails("piece");
+        assert!(!held.is_known_to_fail("piece"));
+    }
+
+    #[test]
+    fn a_piece_that_may_be_the_repair_is_checked_as_often_as_main_and_no_more() {
+        let mut held = on_main_that_failed(1);
+        assert!(held.failed_less_often_than_main("piece"));
+        held.fails("piece");
+        assert!(!held.failed_less_often_than_main("piece"));
+        held.fails("main");
+        assert!(held.failed_less_often_than_main("piece"));
+        held.fails("piece");
+        assert!(!held.failed_less_often_than_main("piece"));
+    }
+}

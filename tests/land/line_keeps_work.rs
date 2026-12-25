@@ -2,6 +2,7 @@
 
 use crate::{
     line_by_itself::{Agent, LIMIT, number},
+    line_rests::HOLDS,
     own_folders::{World, held, said},
     support::{self, git},
 };
@@ -248,8 +249,7 @@ fn a_lander_ends_with_the_line_and_pushes_nothing_more() {
     world.on();
     let _daemon = world.coordinator();
     let folder = world.agent(ONE).sent_away();
-    world
-        .during("echo $PPID > \"$HOME/lander\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    world.during(&format!("echo $PPID > \"$HOME/lander\"; {HOLDS}"));
     world.piece(&folder, "a.txt");
     let lander = number(&world.base.join("lander"));
     let (off, text) = world.line(&world.person(), &["off"]);
@@ -413,8 +413,7 @@ fn a_lander_ends_when_the_line_goes_somewhere_else() {
     world.on();
     release_checked_out(&world);
     let folder = world.folder("one");
-    world
-        .during("echo $PPID > \"$HOME/lander\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    world.during(&format!("echo $PPID > \"$HOME/lander\"; {HOLDS}"));
     world.piece(&folder, "a.txt");
     let _daemon = world.coordinator();
     let lander = number(&world.base.join("lander"));

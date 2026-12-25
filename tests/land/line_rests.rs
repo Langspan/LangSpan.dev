@@ -12,7 +12,7 @@ use std::{
 };
 
 pub(crate) const HOLDS: &str =
-    "touch \"$HOME/at\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
+    "touch \"$HOME/at\"; while [ -d \"$HOME\" ] && [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
 const LINE: &str = "refs/langspan/line";
 
 impl World {
@@ -82,6 +82,20 @@ fn waits_for_the_turn(lander: &mut Child) {
     support::holds_for("the lander waits", Duration::from_millis(300), || {
         lander.try_wait().unwrap().is_none()
     });
+}
+
+#[test]
+fn a_held_check_nobody_noted_ends_with_the_folder_of_its_test() {
+    let world = World::new();
+    world.piece(&world.folder("one"), "a.txt");
+    world.during(&format!("echo $$ > \"$HOME/check\"; {HOLDS}"));
+    let mut lander = world.lander().stdout(Stdio::null()).spawn().unwrap();
+    let check = number(&world.base.join("check"));
+    lander.kill().unwrap();
+    lander.wait().unwrap();
+    let _ = fs::remove_file(world.place().join("check.process"));
+    drop(world);
+    support::process_gone(check);
 }
 
 #[test]
@@ -346,7 +360,7 @@ fn a_landing_asks_git_as_often_for_five_pieces_as_for_one() {
 
 const BY_FLAGS: &str = r#"echo run >> "$HOME/runs"
 if [ -e "$HOME/pause" ] && [ "$(grep -c run "$HOME/runs")" = 2 ]; then
-  touch "$HOME/at"; while [ ! -f "$HOME/go" ]; do sleep 0.1; done
+  touch "$HOME/at"; while [ -d "$HOME" ] && [ ! -f "$HOME/go" ]; do sleep 0.1; done
 fi
 if [ -e "$HOME/machine" ]; then echo 'error: machine'; exit 1; fi
 if [ -e "$HOME/broken" ] && [ ! -e repaired.txt ]; then echo 'error: broken'; exit 1; fi
@@ -354,7 +368,26 @@ if ls bad-*.txt; then echo 'error: bad'; exit 1; fi
 "#;
 const MOVED: &str = "main moves";
 
-fn cell(main: &str, comes: &[&str]) -> (Vec<String>, usize) {
+impl World {
+    fn is_as_at_the_start(&self) {
+        let start = self.base.join("start");
+        let copies = if cfg!(target_os = "macos") {
+            "cp -cRp"
+        } else {
+            "cp -a"
+        };
+        let all = "find . -mindepth 1 -maxdepth 1 ! -name start -exec";
+        let script = if start.exists() {
+            format!("{all} rm -rf {{}} + && {copies} start/. .")
+        } else {
+            format!("mkdir start && {all} {copies} {{}} start/ \\;")
+        };
+        let (copied, text) = said(self.command("sh", &self.base).args(["-c", &script]));
+        assert!(copied, "{text}");
+    }
+}
+
+fn row(main: &str, columns: &[&[&str]]) -> Vec<(Vec<String>, usize)> {
     let world = World::new();
     let folder = world.folder("one");
     let flag = |name: &str| fs::write(world.base.join(name), "").unwrap();
@@ -362,41 +395,42 @@ fn cell(main: &str, comes: &[&str]) -> (Vec<String>, usize) {
         let (ended, text) = said(&mut world.lander());
         assert!(ended && !world.mark().exists(), "{text}");
     };
-    let comes = || {
-        for one in comes {
-            match *one {
-                MOVED => world.main_is_repaired(),
-                file => world.piece(&folder, file),
-            }
-        }
-    };
     world.during(BY_FLAGS);
     world.piece(&folder, "a.txt");
     match main {
-        "good" => comes(),
-        "fails once" => {
-            flag("broken");
-            flag("pause");
-            let mut lander = world.lander().stdout(Stdio::null()).spawn().unwrap();
-            support::wait_until("main to fail", LIMIT, || world.base.join("at").exists());
-            comes();
-            world.check_goes_on();
-            assert!(lander.wait().unwrap().success());
-        }
+        "good" => {}
+        "fails once" => ["broken", "pause"].map(flag).into_iter().collect(),
         "fails twice" => {
             flag("broken");
             lands();
-            comes();
         }
         _ => {
             flag("machine");
             lands();
             fs::remove_file(world.base.join("machine")).unwrap();
-            comes();
         }
     }
-    lands();
-    (world.on_main(), world.runs())
+    let cell = |comes: &&[&str]| {
+        world.is_as_at_the_start();
+        let lander = (main == "fails once").then(|| {
+            let lander = world.lander().stdout(Stdio::null()).spawn().unwrap();
+            support::wait_until("main to fail", LIMIT, || world.base.join("at").exists());
+            lander
+        });
+        for one in *comes {
+            match *one {
+                MOVED => world.main_is_repaired(),
+                file => world.piece(&folder, file),
+            }
+        }
+        if let Some(mut lander) = lander {
+            world.check_goes_on();
+            assert!(lander.wait().unwrap().success());
+        }
+        lands();
+        (world.on_main(), world.runs())
+    };
+    columns.iter().map(cell).collect()
 }
 
 #[test]
@@ -425,10 +459,9 @@ fn what_comes_meets_every_state_of_main_as_the_table_of_adr_0054_says() {
             [(&none, 4), (&b, 5), (&a, 10), (&r, 10), (&moved, 5)],
         ),
     ];
-    let row = |(main, row): (&str, [(&[&str], usize); 5])| {
+    let wrong_in = |(main, expected): (&str, [(&[&str], usize); 5])| {
         let mut wrong = String::new();
-        for (comes, (on, runs)) in comes.iter().zip(row) {
-            let is = cell(main, comes);
+        for ((comes, is), (on, runs)) in comes.iter().zip(row(main, &comes)).zip(expected) {
             if (is.0.iter().map(|one| &**one).collect::<Vec<_>>(), is.1) != (on.to_vec(), runs) {
                 wrong += &format!("{main}, {comes:?}: {is:?} and not {on:?} {runs}\n");
             }
@@ -436,7 +469,7 @@ fn what_comes_meets_every_state_of_main_as_the_table_of_adr_0054_says() {
         wrong
     };
     let wrong = std::thread::scope(|scope| {
-        let rows = table.map(|one| scope.spawn(move || row(one)));
+        let rows = table.map(|one| scope.spawn(move || wrong_in(one)));
         rows.map(|one| one.join().unwrap()).concat()
     });
     assert_eq!(wrong, "");

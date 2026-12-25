@@ -60,7 +60,7 @@ impl Holds {
         Some(lease)
     }
 
-    pub(crate) fn end(&mut self, id: &str, status: LeaseStatus) {
+    pub(crate) fn set_status(&mut self, id: &str, status: LeaseStatus) {
         if let Some(mut lease) = self.remove(id) {
             lease.status = status;
             self.insert(id.to_owned(), lease);
@@ -75,7 +75,7 @@ impl Holds {
             None => self.active.iter().map(|(_, id)| id.clone()).collect(),
         };
         for id in ids {
-            self.end(&id, LeaseStatus::Invalidated);
+            self.set_status(&id, LeaseStatus::Invalidated);
         }
     }
 
@@ -116,8 +116,13 @@ impl Holds {
         until.map(|(_, id)| id.clone()).collect()
     }
 
-    pub fn any_expired(&self, now_ms: u64) -> bool {
-        self.active.first().is_some_and(|(at, _)| *at <= now_ms)
+    pub fn not_over_and_not_from_before_a_reboot(
+        &self,
+        clock_ms: u64,
+    ) -> impl Iterator<Item = &str> {
+        let ends = clock_ms + 1..=clock_ms + crate::admission::MAX_TTL_MS;
+        let active = self.active.iter().filter(move |(at, _)| ends.contains(at));
+        active.map(|(_, id)| id.as_str())
     }
 
     pub fn any_live(&self, now_ms: u64) -> bool {
@@ -206,8 +211,12 @@ mod tests {
         BTreeMap::from([
             ("admit", run(&mut state, "again", admit, now + 1)),
             ("expiry", {
+                let due = serde_json::json!({"op": "admit", "session_id": "me", "paths": ["b.rs"], "ttl_ms": 1});
+                run(&mut state, "due", due, now + 1);
                 passed::take();
-                assert!(state.leases.expired(now + 2).is_empty());
+                let due = crate::lease_expiries(&state, now + 2);
+                assert!(matches!(&due[..], [crate::Event::LeaseExpired { .. }]));
+                crate::apply(&mut state, &due[0]).unwrap();
                 passed::take()
             }),
             ("read", run(&mut state, "read", read("me", "a.rs"), now + 2)),
@@ -252,17 +261,17 @@ mod tests {
         holds.insert("x".into(), lease("x", 5));
         holds.insert("y".into(), lease("y", 9));
         assert_eq!(holds.expired(5), Ids::from(["x".to_owned()]));
-        holds.end("x", LeaseStatus::Expired);
+        holds.set_status("x", LeaseStatus::Expired);
         let ids = |found: &mut dyn Iterator<Item = &Lease>| -> Vec<String> {
             found.map(|lease| lease.lease_id.clone()).collect()
         };
         assert_eq!(ids(&mut holds.on_path("w", "b.rs")), ["y"]);
         assert_eq!(ids(&mut holds.of_session("s")), ["y"]);
-        assert!(!holds.any_expired(8) && holds.any_live(8));
+        assert!(holds.expired(8).is_empty() && holds.any_live(8));
         assert_eq!(holds["x"].status, LeaseStatus::Expired);
         holds.forget_over(5);
         assert_eq!(holds.len(), 1);
-        holds.end("y", LeaseStatus::Completed);
+        holds.set_status("y", LeaseStatus::Completed);
         holds.forget_over(9);
         assert_eq!(holds, Holds::default());
     }

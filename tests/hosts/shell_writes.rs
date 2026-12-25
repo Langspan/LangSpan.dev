@@ -12,7 +12,7 @@ use std::{
     collections::BTreeSet,
     fs,
     process::{Child, Command as Process, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -1187,8 +1187,17 @@ fn a_first_look_too_slow_for_a_hook_is_finished_for_the_next_call() {
         HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event)
     };
     let command = "make thing";
-    let first = hook("PreToolUse", "first", command);
-    assert_eq!(first.coverage, "shell_unobserved", "{first:?}");
+    let whole_time_of_a_hook = Duration::from_secs(4);
+    support::wait_until(
+        "a call that had time to ask",
+        Duration::from_secs(30),
+        || {
+            let began = Instant::now();
+            let first = hook("PreToolUse", "first", command);
+            assert_eq!(first.coverage, "shell_unobserved", "{first:?}");
+            began.elapsed() < whole_time_of_a_hook
+        },
+    );
     support::wait_until("the copy", Duration::from_secs(30), || {
         fs::read_dir(state.join("git-index"))
             .is_ok_and(|kept| kept.flatten().any(|kept| kept.path().is_file()))
@@ -1197,5 +1206,75 @@ fn a_first_look_too_slow_for_a_hook_is_finished_for_the_next_call() {
     assert_eq!(second.coverage, "shell_observing", "{second:?}");
     fs::write(work.join("a.txt"), "changed\n").unwrap();
     let after = hook("PostToolUse", "second", command);
+    assert_eq!(after.coverage, "shell_observed", "{after:?}");
+}
+
+#[test]
+fn a_copy_that_cannot_be_kept_is_logged_once() {
+    let mut world = World::files("ls-no-copy", &[("a.txt", "a line\n")]).committed();
+    let bin = world.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let tries = world.base.join("tries");
+    let fails = format!(
+        "#!/bin/sh\ncase \"$GIT_INDEX_FILE\" in *.new/index)\n\
+         [ -n \"$IN_A_HOOK\" ] || echo try >> '{}'; exit 1 ;;\nesac\n\
+         PATH=${{PATH#*:}}\nexec git \"$@\"\n",
+        tries.display()
+    );
+    support::write_executable(bin.join("git"), fails);
+    let path = support::launch_path(&bin);
+    world.stop();
+    let (state, log) = (world.state_dir(), world.base.join("log"));
+    let env = [("PATH", path.to_str().unwrap())];
+    let mut daemon = support::coordinator_not_awaited(&state, &env);
+    fs::hard_link(format!("{}.stderr", state.display()), &log).unwrap();
+    support::daemon_started(&state, &mut daemon);
+    let tried = || {
+        let tries = fs::read_to_string(&tries).unwrap_or_default();
+        tries.lines().count()
+    };
+    let (mut calls, mut observed) = (0, false);
+    support::wait_until(
+        "an observed command and three tries",
+        Duration::from_secs(30),
+        || {
+            calls += 1;
+            let input = json!({"command": "make thing", "description": "test command"});
+            let event =
+                world.tool_event(ALICE, "PreToolUse", &format!("call-{calls}"), "Bash", input);
+            let mut hook = support::hook_command(&state, "claude-code", "work", &world.work(), &[]);
+            let run = HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event);
+            observed |= run.coverage == "shell_observing";
+            observed && tried() >= 3
+        },
+    );
+    let log = || fs::read_to_string(&log).unwrap();
+    support::wait_until("the log", Duration::from_secs(10), || {
+        log().contains("index_copy_not_kept")
+    });
+    assert_eq!(log().matches("index_copy_not_kept").count(), 1, "{}", log());
+}
+
+#[test]
+fn a_command_is_observed_where_git_status_prints_a_warning() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::files("ls-warned", &[("a.txt", "a line\n"), ("data/b", "b\n")]);
+    let mut world = world.committed();
+    world.start(&[]);
+    let (work, data) = (world.work(), world.work().join("data"));
+    let may = |mode| fs::set_permissions(&data, fs::Permissions::from_mode(mode)).unwrap();
+    let hook = |event: &str| {
+        let input = json!({"command": "make thing", "description": "test command"});
+        let event = world.tool_event(ALICE, event, "call", "Bash", input);
+        let state = world.state_dir();
+        let mut hook = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        HookRun::of(&mut hook, &event)
+    };
+    may(0o000);
+    let before = hook("PreToolUse");
+    fs::write(work.join("a.txt"), "changed\n").unwrap();
+    let after = hook("PostToolUse");
+    may(0o755);
+    assert_eq!(before.coverage, "shell_observing", "{before:?}");
     assert_eq!(after.coverage, "shell_observed", "{after:?}");
 }

@@ -11,11 +11,13 @@ Baseline `f8894b55`.
 | Model action | Rust function |
 | --- | --- |
 | Grant the complete file set after checking its holders | `crates/langspan-core/src/admission.rs::decide_admit`, `crates/langspan-core/src/admission.rs::apply_lease_granted` |
-| Complete the owner's current lease | `crates/langspan-core/src/admission.rs::decide_complete`, `crates/langspan-core/src/admission.rs::apply_lease_ended` |
+| Complete the owner's current lease | `crates/langspan-core/src/admission.rs::decide_complete`, `crates/langspan-core/src/admission.rs::apply_lease_status` |
 | Advance the clock to the next command and apply due expiry events | `crates/langspan-core/src/lib.rs::expiry_events` |
 | Observe the session's process | `crates/langspan-core/src/sessions/process.rs::apply` |
 | Boot into a new generation and invalidate active leases | `src/store.rs::open_with`, `crates/langspan-core/src/lib.rs::apply` |
 | Check the validity of a replayed grant | `src/store.rs::lease_valid` |
+
+The model covers the start that ends every lease: after a reboot or an update of the store. A lease that `lease_kept` carries over a restart is not modelled.
 
 ## Bounds and results
 

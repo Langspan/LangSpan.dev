@@ -6,7 +6,7 @@
 //! tick as the read would otherwise leave no trace.
 
 use super::{
-    Candidates, Content, FileKind, FileVersion, Limits, Listing, Look, Mode, ReadFile, Unread,
+    Candidates, Content, Entry, FileKind, Limits, Listing, Look, Mode, ReadFile, Unread, Version,
     branches, check_deadline,
     common::{Common, Line, OnLine, Over},
     head_tree, index, observe_file, open_root,
@@ -25,9 +25,6 @@ use std::{
 /// How much older than a read a change must be for its stamp to be trusted.
 /// Longer than the coarsest file-system clock in use (FAT, 2 s).
 const SETTLE: Duration = Duration::from_secs(3);
-/// Everything is read again after this long even when no stamp moved, for what
-/// no stamp shows: a write through a memory map that is still open.
-const AUDIT_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// What `lstat` says of a path. Equal stamps mean the same, unchanged file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -83,6 +80,9 @@ impl Stamp {
     }
 }
 
+const FEWEST: usize = 64;
+const AT_ONCE: usize = 100_000;
+
 type Mark = u64;
 
 const NO_MARK: Mark = 0;
@@ -115,7 +115,6 @@ struct KeptFile {
     seen: Seen,
     content: Content,
     borrowed: bool,
-    audit: u32,
 }
 
 /// The checkout and what stood at its `.git` and its index when Git was asked.
@@ -123,6 +122,7 @@ struct Found {
     place: Place,
     dot_git: Seen,
     index: Seen,
+    index_written: Option<(i64, i64)>,
 }
 
 pub(crate) struct Memo {
@@ -136,8 +136,9 @@ pub(crate) struct Memo {
     common: Arc<Common>,
     /// By position the files that are as their line says; the others are in `files`.
     marks: Vec<Mark>,
-    audited: Vec<bool>,
     spare: usize,
+    /// Fewer unread files than this take less time to read than to ask Git about.
+    fewest: usize,
     /// The folders with a listed file, and those below them with no file yet.
     folders: (Vec<Mark>, BTreeMap<String, Mark>),
     files: HashMap<String, KeptFile>,
@@ -145,20 +146,18 @@ pub(crate) struct Memo {
     /// What the last scan had no time to read. Until nothing is, the files read
     /// before are not looked at again.
     left: HashSet<String>,
+    doubted: BTreeSet<String>,
     published: Option<Arc<Look>>,
     relisted: bool,
     left_since_listed: HashSet<String>,
     left_in_look_before: HashSet<String>,
     pub(super) held_moves: bool,
-    auditing: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
     now_ms: u64,
     asked_ms: u64,
     pub(crate) borrowed_young: bool,
     began: Instant,
-    audit: u32,
-    since: Instant,
     /// The longest a scan reads files, or four times what the rest of it takes,
     /// at most eight times this. Without one, half of its deadline.
     slice: Option<Duration>,
@@ -184,24 +183,22 @@ impl Default for Memo {
             candidates: None,
             common: Arc::default(),
             marks: Vec::new(),
-            audited: Vec::new(),
             spare: 1024,
+            fewest: usize::MAX,
             folders: Default::default(),
             files: HashMap::new(),
             refs: Vec::new(),
             left: HashSet::new(),
+            doubted: BTreeSet::new(),
             published: None,
             relisted: true,
             left_since_listed: HashSet::new(),
             left_in_look_before: HashSet::new(),
             held_moves: false,
-            auditing: false,
             now_ms: 0,
             asked_ms: 0,
             borrowed_young: false,
             began: Instant::now(),
-            audit: 0,
-            since: Instant::now(),
             slice: None,
             assembling: Duration::ZERO,
             settle: SETTLE,
@@ -228,13 +225,13 @@ enum Rank {
     Gone,
     Changed,
     Unread,
-    Audited,
 }
 
 impl Memo {
     pub(super) fn within(limits: Limits) -> Self {
         Self {
             limits,
+            spare: usize::MAX,
             ..Self::default()
         }
     }
@@ -243,6 +240,7 @@ impl Memo {
         Self {
             aside: Some(aside),
             slice: Some(slice),
+            fewest: FEWEST,
             ..Self::default()
         }
     }
@@ -260,18 +258,27 @@ impl Memo {
         }
     }
 
-    /// Start a scan at `now_ms` on the wall clock. When it may `audit` and the
-    /// last audit is too long ago the listing is asked afresh, and every file
-    /// is read again as time allows; until then it counts as its stamp shows it.
-    pub(crate) fn begin(&mut self, now_ms: u64, audit: bool) {
-        if audit && self.since.elapsed() >= AUDIT_EVERY && !self.auditing {
-            self.audit = self.audit.wrapping_add(1);
-            self.audited = vec![false; self.marks.len()];
-            self.since = Instant::now();
-            self.found = None;
-        }
+    pub(crate) fn begin(&mut self, now_ms: u64) {
         (self.now_ms, self.began) = (now_ms, Instant::now());
         self.left_since_listed.clear();
+        let root = self.found.as_ref().map(|found| &found.place.identity.root);
+        let misnamed = root.and_then(|root| self.common.misnamed().remove(root));
+        self.doubt(misnamed.into_iter().flatten());
+    }
+
+    /// The next scan reads `paths`, whatever their stamps and Git say.
+    pub(crate) fn doubt(&mut self, paths: impl IntoIterator<Item = String>) {
+        for path in paths {
+            let mark = self.common.at(&path).and_then(|at| self.marks.get_mut(at));
+            if let Some(mark) = mark.filter(|mark| **mark != NO_MARK) {
+                *mark = mark.wrapping_add(1).max(NO_MARK + 1);
+            } else if let Some(kept) = self.files.get_mut(&path) {
+                kept.seen.trusted = false;
+            } else {
+                continue;
+            }
+            self.doubted.insert(path);
+        }
     }
 
     fn seen(&self, stamp: Option<Stamp>) -> Seen {
@@ -301,6 +308,7 @@ impl Memo {
                 place: Place::of(root, within)?,
                 dot_git: self.seen(dot_git),
                 index: self.seen(None),
+                index_written: None,
             },
         };
         let stamp = stamp_of(&found.place.index);
@@ -353,6 +361,7 @@ impl Memo {
             status,
         };
         found.index = self.seen(stamp);
+        found.index_written = stamp.map(|stamp| stamp.modified);
         if aside.is_none() && !still(&found) {
             return Err("Git repository metadata changed during observation; observation is incomplete; retry".into());
         }
@@ -394,7 +403,7 @@ impl Memo {
             return;
         };
         let lent = !self.marks.is_empty() && self.marks.iter().all(|mark| *mark == NO_MARK);
-        let apart = listing.index.own.len();
+        let apart = listing.index.apart_from_lines();
         if !lent && apart <= self.room(&self.common) {
             return;
         }
@@ -413,23 +422,33 @@ impl Memo {
         let near = near
             .into_iter()
             .map(|near| Over::of(near.clone(), index.clone()));
-        let nearest = near.min_by_key(|index| index.own.len());
+        let near = near.map(|index| (index.apart_from_lines(), index));
+        let nearest = near.min_by_key(|(apart, _)| *apart);
         let limit = if lent { apart } else { apart / 2 };
-        if let Some(index) = nearest.filter(|index| index.own.len() <= limit) {
+        if let Some((_, index)) = nearest.filter(|(apart, _)| *apart <= limit) {
             self.share(Arc::new(index));
         }
     }
 
+    /// How many files new lines would take in, and how many lines they would drop.
     fn apart(&self) -> usize {
-        let files = self.files.iter();
-        let files = files.filter(|(path, kept)| !self.as_line(path, &kept.content));
-        let listed = self.listing.as_ref();
-        let listed = listed.map_or(0, |listing| listing.index.own.len());
-        files.count().max(listed)
+        let Some(listing) = &self.listing else {
+            return 0;
+        };
+        let mut idle = self.marks.iter().filter(|mark| **mark == NO_MARK).count();
+        let mut more = 0;
+        for (path, kept) in &self.files {
+            if self.as_line(path, &kept.content) {
+                idle = idle.saturating_sub(1);
+            } else if listing.could_be_line(path, &kept.content) {
+                more += 1;
+            }
+        }
+        more + idle
     }
 
     fn room(&self, common: &Common) -> usize {
-        self.spare + common.lines.len() / 16
+        self.spare.saturating_add(common.lines.len() / 16)
     }
 
     fn share(&mut self, index: Arc<Over<super::Indexed>>) {
@@ -437,7 +456,6 @@ impl Memo {
         let old = std::mem::replace(&mut self.common, index.common.clone());
         let marks = vec![NO_MARK; self.common.lines.len()];
         let marks = std::mem::replace(&mut self.marks, marks);
-        let audited = std::mem::take(&mut self.audited);
         let (folders, mut others) = std::mem::take(&mut self.folders);
         others.extend(old.folders.iter().map(|path| path.to_string()).zip(folders));
         let folders = self.common.folders.iter();
@@ -448,11 +466,10 @@ impl Memo {
         if let Some(listing) = &mut self.listing {
             listing.index = index;
         }
-        for (at, (line, mark)) in old.lines.iter().zip(marks).enumerate() {
+        for (line, mark) in old.lines.iter().zip(marks) {
             if mark == NO_MARK {
                 continue;
             }
-            let audited = audited.get(at) != Some(&false);
             let kept = KeptFile {
                 seen: Seen {
                     mark,
@@ -460,7 +477,6 @@ impl Memo {
                 },
                 content: Content::Read(line.read()),
                 borrowed: true,
-                audit: self.audit.wrapping_sub(u32::from(!audited)),
             };
             self.files.insert(line.path.to_string(), kept);
         }
@@ -479,16 +495,15 @@ impl Memo {
         self.common.line(path).is_some_and(|line| {
             let unchanged = self.listing.as_ref().and_then(|on| on.unchanged(path));
             unchanged.is_some_and(|entry| entry == line.entry)
-                && matches!(content, Content::Read(read) if *read == line.read())
+                && matches!(content, Content::Read(read)
+                    if ReadFile { digest: None, ..read.clone() } == line.read())
         })
     }
 
     fn keep(&mut self, path: String, kept: KeptFile) {
         let at = self.common.at(&path);
-        let settled = kept.seen.trusted && kept.audit == self.audit;
-        if settled && self.as_line(&path, &kept.content) {
+        if kept.seen.trusted && self.as_line(&path, &kept.content) {
             set(&mut self.marks, at, kept.seen.mark);
-            set(&mut self.audited, at, true);
             self.files.remove(&path);
         } else {
             set(&mut self.marks, at, NO_MARK);
@@ -508,15 +523,11 @@ impl Memo {
     }
 
     fn gather(&mut self, candidates: &mut Candidates, others: &[&Self]) {
-        if self.left.is_empty() && !self.auditing {
-            self.audited = Vec::new();
-        }
-        let whole = self.left.is_empty() && !self.auditing;
-        if whole && self.apart() > self.room(&self.common) {
+        if self.left.is_empty() && self.apart() > self.room(&self.common) {
             self.move_closer(others);
             let apart = self.apart();
             if apart > self.room(&self.common) {
-                self.write_lines(apart);
+                self.write_lines();
             }
             if let Some(listing) = &self.listing {
                 *candidates = listing.candidates(&self.marks);
@@ -529,35 +540,29 @@ impl Memo {
             .retain(|path| self.on_line(path).is_none() || staged(path));
     }
 
-    fn write_lines(&mut self, apart: usize) {
+    fn write_lines(&mut self) {
         let Some(listing) = &self.listing else {
             return;
         };
         let line = |(path, indexed): (&str, super::Indexed)| {
-            let entry = indexed.entry;
             let read = match self.on_line(path) {
                 Some(line) => line.read(),
                 None => match &self.files.get(path)?.content {
-                    content @ Content::Read(read) if listing.vouches(path, content) => read.clone(),
+                    content @ Content::Read(read) if listing.could_be_line(path, content) => {
+                        read.clone()
+                    }
                     _ => return None,
                 },
             };
-            listing.unchanged(path)?;
             Some(Line {
                 path: path.into(),
-                entry,
-                digest: read.digest,
+                entry: indexed.entry,
                 size: read.size,
             })
         };
         let lines: Vec<_> = listing.index.iter().filter_map(line).collect();
-        let on_lines = self.marks.iter().filter(|mark| **mark != NO_MARK).count();
-        let rest = (on_lines + self.files.len()).saturating_sub(lines.len());
-        if rest < apart / 2 {
-            let common = Arc::new(Common::of(lines));
-            let index = Over::of(common, listing.index.plain());
-            self.share(Arc::new(index));
-        }
+        let index = Over::of(Arc::new(Common::of(lines)), listing.index.plain());
+        self.share(Arc::new(index));
     }
 
     pub(super) fn read(
@@ -571,7 +576,7 @@ impl Memo {
         let folder = open_root(&found.place.identity.root)?;
         let mut candidates = self.candidates.take().ok_or_else(unlisted)?;
         let waiting = self.waiting(&folder, &mut candidates.paths, named);
-        (self.auditing, self.borrowed_young) = (false, false);
+        self.borrowed_young = false;
         self.left_in_look_before = std::mem::take(&mut self.left_since_listed);
         let settled = waiting.is_empty() && self.left.is_empty() && !self.relisted;
         let done = if settled && self.published.is_some() {
@@ -591,7 +596,8 @@ impl Memo {
 
     /// Git goes by a file's times and size, so an unchanged one need not hold the
     /// blob's bytes: line endings change their number, and for what else can
-    /// Git is asked.
+    /// Git is asked. What nobody has read is then taken as the blob itself,
+    /// unless the file is as young as the index, where Git's times show nothing.
     fn borrow_unchanged(
         &mut self,
         others: &[&Self],
@@ -602,18 +608,42 @@ impl Memo {
         let (Some(found), Some(listing)) = (&self.found, &self.listing) else {
             return waiting;
         };
-        let lent = |file: &Waiting| {
+        let known = |file: &Waiting| {
             let entry = listing.unchanged(&file.path)?;
-            let executable = entry.mode == Mode::Executable;
-            if !(executable || entry.mode == Mode::File) || file.rank == Rank::Audited {
+            let regular = matches!(entry.mode, Mode::File | Mode::Executable);
+            if !regular || self.doubted.contains(&file.path) {
                 return None;
             }
             let own = (file.rank == Rank::Unread).then_some(&*self);
-            let read = own
-                .into_iter()
-                .chain(others.iter().copied())
-                .find_map(|other| other.lends(&file.path, &entry.object))?;
+            let mut all = own.into_iter().chain(others.iter().copied());
+            let read = all.find_map(|other| other.lends(&file.path, &entry.object));
+            Some((entry, read))
+        };
+        let known: Vec<_> = waiting.iter().map(known).collect();
+        let unread = waiting.iter().zip(&known).filter_map(|(file, known)| {
+            let (entry, read) = known.as_ref()?;
+            (file.rank == Rank::Unread && read.is_none()).then(|| entry.object.clone())
+        });
+        let sizes = self.sizes_in_git(unread.take(AT_ONCE).collect(), deadline);
+        let lent = |(file, known): (&Waiting, Option<(Entry, Option<ReadFile>)>)| {
+            let (entry, read) = known?;
+            let executable = entry.mode == Mode::Executable;
             let stamp = stamp_below(folder, &file.path)?;
+            let as_blob = || {
+                let size = *sizes.get(&entry.object)?;
+                if size > self.limits.max_file_bytes as u64 {
+                    return None;
+                }
+                let older = Some(stamp.modified) < found.index_written;
+                (file.rank == Rank::Unread && older).then(|| ReadFile {
+                    digest: None,
+                    size,
+                    kind: FileKind::Regular,
+                    executable,
+                    blob: Some(entry.object.clone()),
+                })
+            };
+            let read = read.or_else(as_blob)?;
             let as_asked = stamp.settled(self.asked_ms, Duration::ZERO);
             (as_asked && stamp.links == 1 && stamp.size == read.size).then(|| {
                 let kind = FileKind::Regular;
@@ -625,7 +655,7 @@ impl Memo {
                 (stamp, read)
             })
         };
-        let lent: Vec<_> = waiting.iter().map(lent).collect();
+        let lent: Vec<_> = waiting.iter().zip(known).map(lent).collect();
         if lent.iter().all(Option::is_none) {
             return waiting;
         }
@@ -650,11 +680,27 @@ impl Memo {
                 },
                 content: Content::Read(read),
                 borrowed: true,
-                audit: self.audit,
             };
             self.keep(file.path, kept);
         }
         unread
+    }
+
+    fn sizes_in_git(&self, blobs: Vec<Box<str>>, deadline: Instant) -> HashMap<Box<str>, u64> {
+        let Some(found) = self.found.as_ref().filter(|_| blobs.len() >= self.fewest) else {
+            return HashMap::new();
+        };
+        let arguments = super::raw(&["cat-file", "--buffer", "--batch-check=%(objectsize)"]);
+        let asked = blobs.iter().flat_map(|blob| [blob, "\n"]).collect();
+        let root = &found.place.identity.root;
+        let told = crate::git::run_with_input(root, &arguments, &[], asked, deadline, usize::MAX);
+        let told = told.map(|(_, told)| told).unwrap_or_default();
+        let sizes = told.split(|byte| *byte == b'\n');
+        let sizes = sizes.map(|size| std::str::from_utf8(size).ok()?.parse().ok());
+        let sizes = blobs.into_iter().zip(sizes);
+        sizes
+            .filter_map(|(blob, size)| Some((blob, size?)))
+            .collect()
     }
 
     fn read_all(
@@ -695,8 +741,6 @@ impl Memo {
             let rank = if mark(stamp) != *was {
                 *was = NO_MARK;
                 stamp.map_or(Rank::Gone, |_| Rank::Changed)
-            } else if self.audited.get(at) == Some(&false) {
-                Rank::Audited
             } else {
                 return;
             };
@@ -741,8 +785,7 @@ impl Memo {
             let rank = match kept {
                 Some(kept) if !as_was(kept) && stamp.is_none() => Rank::Gone,
                 Some(kept) if !as_was(kept) => Rank::Changed,
-                Some(kept) if kept.audit == self.audit => continue,
-                Some(_) => Rank::Audited,
+                Some(_) => continue,
                 None if gone => Rank::Gone,
                 None if listing.changed(path) => Rank::Changed,
                 None => Rank::Unread,
@@ -804,11 +847,7 @@ impl Memo {
                 }
             };
             let Some(content) = content else {
-                if file.rank == Rank::Audited {
-                    self.auditing = true;
-                } else {
-                    left.insert(file.path);
-                }
+                left.insert(file.path);
                 continue;
             };
             if matches!(content, Content::Missing) && self.just_left(&file.path) {
@@ -821,8 +860,8 @@ impl Memo {
                 seen,
                 content,
                 borrowed: false,
-                audit: self.audit,
             };
+            self.doubted.remove(&file.path);
             self.keep(file.path, kept);
             self.relisted = true;
         }
@@ -859,7 +898,7 @@ impl Memo {
         let Some(last) = &self.published else {
             return look;
         };
-        let there = |version: &Option<FileVersion>| {
+        let there = |version: &Option<Version>| {
             let version = version.as_ref();
             version.is_some_and(|version| version.kind != FileKind::Missing)
         };
@@ -871,7 +910,7 @@ impl Memo {
         for path in moving {
             look.files.remove(&path);
             look.head_objects.remove(&path);
-            look.unread.insert(path.clone(), Unread::Omitted);
+            look.unread.insert(path.clone(), Unread::Changed);
             look.coverage.omitted += u64::from(look.unobserved.insert(path));
         }
         look
@@ -894,7 +933,7 @@ impl Memo {
             unobserved: candidates.unobserved.clone(),
             ..Look::default()
         };
-        let mut files: BTreeMap<String, Option<FileVersion>> = BTreeMap::new();
+        let mut files: BTreeMap<String, Option<Version>> = BTreeMap::new();
         for (line, mark) in self.common.lines.iter().zip(&self.marks) {
             if *mark == NO_MARK {
                 files.insert(line.path.to_string(), None);
@@ -907,7 +946,11 @@ impl Memo {
             let content = on_line.as_ref().or(kept);
             let reason = if self.left.contains(path) {
                 snapshot.coverage.omitted += 1;
-                Unread::Omitted
+                if listing.changed(path) {
+                    Unread::Changed
+                } else {
+                    Unread::Omitted
+                }
             } else if let Some(Content::TooLarge) = content {
                 snapshot.coverage.too_large += 1;
                 name(&mut snapshot.coverage.too_large_paths, path);
@@ -922,7 +965,7 @@ impl Memo {
                     .head_objects
                     .extend(object.map(|object| (path.clone(), object)));
                 let line = self.common.line(path);
-                if line.is_some_and(|line| FileVersion::on(line) == version) {
+                if line.is_some_and(|line| Version::on(line) == version) {
                     files.remove(path);
                 } else {
                     files.insert(path.clone(), Some(version));
@@ -948,6 +991,8 @@ impl Memo {
         let mut refs = vec![
             index.clone(),
             index.with_file_name("HEAD"),
+            index.with_file_name("reftable/tables.list"),
+            common.join("reftable/tables.list"),
             common.join("packed-refs"),
         ];
         let branches = listing
@@ -1016,7 +1061,7 @@ impl Memo {
             let rules = path.ends_with(".gitignore");
             !rules && listing.has(path) && stamp.is_some_and(|stamp| !stamp.is_directory())
         };
-        let read = self.left.is_empty() && !self.auditing && !self.held_moves;
+        let read = self.left.is_empty() && !self.held_moves;
         read && self.published.is_some()
             && self.refs == stamps(&self.refs())
             && named.iter().all(there)

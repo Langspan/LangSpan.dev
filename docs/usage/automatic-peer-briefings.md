@@ -230,7 +230,7 @@ session edited, the session's next prompt or start says so, before the session
 merges:
 
 ```text
-`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you go on or land:
+`main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `main` before you land. If you can't merge here, go on and say so at the end:
 - `State` moved from `crates/langspan-core/src/lib.rs` to `crates/langspan-core/src/state.rs` (commit 1a2b3c4)
 ```
 

@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use super::line_by_itself::LIMIT;
+use super::line_rests::HOLDS;
 use super::own_folders::{World, said};
 use crate::support::{self, git};
 use std::{
@@ -35,7 +36,7 @@ impl World {
 
     pub(crate) fn is_checked(&self, commit: &str) -> Child {
         let _ = fs::remove_file(self.base.join("at"));
-        self.during("touch \"$HOME/at\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+        self.during(HOLDS);
         let mut landing = self.landing(&[commit]);
         let landing = landing.stdout(Stdio::null()).stderr(Stdio::null());
         let landing = landing.spawn().unwrap();

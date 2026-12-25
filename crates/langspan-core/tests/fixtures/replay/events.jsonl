@@ -216,3 +216,12 @@
 {"type":"operation_observed","observation":{"observation_id":"sub-edit","session_id":"reader.sub","workspace_id":"work","operation_id":"op-sub","source":"test","tool":"Edit","paths":["src/late0/f00.rs"],"result":"succeeded","lease_id":null,"lease_relation":"not_admitted","concurrent_holders":[],"observed_at_ms":2460602,"generation":2}}
 {"type":"source_observed","session_id":"reader.sub","files":[{"path":"src/late0/f00.rs","state":{"type":"present","digest":"7777777777777777777777777777777777777777777777777777777777777777"}},{"path":"src/only-read.rs","state":{"type":"present","digest":"8888888888888888888888888888888888888888888888888888888888888888"}}],"origin":"read","at_ms":2460603,"generation":2}
 {"type":"session_ended","session_id":"reader.sub"}
+{"type":"lease_granted","lease":{"lease_id":"finished","session_id":"reader","workspace_id":"work","paths":["src/api.rs"],"generation":2,"expires_at_ms":2490605,"status":"active"}}
+{"type":"lease_completed","lease_id":"finished"}
+{"type":"lease_granted","lease":{"lease_id":"short","session_id":"reader","workspace_id":"work","paths":["src/other.rs"],"generation":2,"expires_at_ms":2460608,"status":"active"}}
+{"type":"lease_expired","lease_id":"short"}
+{"type":"lease_granted","lease":{"lease_id":"over-restart","session_id":"reader","workspace_id":"work","paths":["src/over.rs"],"generation":2,"expires_at_ms":2520608,"status":"active"}}
+{"type":"booted","generation":3}
+{"type":"clock_anchored","anchor":{"generation":3,"clock_ms":2460700,"wall_ms":1795002560700}}
+{"type":"lease_kept","lease_id":"over-restart"}
+{"type":"interface_changed","notice":{"notice_id":"after-start-iface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"by_session":null,"at_ms":2460800,"generation":3}}

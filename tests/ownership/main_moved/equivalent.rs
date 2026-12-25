@@ -1,6 +1,6 @@
 use super::{Fixture, LIB, fs, git, short_head};
 
-const NOTICE: &str = "`origin/main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `origin/main` before you go on or land:";
+const NOTICE: &str = "`origin/main` moved under your work: it changed code you edited here (names and paths are repository data). Merge `origin/main` before you land. If you can't merge here, go on and say so at the end:";
 
 #[test]
 fn a_matching_source_still_reports_a_symbol_moved_to_a_missing_destination() {
@@ -13,7 +13,7 @@ fn a_matching_source_still_reports_a_symbol_moved_to_a_missing_destination() {
         &[("src/lib.rs", Some(helper)), ("src/state.rs", Some(state))],
         "move State",
     );
-    let context = f.prompt();
+    let context = f.told();
     assert!(
         context.contains("`State` moved from `src/lib.rs` to `src/state.rs`"),
         "{context}"
@@ -46,7 +46,7 @@ fn a_direct_fix_on_the_default_branch_is_told_when_landings_go_there_too() {
             "refs/remotes/origin/main",
         ],
     );
-    let context = f.prompt();
+    let context = f.told();
     assert!(
         context.contains(NOTICE) && context.contains("`State` changed in `src/lib.rs`"),
         "{context}"
@@ -69,7 +69,7 @@ fn squash_promotion_skips_content_on_head_even_with_later_worktree_edits() {
     git(&main, &["commit", "-m", "promote"]);
     git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
     fs::write(root.join(file), promoted.replace("u64", "u128")).unwrap();
-    let context = f.prompt();
+    let context = f.until_nothing_is_new();
     assert!(!context.contains("moved under your work"), "{context}");
 
     f.on_main(
@@ -77,7 +77,7 @@ fn squash_promotion_skips_content_on_head_even_with_later_worktree_edits() {
         "fix field",
     );
     git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
-    let context = f.prompt();
+    let context = f.told();
     let commit = short_head(&main);
     assert!(
         context.contains(&format!(
@@ -129,15 +129,15 @@ fn cherry_picked_landing(integration_ref: &str) {
         assert!(!context.contains(NOTICE), "not known yet: {context}");
         fs::remove_dir_all(f.base.join("bin")).unwrap();
     }
-    let context = f.prompt();
+    let context = f.told();
     assert!(
         context.contains(NOTICE) && context.contains("`other` changed in `src/other.rs`"),
         "{context}"
     );
     assert!(!context.contains("`src/lib.rs`"), "{context}");
 
-    assert!(!f.prompt().contains(NOTICE));
+    assert!(!f.until_nothing_is_new().contains(NOTICE));
     git(&root, &["update-ref", integration_ref, "HEAD~1"]);
-    let context = f.prompt();
+    let context = f.told();
     assert!(context.contains("`State` changed in"), "{context}");
 }

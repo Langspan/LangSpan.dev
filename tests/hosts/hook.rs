@@ -229,7 +229,7 @@ fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
 }
 
 #[test]
-fn restart_between_pre_and_post_records_an_invalidated_late_observation() {
+fn an_edit_that_runs_over_a_restart_keeps_its_file_and_ends_as_any_other() {
     let mut f = Fixture::new();
     f.start(&[]);
     assert_eq!(
@@ -239,13 +239,14 @@ fn restart_between_pre_and_post_records_an_invalidated_late_observation() {
     );
     f.stop();
     f.start(&[]);
-    let late = f.claude(&f.event("PostToolUse", ALICE, "toolu_r", "a.txt"));
-    assert_eq!(late.coverage, "late_observation", "{}", late.detail);
-    assert!(late.detail.contains("invalidated"), "{}", late.detail);
+    let bob = f.claude(&f.event("PreToolUse", BOB, "toolu_b", "a.txt"));
+    assert!(bob.coverage.starts_with("denied"), "{}", bob.detail);
+    let done = f.claude(&f.event("PostToolUse", ALICE, "toolu_r", "a.txt"));
+    assert_eq!(done.coverage, "observed", "{}", done.detail);
     let alice = identities(ALICE, "toolu_r");
-    assert_eq!(f.lease_status(&alice.admit), LeaseStatus::Invalidated);
+    assert_eq!(f.lease_status(&alice.admit), LeaseStatus::Completed);
     assert_eq!(
-        f.claude(&f.event("PreToolUse", ALICE, "toolu_r2", "a.txt"))
+        f.claude(&f.event("PreToolUse", BOB, "toolu_b2", "a.txt"))
             .coverage,
         "admitted"
     );

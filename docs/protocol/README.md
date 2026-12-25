@@ -146,8 +146,8 @@ request ID and the time (ADR 0043, "Determinism and replay").
   clock.
 
 A coordinator starts each run with a `booted` event that names a generation
-one greater than the last. Sessions and leases belong to the generation that
-registered or granted them.
+one greater than the last. A session belongs to the generation that registered
+it. A lease that has not run out goes on over a restart (`lease_kept`).
 
 ## Shared values
 
@@ -338,7 +338,8 @@ the observation. It logs `operation_observed`. An observation never grants,
 renews or reactivates a lease. With `written`, one that `succeeded` also records
 those of its `paths` as `observe_source` with origin `write` does, and one whose
 relation is `current` completes the lease; each logs its event after
-`operation_observed`. Without it, neither happens. `lease_relation` says how the
+`operation_observed`. A session registered before the last start is then refused with
+`stale_session`, and nothing is logged. Without it, neither happens. `lease_relation` says how the
 observation relates to the named lease when it is recorded: `current`, `completed`,
 `expired`, `invalidated`, `not_admitted` (no lease named, or none found),
 `scope_mismatch` (a path the lease did not cover) or `input_mismatch` (a
@@ -356,7 +357,7 @@ lease ID, and logs `lease_completed`. It MUST refuse:
 | --- | --- |
 | `lease_not_found` | No lease has this ID. |
 | `not_holder` | The lease belongs to another session. |
-| `stale_lease` | The lease belongs to an earlier generation, or was invalidated. |
+| `stale_lease` | The lease was invalidated, by a later generation or a new process of its session. |
 | `lease_expired` | The lease expired, or its `expires_at_ms` is at or before the request's time. |
 | `lease_not_active` | The lease was already completed. |
 
@@ -399,6 +400,7 @@ know, and still read the rest of the page.
 | `session_liveness_observed` | `liveness`: `session_id`, `process`, `status`, `observed_at_ms`, `generation` | `observe_session_liveness` succeeds. |
 | `lease_granted` | `lease` | An admission succeeds. |
 | `lease_completed` | `lease_id` | `complete` succeeds, or `observe_tool` with `written` under a current lease. |
+| `lease_kept` | `lease_id` | After `booted`, for each lease that has not run out: it goes on to its own expiry. Not after a reboot or an update of the store, unless that update was cut off after it converted the store: the next start keeps them. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` or `observe_tool` with `written` succeeds, or a stale base is refused (`origin: refused`). |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |

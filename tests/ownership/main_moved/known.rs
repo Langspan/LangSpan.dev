@@ -38,6 +38,16 @@ pub(super) fn all_told(f: &Fixture, all: &[String]) -> String {
     })
 }
 
+pub(super) fn until_git_was_asked(f: &Fixture, what: &str) -> String {
+    let (mut told, log) = (String::new(), f.base.join("git.log"));
+    fs::write(&log, "").unwrap();
+    support::wait_until(what, WAIT, || {
+        told += &f.prompt();
+        fs::read_to_string(&log).unwrap().contains(what)
+    });
+    told
+}
+
 fn at_work() -> Fixture {
     let f = Fixture::new();
     logging(&f, "");
@@ -177,8 +187,10 @@ fn a_move_is_told_in_a_linked_worktree() {
     support::wait_until(TOLD, WAIT, || counted(&f, &tree).0.contains(TOLD));
     settled_in(&f, &tree, 0);
     let bob = ALICE.replace("0a", "0b");
-    let told = f.told_at("SessionStart", &bob, "tree", &tree);
-    assert!(told.contains(TOLD), "only Alice was told: {told}");
+    support::wait_for("Bob to be told too", WAIT, || {
+        let told = f.told_at("SessionStart", &bob, "tree", &tree);
+        told.contains(TOLD).then_some(()).ok_or(told)
+    });
 }
 
 #[test]
@@ -300,7 +312,7 @@ fn what_did_not_fit_or_could_not_be_read_is_told_at_a_later_prompt() {
         .collect();
     f.on_main(&theirs, "theirs");
     fs::write(&broken, "").unwrap();
-    let told: String = (0..3).map(|_| f.prompt()).collect();
+    let told = until_git_was_asked(&f, "--name-status");
     assert!(!told.contains("part_0.rs"), "{told}");
     fs::remove_file(broken).unwrap();
     let all = Vec::from_iter((0..10).map(|n| format!("part_{n}.rs")));
@@ -334,7 +346,7 @@ fn a_change_whose_text_could_not_be_read_is_told_at_a_later_prompt() {
     let f = at_work();
     change_on_main(&f);
     logging(&f, "case \"$*\" in *cat-file*) exit 1;; esac\n");
-    let told: String = (0..3).map(|_| f.prompt()).collect();
+    let told = until_git_was_asked(&f, "cat-file");
     assert!(!told.contains(TOLD), "{told}");
     logging(&f, "");
     assert!(f.told().contains(TOLD));

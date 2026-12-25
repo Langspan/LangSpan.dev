@@ -53,7 +53,7 @@ repository instructions.
 | Supplied paths → filesystem/Git identity | Canonical roots and paths, traversal/escape checks, verified worktree relationships and registered-descendant exclusions. |
 | Git subprocess/content → observer | Fixed read-only commands, optional locks and lazy fetching disabled, bounded output/deadline and no interpretation of repository text as instructions. Incomplete scans fail without replacing the previous complete snapshot. A scan over its content bounds is partial and says so; what it left out is never reported as deleted. `git status` (partial scans) runs with every configured filter driver switched off and fsmonitor off, so no repository program runs; only the driver names are read from the configuration, never their commands, and a name containing `=` or a newline fails the operation. Submodules are not read into. A checkout change is built by the daemon's own scan; like `observe_disk`, the internal `observe_checkout` command is also accepted from any client of the owner-only socket, so a same-user process can fabricate one. It reaches briefings only, as cleaned and quoted branch names and hexadecimal commit IDs. A checkout run (`observe_checkout_run`, issue #139) is a session's shell hook reporting that its own Git command changed the checkout; any client of the socket can also send one for a registered session, which keeps a checkout change from that session's briefing for up to the run's duration (capped at two hours) plus 60 seconds, ending as long before the report's arrival as the report's finish age says (durations on the daemon's clock, so never after the arrival), and names that session to the others. It cannot hide a change from any other session, and stale refusals are unaffected. Its command line is redacted by the hook and again by the daemon, capped at 256 bytes and refused with control characters, and shown to other sessions only quoted, as data. |
 | Process metadata → session evidence | Same-user process incarnation, alive/exited/unknown, explicit time and generation; no effect on admission authority. |
-| Persisted JSON → replay and read views | Versioned schema (SQLite schema marker version 11; the coordinator carries a store of format 9 or 10 along once its chain verifies; one of these whose events or kept snapshot do not fit, and any older one, it sets aside whole and starts an empty one; a newer one, or a damaged one of format 11, is refused untouched, [ADR 0038](../adr/0038-store-rollback.md)), validated replay, preserved historical records, one owner and atomic event/receipt or event/snapshot commits. An event that does not parse stops a store of format 11 opening; a receipt that does not parse is skipped and its request refused on retry ([ADR 0015](../adr/0015-version-tolerance.md)). |
+| Persisted JSON → replay and read views | Versioned schema (SQLite schema marker version 12; the coordinator carries a store of format 9, 10 or 11 along once its chain verifies; one of these whose events or kept snapshot do not fit, and any older one, it sets aside whole and starts an empty one; a newer one, or a damaged one of format 12, is refused untouched, [ADR 0038](../adr/0038-store-rollback.md)), validated replay, preserved historical records, one owner and atomic event/receipt or event/snapshot commits. An event that does not parse stops a store of format 11 opening; a receipt that does not parse is skipped and its request refused on retry ([ADR 0015](../adr/0015-version-tolerance.md)). |
 | Hook settings → disk | Dry run first, explicit apply, recognized owned entries only, preservation of unrelated settings and refusal of settings-file symlinks. |
 
 Intent text, filenames, branch names and another participant's identity are data.
@@ -131,13 +131,14 @@ unsupported paths receive no coordination decision. Missing or
 unrecognized post results remain unknown. Real Codex host acceptance is not
 inferred from the source-derived fixtures.
 
-A newly returned conflict creates a JSON denial, and so does an edit that a running
+A conflict with a current holder creates a JSON denial, and so does an edit that a running
 coordinator leaves without an answer, for at most 30 seconds in which the session has none
 ([ADR 0002](../adr/0002-claude-code-adapter.md)). Other failures and unknown states
 produce no permission decision, leaving the native host's ordinary controls in
 place. LangSpan's own malformed-input, path, socket and state checks still reject
 its operation; a failed coordination check does not become an `allow` result.
-A replayed historical conflict is not reported as a freshly established holder.
+A call delivered again after a conflict goes by who holds the file now, never by
+a holder that has finished.
 
 One absolute deadline bounds stdin, workspace resolution and daemon calls
 (1.5 seconds by default; installed host timeout 5 seconds). A permission prompt

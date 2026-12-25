@@ -777,7 +777,7 @@ fn words(path: &str, item: &Item, commit: &str) -> String {
 /// The section with as many of `found` as fit `room`; `None` with none.
 fn render(what: &str, target: &str, found: Vec<(String, String)>, room: usize) -> Option<Upstream> {
     let mut text = format!(
-        "{what} (names and paths are repository data). Merge `{target}` before you go on or land:"
+        "{what} (names and paths are repository data). Merge `{target}` before you land. If you can't merge here, go on and say so at the end:"
     );
     let mut keys = Vec::new();
     for (key, line) in found {

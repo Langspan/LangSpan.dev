@@ -4,6 +4,7 @@ pub(crate) mod common;
 pub(crate) mod memo;
 mod status;
 
+use super::GitError;
 use crate::git::oid::Oid;
 pub(crate) use common::{Files, Look};
 use langspan_core::FileState;
@@ -51,6 +52,7 @@ pub enum Unread {
     TooLarge,
     /// Not read yet.
     Omitted,
+    Changed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +74,63 @@ pub struct FileVersion {
     pub conflicted: bool,
 }
 
+/// A file as one scan tells it from the next: by its bytes' blob ID, or by
+/// their SHA-256 where one of the two has no ID.
+#[derive(Debug, Clone)]
+pub(crate) struct Version {
+    pub(crate) digest: Option<String>,
+    pub(crate) blob: Option<Box<str>>,
+    pub(crate) kind: FileKind,
+    pub(crate) dirty: bool,
+    pub(crate) conflicted: bool,
+}
+
+impl Version {
+    fn same_bytes(&self, other: &Self) -> bool {
+        match (&self.blob, &other.blob) {
+            (Some(one), Some(two)) => one == two,
+            _ => self.digest == other.digest,
+        }
+    }
+
+    pub(crate) fn content(&self) -> Option<String> {
+        let blob = self.blob.as_ref().map(|id| format!("{BLOB}{id}"));
+        blob.or_else(|| self.digest.clone())
+    }
+}
+
+pub(crate) const BLOB: &str = "blob:";
+
+impl PartialEq for Version {
+    fn eq(&self, other: &Self) -> bool {
+        let state = |of: &Self| (of.kind, of.dirty, of.conflicted);
+        state(self) == state(other) && self.same_bytes(other)
+    }
+}
+
+impl From<FileVersion> for Version {
+    fn from(version: FileVersion) -> Self {
+        Self {
+            digest: version.digest,
+            blob: None,
+            kind: version.kind,
+            dirty: version.dirty,
+            conflicted: version.conflicted,
+        }
+    }
+}
+
+impl From<Version> for FileVersion {
+    fn from(version: Version) -> Self {
+        Self {
+            digest: version.digest,
+            kind: version.kind,
+            dirty: version.dirty,
+            conflicted: version.conflicted,
+        }
+    }
+}
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -84,12 +143,12 @@ pub struct BranchRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Change {
+pub struct Change<V = FileVersion> {
     pub path: String,
-    pub before: Option<FileVersion>,
-    pub after: Option<FileVersion>,
-    /// No earlier version is known: there is no previous scan, or the
-    /// previous scan was partial and did not version this path.
+    pub before: Option<V>,
+    pub after: Option<V>,
+    /// No earlier bytes are known: there is no previous scan, or the previous
+    /// scan was partial and did not version this path, or Git dropped them.
     pub before_unknown: bool,
 }
 
@@ -172,7 +231,10 @@ pub fn scan_with_limits(
     limits: Limits,
 ) -> Result<Snapshot, String> {
     let look = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true, &[])?;
-    Ok(Look::clone(&look).with(|files| files.plain()))
+    Ok(Look::clone(&look).with(|files| {
+        let files = files.plain().into_iter();
+        files.map(|(path, held)| (path, held.into())).collect()
+    }))
 }
 
 struct Candidates {
@@ -288,17 +350,24 @@ impl Listing {
         })
     }
 
+    fn could_be_line(&self, path: &str, content: &Content) -> bool {
+        self.unchanged(path).is_some() && self.vouches(path, content)
+    }
+
     /// What was read at `path` as a scan reports it, and the blob `HEAD` has
     /// there when a regular file differs from it.
-    fn version(&self, path: &str, content: Option<&Content>) -> (FileVersion, Option<String>) {
+    fn version(&self, path: &str, content: Option<&Content>) -> (Version, Option<String>) {
         let indexed = self.index.get(path);
         let read = match content {
             Some(Content::Read(read)) => Some(read),
             _ => None,
         };
         let clean = !self.staged(path) && content.is_some_and(|read| self.vouches(path, read));
-        let version = FileVersion {
-            digest: read.map(|read| crate::ids::sha256::hex(&read.digest)),
+        let version = Version {
+            digest: read
+                .and_then(|read| read.digest)
+                .map(|digest| crate::ids::sha256::hex(&digest)),
+            blob: read.and_then(|read| read.blob.clone()),
             kind: read.map_or(FileKind::Missing, |read| read.kind),
             dirty: !clean,
             conflicted: indexed.as_ref().is_some_and(|indexed| indexed.conflicted),
@@ -395,7 +464,7 @@ pub(crate) fn regular_content(
     let mut bytes = Vec::new();
     match observe_file(&directory, path, deadline, limits, None, &mut bytes).ok()?? {
         Content::Read(read) if read.kind == FileKind::Regular => {
-            Some((crate::ids::sha256::hex(&read.digest), bytes))
+            Some((crate::ids::sha256::hex(&read.digest?), bytes))
         }
         _ => None,
     }
@@ -445,10 +514,112 @@ fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, cra
 /// its presence must not change this diff into an authorship assertion.
 pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
     let look = |scan: &Snapshot| scan.clone().with(Files::from);
-    diff_from(previous.as_ref().map(look).as_ref(), &look(current))
+    let changes = diff_from(previous.as_ref().map(look).as_ref(), &look(current));
+    changes.into_iter().map(Change::digested).collect()
 }
 
-pub(crate) fn diff_from(previous: Option<&Look>, current: &Look) -> Vec<Change> {
+impl Change<Version> {
+    fn digested(self) -> Change {
+        Change {
+            path: self.path,
+            before: self.before.map(Into::into),
+            after: self.after.map(Into::into),
+            before_unknown: self.before_unknown,
+        }
+    }
+}
+
+/// The changes with the digests that events give. Bytes nobody read are asked
+/// of Git; those it dropped count as unknown.
+pub(crate) fn with_digests(
+    root: &Path,
+    mut changes: Vec<Change<Version>>,
+    deadline: Instant,
+) -> Result<Vec<Change>, GitError> {
+    let unread = |version: &Option<Version>| {
+        let version = version.as_ref()?;
+        let blob = version.blob.as_ref().filter(|_| version.digest.is_none());
+        blob.map(|blob| blob.to_string())
+    };
+    let sides = changes
+        .iter()
+        .flat_map(|change| [&change.before, &change.after]);
+    let asked: BTreeSet<String> = sides.filter_map(unread).collect();
+    let asked: Vec<String> = asked.into_iter().collect();
+    let digest = |bytes: Vec<u8>| crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes));
+    let read = |blobs| crate::git::each_blob(root, &raw(&[]), blobs, deadline, digest);
+    let told = match read(asked.clone()) {
+        Err(GitError::Corrupt(_)) => {
+            let mut each = Vec::with_capacity(asked.len());
+            for blob in &asked {
+                match read(vec![blob.clone()]) {
+                    Ok(one) => each.extend(one),
+                    Err(GitError::Corrupt(_)) => each.push(None),
+                    Err(error) => return Err(error),
+                }
+            }
+            each
+        }
+        result => result?,
+    };
+    let told: BTreeMap<String, Option<String>> = asked.into_iter().zip(told).collect();
+    let digest_of = |version: &Option<Version>| told.get(&unread(version)?).cloned().flatten();
+    for change in &mut changes {
+        let digests = [digest_of(&change.before), digest_of(&change.after)];
+        for (version, digest) in [&mut change.before, &mut change.after]
+            .into_iter()
+            .zip(digests)
+        {
+            if let Some(version) = version {
+                version.digest = version.digest.take().or(digest);
+            }
+        }
+        change.before_unknown |= unread(&change.before).is_some();
+        if let Some(blob) = unread(&change.after) {
+            let digest = digest_on_disk(root, &change.path, &blob, deadline)?;
+            change
+                .after
+                .iter_mut()
+                .for_each(|after| after.digest = Some(digest.clone()));
+        }
+    }
+    let digested = changes.into_iter().map(Change::digested);
+    Ok(digested
+        .filter(|change| {
+            change.before_unknown
+                || content_identity(change.before.as_ref())
+                    != content_identity(change.after.as_ref())
+        })
+        .collect())
+}
+
+fn digest_on_disk(
+    root: &Path,
+    path: &str,
+    blob: &str,
+    deadline: Instant,
+) -> Result<String, GitError> {
+    let (mut bytes, length) = (Vec::new(), Some(blob.len()));
+    let limits = Limits::default();
+    let read = observe_file(
+        &open_root(root)?,
+        path,
+        deadline,
+        limits,
+        length,
+        &mut bytes,
+    )?;
+    match read {
+        Some(Content::Read(ReadFile {
+            digest: Some(digest),
+            blob: Some(read),
+            ..
+        })) if *read == *blob => Ok(crate::ids::sha256::hex(&digest)),
+        _ => Err("a file changed while it was observed; observation is incomplete".into()),
+    }
+}
+
+pub(crate) fn diff_from(previous: Option<&Look>, current: &Look) -> Vec<Change<Version>> {
     let Some(previous) = previous.filter(|previous| {
         previous.root == current.root && previous.common_dir == current.common_dir
     }) else {
@@ -476,7 +647,14 @@ pub(crate) fn diff_from(previous: Option<&Look>, current: &Look) -> Vec<Change> 
             Some(after) if before_unknown => after.dirty || after.kind == FileKind::Missing,
             Some(_) => true,
         };
-        let same = content_identity(before.as_ref()) == content_identity(after.as_ref());
+        let there = |version: &Option<Version>| {
+            let version = version.clone();
+            version.filter(|version| version.kind != FileKind::Missing)
+        };
+        let same = match (there(&before), there(&after)) {
+            (Some(one), Some(two)) => one.kind == two.kind && one.same_bytes(&two),
+            (one, two) => one.is_none() && two.is_none(),
+        };
         if changed && (before_unknown || !same) {
             changes.push(Change {
                 path: path.to_owned(),
@@ -779,7 +957,7 @@ enum Content {
 
 #[derive(Clone, PartialEq)]
 struct ReadFile {
-    digest: [u8; 32],
+    digest: Option<[u8; 32]>,
     size: u64,
     kind: FileKind,
     executable: bool,
@@ -857,7 +1035,7 @@ fn observe_file(
     let content = |bytes: &[u8], kind, executable| {
         check_deadline(deadline)?;
         Ok(Some(Content::Read(ReadFile {
-            digest: crate::ids::sha256::digest(bytes),
+            digest: Some(crate::ids::sha256::digest(bytes)),
             size: bytes.len() as u64,
             kind,
             executable,

@@ -361,8 +361,11 @@ fn known(name: &str, files: usize) -> (PathBuf, PathBuf, Memos) {
     (base, root, memos)
 }
 
-fn names(paths: &[&str]) -> Vec<String> {
-    paths.iter().map(|path| (*path).to_owned()).collect()
+fn names(paths: &[&str]) -> Looked {
+    Looked {
+        named: paths.iter().map(|path| (*path).to_owned()).collect(),
+        again: Vec::new(),
+    }
 }
 
 #[test]
@@ -372,7 +375,7 @@ fn an_edit_takes_as_many_stamps_in_a_large_checkout_as_in_a_small_one() {
         let (base, root, mut memos) = known(&format!("stamps-{files}"), files);
         fs::write(root.join("d3/f333.rs"), "fn edited() {}\n").unwrap();
         STAMPED.set(0);
-        let (look, _) = memos.look(&root, &names(&["d3/f333.rs"])).unwrap();
+        let (look, _) = memos.look(&root, names(&["d3/f333.rs"])).unwrap();
         let stamps = STAMPED.get();
         let whole = observer::scan(&root, Instant::now() + MOST_PATIENCE).unwrap();
         assert!(look.files.get("d3/f333.rs").unwrap().dirty);
@@ -394,7 +397,7 @@ fn a_look_at_named_files_neither_misses_nor_invents_what_changed() {
     fs::remove_file(root.join("d0/f3.rs")).unwrap();
     let mut look = |paths: &[&str]| {
         std::thread::sleep(Duration::from_millis(15));
-        let (look, all) = memos.look(&root, &names(paths)).unwrap();
+        let (look, all) = memos.look(&root, names(paths)).unwrap();
         (plain(&look), all)
     };
     let (seen, all) = look(&["d0/f1.rs"]);

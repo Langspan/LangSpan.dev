@@ -45,7 +45,7 @@ pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String>
     state
         .leases
         .of_session(id)
-        .filter(|lease| live_lease(state, lease, now_ms))
+        .filter(|lease| live_lease(lease, now_ms))
         .flat_map(|lease| lease.paths.iter().cloned())
         .collect::<BTreeSet<_>>()
         .into_iter()

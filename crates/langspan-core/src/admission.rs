@@ -383,7 +383,7 @@ pub(crate) fn decide_observation(
             {
                 LeaseRelation::ScopeMismatch
             } else {
-                lease_relation(state, lease, now_ms)
+                lease_relation(lease, now_ms)
             }
         }
     };
@@ -459,8 +459,9 @@ pub(crate) fn decide_tool_observation(
     let ended = lease_id
         .as_ref()
         .filter(|_| observation.lease_relation == LeaseRelation::Current)
-        .map(|lease| decide_complete(state, session_id, lease, now_ms));
-    let accepted = [source, ended].into_iter().flatten().flatten();
+        .map(|lease| decide_complete(state, session_id, lease, now_ms))
+        .transpose()?;
+    let accepted = source.and_then(Result::ok).into_iter().chain(ended);
     decision
         .events
         .extend(accepted.flat_map(|part| part.events));
@@ -518,7 +519,7 @@ fn conflicts(
         .collect::<BTreeMap<_, _>>()
         .into_values()
         .filter_map(|lease| {
-            if !crate::live_lease(state, lease, now_ms) {
+            if !crate::live_lease(lease, now_ms) {
                 return None;
             }
             let intersection: Vec<_> = paths
@@ -682,13 +683,12 @@ fn normalized_regions(
     Ok(normalized)
 }
 
-pub(crate) fn lease_relation(state: &State, lease: &Lease, now_ms: u64) -> LeaseRelation {
+pub(crate) fn lease_relation(lease: &Lease, now_ms: u64) -> LeaseRelation {
     match lease.status {
         LeaseStatus::Completed => LeaseRelation::Completed,
         LeaseStatus::Invalidated => LeaseRelation::Invalidated,
-        _ if lease.generation != state.generation => LeaseRelation::Invalidated,
         LeaseStatus::Expired => LeaseRelation::Expired,
-        LeaseStatus::Active if !crate::live_lease(state, lease, now_ms) => LeaseRelation::Expired,
+        LeaseStatus::Active if !crate::live_lease(lease, now_ms) => LeaseRelation::Expired,
         LeaseStatus::Active => LeaseRelation::Current,
     }
 }
@@ -1053,18 +1053,13 @@ pub(crate) fn decide_complete(
         "Only the session holding this lease can complete it",
     )?;
     ensure(
-        lease.generation == state.generation,
-        "stale_lease",
-        "The lease belongs to a previous daemon generation; request a new admission",
-    )?;
-    ensure(
         lease.status != LeaseStatus::Invalidated,
         crate::ErrorCode::StaleLease.as_str(),
-        "The lease belongs to a previous session process; request a new admission",
+        "The lease belongs to a previous session process or coordinator run; request a new admission",
     )?;
     ensure(
         lease.status != LeaseStatus::Expired
-            && (lease.status != LeaseStatus::Active || crate::live_lease(state, lease, now_ms)),
+            && (lease.status != LeaseStatus::Active || crate::live_lease(lease, now_ms)),
         "lease_expired",
         "The lease has expired; request a new admission before continuing work",
     )?;
@@ -1252,7 +1247,7 @@ pub(crate) fn apply_write_refused(
     Ok(())
 }
 
-const MAX_TTL_MS: u64 = 60_000;
+pub(crate) const MAX_TTL_MS: u64 = 60_000;
 
 pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<(), CoreError> {
     validate_id(&lease.lease_id, "lease ID")?;
@@ -1327,7 +1322,7 @@ pub(crate) fn apply_source_observed(
     Ok(())
 }
 
-pub(crate) fn apply_lease_ended(
+pub(crate) fn apply_lease_status(
     state: &mut State,
     event: &Event,
     lease_id: &String,
@@ -1337,15 +1332,20 @@ pub(crate) fn apply_lease_ended(
         .leases
         .get(lease_id)
         .ok_or_else(|| error("invalid_event", "Lease event references an unknown lease"))?;
-    ensure(
-        lease.status == LeaseStatus::Active && lease.generation == state.generation,
-        "invalid_event",
-        "Only an active lease in the current generation can end",
-    )?;
-    let status = match event {
-        Event::LeaseCompleted { .. } => LeaseStatus::Completed,
-        _ => LeaseStatus::Expired,
+    let ended_by_the_start =
+        lease.status == LeaseStatus::Invalidated && lease.generation < state.generation;
+    let (from, status) = match event {
+        Event::LeaseKept { .. } => (ended_by_the_start, LeaseStatus::Active),
+        Event::LeaseCompleted { .. } => {
+            (lease.status == LeaseStatus::Active, LeaseStatus::Completed)
+        }
+        _ => (lease.status == LeaseStatus::Active, LeaseStatus::Expired),
     };
-    state.leases.end(lease_id, status);
+    ensure(
+        from,
+        "invalid_event",
+        "Only an active lease can end, and only one that a coordinator's start ended goes on",
+    )?;
+    state.leases.set_status(lease_id, status);
     Ok(())
 }

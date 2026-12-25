@@ -13,7 +13,7 @@
 
 use crate::{
     fs::local,
-    ipc::client::{held, open_lock},
+    ipc::client::{held, inside_sandbox, open_lock},
     process::bounded::wait_for_deadline,
 };
 use std::{
@@ -56,11 +56,6 @@ const KEPT_ENV: [&str; 19] = [
     "WAYLAND_DISPLAY",
     "DBUS_SESSION_BUS_ADDRESS",
     "LANGSPAN_STATE_DIR",
-];
-const SET_BY_HOSTS_IN_THEIR_SANDBOX: [&str; 3] = [
-    "CODEX_SANDBOX",
-    "CODEX_SANDBOX_NETWORK_DISABLED",
-    "SANDBOX_RUNTIME",
 ];
 /// The variables `UserHome` reads to find directories in a home. An
 /// explicit home ignores them, so a coordinator started for one gets none.
@@ -341,15 +336,12 @@ pub(crate) fn is_a_debug_build_in_the_persons_own(state_dir: &Path) -> bool {
 }
 
 fn kept_from_starting(state_dir: &Path) -> Option<&'static str> {
-    let mut sandbox = SET_BY_HOSTS_IN_THEIR_SANDBOX.iter();
     if disabled() {
         Some("disabled")
     } else if is_a_debug_build_in_the_persons_own(state_dir) {
         Some("a_debug_build")
     } else {
-        sandbox
-            .any(|name| std::env::var_os(name).is_some())
-            .then_some("inside_a_sandbox")
+        inside_sandbox().then_some("inside_a_sandbox")
     }
 }
 

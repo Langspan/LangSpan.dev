@@ -4,7 +4,7 @@
 
 use super::{IDENTITY_CHANGED, StoreResult, scan::observed_file_state};
 use crate::git::observer::{
-    Change, Files, Look, common::Stored, diff_from, holds_commit, same_root,
+    Change, Files, Look, common::Stored, diff_from, holds_commit, same_root, with_digests,
 };
 use langspan_core::validate_observed_file;
 use serde::{Deserialize, Serialize};
@@ -17,10 +17,11 @@ use std::{
 
 /// A scan of more files than this is stored in rows beside its own, each
 /// holding the files whose paths fall in one of `PARTS`, so that a change
-/// rewrites one of them. A coordinator from before that reads such a scan as
-/// a partial one that found no file yet.
+/// rewrites one of them.
 const WHOLE: usize = 4096;
 const PARTS: u32 = 256;
+
+const LONGEST_ASK: Duration = Duration::from_secs(60);
 
 pub(crate) enum Previous {
     None,
@@ -186,9 +187,12 @@ impl VerifiedBaseline {
         let none = Files::default();
         let known = previous.map_or(&none, |previous| &previous.files);
         for (path, _, version) in known.changes(&snapshot.files) {
-            validate_observed_file(path, &observed_file_state(version.as_ref())?)?;
+            let told = version.filter(|version| version.digest.is_some() || version.blob.is_none());
+            let told = told.map(Into::into);
+            validate_observed_file(path, &observed_file_state(told.as_ref())?)?;
         }
-        checked.changes = diff_from(previous.map(|previous| &**previous), snapshot);
+        let changes = diff_from(previous.map(|previous| &**previous), snapshot);
+        checked.changes = with_digests(root, changes, Instant::now() + LONGEST_ASK)?;
         if let Some(previous) = previous {
             checked.scan = carried(previous, snapshot);
         }
@@ -382,7 +386,8 @@ mod tests {
         whole.files.get_mut(&left).unwrap().digest = Some("f".repeat(64));
         let next = check(&partial.scan, whole);
         assert_eq!(next.changes.len(), 1);
-        assert_eq!(next.changes[0].before, first.files.get(&left));
+        let before = first.files.get(&left).map(Into::into);
+        assert_eq!(next.changes[0].before, before);
         assert!(!next.changes[0].before_unknown);
 
         let mut gone = scan(3);

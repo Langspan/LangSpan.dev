@@ -455,6 +455,47 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
     }
 }
 
+#[test]
+fn a_repeated_conflict_is_refused_again_where_nothing_waits() {
+    let f = Fixture::new();
+    f.alice_holds("alice-1");
+    let first = f.codex(BOB, "bob-1", "PreToolUse", None);
+    let again = f.codex(BOB, "bob-1", "PreToolUse", None);
+    assert_eq!(first.coverage, "denied", "{first:?}");
+    assert_eq!(again.coverage, "denied", "{again:?}");
+    assert_eq!(again.reason, first.reason);
+    assert_eq!(f.events(&["write_refused"]).len(), 1);
+}
+
+#[test]
+fn two_hooks_at_once_wait_together_and_give_one_answer() {
+    for (alice_wrote, answer) in [
+        (Some(false), "admitted"),
+        (Some(true), "denied_stale"),
+        (None, "denied"),
+    ] {
+        let f = Fixture::with_long_wait();
+        f.wait_policy(&[]);
+        f.alice_holds("alice-1");
+        let budget = answer.eq("denied").then_some(1500).or(Some(4000));
+        let hook = || f.codex(BOB, "bob-1", "PreToolUse", budget);
+        let bobs = std::thread::scope(|scope| {
+            let bobs = [scope.spawn(hook), scope.spawn(hook)];
+            if let Some(wrote) = alice_wrote {
+                for bob in &bobs {
+                    f.waits(&format!("codex.{BOB}"), bob);
+                }
+                f.alice_ends("alice-1", wrote);
+            }
+            bobs.map(|bob| bob.join().unwrap())
+        });
+        for bob in &bobs {
+            assert_eq!(bob.coverage, answer, "{bobs:?}");
+        }
+        assert_eq!(f.events(&["write_waited"]).len(), 1, "{answer}");
+    }
+}
+
 /// A holder that never lets go: the wait ends with today's conflict
 /// refusal, saying how long it waited, before the hook's deadline.
 #[test]

@@ -41,17 +41,16 @@ pub(super) enum IndexWork {
 }
 
 const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// For tests only: `LANGSPAN_TEST_INDEX_FILES_PER_PASS` sets how many
-/// files the indexer parses per pass (default `FILES_PER_PASS`). Not a setting:
+/// files the indexer parses per pass (default all of them). Not a setting:
 /// it is undocumented for users.
 fn files_per_pass() -> usize {
     crate::text::test_setting::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
         .ok()
         .and_then(|text| text.parse::<usize>().ok())
-        .map_or(crate::graph::FILES_PER_PASS, |files| {
-            files.min(crate::graph::FILES_PER_PASS)
-        })
+        .unwrap_or(usize::MAX)
 }
 
 type Unfinished = VecDeque<(Registration, Arc<Look>)>;
@@ -237,10 +236,10 @@ pub(super) fn index_worker(
         if !job.live.is_empty() {
             retain_if_due(&mut index, &mut next_retain, &job.live);
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
+        let time = crate::graph::PassTime::Slice(PATIENCE);
         let again;
-        match index.follow(&of.workspace_id, &of.root, of.revision, &job.scan, deadline) {
+        match index.follow(&of.workspace_id, &of.root, of.revision, &job.scan, time) {
             Ok(notices) => {
                 again = index.unfinished();
                 last_failure = None;
@@ -326,6 +325,117 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn repeated_deferrals_do_not_overflow_the_worker_deadline() {
+        let dir = std::env::temp_dir().join(format!("ls-index-held-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&path)
+            .unwrap()
+            .read_through(|db| {
+                db.busy_timeout(Duration::ZERO).unwrap();
+                db
+            });
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM files;")
+            .unwrap();
+        let scan = Arc::new(Look::default());
+        index
+            .follow("first", &dir, 0, &scan, Instant::now() + PATIENCE)
+            .unwrap();
+        assert!(index.deferred());
+        let (jobs, received) = mpsc::sync_channel(0);
+        let (sender, _asked) = mpsc::channel();
+        let worker = std::thread::spawn(move || index_worker(received, sender, Ok(index), 1));
+        for _ in 0..70 {
+            let of = Registration {
+                workspace_id: "held".into(),
+                root: dir.clone(),
+                revision: 0,
+            };
+            jobs.send(IndexWork::Update(IndexJob {
+                of,
+                scan: scan.clone(),
+                live: Vec::new(),
+            }))
+            .unwrap();
+        }
+        drop(jobs);
+        worker.join().unwrap();
+        drop(reader);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pass_that_parsed_until_its_time_was_up_still_compares_with_head() {
+        const SLICE: Duration = Duration::from_millis(200);
+        let dir = std::env::temp_dir().join(format!("ls-index-compares-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut index = crate::graph::Index::open(&dir.join("graph.sqlite3")).unwrap();
+        let mut scan = Look::default();
+        for n in 0..64 {
+            let path = format!("file{n}.rs");
+            let one = |item| format!("pub fn item{n}_{item}(a: u8, b: u8) -> u8 {{ a + b }}\n");
+            let text: String = (0..3000).map(one).collect();
+            fs::write(dir.join(&path), &text).unwrap();
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
+            let version = crate::git::observer::FileVersion {
+                digest: Some(digest),
+                kind: crate::git::observer::FileKind::Regular,
+                dirty: true,
+                conflicted: false,
+            };
+            scan.files.insert(&path, version.into());
+        }
+        let began = Instant::now();
+        let time = crate::graph::PassTime::Slice(SLICE);
+        index.follow("w", &dir, 0, &Arc::new(scan), time).unwrap();
+        assert!(began.elapsed() > SLICE, "parsing left time");
+        let db = rusqlite::Connection::open(dir.join("graph.sqlite3")).unwrap();
+        let count = "SELECT count(*) FROM inflight_files";
+        let compared: i64 = db.query_row(count, [], |row| row.get(0)).unwrap();
+        assert!(compared > 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn even_the_shortest_worker_pass_begins_a_batch() {
+        let dir = std::env::temp_dir().join(format!("ls-index-short-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut index = crate::graph::Index::open(&dir.join("graph.sqlite3")).unwrap();
+        let mut scan = Look::default();
+        for n in 0..65 {
+            let path = format!("file{n}.rs");
+            let text = format!("pub fn item{n}() {{}}");
+            fs::write(dir.join(&path), &text).unwrap();
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
+            let version = crate::git::observer::FileVersion {
+                digest: Some(digest),
+                kind: crate::git::observer::FileKind::Regular,
+                dirty: false,
+                conflicted: false,
+            };
+            scan.files.insert(&path, version.into());
+        }
+        let scan = Arc::new(scan);
+        for n in 0..3 {
+            index
+                .follow(
+                    "w",
+                    &dir,
+                    0,
+                    &scan,
+                    crate::graph::PassTime::Slice(Duration::ZERO),
+                )
+                .unwrap();
+            assert_eq!(index.symbol("w", "item0", 10).unwrap().len(), 1);
+            assert_eq!(index.unfinished(), n < 2);
+        }
+        assert_eq!(index.symbol("w", "item64", 10).unwrap().len(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn every_change_of_a_file_is_in_an_event_that_fits_a_page() {
         let change = |n: usize| -> InterfaceChange {
             serde_json::from_value(serde_json::json!({
@@ -371,7 +481,7 @@ mod tests {
             conflicted: false,
         };
         let mut scan = Look::default();
-        scan.files.insert("lib.rs", version);
+        scan.files.insert("lib.rs", version.into());
         let scan = Arc::new(scan);
         let path = dir.join("graph.sqlite3");
         let mut index = crate::graph::Index::open(&path).unwrap();

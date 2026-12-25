@@ -326,10 +326,9 @@ impl CheckoutRun {
 }
 
 fn leased<'a>(state: &'a State, workspace: &str, now_ms: u64) -> BTreeSet<&'a str> {
-    let held = state
-        .leases
-        .values()
-        .filter(|lease| lease.workspace_id == workspace && live_lease(state, lease, now_ms));
+    let held = state.leases.values().filter(|lease| {
+        lease.workspace_id == workspace && live_and_given_since_the_start(state, lease, now_ms)
+    });
     held.flat_map(|lease| lease.paths.iter().map(String::as_str))
         .collect()
 }

@@ -27,7 +27,8 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
 
 use crate::time::clock::UnixMs;
 use langspan_core::{
-    ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events, shrink_status,
+    ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events,
+    lease_expiries, shrink_status,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
@@ -91,7 +92,7 @@ pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
 /// The store format this build writes. No program before it opens this one.
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 pub const OLDEST_FORMAT: i64 = 9;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
@@ -252,7 +253,7 @@ pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Opti
         state
             .leases()
             .get(id)
-            .is_some_and(|lease| langspan_core::live_lease(state, lease, now_ms))
+            .is_some_and(|lease| langspan_core::live_lease(lease, now_ms))
     })
 }
 
@@ -421,13 +422,20 @@ impl Store {
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
-        store.commit(
-            &[
-                Event::Booted { generation },
-                Event::ClockAnchored { anchor },
-            ],
-            None,
-        )?;
+        let mut start = vec![
+            Event::Booted { generation },
+            Event::ClockAnchored { anchor },
+        ];
+        if version == SCHEMA_VERSION {
+            let kept = store
+                .state
+                .leases()
+                .not_over_and_not_from_before_a_reboot(anchor.clock_ms);
+            start.extend(kept.map(|id| Event::LeaseKept {
+                lease_id: id.into(),
+            }));
+        }
+        store.commit(&start, None)?;
         Ok(store)
     }
 
@@ -456,12 +464,12 @@ impl Store {
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
-        if now_ms < self.next_walk_for_idle_sessions_ms && !self.state.leases().any_expired(now_ms)
-        {
-            return Ok(());
-        }
-        self.next_walk_for_idle_sessions_ms = now_ms.saturating_add(60_000);
-        let events = expiry_events(&self.state, now_ms);
+        let events = if now_ms < self.next_walk_for_idle_sessions_ms {
+            lease_expiries(&self.state, now_ms)
+        } else {
+            self.next_walk_for_idle_sessions_ms = now_ms.saturating_add(60_000);
+            expiry_events(&self.state, now_ms)
+        };
         if !events.is_empty() {
             self.commit(&events, None)?;
         }
@@ -923,6 +931,21 @@ mod tests {
         store.refresh(60_000).unwrap();
         store.refresh(3 * 24 * 60 * 60 * 1_000).unwrap();
         assert!(store.state().activity().values().all(|done| done.ended));
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    #[test]
+    fn a_hold_that_runs_out_does_not_put_off_the_look_for_idle_sessions() {
+        const DAY: u64 = 24 * 60 * 60 * 1_000;
+        let (path, mut store) = filled("expiry");
+        store.refresh(DAY - 60_000).unwrap();
+        let admit = admit("b", "late");
+        store.execute("late", &admit, &admit, DAY - 59_000).unwrap();
+        store.refresh(DAY - 20_000).unwrap();
+        assert!(!store.state().leases().any_live(0));
+        store.refresh(DAY + 1).unwrap();
+        assert!(store.state().activity()["a"].ended);
         drop(store);
         std::fs::remove_dir_all(&path).unwrap();
     }

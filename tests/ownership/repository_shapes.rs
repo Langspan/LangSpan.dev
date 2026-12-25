@@ -123,7 +123,7 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
             fs::create_dir_all(&directory).unwrap();
             fs::write(
                 directory.join(format!("f{index:04}.txt")),
-                format!("{index}\n"),
+                format!("{}\n", index % 100),
             )
             .unwrap();
         }

@@ -29,6 +29,7 @@
         {"$ref": "#/$defs/lease_granted"},
         {"$ref": "#/$defs/lease_completed"},
         {"$ref": "#/$defs/lease_expired"},
+        {"$ref": "#/$defs/lease_kept"},
         {"$ref": "#/$defs/source_observed"},
         {"$ref": "#/$defs/operation_observed"},
         {"$ref": "#/$defs/write_refused"},
@@ -55,7 +56,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "not": {"enum": ["intent_set", "booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "operation_observed", "write_refused", "refusal_settled"]}
+          "not": {"enum": ["intent_set", "booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "lease_kept", "source_observed", "operation_observed", "write_refused", "refusal_settled"]}
         }
       }
     },
@@ -154,6 +155,15 @@
       "additionalProperties": false,
       "properties": {
         "type": {"const": "lease_expired"},
+        "lease_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "lease_kept": {
+      "type": "object",
+      "required": ["type", "lease_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "lease_kept"},
         "lease_id": {"type": "string", "minLength": 1}
       }
     },

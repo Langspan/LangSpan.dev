@@ -251,7 +251,7 @@ pub fn output_with_env(
 }
 
 /// Repository-controlled stderr can contain private values; it is not relayed.
-fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
+pub(crate) fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
     GitError::Failed(format!(
         "read-only Git operation `git {}` failed ({status}); check repository state",
         args.first().copied().unwrap_or_default()
@@ -319,6 +319,71 @@ pub(crate) fn run_with_input(
         Locks::None,
     )
     .map(|(status, output, _)| (status, output))
+}
+
+/// What `each` makes of every one of `blobs`, one at a time in memory, and
+/// `None` for one that Git does not have.
+pub(crate) fn each_blob<T: Send + 'static>(
+    root: &Path,
+    options: &[&str],
+    blobs: Vec<String>,
+    deadline: Instant,
+    each: impl Fn(Vec<u8>) -> T + Send + 'static,
+) -> Result<Vec<Option<T>>, GitError> {
+    use std::io::{BufRead, Write};
+    if blobs.is_empty() {
+        return Ok(Vec::new());
+    }
+    if Instant::now() >= deadline {
+        return Err(GitError::TimedOut);
+    }
+    let read = crate::process::bounded::exchange_with_status(
+        Path::new("git"),
+        |command| {
+            command.args(["--no-optional-locks", "-C"]).arg(root);
+            command
+                .args(options)
+                .args(["cat-file", "--batch", "--buffer"]);
+            command.env("GIT_TERMINAL_PROMPT", "0");
+            command.env("GIT_NO_LAZY_FETCH", "1");
+        },
+        deadline,
+        move |mut ask, answers| {
+            let (count, asked) = (blobs.len(), blobs.join("\n") + "\n");
+            std::thread::Builder::new().spawn(move || ask.write_all(asked.as_bytes()))?;
+            let mut answers = io::BufReader::new(answers);
+            let mut made = Vec::with_capacity(count);
+            for _ in 0..count {
+                let mut header = String::new();
+                if answers.read_line(&mut header)? == 0 {
+                    return Ok(None);
+                }
+                let Some((_, size)) = header.trim_end().split_once(" blob ") else {
+                    if !header.ends_with(" missing\n") {
+                        return Err("Git answered something else than a blob".into());
+                    }
+                    made.push(None);
+                    continue;
+                };
+                let size: usize = size.parse()?;
+                let mut content = Vec::with_capacity(size + 1);
+                let mut answer = answers.by_ref().take(size as u64 + 1);
+                answer.read_to_end(&mut content)?;
+                if content.pop() != Some(b'\n') || content.len() != size {
+                    return Ok(None);
+                }
+                made.push(Some(each(content)));
+            }
+            Ok(Some(made))
+        },
+    );
+    let (made, status) = read.map_err(|error| GitError::Io(error.to_string()))?;
+    let status = status.ok_or(GitError::TimedOut)?;
+    if status.code().is_none() {
+        return Err(unanswered(&["cat-file"], status));
+    }
+    made.filter(|_| status.success())
+        .ok_or_else(|| corrupt("Git could not read a complete blob"))
 }
 
 /// The file Git runs as the hook `name` at `dir`, and whether it is inside the

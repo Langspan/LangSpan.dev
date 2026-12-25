@@ -331,7 +331,7 @@ mod journal_lookup {
         crate::fs::local::private_directory(&state).unwrap();
         let keys = ["a.txt".to_owned()];
         fs::write(root.join("a.txt"), "old line\n").unwrap();
-        crate::ownership::journal::before_edit(&state, "op-1", &root, &keys);
+        crate::ownership::journal::before_edit(&state, "op-1", "peer", &root, &keys).unwrap();
         fs::write(root.join("a.txt"), "peer's fresh line\n").unwrap();
         crate::ownership::journal::record(
             &state,

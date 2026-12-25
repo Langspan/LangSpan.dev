@@ -1,7 +1,7 @@
 //! `git status` from a private copy of the index that holds Git's untracked
 //! cache ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
 
-use crate::git::GitError;
+use crate::git::{GitError, Ran, run_with_errors, unanswered};
 use std::{path::Path, time::Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,7 +11,12 @@ pub(crate) enum Copy {
     Keep,
 }
 
-pub(crate) use unix::is_due;
+pub(crate) use unix::{is_due, status as from_copy};
+
+pub(crate) struct Listing {
+    pub bytes: Vec<u8>,
+    pub warned: bool,
+}
 
 pub(crate) fn status(
     copy: Copy,
@@ -20,21 +25,28 @@ pub(crate) fn status(
     args: &[&str],
     deadline: Instant,
     limit: usize,
-) -> Result<Vec<u8>, GitError> {
-    if let Some(printed) = unix::status(copy, (state_dir, root, git_dir), args, deadline, limit) {
-        return Ok(printed);
+) -> Result<Listing, GitError> {
+    match unix::status(copy, (state_dir, root, git_dir), args, deadline, limit) {
+        Ok(Some(listing)) => Ok(listing),
+        _ => printed(run_with_errors(root, args, &[], deadline, limit)?),
     }
-    if copy == Copy::Keep {
-        return Ok(Vec::new());
+}
+
+fn printed((status, bytes, errors): Ran) -> Result<Listing, GitError> {
+    if status.success() {
+        return Ok(Listing {
+            bytes,
+            warned: !errors.is_empty(),
+        });
     }
-    crate::git::output(root, args, deadline, limit)
+    Err(unanswered(&["status"], status))
 }
 
 mod unix {
-    use super::Copy;
+    use super::{Copy, Listing};
     use crate::{
         fs::local::{new_private_directory, private_directory},
-        git::{Locks, oid::Oid, run_locking},
+        git::{GitError, Locks, oid::Oid, run_locking},
         ids::wire_id,
         process::bounded::poll_until,
         shell::index_times::settled,
@@ -139,20 +151,27 @@ mod unix {
         poll_until(deadline, Duration::from_millis(5), free).ok()?
     }
 
-    pub(super) fn status(
+    pub(crate) fn status(
         copy: Copy,
         places @ (state_dir, root, _): (&Path, &Path, &Path),
         args: &[&str],
         deadline: Instant,
         limit: usize,
-    ) -> Option<Vec<u8>> {
-        let place = Place::of(places)?;
+    ) -> Result<Option<Listing>, GitError> {
+        let Some(place) = Place::of(places) else {
+            return Ok(None);
+        };
         let is_ready = || match copy {
             Copy::Keep => place.is_fresh(),
             Copy::Make | Copy::Find => place.is_kept(),
         };
         let _turn = match copy {
-            Copy::Make | Copy::Keep if !is_ready() => turn(state_dir, &place.checkout, deadline)?,
+            Copy::Make | Copy::Keep if !is_ready() => {
+                match turn(state_dir, &place.checkout, deadline) {
+                    Some(turn) => turn,
+                    None => return Ok(None),
+                }
+            }
             _ => None,
         };
         let Place {
@@ -164,28 +183,48 @@ mod unix {
         let ask = |index: &Path, more: &[&str], locks| {
             let args: Vec<&str> = CACHED.iter().chain(more).chain(args).copied().collect();
             let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
-            let (status, printed, warned) =
-                run_locking(root, &args, &env, deadline, limit, locks).ok()?;
-            (status.success() && warned.is_empty()).then_some(printed)
+            super::printed(run_locking(root, &args, &env, deadline, limit, locks)?)
         };
         let printed = if is_ready() {
             if copy == Copy::Keep {
-                return Some(Vec::new());
+                return Ok(None);
             }
             let printed = ask(kept, &[], Locks::None)?;
-            fs::symlink_metadata(kept).ok()?;
+            if !place.is_kept() {
+                return Ok(None);
+            }
             printed
         } else if copy == Copy::Find {
-            return None;
+            return Ok(None);
         } else {
             let clock = UNIX_EPOCH + Duration::from_millis(crate::shell::now_ms());
-            let making = Making::new(folder, checkout, source, clock)?;
+            let Some(making) = Making::new(folder, checkout, source, clock) else {
+                return no_copy(source);
+            };
             let printed = ask(&making.index(), &APART, Locks::Optional)?;
-            making.publish(kept, hash_length(&printed));
+            let published = if printed.warned {
+                Publication::Failed
+            } else {
+                making.publish(kept, hash_length(&printed.bytes))
+            };
             prune(folder, checkout, kept);
+            if copy == Copy::Keep {
+                match published {
+                    Publication::Kept => {}
+                    Publication::TooSoon => return Ok(None),
+                    Publication::Failed => return no_copy(source),
+                }
+            }
             printed
         };
-        (source.unmoved() && repositories_still(root, &printed)).then_some(printed)
+        Ok((source.unmoved() && repositories_still(root, &printed.bytes)).then_some(printed))
+    }
+
+    fn no_copy(source: &Source) -> Result<Option<Listing>, GitError> {
+        if source.unmoved() {
+            return Err("no copy of the index could be kept".into());
+        }
+        Ok(None)
     }
 
     /// The cache does not see a directory become a repository or stop being one.
@@ -246,6 +285,12 @@ mod unix {
             .is_ok_and(|then| then.elapsed().is_ok_and(|age| age < limit))
     }
 
+    pub(super) enum Publication {
+        Kept,
+        TooSoon,
+        Failed,
+    }
+
     pub(super) struct Making {
         directory: PathBuf,
         started: SystemTime,
@@ -297,11 +342,21 @@ mod unix {
 
         /// Git replaces an index it writes. One it left as it was copied must
         /// not get a later date: that would hide what changed before it.
-        pub(super) fn publish(&self, kept: &Path, hash: Option<usize>) {
+        pub(super) fn publish(&self, kept: &Path, hash: Option<usize>) -> Publication {
             let written =
                 fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
-            if written && self.settled(hash) == Some(true) && self.date(self.started).is_some() {
-                let _ = fs::rename(self.index(), kept);
+            if !written {
+                return Publication::Failed;
+            }
+            match self.settled(hash) {
+                Some(true)
+                    if self.date(self.started).is_some()
+                        && fs::rename(self.index(), kept).is_ok() =>
+                {
+                    Publication::Kept
+                }
+                Some(false) => Publication::TooSoon,
+                _ => Publication::Failed,
             }
         }
 

@@ -73,7 +73,7 @@ fn idle_session(state: &State, session: &Session, now_ms: u64, idle_ms: u64) -> 
         && !state
             .leases
             .of_session(id)
-            .any(|lease| crate::live_lease(state, lease, now_ms))
+            .any(|lease| crate::live_lease(lease, now_ms))
 }
 
 pub(crate) fn idle_session_ends(state: &State, now_ms: u64) -> Vec<Event> {

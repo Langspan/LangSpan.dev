@@ -240,3 +240,14 @@ fn a_prompt_after_claiming_a_dependent_file_records_one_delivery() {
     let again = shown(&mut state, "s2", &[&ids[0]], 3_200);
     assert!(told(&again).is_empty(), "{again:?}");
 }
+
+#[test]
+fn a_start_drops_the_notices_that_no_session_can_be_told_any_more() {
+    let mut state = ready();
+    edited(&mut state, "alice", "src/api.rs", 1_000);
+    notice(&mut state, "n1", 2_000);
+    assert_eq!(state.interface_notices()["main"].len(), 1);
+    let generation = state.generation() + 1;
+    apply(&mut state, &Event::Booted { generation }).unwrap();
+    assert!(state.interface_notices().is_empty());
+}

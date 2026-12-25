@@ -28,6 +28,10 @@ pub enum Event {
     ClockAnchored {
         anchor: ClockAnchor,
     },
+    /// A hold that has not run out goes on although `booted` just ended it.
+    LeaseKept {
+        lease_id: String,
+    },
     /// A write or commit was refused. Recorded with the refusal's receipt,
     /// so a retry of the same request is not counted again.
     WriteRefused {

@@ -212,3 +212,40 @@ fn a_line_another_agent_adds_to_a_new_file_meanwhile_is_not_committed() {
     assert_eq!(f.subjects(), "start\n");
     assert_eq!(f.read("new.txt"), "by Alice\nby Bob\n");
 }
+
+#[test]
+fn what_another_agent_writes_while_no_coordinator_runs_stays_its_own_after_the_restart() {
+    let mut f = Fixture::new();
+    f.claude_reads(ALICE, "alice-read", "shared.txt");
+    let edit = |session: &str, line: u32| {
+        let (old, new) = (
+            format!("line {line}\n"),
+            format!("line {line} by {session}\n"),
+        );
+        f.claude(session).change("shared.txt", Some(&old), &new)
+    };
+    let (alices, bobs) = (edit(ALICE, 5), edit(BOB, 15));
+    let hook = |f: &Fixture, session: &str, phase: &str, (tool, input): &(&str, Value)| {
+        f.claude(session).tool(phase, session, tool, input).coverage
+    };
+    let written = |f: &Fixture, session: &str, (_, input): &(&str, Value)| {
+        let [old, new] = ["old_string", "new_string"].map(|key| input[key].as_str().unwrap());
+        let text = f.read("shared.txt").replacen(old, new, 1);
+        assert!(text.contains(session));
+        fs::write(f.work().join("shared.txt"), text).unwrap();
+    };
+    assert_eq!(hook(&f, ALICE, "PreToolUse", &alices), "admitted");
+    f.stop();
+    assert_eq!(hook(&f, BOB, "PreToolUse", &bobs), "unavailable");
+    written(&f, BOB, &bobs);
+    assert_eq!(hook(&f, BOB, "PostToolUse", &bobs), "unavailable");
+    f.start(&[]);
+    written(&f, ALICE, &alices);
+    assert_eq!(hook(&f, ALICE, "PostToolUse", &alices), "observed");
+
+    f.commits(ALICE, "alice-commit", "Alice");
+    let head = f.head("shared.txt");
+    assert!(head.contains(ALICE) && !head.contains(BOB), "{head}");
+    f.commits(BOB, "bob-commit", "Bob");
+    assert_eq!(f.head("shared.txt"), f.read("shared.txt"));
+}

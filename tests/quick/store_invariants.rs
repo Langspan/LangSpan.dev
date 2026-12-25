@@ -996,7 +996,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 11);
+        assert_eq!(user_version, 12);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1030,7 +1030,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
     let bad_versions = [i32::MIN, -2, -1]
         .into_iter()
         .chain(1..i32::try_from(langspan::store::OLDEST_FORMAT).unwrap())
-        .chain(12..=20_i32)
+        .chain(13..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1040,7 +1040,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
-        let writer = if bad_version > 11 {
+        let writer = if bad_version > 12 {
             "a newer"
         } else {
             "an older"
@@ -1180,11 +1180,10 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S9: every `Store::open` starts generation `previous + 1`, invalidates
-    /// all prior grants, and `lease_valid` matches active && current generation
-    /// && before deadline.
+    /// S9: every `Store::open` starts generation `previous + 1`, and exactly
+    /// the holds not over yet go on, unchanged.
     #[test]
-    fn s9_every_open_increments_generation_and_never_revives_a_grant(
+    fn s9_every_open_increments_generation_and_changes_no_hold_that_is_not_over(
         steps in prop::collection::vec(s9_step(), 6..14),
     ) {
         let scratch = Scratch::new("s9");
@@ -1194,9 +1193,10 @@ proptest! {
         prop_assert_eq!(store.state().generation(), expected_gen);
         setup_workspace(&mut store);
 
-        let mut now_ms = 10_u64;
+        let clock = |store: &Store| store.state().clock_anchor().unwrap().clock_ms;
+        let mut now_ms = clock(&store);
         let mut next_id = 0_u64;
-        let mut grants: Vec<(String, Command, String, u64)> = Vec::new();
+        let mut grants: Vec<(String, Command, String)> = Vec::new();
 
         for step in &steps {
             match *step {
@@ -1211,12 +1211,12 @@ proptest! {
                     let exec = store.execute(&id, &cmd, &cmd, now_ms).expect("admit");
                     if let Outcome::Admitted { lease } = exec.outcome {
                         prop_assert_eq!(lease.generation, expected_gen);
-                        grants.push((id, cmd, lease.lease_id, expected_gen));
+                        grants.push((id, cmd, lease.lease_id));
                     }
                 }
                 S9Step::Complete { idx } => {
                     if !grants.is_empty() {
-                        let (_, _, lease_id, _) = &grants[idx % grants.len()];
+                        let (_, _, lease_id) = &grants[idx % grants.len()];
                         if let Some(lease) = store.state().leases().get(lease_id) {
                             let holder = lease.session_id.clone();
                             next_id += 1;
@@ -1233,8 +1233,15 @@ proptest! {
                     now_ms += ms;
                 }
                 S9Step::Reopen => {
+                    let active = |store: &Store| -> Vec<_> {
+                        let leases = store.state().leases().values().cloned();
+                        leases.filter(|l| l.status == LeaseStatus::Active).collect()
+                    };
+                    let mut held = active(&store);
                     drop(store);
                     store = Store::open(&path).expect("reopen");
+                    held.retain(|lease| lease.expires_at_ms > clock(&store));
+                    prop_assert_eq!(active(&store), held);
                     expected_gen += 1;
                     prop_assert_eq!(store.state().generation(), expected_gen);
                     for session in SESSIONS {
@@ -1248,29 +1255,14 @@ proptest! {
                         };
                         store.execute(&id, &cmd, &cmd, now_ms).expect("reregister");
                     }
-                    for (req_id, cmd, lease_id, granted_gen) in &grants {
-                        let lease = &store.state().leases()[lease_id];
-                        prop_assert_ne!(
-                            &lease.status,
-                            &LeaseStatus::Active,
-                            "lease {} from gen {} survived restart into gen {}",
-                            lease_id,
-                            granted_gen,
-                            expected_gen
-                        );
-                        let retry = store.execute(req_id, cmd, cmd, now_ms).expect("retry");
-                        prop_assert!(retry.replayed);
-                        prop_assert_eq!(retry.lease_valid, Some(false));
-                    }
                 }
             }
 
-            for (req_id, cmd, lease_id, _) in &grants {
+            for (req_id, cmd, lease_id) in &grants {
                 let retry = store.execute(req_id, cmd, cmd, now_ms).expect("check retry");
                 let lease = &store.state().leases()[lease_id];
-                let expected_valid = lease.status == LeaseStatus::Active
-                    && lease.generation == store.state().generation()
-                    && lease.expires_at_ms > now_ms;
+                let expected_valid =
+                    lease.status == LeaseStatus::Active && lease.expires_at_ms > now_ms;
                 prop_assert_eq!(retry.lease_valid, Some(expected_valid));
             }
         }

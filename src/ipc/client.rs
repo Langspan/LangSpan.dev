@@ -2,6 +2,17 @@
 
 use std::{fs, path::Path};
 
+pub(super) fn inside_sandbox() -> bool {
+    const SET_BY_HOSTS_IN_THEIR_SANDBOX: [&str; 3] = [
+        "CODEX_SANDBOX",
+        "CODEX_SANDBOX_NETWORK_DISABLED",
+        "SANDBOX_RUNTIME",
+    ];
+    SET_BY_HOSTS_IN_THEIR_SANDBOX
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+}
+
 /// The coordinator's log for `state_dir`.
 pub fn log_path(state_dir: &std::path::Path) -> std::path::PathBuf {
     state_dir.join("daemon.log")
@@ -256,11 +267,9 @@ mod ipc {
             }
         };
         let stream = stream.map_err(|error| {
-            let message = format!(
-                "coordination unavailable at {endpoint}: {error}; {}",
+            connect_error(&endpoint, error, super::inside_sandbox(), || {
                 next("start", "")
-            );
-            lost(&error, message)
+            })
         })?;
         with_deadline(stream, deadline)
             .and_then(|mut stream| {
@@ -274,6 +283,24 @@ mod ipc {
                 );
                 lost(&error, message)
             })
+    }
+
+    fn connect_error(
+        endpoint: &str,
+        error: io::Error,
+        sandbox: bool,
+        next: impl FnOnce() -> String,
+    ) -> ClientError {
+        if sandbox && error.raw_os_error() == Some(Errno::PERM.raw_os_error()) {
+            return ClientError::Unavailable(
+                "The sandbox blocked the coordinator socket, so run the same command outside the sandbox with approval.".into()
+            );
+        }
+        let message = format!(
+            "coordination unavailable at {endpoint}: {error}; {}",
+            next()
+        );
+        lost(&error, message)
     }
 
     fn timed_out() -> io::Error {
@@ -421,6 +448,33 @@ mod ipc {
     mod tests {
         use super::*;
         use crate::protocol::PROTOCOL_VERSION;
+
+        #[test]
+        fn only_a_sandbox_socket_denial_replaces_the_busy_advice() {
+            let busy = "the coordinator is starting or busy: wait a few seconds, then repeat the same call";
+            let failure = |errno: Errno, sandbox| {
+                connect_error("daemon.sock", errno.into(), sandbox, || busy.into())
+            };
+            for (errno, sandbox) in [
+                (Errno::PERM, false),
+                (Errno::ACCESS, true),
+                (Errno::CONNREFUSED, true),
+            ] {
+                let error = io::Error::from(errno);
+                assert_eq!(
+                    failure(errno, sandbox),
+                    ClientError::Unavailable(format!(
+                        "coordination unavailable at daemon.sock: {error}; {busy}"
+                    ))
+                );
+            }
+            assert_eq!(
+                failure(Errno::PERM, true),
+                ClientError::Unavailable(
+                    "The sandbox blocked the coordinator socket, so run the same command outside the sandbox with approval.".into()
+                )
+            );
+        }
 
         #[test]
         fn a_call_waits_five_seconds_for_the_coordinator() {

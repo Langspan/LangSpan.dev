@@ -29,7 +29,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
         ..Memo::within(limits)
     };
     loop {
-        memo.begin(crate::store::wall_now_ms() + 3_600_000, true);
+        memo.begin(crate::store::wall_now_ms() + 3_600_000);
         let part = scan_with_memo(root, far(), &mut memo, true, &[]).unwrap();
         if part.files.len() == files {
             return plain(&part);
@@ -129,19 +129,19 @@ impl Repo {
 
     /// A scan that asks Git only when a glance shows something new.
     fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
-        memo.begin(crate::store::wall_now_ms(), true);
+        memo.begin(crate::store::wall_now_ms());
         let ask = memo.glance() != before;
         let scanned = scan_with_memo(&self.root, far(), memo, ask, &[]).unwrap();
         plain(&scanned)
     }
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
-        memo.begin(crate::store::wall_now_ms(), true);
+        memo.begin(crate::store::wall_now_ms());
         scan_with_memo(&self.root, far(), memo, true, &[]).map(|found| plain(&found))
     }
 
     fn borrowing(&self, memo: &mut Memo, known: &Memo) -> Snapshot {
-        memo.begin(crate::store::wall_now_ms(), true);
+        memo.begin(crate::store::wall_now_ms());
         let found = scan_with_memo(&self.root, far(), memo, true, &[known]).unwrap();
         plain(&found)
     }
@@ -165,7 +165,25 @@ impl Repo {
 }
 
 pub(crate) fn plain(look: &Look) -> Snapshot {
-    look.clone().with(|files| files.plain())
+    let files = look.files.plain();
+    let unread = |held: &Version| held.blob.clone().filter(|_| held.digest.is_none());
+    let blobs: Vec<String> = files
+        .values()
+        .filter_map(unread)
+        .map(String::from)
+        .collect();
+    let digest = |bytes: Vec<u8>| crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes));
+    let told = crate::git::each_blob(Path::new(&look.root), &[], blobs, far(), digest);
+    let mut told = told.unwrap().into_iter();
+    look.clone().with(|_| {
+        let told = files.into_iter().map(|(path, mut held)| {
+            if unread(&held).is_some() {
+                held.digest = told.next().unwrap();
+            }
+            (path, held.into())
+        });
+        told.collect()
+    })
 }
 
 fn dated_ago(path: &Path, secs: u64) {
@@ -627,7 +645,7 @@ fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
     repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
     let other = repo.beside("w");
     let mut new = other.quick();
-    new.begin(crate::store::wall_now_ms(), true);
+    new.begin(crate::store::wall_now_ms());
     let found = scan_with_memo(&other.root, far(), &mut new, true, &[&memo]);
     let error = found.map(drop).map_err(String::from);
     assert_eq!(error, Ok(()), "it opened what another folder had seen");
@@ -741,38 +759,30 @@ fn a_checkout_whose_objects_are_gone_is_an_error_not_a_memory() {
 }
 
 #[test]
-fn everything_is_read_again_once_the_memo_is_old() {
-    for spare in [0, 1024] {
-        let repo = Repo::new(&format!("old-{spare}"));
-        let mut memo = Memo {
-            spare,
-            ..repo.quick()
-        };
-        repo.warm(&mut memo);
-        let forget = |memo: &mut Memo| {
-            for file in memo.files.values_mut() {
-                if let Content::Read(read) = &mut file.content {
-                    read.digest = [0; 32];
-                }
-            }
-            let forgotten = |line: &Line| Line {
-                path: line.path.clone(),
-                entry: line.entry.clone(),
-                digest: [0; 32],
-                size: line.size,
-            };
-            let lines = memo.common.lines.iter().map(forgotten).collect();
-            memo.common = Arc::new(Common::of(lines));
-            let listing = memo.listing.as_mut().unwrap();
-            let index = listing.index.plain();
-            listing.index = Arc::new(Over::of(memo.common.clone(), index));
-        };
-        forget(&mut memo);
-        memo.relisted = true;
-        assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
-        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+fn a_file_in_doubt_is_read_again_and_no_other() {
+    let repo = Repo::new("doubt");
+    let mut memo = Memo {
+        spare: usize::MAX,
+        ..repo.quick()
+    };
+    repo.warm(&mut memo);
+    for file in memo.files.values_mut() {
+        if let Content::Read(read) = &mut file.content {
+            (read.digest, read.blob) = (Some([0; 32]), None);
+        }
     }
+    memo.relisted = true;
+    let digest = |scan: &Snapshot, path: &str| scan.files[path].digest.clone();
+    let wrong = Some(crate::ids::sha256::hex(&[0; 32]));
+    let seen = repo.remembering(&mut memo);
+    assert_eq!(digest(&seen, "src/a.rs"), wrong, "no stamp shows it");
+    let reads = memo.reads;
+    memo.doubt(["src/a.rs".to_owned(), "gone.rs".to_owned()]);
+    let seen = repo.remembering(&mut memo);
+    assert_eq!(seen.files["src/a.rs"], repo.fresh().files["src/a.rs"]);
+    assert_eq!(digest(&seen, "src/b.rs"), wrong);
+    assert_eq!(memo.reads, reads + 1);
+    assert!(memo.doubted.is_empty());
 }
 
 #[test]
@@ -986,7 +996,7 @@ fn a_move_that_outruns_every_look_of_a_scan_is_whole_in_the_next_one() {
     assert!(during.unobserved.contains("src/a.rs"), "a deletion alone");
     assert!(during.coverage.omitted > 0);
     memo.meanwhile = None;
-    memo.begin(crate::store::wall_now_ms(), false);
+    memo.begin(crate::store::wall_now_ms());
     let next = plain(&scan_with_memo(&repo.root, far(), &mut memo, false, &[]).unwrap());
     assert_eq!(next.files["src/a.rs"].kind, FileKind::Missing);
     assert_eq!(next, repo.fresh());
@@ -1069,7 +1079,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     repo.warm(&mut memo);
     repo.write("src/a.rs", "pub fn edited() {}\n");
     std::thread::sleep(Duration::from_millis(15));
-    memo.begin(crate::store::wall_now_ms(), true);
+    memo.begin(crate::store::wall_now_ms());
     memo.look(&repo.root, far(), &[]).unwrap();
     assert!(memo.read(None, far(), &[]).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
@@ -1150,7 +1160,7 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
         slice: Some(Duration::from_secs(1)),
         ..repo.quick()
     };
-    memo.begin(crate::store::wall_now_ms(), true);
+    memo.begin(crate::store::wall_now_ms());
     memo.look(&repo.root, far(), &[]).unwrap();
     let read = memo.read(None, Instant::now(), &[]);
     let read = read.map(|read| plain(&read.unwrap()));
@@ -1161,7 +1171,7 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
 fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();
-    memo.begin(crate::store::wall_now_ms(), true);
+    memo.begin(crate::store::wall_now_ms());
     memo.look(&repo.root, far(), &[]).unwrap();
     let nothing = memo.read(None, Instant::now() + Duration::from_micros(1), &[]);
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
@@ -1218,30 +1228,6 @@ fn a_merge_that_ends_during_a_scan_is_seen_whole() {
         crate::git::test_support::git(root, &["update-ref", "refs/heads/main", "merged"]);
     });
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
-}
-
-#[test]
-fn an_audit_goes_on_until_every_file_was_read() {
-    for spare in [0, 1024] {
-        let repo = Repo::new(&format!("audit-{spare}"));
-        let mut memo = Memo {
-            spare,
-            ..repo.quick()
-        };
-        repo.warm(&mut memo);
-        memo.slice = Some(Duration::ZERO);
-        let files = memo.files.len() + memo.marks.len();
-        for n in 0..files {
-            memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-            repo.remembering(&mut memo);
-            let mut apart = memo.files.values();
-            let is_left =
-                memo.audited.contains(&false) || apart.any(|file| file.audit != memo.audit);
-            assert!(n > 0 || is_left, "all read at once");
-        }
-        assert!(memo.audited.is_empty());
-        assert!(memo.files.values().all(|file| file.audit == memo.audit));
-    }
 }
 
 #[test]
@@ -1528,7 +1514,7 @@ fn no_repository_inside(repo: &Repo) {
 }
 
 fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
-    memo.begin(crate::store::wall_now_ms(), true);
+    memo.begin(crate::store::wall_now_ms());
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {
@@ -1813,7 +1799,7 @@ fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
         let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content else {
             panic!("it was not read");
         };
-        borrowed.digest = [7; 32];
+        borrowed.digest = Some([7; 32]);
         other.write("new.rs", "fn new() {}\n");
         let wrong = other.borrowing(&mut memo, &known);
         assert_ne!(wrong, other.fresh(), "nothing shows it yet");
@@ -1822,6 +1808,7 @@ fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
         } else if let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content
         {
             borrowed.blob = Some("0".repeat(40).into());
+            memo.published = None;
         }
         let found = other.borrowing(&mut memo, &known);
         assert_eq!(found, other.fresh(), "{step}");
@@ -1898,4 +1885,332 @@ fn a_file_written_again_right_after_the_look_is_seen_at_its_old_size() {
         assert_eq!(repo.remembering(&mut memo), repo.fresh());
         assert!(memo.files.contains_key("src/a.rs"), "too young for a line");
     }
+}
+
+#[test]
+fn a_damaged_old_blob_costs_only_its_own_digest() {
+    use crate::git::observer::{diff_from, with_digests};
+    let repo = Repo::new("damaged");
+    let large: String = (0..30000).map(|n| format!("{n}\n")).collect();
+    for n in 0..80 {
+        let name = format!("f{n}");
+        repo.write(&name, if n == 0 { &large } else { "old" });
+        repo.age(&name, 60);
+    }
+    repo.commit_aged(&[]);
+    let mut memo = Memo::sliced(repo.base.join("index"), Duration::from_secs(5));
+    let mut scan = || {
+        memo.begin(crate::store::wall_now_ms() + 5000);
+        scan_with_memo(&repo.root, far(), &mut memo, true, &[]).unwrap()
+    };
+    let first = scan();
+    let held = first.files.get("f0").unwrap();
+    assert!(held.digest.is_none() && first.files.get("f1").unwrap().digest.is_none());
+    let id = held.blob.unwrap();
+    let object = repo.root.join(".git/objects").join(&id[..2]).join(&id[2..]);
+    let bytes = fs::read(&object).unwrap();
+    fs::remove_file(&object).unwrap();
+    fs::write(object, &bytes[..4096]).unwrap();
+    repo.write("f0", "new zero");
+    repo.write("f1", "new one");
+    let changes = diff_from(Some(&first), &scan());
+    assert!(with_digests(&repo.root, changes.clone(), Instant::now()).is_err());
+    let changes = with_digests(&repo.root, changes, far()).unwrap();
+    let digest = |text: &str| {
+        Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(
+            text.as_bytes(),
+        )))
+    };
+    let [bad, good] = &changes[..] else {
+        panic!("{changes:?}")
+    };
+    assert_eq!(bad.path, "f0");
+    assert!(bad.before_unknown);
+    assert_eq!(bad.after.as_ref().unwrap().digest, digest("new zero"));
+    assert_eq!(good.path, "f1");
+    assert!(!good.before_unknown);
+    assert_eq!(good.before.as_ref().unwrap().digest, digest("old"));
+    assert_eq!(good.after.as_ref().unwrap().digest, digest("new one"));
+}
+
+#[test]
+fn the_first_scan_lists_a_blob_over_the_limit_as_too_large() {
+    let repo = Repo::new("large-blob");
+    for n in 0..64 {
+        repo.write(&format!("f{n}"), "small");
+    }
+    repo.write("big", &"x".repeat(Limits::default().max_file_bytes + 1));
+    repo.commit_aged(&["big", "f0"]);
+    let mut memo = Memo::sliced(repo.base.join("index"), Duration::from_secs(5));
+    memo.begin(crate::store::wall_now_ms() + 5000);
+    let look = scan_with_memo(&repo.root, far(), &mut memo, true, &[]).unwrap();
+    assert!(look.files.get("f0").unwrap().digest.is_none());
+    assert_eq!(look.coverage.too_large_paths, ["big"]);
+    assert_eq!(look.unread["big"], Unread::TooLarge);
+    assert!(!look.files.has("big"));
+}
+
+#[test]
+fn a_glance_sees_a_new_branch_in_a_reftable() {
+    let repo = Repo::new("glance-tables");
+    let migrate = ["refs", "migrate", "--ref-format=reftable"];
+    if !crate::git::test_support::try_git(&repo.root, &migrate).0 {
+        return;
+    }
+    let mut memo = repo.quick();
+    repo.remembering(&mut memo);
+    let before = memo.glance();
+    repo.git(&["branch", "new"]);
+    let seen = repo.glancing(&mut memo, before);
+    assert!(seen.branches.iter().any(|branch| branch.name == "new"));
+}
+
+struct Taken {
+    look: Arc<Look>,
+    files: BTreeSet<String>,
+}
+
+impl Repo {
+    fn age(&self, path: &str, seconds_ago: u64) {
+        let file = fs::File::options().write(true).open(self.root.join(path));
+        let then = std::time::SystemTime::now() - Duration::from_secs(seconds_ago);
+        file.unwrap().set_modified(then).unwrap();
+    }
+
+    /// A first scan, and the files whose bytes it has from Git alone.
+    fn first_scan(&self) -> Taken {
+        std::thread::sleep(Duration::from_millis(15));
+        let mut memo = Memo {
+            fewest: 0,
+            spare: usize::MAX,
+            ..self.quick()
+        };
+        memo.begin(crate::store::wall_now_ms());
+        let look = scan_with_memo(&self.root, far(), &mut memo, true, &[]).unwrap();
+        let files = look.files.plain();
+        let taken = files.into_iter().filter(|(_, held)| held.digest.is_none());
+        let files = taken.map(|(path, _)| path).collect();
+        assert_eq!(plain(&look), self.fresh());
+        Taken { look, files }
+    }
+
+    fn commit_aged(&self, paths: &[&str]) {
+        paths.iter().for_each(|path| self.age(path, 60));
+        self.git(&["add", "-A"]);
+        self.commit("aged");
+    }
+}
+
+#[test]
+fn a_file_git_vouches_for_is_taken_as_its_blob_and_every_other_is_read() {
+    let repo = Repo::new("taken");
+    let all = [".gitignore", "src/a.rs", "src/b.rs", "src/deep/c.rs"];
+    repo.commit_aged(&all);
+    assert_eq!(repo.first_scan().files, all.map(str::to_owned).into());
+
+    repo.write("src/b.rs", "pub fn z() {}\n");
+    repo.write("new.rs", "pub fn new() {}\n");
+    repo.git(&["update-index", "--assume-unchanged", "src/a.rs"]);
+    repo.write("src/a.rs", "pub fn y() {}\n");
+    repo.age("src/a.rs", 60);
+    let left = [".gitignore", "src/deep/c.rs"];
+    assert_eq!(repo.first_scan().files, left.map(str::to_owned).into());
+
+    fs::hard_link(repo.root.join("src/deep/c.rs"), repo.base.join("link")).unwrap();
+    assert_eq!(repo.first_scan().files, [".gitignore".to_owned()].into());
+}
+
+#[test]
+fn a_file_as_young_as_the_index_is_read() {
+    let repo = Repo::new("taken-young");
+    repo.commit_aged(&["src/a.rs", "src/b.rs"]);
+    let index = repo.root.join(".git/index");
+    let written = fs::metadata(&index).unwrap().modified().unwrap();
+    let file = fs::File::options()
+        .write(true)
+        .open(repo.root.join("src/a.rs"))
+        .unwrap();
+    file.set_modified(written).unwrap();
+    repo.git(&["update-index", "--refresh"]);
+    fs::File::options()
+        .write(true)
+        .open(&index)
+        .unwrap()
+        .set_modified(written)
+        .unwrap();
+    let taken = repo.first_scan().files;
+    assert!(
+        !taken.contains("src/a.rs") && taken.contains("src/b.rs"),
+        "{taken:?}"
+    );
+}
+
+#[test]
+fn what_git_rewrites_is_read_wherever_the_rule_is_written() {
+    let repo = Repo::new("taken-rewritten");
+    let all = ["a.f", "b.i", "c.e", "d.txt", "e.f"];
+    for file in all {
+        repo.write(file, "$Id$ one\n");
+    }
+    repo.commit_aged(&all);
+    let rules = [
+        "*.f filter=x\n*.i ident\n*.e working-tree-encoding=UTF-8\n*.txt text\n",
+        "*.f text filter=x\n*.i text ident\n*.e text working-tree-encoding=UTF-8\n*.txt text eol=lf\n",
+    ];
+    for rules in rules {
+        for place in [".git/info/attributes", "../global", ".gitattributes"] {
+            repo.write(place, rules);
+            let global = repo.base.join("global");
+            repo.git(&["config", "core.attributesFile", global.to_str().unwrap()]);
+            let taken = repo.first_scan().files;
+            fs::remove_file(repo.root.join(place)).unwrap();
+            let of_these = taken.iter().filter(|path| all.contains(&&***path));
+            assert_eq!(of_these.collect::<Vec<_>>(), ["d.txt"], "{place}: {rules}");
+        }
+    }
+}
+
+const ENDINGS: [&str; 6] = ["", "text", "text=auto", "-text", "text eol=crlf", "eol=lf"];
+const TEXTS: [&str; 7] = [
+    "",
+    "a\n",
+    "a\r\n",
+    "a\nb\r\nc",
+    "a\rb\n",
+    "\u{0}a\n",
+    "\r\n\n\r\r\n",
+];
+
+#[test]
+fn no_change_of_line_endings_leaves_the_size_as_it_was() {
+    let repo = Repo::new("taken-endings");
+    let mut dice = Dice(7);
+    let mut rules = String::new();
+    for (at, rule) in ENDINGS.iter().enumerate() {
+        rules += &format!("e{at}/* {rule}\n");
+        for file in 0..8 {
+            let parts = (0..=dice.below(3)).map(|_| dice.of(&TEXTS));
+            repo.write(&format!("e{at}/{file}"), &parts.collect::<String>());
+        }
+    }
+    repo.write(".gitattributes", &rules);
+    repo.git(&["-c", "core.autocrlf=false", "add", "."]);
+    repo.commit("all endings");
+    let mut converted = 0;
+    for (at_checkout, later) in [("true", "false"), ("false", "true")] {
+        repo.git(&["config", "core.autocrlf", at_checkout]);
+        repo.git(&["rm", "-rq", "--cached", "."]);
+        repo.git(&["reset", "-q", "--hard"]);
+        for at in 0..ENDINGS.len() * 8 {
+            repo.age(&format!("e{}/{}", at / 8, at % 8), 60);
+        }
+        repo.git(&["add", "--renormalize", "."]);
+        repo.git(&["reset", "-q", "--mixed"]);
+        for setting in [at_checkout, later] {
+            repo.git(&["config", "core.autocrlf", setting]);
+            let taken = repo.first_scan();
+            assert!(taken.files.len() > 20, "{} taken", taken.files.len());
+            converted += taken.look.files.plain().len() - taken.files.len();
+        }
+    }
+    assert!(converted > 20, "{converted} were not their blob");
+}
+
+#[test]
+fn a_repository_of_sha_256_is_taken_by_ids_of_that_kind() {
+    let repo = Repo::new("taken-sha256");
+    let other = repo.beside("other");
+    fs::create_dir_all(&other.root).unwrap();
+    other.git(&["init", "-q", "--object-format=sha256", "."]);
+    other.write("a.rs", "pub fn a() {}\n");
+    other.commit_aged(&["a.rs"]);
+    let taken = other.first_scan();
+    assert_eq!(taken.files, ["a.rs".to_owned()].into());
+    let held = taken.look.files.get("a.rs").unwrap();
+    assert_eq!(held.blob.unwrap().len(), 64);
+}
+
+#[test]
+fn a_file_with_other_bytes_than_git_says_is_read_once_the_index_finds_out() {
+    let repo = Repo::new("taken-wrongly");
+    repo.git(&["config", "filter.shift.smudge", "tr a-y b-z"]);
+    repo.git(&["config", "filter.shift.clean", "tr b-z a-y"]);
+    repo.write(".git/info/attributes", "src/a.rs filter=shift\n");
+    fs::remove_file(repo.root.join("src/a.rs")).unwrap();
+    repo.git(&["checkout", "-q", "src/a.rs"]);
+    repo.write("src/a.rs", "pub fn shifted() {}\n");
+    repo.commit_aged(&["src/a.rs", "src/b.rs"]);
+    fs::remove_file(repo.root.join(".git/info/attributes")).unwrap();
+    std::thread::sleep(Duration::from_millis(15));
+
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let other = repo.beside("w");
+    let mut unshifted = other.quick();
+    other.remembering(&mut unshifted);
+    let mut memo = Memo {
+        fewest: 0,
+        ..repo.quick()
+    };
+    let mut index = crate::graph::Index::open(&repo.base.join("graph.sqlite3")).unwrap();
+    let mut held = |memo: &mut Memo| {
+        memo.begin(crate::store::wall_now_ms());
+        let look = scan_with_memo(&repo.root, far(), memo, true, &[&unshifted]).unwrap();
+        index.follow("w", &repo.root, 0, &look, far()).unwrap();
+        let found = index.symbols_in("w", "src/a.rs").unwrap();
+        (plain(&look), found.len())
+    };
+    let (wrong, symbols) = held(&mut memo);
+    assert_ne!(wrong, repo.fresh(), "Git vouches for it, and its size fits");
+    assert_eq!(
+        symbols, 0,
+        "the index takes no bytes but those it was told of"
+    );
+    let (read, symbols) = held(&mut memo);
+    assert_eq!(read, repo.fresh());
+    assert_eq!(symbols, 1);
+}
+
+#[test]
+fn what_can_never_be_a_line_does_not_have_the_lines_written_again() {
+    let repo = Repo::new("lines-kept");
+    for n in 0..40 {
+        repo.write(&format!("on/f{n}.rs"), &format!("fn f{n}() {{}}\n"));
+        repo.write(&format!("off/f{n}.rs"), &format!("fn g{n}() {{}}\n"));
+    }
+    repo.git(&["add", "."]);
+    repo.commit("many");
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    let on_lines = |memo: &Memo| memo.common.lines.len();
+    assert_eq!(on_lines(&memo), 85);
+
+    let mut edits = 0;
+    let mut kept_through_an_edit = |repo: &Repo, memo: &mut Memo, file: &str| {
+        repo.warm(memo);
+        let lines = memo.common.clone();
+        edits += 1;
+        repo.write(file, &format!("fn edit{edits}() {{}}\n"));
+        repo.remembering(memo);
+        assert_eq!(repo.remembering(memo), repo.fresh());
+        assert!(Arc::ptr_eq(&lines, &memo.common), "{file}");
+    };
+    repo.git(&["sparse-checkout", "set", "--no-cone", "/on/"]);
+    repo.warm(&mut memo);
+    assert_eq!(on_lines(&memo), 40, "none for a file that is not there");
+    kept_through_an_edit(&repo, &mut memo, "on/f1.rs");
+
+    let other = repo.beside("w");
+    other.git(&["sparse-checkout", "set", "--no-cone", "/on/"]);
+    let mut second = other.quick();
+    for _ in 0..3 {
+        std::thread::sleep(Duration::from_millis(15));
+        other.borrowing(&mut second, &memo);
+    }
+    assert!(Arc::ptr_eq(&second.common, &memo.common), "shared as well");
+
+    for n in 0..60 {
+        repo.write(&format!("on/new{n}.rs"), &format!("fn n{n}() {{}}\n"));
+    }
+    kept_through_an_edit(&repo, &mut memo, "on/f1.rs");
 }
