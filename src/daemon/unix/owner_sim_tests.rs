@@ -151,7 +151,7 @@ impl Sim {
             let rest = turn.max((took * 4).min(Duration::from_secs(30)));
             let quiet = Duration::from_millis(self.scan_began) / 4;
             let rest = rest.max(quiet.min(Duration::from_secs(30).max(took * 9)));
-            self.next_scan = now + u64::try_from(rest.as_millis()).unwrap();
+            self.next_scan = now + u64::try_from(rest.as_nanos().div_ceil(1_000_000)).unwrap();
         }
         let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
@@ -453,6 +453,15 @@ fn run_seed(seed: u64) -> Reach {
         );
     }
     panic!("seed {seed}: no stop within {MAX_STEPS} steps");
+}
+
+#[test]
+fn a_rest_that_ends_within_a_millisecond_is_over_at_the_next_one() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    run_seed(73465);
 }
 
 #[test]
