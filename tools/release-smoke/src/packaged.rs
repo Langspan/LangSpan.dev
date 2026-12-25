@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+pub mod upgrade;
+
 pub const SUITE: &str = "packaged";
 pub(crate) const QUICK: Duration = Duration::from_secs(120);
 pub(crate) const SLOW: Duration = Duration::from_secs(600);
@@ -60,8 +62,14 @@ pub enum Candidate {
     },
 }
 
+pub enum Published {
+    Latest,
+    Program(PathBuf),
+}
+
 pub struct Options {
     pub candidate: Candidate,
+    pub upgrade_from: Option<Published>,
     pub source: PathBuf,
     pub keep: bool,
     /// Judged in place of each timed run's real time, so that a test does not
@@ -798,7 +806,17 @@ impl Smoke {
         Ok("stopped".into())
     }
 
-    fn flow(&mut self, options: &Options) -> Result<(), String> {
+    fn skip(&mut self, name: &str, why: &str) {
+        self.steps.push(Step {
+            suite: SUITE.into(),
+            step: name.into(),
+            status: Status::Skip,
+            millis: 0,
+            detail: why.into(),
+        });
+    }
+
+    fn install_and_upgrade(&mut self, options: &Options) -> Result<(), String> {
         match &options.candidate {
             Candidate::Binary(binary) => {
                 let binary = binary.clone();
@@ -816,6 +834,26 @@ impl Smoke {
         self.step("tarball-contents", |smoke| smoke.check_tarball())?;
         self.step("npm-install", |smoke| smoke.install())?;
         self.step("version", |smoke| smoke.version())?;
+        let Some(from) = &options.upgrade_from else {
+            return Ok(());
+        };
+        let mut older = Smoke::new(self.base.join("older"))?;
+        self.step("upgrade-from", |_| {
+            older.find_published(from, &options.source)
+        })?;
+        if let Some(why) = upgrade::kept_out(&older.version) {
+            self.skip("upgrade", &why);
+            return Ok(());
+        }
+        self.step("upgrade", |smoke| {
+            older
+                .upgrade(from, smoke)
+                .inspect_err(|_| older.end_coordinators())
+        })
+    }
+
+    fn flow(&mut self, options: &Options) -> Result<(), String> {
+        self.install_and_upgrade(options)?;
         self.step("daemon", Smoke::start_daemon)?;
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
@@ -823,13 +861,7 @@ impl Smoke {
         let above = proc::above_this();
         self.step("agree", |smoke| smoke.agree(&above))?;
         if nobody_can_agree(cfg!(target_os = "macos"), &above) {
-            self.steps.push(Step {
-                suite: SUITE.into(),
-                step: "land".into(),
-                status: Status::Skip,
-                millis: 0,
-                detail: NOBODY_CAN_AGREE.into(),
-            });
+            self.skip("land", NOBODY_CAN_AGREE);
         } else {
             self.step("land", |smoke| smoke.land())?;
         }
@@ -876,18 +908,18 @@ impl Smoke {
     }
 }
 
-pub fn install_binary(base: &Path, binary: &Path, source: &Path) -> Result<PathBuf, String> {
-    let mut smoke = Smoke::new(base.to_owned())?;
-    smoke.stage_binary(binary, source)?;
-    smoke.check_tarball()?;
-    smoke.install()?;
-    smoke.version()?;
-    Ok(smoke
-        .home
-        .join(".npm-global/lib/node_modules/langspan/vendor/langspan"))
+pub fn run(options: &Options) -> Outcome {
+    outcome_of(options, Smoke::flow)
 }
 
-pub fn run(options: &Options) -> Outcome {
+pub fn run_until_upgraded(options: &Options) -> Outcome {
+    outcome_of(options, Smoke::install_and_upgrade)
+}
+
+fn outcome_of(
+    options: &Options,
+    flow: impl FnOnce(&mut Smoke, &Options) -> Result<(), String>,
+) -> Outcome {
     let started = Instant::now();
     let mut outcome = Outcome {
         steps: Vec::new(),
@@ -906,7 +938,7 @@ pub fn run(options: &Options) -> Outcome {
             return outcome;
         }
     };
-    let result = smoke.flow(options);
+    let result = flow(&mut smoke, options);
     let stopped = smoke.step("daemon-stop", Smoke::stop_daemon);
     let result = result.and(stopped);
     outcome.steps = std::mem::take(&mut smoke.steps);

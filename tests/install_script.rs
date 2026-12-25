@@ -140,7 +140,7 @@ esac
             support::write_new_executable(
                 dir.join("langspan"),
                 format!(
-                    "echo \"$*\" >> \"$HOME/ran\"\necho {stem}\n[ \"$*\" != setup ] || [ -z \"${{PLAN_REFUSAL:-}}\" ] || {{ echo \"$PLAN_REFUSAL\" >&2; exit 1; }}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n[ \"$* ${{SETUP_STATUS:-0}}\" != 'status silent' ] || {{ echo 'no coordinator' >&2; exit 1; }}\n[ \"$*\" != 'setup --yes' ] || [ \"$SETUP_STATUS\" = silent ] || exit \"${{SETUP_STATUS:-0}}\"\n"
+                    "case \"$*\" in setup|--version) ! grep -qx 'echo earlier' \"$HOME/.local/bin/langspan\" 2>/dev/null || echo \"$* in ${{0%/.langspan.install.*}} beside the earlier one\" >> \"$HOME/first-start\" ;; esac\nif [ \"$*\" = --version ]; then [ -z \"${{HANGS:-}}\" ] || exec sleep 30; exit 1; fi\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\n[ \"${{0##*/}}\" = langspan ] || {{ echo \"$0 is not named langspan\" >&2; exit 1; }}\n[ \"$*\" != setup ] || [ -z \"${{PLAN_REFUSAL:-}}\" ] || {{ echo \"$PLAN_REFUSAL\" >&2; exit 1; }}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n[ \"$* ${{SETUP_STATUS:-0}}\" != 'status silent' ] || {{ echo 'no coordinator' >&2; exit 1; }}\n[ \"$*\" != 'setup --yes' ] || [ \"$SETUP_STATUS\" = silent ] || exit \"${{SETUP_STATUS:-0}}\"\n"
                 ),
             );
             fs::write(dir.join("LICENSE"), "licence\n").unwrap();
@@ -232,6 +232,15 @@ esac
             .collect()
     }
 
+    fn started(&self) -> String {
+        fs::read_to_string(self.base.join("home/first-start")).unwrap_or_default()
+    }
+
+    fn once_beside_the_earlier(&self, how: &str) -> String {
+        let bin = self.base.join("home/.local/bin");
+        format!("{how} in {} beside the earlier one\n", bin.display())
+    }
+
     fn installed(&self) -> String {
         fs::read_to_string(self.base.join("home/.local/bin/langspan")).unwrap()
     }
@@ -261,6 +270,10 @@ esac
         );
         let left: Vec<_> = fs::read_dir(self.base.join("tmp")).unwrap().collect();
         assert!(left.is_empty(), "temporary files left: {left:?}");
+        self.assert_no_stray_copy();
+    }
+
+    fn assert_no_stray_copy(&self) {
         let stray = fs::read_dir(self.base.join("home/.local/bin"))
             .unwrap()
             .filter_map(Result::ok)
@@ -277,7 +290,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn installs_the_latest_release_for_each_platform_without_running_it() {
+fn installs_the_latest_release_for_each_platform_started_once_before_it_is_in_place() {
     for (os, arch, target) in PLATFORMS {
         let fixture = Fixture::new(&format!("latest-{target}"));
         let output = fixture.run(os, arch, &[], false);
@@ -289,6 +302,15 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
         );
         let stem = format!("langspan-v9.9.9-{target}");
         assert!(fixture.installed().contains(&stem), "{target}");
+        assert_eq!(
+            fixture.started(),
+            fixture.once_beside_the_earlier("--version")
+        );
+        assert_eq!(
+            stdout.contains("Letting macOS check the new program..."),
+            os == "Darwin",
+            "{stdout}"
+        );
         let mode = fs::metadata(fixture.base.join("home/.local/bin/langspan"))
             .unwrap()
             .permissions()
@@ -317,6 +339,51 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
             "no startup file is changed"
         );
     }
+}
+
+#[test]
+fn a_first_start_that_hangs_holds_the_install_only_for_its_limit() {
+    let fixture = Fixture::new("hangs");
+    let stubs = fixture.base.join("stubs").display().to_string();
+    let path = format!("{stubs}:/usr/bin:/bin");
+    let script = fs::read_to_string(repo("scripts/install.sh")).unwrap();
+    let short = script.replace("bounded 60 \"$copy\"", "bounded 1 \"$copy\"");
+    assert_ne!(short, script);
+    let impatient = fixture.base.join("impatient.sh");
+    fs::write(&impatient, short).unwrap();
+    let as_ever = fixture.command("Linux", "x86_64", &[], &path);
+    let mut install = Command::new("/bin/sh");
+    install.arg(&impatient).env_clear().env("HANGS", "1").envs(
+        as_ever
+            .get_envs()
+            .filter_map(|(name, value)| Some((name, value?))),
+    );
+    let since = std::time::Instant::now();
+    let output = install.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(since.elapsed().as_secs() < 25, "{:?}", since.elapsed());
+    assert!(fixture.installed().contains("langspan-v9.9.9"));
+    fixture.assert_clean();
+}
+
+#[test]
+fn nothing_the_install_started_goes_on_after_it() {
+    let fixture = Fixture::new("after");
+    support::write_prewarmed_executable(
+        fixture.base.join("stubs/sleep"),
+        "#!/bin/sh\necho $$ >> \"$HOME/sleeps\"\nexec /bin/sleep \"$@\"\n",
+    );
+    let output = fixture.run("Darwin", "arm64", &[], false);
+    assert!(output.status.success(), "{output:?}");
+    let sleeps = fs::read_to_string(fixture.base.join("home/sleeps")).unwrap_or_default();
+    support::wait_until(
+        "each sleep to end",
+        std::time::Duration::from_secs(10),
+        || {
+            let mut pids = sleeps.lines().map(|pid| pid.parse().unwrap());
+            !pids.any(support::alive)
+        },
+    );
 }
 
 #[test]
@@ -367,6 +434,8 @@ fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
             ran, "setup\nsetup --yes\nstatus\n",
             "the plan, the change, then whether it runs"
         );
+        assert_eq!(fixture.started(), fixture.once_beside_the_earlier("setup"));
+        fixture.assert_no_stray_copy();
         assert!(
             !stdout.contains("guide received"),
             "setup is quiet: {stdout}"
@@ -423,6 +492,29 @@ fn with_yes_what_setup_would_refuse_is_said_before_anything_is_installed() {
     assert_eq!(fixture.installed(), "#!/bin/sh\necho earlier\n");
     let ran = fs::read_to_string(fixture.base.join("home/ran")).unwrap();
     assert_eq!(ran, "setup\n");
+}
+
+#[test]
+fn a_refused_setup_leaves_no_folder_that_was_not_there() {
+    for (there, stays) in [
+        ("", "home"),
+        (".local", "home/.local"),
+        (".local/bin", "home/.local/bin"),
+    ] {
+        let fixture = Fixture::new(&format!("refused-{}", stays.len()));
+        fs::remove_dir_all(fixture.base.join("home/.local")).unwrap();
+        fs::create_dir_all(fixture.base.join("home").join(there)).unwrap();
+        let mut install = fixture.yes(&repo("scripts/install.sh"), "", "0");
+        let output = install.env("PLAN_REFUSAL", "No agent.").output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let last = fixture.base.join(stays);
+        assert!(last.is_dir(), "{there:?} was there before");
+        let left: Vec<_> = fs::read_dir(&last)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(left.iter().all(|name| name == "ran"), "{there:?}: {left:?}");
+    }
 }
 
 #[test]

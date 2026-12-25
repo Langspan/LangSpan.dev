@@ -16,6 +16,7 @@ const TARGETS = {
 const MAX_ARCHIVE_BYTES = 268435456;
 const DOWNLOAD_MS = 600000;
 const EXTRACT_MS = 60000;
+const FIRST_START_MS = 60000;
 const PRERELEASE_IDENTIFIER = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
 const ARCHIVE_LINE = new RegExp(
   `^([0-9a-f]{64}) [ *](langspan-v(\\d+\\.\\d+\\.\\d+(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?)` +
@@ -74,7 +75,7 @@ async function download(url, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-async function install({ root, base = `${REPO}/releases/download`, platform = process.platform, arch = process.arch, maxBytes = MAX_ARCHIVE_BYTES }) {
+async function install({ root, base = `${REPO}/releases/download`, platform = process.platform, arch = process.arch, maxBytes = MAX_ARCHIVE_BYTES, firstStartMs = FIRST_START_MS }) {
   const target = TARGETS[`${platform} ${arch}`];
   if (!target) {
     throw new Error(
@@ -121,6 +122,9 @@ async function install({ root, base = `${REPO}/releases/download`, platform = pr
       );
     }
     fs.chmodSync(binary, 0o755);
+    // macOS scans a new program at its first start, for up to half a minute
+    // on a busy Mac. Paid here, a tool's hook doesn't wait for it.
+    spawnSync(binary, ['--version'], { timeout: firstStartMs, killSignal: 'SIGKILL', stdio: 'ignore' });
     fs.renameSync(binary, path.join(vendor, 'langspan'));
   } finally {
     fs.rmSync(unpack, { recursive: true, force: true });

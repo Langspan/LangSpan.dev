@@ -4,15 +4,17 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 Usage:
-  release-smoke packaged --binary FILE [--source DIR] [--report FILE] [--keep]
-  release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--source DIR] [--report FILE] [--keep]
+  release-smoke packaged --binary FILE [--upgrade-from latest|FILE] [--source DIR] [--report FILE] [--keep]
+  release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--upgrade-from latest|FILE] [--source DIR] [--report FILE] [--keep]
 
 packaged installs the candidate the way the npm package does, into a fresh HOME
 with a scrubbed environment, and runs --version, the coordinator, doctor, a
 repository with a landing policy, a gated land onto a local bare remote and
 replay. It fails when --version or replay takes longer than its limit. --binary packs FILE as a release archive and the npm package around it;
 --release-dir takes a release's SHA256SUMS and archives as the release workflow
-builds them. --source is the LangSpan checkout that holds packaging/npm
+builds them. --upgrade-from also installs the candidate over an older version in
+use, in a HOME of its own: npm's latest, which is downloaded, or the program
+FILE. A version before 0.71.0 is skipped. --source is the LangSpan checkout that holds packaging/npm
 (default: the checkout this tool was built from). --report writes one line per
 step: suite, step, pass|fail|skip, milliseconds, detail. --keep keeps the
 scratch directory, which a failed run always keeps.
@@ -63,7 +65,7 @@ impl Flags {
 }
 
 fn packaged(args: &[String]) -> Result<ExitCode, String> {
-    use release_smoke::packaged::{self, Candidate, Options};
+    use release_smoke::packaged::{self, Candidate, Options, Published};
     let flags = Flags::parse(
         args,
         &["--keep"],
@@ -71,6 +73,7 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
             "--binary",
             "--release-dir",
             "--npm-tarball",
+            "--upgrade-from",
             "--source",
             "--report",
         ],
@@ -97,8 +100,14 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
         Some(dir) => absolute(dir)?,
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
     };
+    let upgrade_from = match flags.one("--upgrade-from")? {
+        None => None,
+        Some("latest") => Some(Published::Latest),
+        Some(program) => Some(Published::Program(absolute(program)?)),
+    };
     let outcome = packaged::run(&Options {
         candidate,
+        upgrade_from,
         source,
         keep: flags.has("--keep"),
         fixed_time: None,

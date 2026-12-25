@@ -94,7 +94,7 @@ pub fn run(dir: &Path, command: impl Fn(&Path) -> Command) -> Result<Seen, Strin
     })
 }
 
-fn running(state: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn running(state: &Path) -> Result<Vec<String>, String> {
     let mut ps = Command::new("ps");
     let listed = proc::run(ps.args(["-ax", "-o", "pid=,command="]), QUICK)?;
     listed.require_success()?;

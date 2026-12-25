@@ -14,7 +14,7 @@ cargo run --locked --manifest-path tools/release-smoke/Cargo.toml -- \
   packaged --binary target/release/langspan --report packaged.tsv
 ```
 
-It needs `node` (18 or later), `npm`, `git`, `tar` and `script` on `PATH`, and it makes no network request.
+It needs `node` (18 or later), `npm`, `git`, `tar` and `script` on `PATH`, and it makes no network request unless you ask for `--upgrade-from latest`.
 
 The test uses the packaging path the release uses:
 
@@ -61,6 +61,19 @@ release-smoke packaged --release-dir dist --npm-tarball langspan-0.57.0.tgz --re
 
 With `--release-dir`, the release archive must also hold `LICENSE`, `NOTICE`, `README.md`, `CHANGELOG.md` and `THIRD-PARTY-LICENSES.html`. With `--binary`, the test builds the archive itself, so it does not check the notices file.
 
+## The upgrade
+
+`--upgrade-from latest` also installs the candidate over the version people have now. It asks npm which version is `latest` and installs exactly that one, as a person does: npm checks the package, and the package's `install.js` checks the program it downloads. `--upgrade-from FILE` takes an older program instead and needs no network.
+
+A version before 0.71.0 is never installed, because its setup registers a login service for the real user. The report then has `upgrade` as `skip`, with the reason.
+
+In a `HOME` of its own, the older version is set up for Claude Code. Two sessions start, one of them reads and edits a file and sends a message, and the coordinator stays running. Then npm puts the candidate in its place. The `upgrade` step fails unless:
+
+- the next hook, called as the older version's setup wrote it, answers within the 5 seconds the host waits;
+- one coordinator runs within a minute, and the next edit is admitted. If the older one goes on, as it does when both speak the same protocol, `doctor` must name it;
+- the sessions, the edit and the message are still known;
+- `uninstall --apply` prints the `rm` command for the state directory, and `uninstall --purge --apply` leaves no process, no file and no line of either version.
+
 ## The time limits
 
 `startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`. To change one, measure on the release's runners and leave room for a slow one.
@@ -79,6 +92,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - a tarball without `package/install.js` fails at `tarball-contents`;
 - an archive without `NOTICE` fails before anything is installed;
 - an archive whose `langspan` is packed 0644 fails before anything is installed;
+- a candidate installed over an older version in use passes `upgrade`; the older one is the program in `LANGSPAN_SMOKE_OLDER`, or else the candidate itself;
 - a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load.
 
 ## The report format

@@ -99,7 +99,18 @@ fn each_platform_gets_its_own_archive_and_checksum() {
         let sha = format!("sha256 \"{}\"", digest(i + 1));
         assert_eq!(lines.get(at + 1), Some(&sha.as_str()), "{target}");
     }
-    assert!(text.contains("bin.install \"langspan\""));
+    let started = lines
+        .iter()
+        .position(|line| *line == "quiet_system \"./langspan\", \"--version\"");
+    let installed = lines
+        .iter()
+        .position(|line| *line == "bin.install \"langspan\"");
+    assert_eq!(
+        started.map(|at| at + 1),
+        installed,
+        "macOS scans it before it is in place: {text}"
+    );
+    assert!(installed.is_some());
     assert!(text.contains("To connect your coding agents, run: langspan setup"));
     assert!(text.contains("shell_output(\"#{bin}/langspan --version\")"));
     assert!(text.contains("\"langspan #{version}\""));

@@ -25,6 +25,8 @@ esac
 repo_url=https://github.com/Langspan/LangSpan.dev
 bin_dir=${HOME:?HOME is not set; set it to your home folder and run the installer again}/.local/bin
 tmp=
+copy=
+made=
 
 fail() {
 	printf 'langspan install: %s\n' "$1" >&2
@@ -39,6 +41,12 @@ cleanup() {
 	if [ -n "$tmp" ]; then
 		rm -rf -- "$tmp"
 	fi
+	if [ -n "$copy" ]; then
+		rm -rf -- "${copy%/*}"
+	fi
+	for dir in $made; do
+		rmdir "$HOME/$dir" 2>/dev/null || true
+	done
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -172,7 +180,11 @@ bounded() {
 	"$@" >"$tmp/gh.out" 2>&1 &
 	pid=$!
 	(
-		sleep "$limit"
+		waits=
+		trap 'kill $waits; exit' TERM
+		sleep "$limit" &
+		waits=$!
+		wait "$waits"
 		kill "$pid"
 	) >/dev/null 2>&1 &
 	watcher=$!
@@ -212,22 +224,26 @@ if [ ! -f "$binary" ] || [ -L "$binary" ]; then
 		"Report it at $repo_url/issues"
 fi
 
-if [ -n "$yes" ]; then
-	status=0
-	not_executable_in_tmp=126
-	"$binary" setup </dev/null >"$tmp/plan" 2>&1 || status=$?
-	if [ "$status" != 0 ] && [ "$status" != "$not_executable_in_tmp" ]; then
-		cat "$tmp/plan" >&2
-		fail "LangSpan can't be set up here yet, for the reason above; nothing was installed."
-	fi
-fi
-
+for dir in .local .local/bin; do
+	[ -d "$HOME/$dir" ] || made="$dir $made"
+done
 mkdir -p "$bin_dir"
 # Copy next to the destination, then rename, so a running langspan is
 # never overwritten in place and a failed copy leaves the old one.
-cp "$binary" "$bin_dir/.langspan.install.$$"
-chmod 0755 "$bin_dir/.langspan.install.$$"
-mv -f "$bin_dir/.langspan.install.$$" "$bin_dir/langspan"
+copy="$bin_dir/.langspan.install.$$/langspan"
+mkdir "${copy%/*}"
+cp "$binary" "$copy"
+chmod 0755 "$copy"
+case "$target" in
+*-apple-darwin) printf 'Letting macOS check the new program...\n' ;;
+esac
+if [ -z "$yes" ]; then
+	bounded 60 "$copy" --version || true
+elif ! "$copy" setup </dev/null >"$tmp/plan" 2>&1; then
+	cat "$tmp/plan" >&2
+	fail "LangSpan can't be set up here yet, for the reason above; nothing was installed."
+fi
+mv -f "$copy" "$bin_dir/langspan"
 
 printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
