@@ -15,6 +15,7 @@ use rmcp::{
 use serde_json::{Value, json};
 use std::{
     fs,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -35,11 +36,24 @@ impl World {
         self.base.join("ran").exists()
     }
 
-    fn line_on(&self, more: &[&str]) -> String {
+    fn line_on(&self) -> String {
         fs::write(self.base.join("state/landing-agreed"), "").unwrap();
-        let (on, text) = self.line(&self.person(), &[&["on"], more].concat());
+        let (on, text) = self.line(&self.person(), &["on"]);
         assert!(on, "{text}");
         text
+    }
+
+    fn agreed(&self) -> bool {
+        self.place().join("agreed").exists()
+    }
+
+    fn setup_here(&self, more: &[&str]) -> Command {
+        fs::create_dir_all(self.base.join(".claude")).unwrap();
+        let mut setup = self.command(support::langspan_executable(), &self.person());
+        setup.args(["setup", "--hosts", "claude-code", "--home"]);
+        setup.arg(&self.base).arg("--state-dir");
+        setup.arg(self.base.join("state")).args(more);
+        setup
     }
 }
 
@@ -54,7 +68,7 @@ fn never_asked() -> World {
 fn nothing_is_checked_or_pushed_before_the_person_agreed() {
     let world = never_asked();
     let person = fs::canonicalize(world.person()).unwrap();
-    let text = world.line_on(&[]);
+    let text = world.line_on();
     for part in [
         ASKS,
         &format!("Repository: {} \n", person.display()),
@@ -71,11 +85,11 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
     assert!(!done && text.contains(ASKS), "{text}");
     assert!(!world.has_run() && world.on_main() == ["base"]);
 
-    world.line_on(&["--yes"]);
+    world.on();
     let (landed, text) = world.line(&world.person(), &["land"]);
     assert!(landed && world.has_run(), "{text}");
     assert_eq!(world.on_main(), ["a.txt", "base"]);
-    assert!(!world.line_on(&[]).contains(ASKS), "asked twice");
+    assert!(!world.line_on().contains(ASKS), "asked twice");
 }
 
 #[test]
@@ -109,7 +123,7 @@ fn another_address_or_check_is_asked_about_again() {
     ] {
         assert!(!done && text.contains(part), "{part}: {text}");
     }
-    world.line_on(&["--yes"]);
+    world.on();
     let (done, text) = world.lands_now("d.txt");
     assert!(done, "{text}");
 }
@@ -162,7 +176,7 @@ fn a_corrected_check_file_counts_and_its_author_hears_what_is_missing_now() {
         let world = never_asked();
         git(&world.person(), &["rm", "-rq", ".langspan"]);
         world.project(&[]);
-        world.line_on(&[]);
+        world.line_on();
         let folder = world.folder("one");
         fs::write(folder.join("a.txt"), "x\n").unwrap();
         let text = world.commit(&folder, "a.txt", "a.txt");
@@ -176,7 +190,7 @@ fn a_corrected_check_file_counts_and_its_author_hears_what_is_missing_now() {
         let text = writes(r#"{"version":1,"onto":"main","gate":["sh","check.sh"]}"#);
         assert!(text.contains("langspan_ask_to_land"), "{wrong}: {text}");
         assert!(text.contains("each push: sh check.sh \n"), "{text}");
-        world.line_on(&["--yes"]);
+        world.on();
         let (landed, text) = world.line(&world.person(), &["land"]);
         assert!(landed && world.has_run(), "{wrong}: {text}");
     }
@@ -211,7 +225,7 @@ fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
     let person = world.person();
     git(&person, &["rm", "-rq", ".langspan"]);
     world.project(&[]);
-    world.line_on(&["--yes"]);
+    world.on();
     let folder = world.folder("one");
     let brings = |onto: &str| {
         let own = format!(r#"{{"version":1,"onto":"{onto}","gate":["true"]}}"#);
@@ -237,22 +251,75 @@ fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
 #[test]
 fn the_yes_to_setup_covers_the_repository_it_runs_in() {
     let world = never_asked();
-    fs::create_dir_all(world.base.join(".claude")).unwrap();
-    let setup = |more: &[&str]| {
-        let mut setup = world.command(support::langspan_executable(), &world.person());
-        setup.args(["setup", "--hosts", "claude-code", "--home"]);
-        setup.arg(&world.base).arg("--state-dir");
-        said(setup.arg(world.base.join("state")).args(more)).1
-    };
-    let plan = setup(&[]);
+    let plan = said(&mut world.setup_here(&[])).1;
     for part in ["main of ../hub?", "each push: sh check.sh \n"] {
         assert!(plan.contains(part), "{part}: {plan}");
     }
     assert!(!world.lands_now("a.txt").0 && !world.has_run());
-    let done = setup(&["--yes"]);
+    let (_, done) = support::terminal::answered(&mut world.setup_here(&[]), "y\n");
     let (landed, text) = world.lands_now("b.txt");
     assert!(landed && world.has_run(), "{done}{text}");
-    assert!(!setup(&[]).contains(ASKS));
+    assert!(!said(&mut world.setup_here(&[])).1.contains(ASKS));
+}
+
+#[test]
+fn no_flag_agrees_to_landing() {
+    let world = never_asked();
+    world.setup_here(&["--yes"]).output().unwrap();
+    let (_, text) = said(&mut world.setup_here(&["--yes"]));
+    assert!(!text.contains("would be"), "{text}");
+    assert!(text.contains("in a terminal of your own"), "{text}");
+    let settings = fs::read_to_string(world.base.join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("langspan") && !settings.contains("additionalDirectories"));
+    let agreed = world.base.join("state/landing-agreed");
+    assert!(!agreed.exists() && !world.agreed(), "{text}");
+
+    fs::write(agreed, "").unwrap();
+    let mut on = world.command(support::langspan_executable(), &world.person());
+    let (on, text) = support::terminal::answered(on.args(["line", "on", "--yes"]), "");
+    assert!(
+        !on && !world.agreed() && !world.place().join("on").exists(),
+        "{text}"
+    );
+    let mut on = world.command(support::langspan_executable(), &world.person());
+    let (on, text) = said(on.args(["line", "on"]).stdin(Stdio::null()));
+    assert!(!on && text.contains("Only the owner can"), "{text}");
+}
+
+#[test]
+fn a_command_that_left_its_agent_switches_nothing() {
+    const LEFT: &str = "echo $$ > \"$HOME/left\"; while kill -0 $1 2>/dev/null; do :; done; shift";
+    let world = World::new();
+    let said = world.base.join("said");
+    for (words, was_on) in [(["line", "on"], false), (["line", "off"], true)] {
+        for runs in [
+            "exec \"$@\" > \"$HOME/said\" 2>&1",
+            "\"$@\" > \"$HOME/said\" 2>&1; :",
+        ] {
+            if was_on && !world.is_on() {
+                world.on();
+            }
+            fs::write(world.base.join("state/landing-agreed"), "").unwrap();
+            let (_person, terminal) = support::terminal::pair(24, 80);
+            let mut agent = world.command("/bin/sh", &world.person());
+            agent.env_remove("LANGSPAN_TEST_HOST_PID").stdin(terminal);
+            let leaves = "exec 4<&0; sh -c \"$0\" sh $$ \"$@\" <&4 &";
+            agent.args(["-c", leaves, &format!("{LEFT}; {runs}")]);
+            agent.arg(support::langspan_executable()).args(words);
+            assert!(agent.status().unwrap().success());
+            let left = world.base.join("left");
+            let pid =
+                support::wait_for("the command to leave", crate::line_by_itself::LIMIT, || {
+                    let pid = fs::read_to_string(&left).map_err(|why| why.to_string())?;
+                    pid.trim().parse().map_err(|_| pid.clone())
+                });
+            support::process_gone(pid);
+            let text = fs::read_to_string(&said).unwrap();
+            assert!(text.contains("Only the owner can"), "{runs}: {text}");
+            assert_eq!(world.is_on(), was_on, "{runs}: {text}");
+            fs::remove_file(left).unwrap();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -414,7 +481,7 @@ fn a_no_is_kept_and_a_closed_dialog_is_not_shown_twice_in_a_session() {
     assert!(!done && text.contains("Do not ask again"), "{text}");
     assert!(text.contains("`langspan line on`"), "{text}");
     assert!(!world.has_run());
-    assert!(world.line_on(&["--yes"]).contains("agreed"));
+    assert!(world.switches_on(&[]).1.contains("agreed"));
     let (done, text) = world.lands_now("b.txt");
     assert!(done, "{text}");
 }
@@ -487,7 +554,7 @@ fn the_last_answer_counts() {
     let _daemon = world.coordinator();
     let mut no = Host::of(&world, json!({"action": "decline"}));
     let person = world.clone();
-    no.person.meanwhile = Arc::new(move || drop(person.line_on(&["--yes"])));
+    no.person.meanwhile = Arc::new(move || person.on());
     assert_eq!(no.asks(1)[0]["result"], "declined");
     let (done, text) = world.lands_now("a.txt");
     assert!(!done && !world.has_run(), "{text}");
@@ -516,5 +583,5 @@ fn a_check_too_long_for_the_dialog_is_shown_whole_in_the_terminal() {
     let host = Host::of(&world, yes());
     assert_eq!(host.asks(1)[0]["result"], "terminal");
     assert_eq!(host.questions(), 0);
-    assert!(world.line_on(&[]).contains(&words));
+    assert!(world.line_on().contains(&words));
 }

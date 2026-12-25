@@ -218,10 +218,13 @@ fn set_up(base: &Base) {
 
 fn set_up_at(base: &Base, cwd: &std::path::Path) {
     let home = base.home();
-    let args = ["setup", "--hosts", "claude-code", "--yes", "--home"];
-    let mut setup = base.command(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
-    let installed = setup.current_dir(cwd).output().unwrap();
-    assert!(installed.status.success(), "{}", text(&installed));
+    let binary = env!("CARGO_BIN_EXE_langspan");
+    let mut setup = inline_terminal(&home, cwd, binary, "xterm-256color");
+    setup.env_remove(langspan::ipc::autostart::ENV);
+    setup.args(["setup", "--hosts", "claude-code", "--home"]);
+    setup.arg(&home);
+    let shown = drive_inline(setup, 60, &[("Set this up? [Y/n]", "y\n")]);
+    assert!(shown.contains("Wrote"), "{shown}");
 }
 
 #[test]

@@ -70,7 +70,7 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
-  line on [unsigned] [--yes]     Turn landing on again in this repository after line
+  line on [unsigned]             Turn landing on again in this repository after line
                                  off, and ask for your yes to its check and its push.
                                  unsigned: when your signing key would ask you. Only
                                  from your own terminal, as is off

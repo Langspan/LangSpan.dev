@@ -6,23 +6,30 @@ use crate::{
     support,
 };
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, process::Command};
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
 const THREE: &str = "0c0c0c0c-3333-4333-8333-000000000003";
 
 impl World {
-    fn setup(&self, by_an_agent: bool, more: &[&str]) -> String {
+    fn setup(&self) -> Command {
         fs::create_dir_all(self.base.join(".claude")).unwrap();
         let mut setup = self.command(support::langspan_executable(), &self.base);
-        if by_an_agent {
-            setup.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
-        }
         setup.args(["setup", "--hosts", "claude-code", "--home"]);
         setup.arg(&self.base).arg("--state-dir");
-        let (_, text) = said(setup.arg(self.base.join("state")).args(more));
-        text
+        setup.arg(self.base.join("state"));
+        setup
+    }
+
+    fn person_agrees_to_setup(&self) -> String {
+        support::terminal::answered(&mut self.setup(), "y\n").1
+    }
+
+    fn agent_sets_up(&self) -> String {
+        let mut setup = self.setup();
+        setup.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+        said(setup.arg("--yes")).1
     }
 
     fn settings(&self) -> String {
@@ -58,7 +65,7 @@ impl Agent<'_> {
 fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
     let world = World::new();
     let _daemon = world.coordinator();
-    let plan = world.setup(false, &[]);
+    let plan = said(&mut world.setup()).1;
     for part in [
         "folders of their own",
         "one line",
@@ -75,14 +82,14 @@ fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
         .writes_in_the_persons_checkout("before.txt");
     assert_eq!(world.lines_on(), 0, "on without a yes");
 
-    let done = world.setup(false, &["--yes"]);
+    let done = world.person_agrees_to_setup();
     assert!(world.settings().contains(&world.folders()), "{done}");
     let agent = world.agent(TWO);
     let folder = agent.sent_away_soon();
     fs::write(folder.join("a.txt"), "x\n").unwrap();
     agent.commits(&folder, "a.txt");
     world.lands("the piece to land", "a.txt");
-    let again = world.setup(false, &["--yes"]);
+    let again = world.person_agrees_to_setup();
     assert!(again.contains("Already set up"), "{again}");
 }
 
@@ -90,12 +97,12 @@ fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
 fn off_stays_off_after_a_restart_and_another_setup() {
     let world = World::new();
     let daemon = world.coordinator();
-    world.setup(false, &["--yes"]);
+    world.person_agrees_to_setup();
     let (off, text) = world.line(&world.person(), &["off"]);
     assert!(off && text.contains("`langspan line on`"), "{text}");
     drop(daemon);
     let _daemon = world.coordinator();
-    world.setup(false, &["--yes"]);
+    world.person_agrees_to_setup();
     world.agent(ONE).writes_in_the_persons_checkout("one.txt");
     assert_eq!(world.lines_on(), 0);
 
@@ -113,7 +120,7 @@ fn off_stays_off_after_a_restart_and_another_setup() {
 fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
     let world = World::new();
     let daemon = world.coordinator();
-    world.setup(false, &["--yes"]);
+    world.person_agrees_to_setup();
     let folder = world.agent(ONE).sent_away_soon();
     let mut agents = world.command(support::langspan_executable(), &world.base);
     agents.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
@@ -123,7 +130,7 @@ fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
     assert!(off && text.contains("line on everywhere"), "{text}");
     drop(daemon);
     let _daemon = world.coordinator();
-    let shown = world.setup(false, &["--yes"]);
+    let shown = world.person_agrees_to_setup();
     assert!(shown.contains("Off on this whole machine"), "{shown}");
     fs::write(folder.join("a.txt"), "x\n").unwrap();
     let kept = world.commit(&folder, "a.txt", "a.txt");
@@ -145,7 +152,7 @@ fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
 fn an_agents_setup_does_not_switch_landing_on() {
     let world = World::new();
     let _daemon = world.coordinator();
-    let done = world.setup(true, &["--yes"]);
+    let done = world.agent_sets_up();
     assert!(done.contains("in a terminal of your own"), "{done}");
     assert!(world.settings().contains("langspan"), "{done}");
     assert!(!world.settings().contains(&world.folders()), "{done}");
@@ -159,14 +166,14 @@ fn an_agents_setup_does_not_switch_landing_on() {
 fn an_installation_that_never_saw_the_new_text_is_told_once() {
     let world = World::new();
     let _daemon = world.coordinator();
-    world.setup(true, &["--yes"]);
+    world.agent_sets_up();
     let first = world.agent(ONE);
     let new = "`langspan setup`, in a terminal of their own";
     assert!(first.told.contains(new), "{}", first.told);
     let second = world.agent(TWO);
     assert!(!second.told.contains(new), "{}", second.told);
     assert_eq!(world.lines_on(), 0);
-    let shown = world.setup(false, &[]);
+    let shown = said(&mut world.setup()).1;
     assert!(!shown.contains("Already set up"), "{shown}");
 }
 
@@ -174,7 +181,7 @@ fn an_installation_that_never_saw_the_new_text_is_told_once() {
 fn a_repository_that_cannot_land_is_left_alone() {
     let world = World::new();
     let _daemon = world.coordinator();
-    world.setup(false, &["--yes"]);
+    world.person_agrees_to_setup();
     support::git(&world.person(), &["remote", "remove", "origin"]);
     let agent = world.agent(ONE);
     let gave_up = world.place().join("not-on");
@@ -199,7 +206,7 @@ fn claude_code_may_write_in_the_folders_until_langspan_goes() {
     let own = json!({"permissions": {"additionalDirectories": ["/own/entry"]}});
     let own = serde_json::to_string_pretty(&own).unwrap() + "\n";
     fs::write(&settings, &own).unwrap();
-    world.setup(false, &["--yes"]);
+    world.person_agrees_to_setup();
     assert_eq!(allowed(&world.settings()), ["/own/entry", &world.folders()]);
     world.on();
     let hook = world.person().join(".git/hooks/post-commit");
@@ -219,7 +226,7 @@ fn a_setup_that_cannot_allow_the_folders_agrees_to_nothing() {
     fs::create_dir(world.base.join(".claude")).unwrap();
     let wrong = r#"{"permissions": {"additionalDirectories": "not a list"}}"#;
     fs::write(world.base.join(".claude/settings.json"), wrong).unwrap();
-    let text = world.setup(false, &["--yes"]);
+    let text = world.person_agrees_to_setup();
     assert!(text.contains("is not a list"), "{text}");
     assert!(text.contains("Landing stays off"), "{text}");
     assert_eq!(world.settings(), wrong);

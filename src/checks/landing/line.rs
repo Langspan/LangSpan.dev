@@ -1,5 +1,5 @@
 use super::consent::{Agreed, Target};
-use super::found_check::{self, Packages};
+use super::found_check;
 use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{GIT_BUDGET, checkout, gate_log};
@@ -315,11 +315,8 @@ impl Place {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
             copy_included(&persons(&self.root)?, dir)?;
-            let mut argv = config.gate.clone();
-            let packages = Packages::put_back(&self.own, dir, &mut argv);
-            let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
+            let ran = checkout::run_policy(dir, by, &config.gate, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
-                packages.keep(dir)?;
                 left = checkout::left(&self.own, dir)
                     .unwrap_or_else(|why| format!(". What it left was not looked at: {why}"));
             }
@@ -340,7 +337,12 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit, _): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
+    fn push(
+        &self,
+        main: &str,
+        Passed(commit, _): Passed,
+        agreed: &Agreed,
+    ) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
@@ -350,7 +352,7 @@ impl Place {
         let Target { push, is_one_place } = agreed.still(self)?;
         for address in &push {
             let to = (&**remote, &**address, &**onto);
-            let why = match push_candidate(&self.root, to, &commit, no_hook_file, soon()) {
+            let why = match push_candidate(&self.root, to, (main, &commit), no_hook_file, soon()) {
                 Ok(None) => continue,
                 Ok(Some(refusal)) if refusal.stale() => return Ok(None),
                 Ok(Some(refusal)) if !refusal.is_final() => refusal.cause.into(),
@@ -464,8 +466,12 @@ pub(crate) fn line(
     form: &[&str],
     say: &mut dyn FnMut(String),
 ) -> Result<u8, Error> {
-    if matches!(form, ["on" | "off", ..]) && crate::process::may_be_an_agents() {
-        return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
+    let by_a_person = || {
+        use std::io::IsTerminal;
+        std::io::stdin().is_terminal() && !crate::process::may_be_an_agents()
+    };
+    if matches!(form, ["on" | "off", ..]) && !by_a_person() {
+        return Err("Only the owner can switch the line on or off, in a terminal of their own. An agent started this, or nobody can tell who did.".into());
     }
     match form {
         [switch @ ("on" | "off"), "everywhere"] => {
@@ -793,10 +799,14 @@ impl Place {
             Err(missing) => return Ok(Next::Rest(Some(missing.says()))),
         };
         let by = (&agreed, main);
+        let mut on_main = main.to_owned();
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let (commit, left) = (passed.0.clone(), passed.1.clone());
-            let moved = self.push(passed, &agreed)?;
+            let moved = self.push(&on_main, passed, &agreed)?;
+            if let Some(now) = &moved {
+                on_main.clone_from(now);
+            }
             *taken &= moved.is_none();
             say(match moved.is_some() {
                 true => {

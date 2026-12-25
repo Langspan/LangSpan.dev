@@ -46,21 +46,25 @@ pub(crate) fn remote_tip(
     let local = format!("refs/langspan/land/{remote}/{onto}");
     let refspec = format!("+refs/heads/{onto}:{local}");
     let failed = |why: &str| FetchError(format!("could not fetch {onto:?} from {remote:?}: {why}"));
-    let (status, said) = git::network(
-        root,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-auto-maintenance",
-            "--no-write-fetch-head",
-            "--refmap=",
-            remote,
-            &refspec,
-        ],
-        deadline,
-    )
-    .map_err(|e| failed(&e.to_string()))?;
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-auto-maintenance",
+        "--no-write-fetch-head",
+        "--refmap=",
+        remote,
+        &refspec,
+    ];
+    let fetch = || {
+        let done = git::network_output_in_c(root, &args, deadline, 8192);
+        done.map_err(|e| failed(&e.to_string()))
+    };
+    let (mut status, _, mut said) = fetch()?;
+    let landed_meanwhile = said.contains("cannot lock ref") && said.contains("but expected");
+    if landed_meanwhile {
+        (status, _, said) = fetch()?;
+    }
     if !status.success() {
         return Err(failed(&format!("{status}. Git reported: {said}")).into());
     }
@@ -94,27 +98,48 @@ impl Refusal {
     }
 }
 
-/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
-/// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
+/// Push `commit` to the remote's `onto` branch, and nothing that the owner's settings add.
+/// Nothing is rewritten: the branch must still be at `main`, which `commit` descends from. Their hooks
 /// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
     (remote, address, onto): (&str, &str, &str),
-    commit: &str,
+    (main, commit): (&str, &str),
     no_hook_file: bool,
     deadline: Instant,
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
+    if !super::is_ancestor(root, main, commit, deadline)? {
+        return Ok(Some(Refusal {
+            cause: format!("{commit} does not descend from {main}"),
+            status: WriteStatus::Stale,
+        }));
+    }
     let target = format!("{commit}:{destination}");
+    let still = format!("--force-with-lease={destination}:{main}");
     let no_file = if no_hook_file {
         ["-c", "core.hooksPath=/dev/null"].as_slice()
     } else {
         &[]
     };
-    let push = ["push", "--porcelain", "--quiet", address, &target];
+    let push = [
+        "push",
+        "--porcelain",
+        "--quiet",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        &still,
+        address,
+        &target,
+    ];
     let (status, out, said) = git::network_output_in_c(
         root,
-        &[&["-c", crate::git::PUSH_CHECKED], no_file, &push].concat(),
+        &[
+            &["-c", crate::git::PUSH_CHECKED, "-c", "push.pushOption="],
+            no_file,
+            &push,
+        ]
+        .concat(),
         deadline,
         64 * 1024,
     )?;

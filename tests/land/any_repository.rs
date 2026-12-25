@@ -594,13 +594,10 @@ fn without_a_check_pieces_wait_until_the_person_says_which_one() {
     assert_eq!(ran(), "ci\ntest\n");
     world.piece(&folder, "c.txt");
     land();
-    assert_eq!(ran(), "test\n");
-    world.piece(&folder, "package-lock.json");
-    land();
-    assert_eq!(ran(), "ci\ntest\n");
+    assert_eq!(ran(), "ci\ntest\n", "not what the person agreed to");
     world.piece(&folder, "broken.txt");
     assert!(land().contains("is taken out"));
-    assert_eq!(ran(), "test\nci\ntest\ntest\n");
+    assert_eq!(ran(), "ci\ntest\n".repeat(3));
 }
 
 #[test]
@@ -638,7 +635,7 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     fs::write(world.base.join("state/landing-agreed"), "").unwrap();
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
-    let (on, text) = said(on.args(["line", "on"]));
+    let (on, text) = support::terminal::answered(on.args(["line", "on"]), "");
     assert!(!on && !world.is_on(), "{text}");
     assert!(
         text.contains("could not sign one without asking you"),

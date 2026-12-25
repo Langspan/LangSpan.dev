@@ -319,13 +319,16 @@ fn unless_without(without: &[String], code: u8) -> Result<u8, crate::Error> {
 pub enum Mode {
     /// Show the plan and how to apply it.
     DryRun,
-    /// Show the plan only: `setup --verbose` says how to apply it.
-    Plan,
-    /// One line per file, no file's text: `setup` says how to apply it.
-    Brief,
+    /// `setup`'s plan: each file's text or a line for it, with landing or without.
+    InSetup {
+        verbose: bool,
+        lands: bool,
+    },
     Apply,
     /// Apply, and leave how to work to setup's last lines.
-    ApplyInSetup,
+    ApplyInSetup {
+        lands: bool,
+    },
 }
 
 /// Selects detected hosts for this coordinator. A named host remains an
@@ -598,7 +601,7 @@ fn user_install(
     let server = server.as_ref();
     let mut plans: Vec<FilePlan> = Vec::new();
     let registration = registration.as_ref();
-    let folders = (state_dir.as_path(), install, mode.shows_landing());
+    let folders = (state_dir.as_path(), install, mode.lands());
     let hooks_remove = hooks_removed_when(install);
     if let Some(dir) = grok_status {
         let line = grok_status_line(dir, status_line, &mut notes);
@@ -1003,7 +1006,8 @@ fn plan_and_apply(
         crate::text::literal(state_dir.display())
     );
     println!("Hook and MCP files:");
-    let mode = if verbose { Mode::Plan } else { Mode::Brief };
+    let lands = !yes && !crate::process::may_be_an_agents();
+    let mode = Mode::InSetup { verbose, lands };
     let mut plan_options = options.clone();
     let (files, codex_hooks, mut without) = user_install(true, &mut plan_options, mode)?;
     for tool in &without {
@@ -1018,11 +1022,10 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none, unless you turned it off; one you already have is kept. Leave it out with --statusline off."
         );
     }
-    let by_a_person = !crate::process::may_be_an_agents();
     let agreed = own_folder::has_agreed(&state_dir);
-    plan::show_landing(&state_dir, takes_claude, by_a_person || agreed);
+    plan::show_landing(&state_dir, takes_claude, lands || agreed);
     let here = std::env::current_dir()?;
-    let question = by_a_person.then(|| known(&state_dir, &here)).flatten();
+    let question = lands.then(|| known(&state_dir, &here)).flatten();
     super::landing_yes::show_in_setup(question.as_ref());
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
@@ -1034,7 +1037,7 @@ fn plan_and_apply(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let set_up = without.is_empty()
         && files == 0
-        && (agreed || !by_a_person)
+        && (agreed || !lands)
         && question.is_none()
         && earlier.is_none()
         && start_for(Some(&home), &state_dir, until).is_ready();
@@ -1081,13 +1084,13 @@ fn plan_and_apply(
         }
     }
     if files > 0 {
-        without = user_install(true, options, Mode::ApplyInSetup)?.2;
+        without = user_install(true, options, Mode::ApplyInSetup { lands })?.2;
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
-    if by_a_person && without.is_empty() {
+    if lands && without.is_empty() {
         own_folder::agree(&state_dir)?;
-    } else if by_a_person && !agreed {
+    } else if lands && !agreed {
         println!("Landing stays off until setup reaches every tool.");
     }
     if let Some(question) = question.as_ref().filter(|_| without.is_empty()) {

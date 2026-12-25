@@ -45,16 +45,19 @@ pub(super) fn hook_file<'a>(
 
 impl Mode {
     pub(super) fn applies(self) -> bool {
-        matches!(self, Self::Apply | Self::ApplyInSetup)
+        matches!(self, Self::Apply | Self::ApplyInSetup { .. })
     }
 
-    /// Only `setup` asks for landing, and only a person can agree to it.
-    pub(super) fn shows_landing(self) -> bool {
-        !matches!(self, Self::DryRun | Self::Apply) && !crate::process::may_be_an_agents()
+    /// Only `setup` asks for landing, and only a person's typed answer agrees to it.
+    pub(super) fn lands(self) -> bool {
+        matches!(
+            self,
+            Self::InSetup { lands: true, .. } | Self::ApplyInSetup { lands: true }
+        )
     }
 
     fn brief(self) -> bool {
-        self == Self::Brief
+        matches!(self, Self::InSetup { verbose: false, .. })
     }
 }
 
@@ -62,7 +65,7 @@ pub(super) fn show_landing(state_dir: &Path, claude: bool, on: bool) {
     println!("Landing:");
     if !on {
         println!(
-            "  Off, because an agent started this. Run `langspan setup` in a terminal of your own to see it and agree to it."
+            "  Not switched on: only you can agree to it. Run `langspan setup` in a terminal of your own, without --yes, and answer there."
         );
         return;
     }
@@ -252,7 +255,10 @@ impl FileOutput {
                 let removed = plan.planned.is_none();
                 self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
-                println!("{}", plan.shown(self.mode == Mode::Plan));
+                println!(
+                    "{}",
+                    plan.shown(matches!(self.mode, Mode::InSetup { verbose: true, .. }))
+                );
             } else if missing.skill(&plan.path, plan.apply()) {
                 self.applied(&plan.path, plan.planned.is_none());
             }

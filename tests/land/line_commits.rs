@@ -11,7 +11,7 @@ use std::{
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 
 impl World {
-    fn made(&self, file: &str, text: &str) -> String {
+    pub(crate) fn made(&self, file: &str, text: &str) -> String {
         let person = self.person();
         fs::write(person.join(file), text).unwrap();
         self.commit(&person, file, file);
@@ -24,7 +24,7 @@ impl World {
         command
     }
 
-    fn land(&self, commits: &[&str]) -> (bool, String) {
+    pub(crate) fn land(&self, commits: &[&str]) -> (bool, String) {
         said(&mut self.landing(commits))
     }
 

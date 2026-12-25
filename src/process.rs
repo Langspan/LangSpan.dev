@@ -442,7 +442,7 @@ pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
         };
         return identify(pid).ok().map(Some);
     }
-    let mut above = ancestors(8, LISTING_TIMEOUT)?.into_iter();
+    let mut above = ancestors(8, LISTING_TIMEOUT)?.0.into_iter();
     Some(above.find_map(|(process, name)| is_host(source, &name).then_some(process)))
 }
 
@@ -471,7 +471,7 @@ pub(crate) fn started_by_agent() -> Option<bool> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return Some(!pid.is_empty());
     }
-    let above = ancestors(64, LISTING_TIMEOUT)?;
+    let (above, _) = ancestors(64, LISTING_TIMEOUT)?;
     Some(above.iter().any(|(_, name)| is_agent(name)))
 }
 
@@ -484,9 +484,15 @@ pub(crate) fn marked() -> bool {
 }
 
 /// Whether what a person has to agree to must be refused: an agent started
-/// this, or nobody can tell who did.
+/// this, or nobody can tell who did, as for a command that outlived its shell.
 pub(crate) fn may_be_an_agents() -> bool {
-    marker() || started_by_agent() != Some(false)
+    if marker() || crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID").is_ok() {
+        return marker() || started_by_agent() != Some(false);
+    }
+    ancestors(64, LISTING_TIMEOUT).is_none_or(|(above, start)| {
+        let is_left = |top: Option<&(_, String)>| top.is_none_or(|(_, top)| is_shell_wrapper(top));
+        above.iter().any(|(_, name)| is_agent(name)) || start == 1 && is_left(above.last())
+    })
 }
 
 pub(crate) fn host_asks_the_person() -> bool {
@@ -494,7 +500,7 @@ pub(crate) fn host_asks_the_person() -> bool {
         return is_the_persons_host(chain.split(','));
     }
     let above = ancestors(64, LISTING_TIMEOUT);
-    above.is_some_and(|above| is_the_persons_host(above.iter().map(|(_, name)| name.as_str())))
+    above.is_some_and(|(above, _)| is_the_persons_host(above.iter().map(|(_, name)| name.as_str())))
 }
 
 fn is_the_persons_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
@@ -510,7 +516,6 @@ fn is_the_persons_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
             .any(|(one, marks)| one != host && is_marked(marks))
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn is_shell_wrapper(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
     matches!(
@@ -633,13 +638,14 @@ pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, Stri
     }
 }
 
-/// Up to `max_depth` live ancestors of the current process, nearest first.
+/// Up to `max_depth` live ancestors of the current process, nearest first,
+/// and the parent of the last one.
 /// Returns `None` when the process table cannot be read (for example, a sandbox
 /// that blocks `/bin/ps` on macOS).
 pub(crate) fn ancestors(
     max_depth: usize,
     timeout: Duration,
-) -> Option<Vec<(ProcessIdentity, String)>> {
+) -> Option<(Vec<(ProcessIdentity, String)>, u32)> {
     #[cfg(not(target_os = "macos"))]
     let _ = timeout;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -663,12 +669,13 @@ pub(crate) fn ancestors(
                 let name = if real { sample.name } else { String::new() };
                 chain.push((sample.identity, name));
             }
-            if sample.parent <= 1 || sample.parent == pid {
+            let is_top = sample.parent <= 1 || sample.parent == pid;
+            pid = sample.parent;
+            if is_top {
                 break;
             }
-            pid = sample.parent;
         }
-        Some(chain)
+        Some((chain, pid))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {

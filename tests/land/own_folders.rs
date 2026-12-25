@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
     sync::{
         Barrier,
         atomic::{AtomicBool, Ordering},
@@ -133,7 +133,11 @@ impl World {
 
     pub(crate) fn line(&self, at: &Path, words: &[&str]) -> (bool, String) {
         let mut command = self.command(support::langspan_executable(), at);
-        said(command.arg("line").args(words))
+        let command = command.arg("line").args(words);
+        match words {
+            ["on" | "off", ..] => told(support::terminal::person(command)),
+            _ => said(command),
+        }
     }
 
     pub(crate) fn folder(&self, name: &str) -> PathBuf {
@@ -164,7 +168,10 @@ impl World {
 }
 
 pub(crate) fn said(command: &mut Command) -> (bool, String) {
-    let ran = command.output().unwrap();
+    told(command.output().unwrap())
+}
+
+fn told(ran: Output) -> (bool, String) {
     let text = [ran.stdout, ran.stderr].concat();
     (ran.status.success(), String::from_utf8(text).unwrap())
 }

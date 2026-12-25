@@ -52,7 +52,12 @@ impl World {
 
     pub(crate) fn switches_on(&self, how: &[&str]) -> (bool, String) {
         fs::write(self.base.join("state/landing-agreed"), "").unwrap();
-        self.line(&self.person(), &[&["on", "--yes"], how].concat())
+        self.agrees_to(&[&["line", "on"], how].concat())
+    }
+
+    pub(crate) fn agrees_to(&self, words: &[&str]) -> (bool, String) {
+        let mut command = self.command(support::langspan_executable(), &self.person());
+        support::terminal::answered(command.args(words), "y\n")
     }
 
     fn ends_after(&self, what: &str, is_done: impl Fn(&str) -> bool) {
