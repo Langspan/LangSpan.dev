@@ -210,7 +210,10 @@ fn an_interface_change_is_told_once_however_often_its_reader_edits_the_file() {
     ));
     let next = prompt(&mut state, "alice", 7_000);
     assert_eq!(next.interface_changes.len(), 1, "{next:?}");
-    assert_eq!(next.interface_changes[0].affected, ["src/api.rs"]);
+    let impact = &next.interface_changes[0];
+    assert_eq!(impact.affected, ["src/api.rs"]);
+    assert!(impact.changes.iter().any(|change| change.name == "load"));
+    assert!(!prompt(&mut state, "alice", 8_000).changed);
 }
 
 #[test]
