@@ -283,6 +283,12 @@ fn the_command_writes_nothing_to_the_state_directory() {
         Duration::from_secs(20),
         || listing(&fixture.state_dir()),
     );
+    let index_log = fixture.state_dir().join("graph.sqlite3-wal");
+    support::wait_until(
+        "the coordinator to move the log into the index",
+        Duration::from_secs(20),
+        || fs::metadata(&index_log).is_ok_and(|log| log.len() == 0),
+    );
     let events = fixture.refusals();
     let before = listing(&fixture.state_dir());
     for _ in 0..3 {
