@@ -36,7 +36,7 @@ fn a_peer_whose_only_news_is_its_branch_is_named_with_it() {
     delta.delta = true;
     let (text, placed) = render_peers_placed(&delta, BRIEFING_LIMIT, None);
     assert!(text.contains(r#" on branch "feature"."#), "{text}");
-    assert!(!text.contains("other session"), "{text}");
+    assert!(!text.contains("other session("), "{text}");
     assert_eq!(placed.peers.len(), 1, "placed, so it is not told again");
 }
 
@@ -207,6 +207,7 @@ fn peer(id: &str, path: &str) -> PeerWork {
             RecentPath {
                 path: path.into(),
                 age_ms: 1_000,
+                elsewhere: false,
             };
             8
         ],
@@ -259,6 +260,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         changed: true,
         peers,
         omitted_peers: 0,
+        sharing: None,
         unchanged: 0,
         delta: false,
         stale_reads: Vec::new(),
@@ -432,6 +434,7 @@ fn uncoordinated_changes_and_the_recent_section_count_and_show() {
         paths: vec![RecentPath {
             path: "src/store.rs".into(),
             age_ms: 60_000,
+            elsewhere: true,
         }],
         others: 0,
     };
@@ -452,8 +455,94 @@ fn uncoordinated_changes_and_the_recent_section_count_and_show() {
     both.recent = Some(recent);
     let text = render_briefing(&both);
     assert!(text.contains("session alice"), "{text}");
-    assert!(text.contains("src/store.rs"), "{text}");
+    let place = r#""src/store.rs" (60s ago, in another worktree)"#;
+    assert!(text.contains(place), "{text}");
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
+}
+
+#[test]
+fn each_kind_of_news_has_its_line_beside_the_one_for_the_crowd() {
+    use langspan_core::{CheckoutNotice, LeftWork, RecentChanges, Sharing, UncoordinatedNotice};
+    let mut named = peer("alice", "src/a.rs");
+    (named.editing, named.recent) = (Vec::new(), Vec::new());
+    named.overlap.truncate(1);
+    let mut full = briefing(vec![named]);
+    full.sharing = Some(Sharing {
+        sessions: 94,
+        files: 1,
+        paths: vec!["src/shared.rs".into()],
+        keys: vec![7],
+    });
+    full.stale_reads = vec![langspan_core::StaleRead {
+        path: "src/read.rs".into(),
+        session_id: "codex.s".into(),
+        age_ms: 1,
+    }];
+    full.checkout_changes = vec![CheckoutNotice {
+        from_branch: Some("refs/heads/main".into()),
+        to_branch: Some("refs/heads/next".into()),
+        from_head: None,
+        to_head: None,
+        files: 2,
+        age_ms: 1,
+        by_session: None,
+        command: None,
+    }];
+    full.interface_changes = vec![langspan_core::InterfaceImpact {
+        path: "src/api.rs".into(),
+        by_session: Some("codex.s".into()),
+        changes: Vec::new(),
+        affected: vec!["src/mine.rs".into()],
+        age_ms: 1,
+        more: 0,
+    }];
+    full.inflight = vec![langspan_core::InflightNotice {
+        output_key: None,
+        path: "src/quota.rs".into(),
+        worktree: "/repos/work/s1".into(),
+        session: Some("codex.bob".into()),
+        name: "quota".into(),
+        kind: "function".into(),
+        signature: "fn quota()".into(),
+        mentioned_in: vec!["src/b.rs".into()],
+        renamed_from: None,
+    }];
+    let everyone = langspan_core::Recipient::Everyone {};
+    full.messages = vec![message(Some("codex.bob"), everyone, "hello from bob")];
+    full.uncoordinated = vec![UncoordinatedNotice {
+        sessions: vec!["codex.c".into()],
+        paths: vec!["src/unreported.rs".into()],
+        more: 0,
+        age_ms: 1_000,
+    }];
+    full.left_work = vec![LeftWork {
+        session_id: "claude-code.gone".into(),
+        summary: None,
+    }];
+    full.recent = Some(RecentChanges {
+        paths: vec![RecentPath {
+            path: "src/earlier.rs".into(),
+            age_ms: 60_000,
+            elsewhere: false,
+        }],
+        others: 0,
+    });
+    let text = render_briefing(&full);
+    for news in [
+        "94 more session(s) work on 1 file(s) of yours",
+        "codex session alice",
+        "src/read.rs",
+        "The checkout changed under you",
+        "src/api.rs",
+        "quota",
+        "hello from bob",
+        "src/unreported.rs",
+        "Session claude-code.gone ended",
+        "src/earlier.rs",
+    ] {
+        assert!(text.contains(news), "{news} is missing in: {text}");
+    }
+    assert!(!text.contains("other session("), "{text}");
 }
 
 #[test]
@@ -481,6 +570,7 @@ fn left_work_and_the_recent_section_both_count_and_show() {
         paths: vec![RecentPath {
             path: "src/store.rs".into(),
             age_ms: 60_000,
+            elsewhere: true,
         }],
         others: 0,
     };
@@ -501,7 +591,7 @@ fn left_work_and_the_recent_section_both_count_and_show() {
         .find("Session claude-code.alice ended and left uncommitted work in this checkout")
         .unwrap_or_else(|| panic!("{text}"));
     let section = text
-        .find(crate::briefing::render::GONE_CHANGED)
+        .find(crate::briefing::render::ALSO_CHANGED)
         .unwrap_or_else(|| panic!("{text}"));
     assert!(told < section, "{text}");
     assert!(text.contains("Fix the upload handler"), "{text}");
@@ -566,6 +656,7 @@ fn notices_notes_and_interface_changes_share_the_cap() {
                 after_count: None,
             }],
             affected: vec![format!("src/{long}.rs")],
+            more: 0,
             age_ms: 1,
         })
         .collect();
@@ -612,6 +703,7 @@ fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
                 after_count: None,
             }],
             affected: vec![format!("src/{n}{}.rs", "m".repeat(120))],
+            more: 0,
             age_ms: 1,
         })
         .collect();
@@ -629,7 +721,7 @@ fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
         render_briefing(&full),
         compose_context_within(Some(&full), None, BRIEFING_LIMIT, None).unwrap(),
     ] {
-        let shown = shown_notice_ids(&full, &text);
+        let shown = shown_notices(&full, &text).0;
         assert!(!shown.is_empty(), "{text}");
         assert!(shown.len() < 4, "{shown:?}: {text}");
         for (id, line) in full.interface_notice_ids.iter().zip(&lines) {
@@ -637,7 +729,43 @@ fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
         }
     }
     full.interface_notice_ids.clear();
-    assert!(shown_notice_ids(&full, &render_briefing(&full)).is_empty());
+    assert!(shown_notices(&full, &render_briefing(&full)).0.is_empty());
+}
+
+#[test]
+fn a_line_counts_the_changes_it_has_no_room_for_and_tells_only_the_others() {
+    let change = |n: usize| -> langspan_core::InterfaceChange {
+        serde_json::from_value(serde_json::json!({
+            "name": format!("step{n}"), "kind": "function", "change": "signature_changed",
+            "before": format!("fn step{n}()"), "after": format!("fn step{n}(n: u8)"),
+        }))
+        .unwrap()
+    };
+    let impact = langspan_core::InterfaceImpact {
+        path: "src/api.rs".into(),
+        by_session: Some("codex.s".into()),
+        changes: (0..20).map(change).collect(),
+        more: 5,
+        affected: vec!["src/main.rs".into()],
+        age_ms: 1,
+    };
+    let mut full = briefing(Vec::new());
+    full.interface_changes = vec![impact.clone()];
+    full.interface_notice_ids = vec!["n1".into()];
+    let text = render_briefing(&full);
+    let (ids, names) = shown_notices(&full, &text);
+    assert_eq!(ids, ["n1"]);
+    assert!((2..20).contains(&names.len()), "{text}");
+    assert!(
+        names
+            .iter()
+            .all(|name| text.contains(&format!("\"{name}\"")))
+    );
+    let more = format!("with {} more not shown", 25 - names.len());
+    assert!(text.contains(&more), "{more}: {text}");
+    let four = [impact.clone(), impact.clone(), impact.clone(), impact];
+    let refusal = deny_interface(&four).stdout;
+    assert_eq!(refusal.matches("more not shown").count(), 4, "{refusal}");
 }
 
 #[test]
@@ -664,6 +792,7 @@ fn a_rename_is_said_with_its_new_name_in_the_briefing() {
             after_count: None,
         }],
         affected: vec!["app/views.py".into()],
+        more: 0,
         age_ms: 1,
     }];
     let text = render_briefing(&full);

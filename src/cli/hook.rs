@@ -2,12 +2,16 @@
 
 use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
 use langspan::cli::options::switch;
-use langspan::cli::setup::start_coordinator;
+use langspan::cli::setup::start_on_demand;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
+
+/// Entries that an earlier version left, in one project or as 0.70.0's background watcher, do
+/// nothing: the person's own hooks run beside them and would lose their news to a second run.
+const OF_AN_EARLIER_VERSION: [&str; 2] = ["--workspace", "--mode"];
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
@@ -34,6 +38,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             default(info);
         }));
     }
+    let of_an_earlier_version =
+        (input.iter()).any(|word| OF_AN_EARLIER_VERSION.contains(&word.as_str()));
     let result = (|| -> Result<u8, langspan::Error> {
         let ParsedOptions {
             args, mut options, ..
@@ -43,20 +49,21 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             _ => None,
         }
         .ok_or(
-            "usage: langspan hook claude-code|codex|antigravity [--event NAME] [--caller grok] [--workspace ID --root DIR]",
+            "usage: langspan hook claude-code|codex|antigravity [--event NAME] [--caller grok]",
         )?;
         let native_grok = match options.remove("--caller").as_deref() {
             None => false,
             Some("grok") if vendor == Vendor::ClaudeCode => true,
             Some(_) => return Err("--caller takes grok on a claude-code hook".into()),
         };
-        if vendor == Vendor::ClaudeCode
+        let of_grok = vendor == Vendor::ClaudeCode
             && !native_grok
             && std::env::var_os(GROK_RUNNER_INJECTED_HOOK_EVENT_ENV)
-                .is_some_and(|event| !event.is_empty())
-        {
+                .is_some_and(|event| !event.is_empty());
+        if of_an_earlier_version || of_grok {
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
             let _ = langspan::hook::read_stdin_until(deadline);
+            print!("{}", fallback.unwrap_or_default());
             return Ok(0);
         }
         let event = match (vendor.names_event(), options.remove("--event")) {
@@ -76,33 +83,16 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             }
             (false, None) => None,
         };
-        let (workspace_id, root, user_level) =
-            match (options.remove("--workspace"), options.remove("--root")) {
-                (Some(workspace), Some(root)) => (workspace, root.into(), false),
-                (None, None) => (String::new(), PathBuf::new(), true),
-                _ => {
-                    return Err(
-                        "--workspace and --root go together; omit both for the user-level form"
-                            .into(),
-                    );
-                }
-            };
         let mut config = langspan::hook::Config {
-            user_level,
             native_grok,
             ttl_ms: number(&mut options, "--ttl-ms", 30_000)?,
             budget: std::time::Duration::from_millis(number(&mut options, "--budget-ms", 1500)?),
             share_prompt: switch(&mut options, "--prompt-summary")?,
-            code_briefing: switch(&mut options, "--code-briefing")?,
-            ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
+            ..langspan::hook::Config::new(state_dir(&mut options)?, vendor)
         };
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
-        let now = std::time::Instant::now();
-        start_coordinator(
-            &config.state_dir,
-            now + deadline.saturating_duration_since(now) / 2,
-        );
+        start_on_demand();
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
         }
@@ -345,17 +335,8 @@ mod tests {
 
     fn test_config(budget_ms: u64) -> langspan::hook::Config {
         langspan::hook::Config {
-            state_dir: PathBuf::new(),
-            workspace_id: String::new(),
-            root: PathBuf::new(),
-            vendor: Vendor::ClaudeCode,
-            user_level: true,
-            native_grok: false,
-            registered: false,
-            ttl_ms: 30_000,
             budget: Duration::from_millis(budget_ms),
-            share_prompt: false,
-            code_briefing: false,
+            ..langspan::hook::Config::new(PathBuf::new(), Vendor::ClaudeCode)
         }
     }
 

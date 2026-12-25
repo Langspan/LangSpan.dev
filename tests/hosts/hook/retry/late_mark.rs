@@ -25,24 +25,23 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
         "edits/{}.json",
         identities(ALICE, "edit").operation_id
     ));
-    let config = langspan::hook::Config::new(
-        state.clone(),
-        "work",
-        f.work(),
-        langspan::install::Vendor::ClaudeCode,
-    );
+    let config = langspan::hook::Config::new(state.clone(), langspan::install::Vendor::ClaudeCode);
     let (returned, resume) = std::sync::mpsc::channel::<()>();
     let daemon = f.state_dir();
     let staged_fifo = slow_shell_record(&state);
     let fifo = shell.join("slow.run");
     let mark_before_admission = &mark;
+    let mut registrations = 0;
     let (reply, published) = with_reader(
         &state,
         move |request| {
             let response = client::call(&daemon, request).unwrap();
             if matches!(request.command, Command::SessionRegister { .. }) {
                 assert!(!mark_before_admission.exists());
-                fs::rename(&staged_fifo, &fifo).unwrap();
+                registrations += 1;
+                if registrations == 2 {
+                    fs::rename(&staged_fifo, &fifo).unwrap();
+                }
             }
             if matches!(request.command, Command::AdmitTool { .. }) {
                 assert!(!mark_before_admission.exists());
@@ -88,12 +87,7 @@ fn a_stalled_edit_mark_returns_before_admission() {
     let shell = f.state_dir().join("shell");
     support::private_dir(&shell);
     let fifo = slow_shell_record(&shell);
-    let config = langspan::hook::Config::new(
-        f.state_dir(),
-        "work",
-        f.work(),
-        langspan::install::Vendor::ClaudeCode,
-    );
+    let config = langspan::hook::Config::new(f.state_dir(), langspan::install::Vendor::ClaudeCode);
     thread::scope(|scope| {
         let (returned, wait) = std::sync::mpsc::channel::<()>();
         let release = scope.spawn(move || {
@@ -119,13 +113,13 @@ fn a_stalled_edit_mark_returns_before_admission() {
             "the hook returned only once its edit mark could go on: {}",
             reply.detail
         );
-        assert_eq!(reply.coverage, "timeout");
+        assert_eq!(reply.coverage, "denied_unanswered");
         assert!(
             reply.detail.contains("edit mark preparation"),
             "{}",
             reply.detail
         );
-        allowed_uncoordinated(&reply.stdout);
+        held_back(&reply.stdout);
     });
     assert_eq!(granted(&f.events()), 0);
 }

@@ -24,11 +24,6 @@ struct Facts {
     gate: Vec<String>,
 }
 
-pub(super) struct Target {
-    pub(super) push: Vec<String>,
-    pub(super) is_one_place: bool,
-}
-
 pub(super) struct Agreed {
     policy: Policy,
     from: String,
@@ -112,8 +107,40 @@ fn told_apart(address: &str) -> Option<String> {
     }
 }
 
-/// Where Git goes, read once: LangSpan pushes to these very addresses.
-fn target(root: &Path, remote: &str) -> Result<(Vec<String>, Target), Error> {
+pub(super) fn main_checkout(root: &Path, common_dir: &Path) -> PathBuf {
+    let is_git = common_dir.ends_with(".git");
+    let checkout = common_dir.parent().filter(|_| is_git);
+    checkout.unwrap_or(root).to_owned()
+}
+
+fn is_path(address: &str) -> bool {
+    let before = address.split_once(':').map(|(before, _)| before);
+    before.is_none_or(|before| before.contains('/'))
+}
+
+fn absolute(checkout: &Path, address: String) -> String {
+    if !is_path(&address) || address.starts_with(['/', '-']) || address.is_empty() {
+        return address;
+    }
+    let path = checkout.join(&address);
+    let path = path.canonicalize().unwrap_or(path);
+    path.to_str().map_or(address, str::to_owned)
+}
+
+fn server_and_path(address: &str) -> (String, &str) {
+    let (server, path) = match address.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
+        None if is_path(address) => ("", address),
+        None => address.split_once(':').unwrap_or(("", address)),
+    };
+    let server = server.rsplit_once('@').map_or(server, |(_, server)| server);
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    (server.to_ascii_lowercase(), path)
+}
+
+/// Where Git goes, read once: LangSpan pushes to this very address.
+fn target(root: &Path, remote: &str) -> Result<(Vec<String>, String), Error> {
     let ask = ["config", "-z", "--get-regexp", r"^(remote|url)\."];
     let config = run(root, &ask)?;
     let config: Vec<_> = config
@@ -148,17 +175,19 @@ fn target(root: &Path, remote: &str) -> Result<(Vec<String>, Target), Error> {
     let fetched =
         |address: &str| rewritten(address, ".insteadof").unwrap_or_else(|| address.to_owned());
     let (urls, pushed) = (of("url"), of("pushurl"));
-    let fetch: Vec<_> = urls.iter().map(|one| fetched(one)).collect();
+    let whole = |address| absolute(root, address);
+    let fetch: Vec<_> = urls.iter().map(|one| whole(fetched(one))).collect();
     let push: Vec<_> = match pushed.is_empty() {
         true => urls
             .iter()
             .map(|one| rewritten(one, ".pushinsteadof").unwrap_or_else(|| fetched(one)))
+            .map(whole)
             .collect(),
-        false => pushed.iter().map(|one| fetched(one)).collect(),
+        false => pushed.iter().map(|one| whole(fetched(one))).collect(),
     };
-    if push.is_empty() || fetch.is_empty() {
+    let (Some(first), false) = (push.first(), fetch.is_empty()) else {
         return Err(format!("the remote {} has no address", literal(remote)).into());
-    }
+    };
     let mut shown = Vec::new();
     for address in fetch.iter().chain(&push) {
         let one = told_apart(address).ok_or_else(|| {
@@ -191,8 +220,17 @@ fn target(root: &Path, remote: &str) -> Result<(Vec<String>, Target), Error> {
         )
         .into());
     }
-    let is_one_place = fetch == push && push.len() == 1;
-    Ok((shown, Target { push, is_one_place }))
+    let mut all = fetch.iter().chain(&push).map(|one| server_and_path(one));
+    if all.any(|one| one != server_and_path(first)) {
+        return Err(format!(
+            "{} is fetched from one repository and pushed to another: {}",
+            literal(remote),
+            literal(shown.join(" and "))
+        )
+        .into());
+    }
+    let first = first.clone();
+    Ok((shown, first))
 }
 
 fn words(gate: &[String]) -> String {
@@ -205,7 +243,7 @@ fn words(gate: &[String]) -> String {
 }
 
 impl Facts {
-    fn of(root: &Path, policy: &Policy) -> Result<(Self, Target), Error> {
+    fn of(root: &Path, policy: &Policy) -> Result<(Self, String), Error> {
         let (addresses, target) = target(root, &policy.remote)?;
         let facts = Self {
             remote: policy.remote.clone(),
@@ -245,7 +283,8 @@ pub(super) fn agrees(state_dir: &Path, root: &Path, policy: &Policy) -> bool {
     let is_agreed = || {
         let common = crate::git::identity(root, soon())?.common_dir;
         let own = own_place(&std::path::absolute(state_dir)?, &common);
-        Ok::<_, Error>(Facts::of(root, policy)?.0.are_agreed(&own))
+        let facts = Facts::of(&main_checkout(root, &common), policy)?.0;
+        Ok::<_, Error>(facts.are_agreed(&own))
     };
     is_agreed().unwrap_or(false)
 }
@@ -255,8 +294,8 @@ impl Agreed {
         (&self.policy, &self.from)
     }
 
-    pub(super) fn still(&self, place: &Place) -> Result<Target, Error> {
-        let (facts, target) = Facts::of(&place.root, &self.policy)?;
+    pub(super) fn still(&self, place: &Place) -> Result<String, Error> {
+        let (facts, target) = Facts::of(&place.checkout, &self.policy)?;
         if !facts.are_agreed(&place.own) {
             return Err(
                 "the person's yes or the address changed during the check: nothing is pushed"
@@ -268,6 +307,11 @@ impl Agreed {
 }
 
 impl Place {
+    pub(super) fn goes_nowhere(&self) -> Option<String> {
+        let target = target(&self.checkout, &self.remote);
+        target.err().map(|why| why.to_string())
+    }
+
     fn found(
         &self,
         main: &str,
@@ -311,7 +355,7 @@ impl Place {
                 self.onto, self.remote
             )));
         }
-        Ok(match Facts::of(&self.root, &found.policy) {
+        Ok(match Facts::of(&self.checkout, &found.policy) {
             Ok((facts, _)) => Ok((found, facts)),
             Err(why) => Err(format!("nothing goes to {}: {why}", self.onto)),
         })
@@ -421,6 +465,7 @@ impl Question {
         if declined.exists() {
             std::fs::remove_file(declined)?;
         }
+        let _lock = place.lock()?;
         place.call()?;
         Ok(format!(
             "The person agreed: finished work that passes the check goes to {}.",
@@ -432,6 +477,29 @@ impl Question {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_repository_is_known_however_git_signs_in() {
+        let shop = server_and_path("https://dev@host.test/you/shop.git");
+        for same in [
+            "git@HOST.test:you/shop",
+            "ssh://git@host.test/you/shop.git/",
+        ] {
+            assert_eq!(server_and_path(same), shop, "{same}");
+        }
+        for other in [
+            "https://host.test/me/shop.git",
+            "git@other.test:you/shop.git",
+            "https://host.test:8443/you/shop.git",
+            "/you/shop.git",
+        ] {
+            assert_ne!(server_and_path(other), shop, "{other}");
+        }
+        assert_eq!(
+            server_and_path("file:///srv/hub"),
+            server_and_path("/srv/hub.git")
+        );
+    }
 
     #[test]
     fn an_address_is_shown_whole_without_its_password_or_not_taken() {

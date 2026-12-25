@@ -2,62 +2,6 @@
 
 use langspan_core::{WorkspaceEnding, WorkspaceSummary};
 
-/// After `workspace move`: the hosts whose project-level hooks, in the new
-/// checkout or the old one, still name the old root for this workspace and
-/// state directory, with the command that installs them for the new root.
-/// Host configuration is never edited here. User-level hooks need nothing:
-/// they adopt the moved ID from the new root on their next event.
-pub fn print_project_hook_reruns(
-    state_dir: &std::path::Path,
-    workspace: &langspan_core::Workspace,
-    from_root: &str,
-) {
-    use crate::install::{self, Vendor};
-    let canonical =
-        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let state = canonical(state_dir);
-    let dirs = [
-        std::path::Path::new(&workspace.root),
-        std::path::Path::new(from_root),
-    ];
-    let hosts: Vec<Vendor> = Vendor::ALL
-        .into_iter()
-        .filter(|vendor| {
-            dirs.iter()
-                .flat_map(|dir| {
-                    vendor
-                        .project_hook_files()
-                        .iter()
-                        .map(|file| dir.join(file))
-                })
-                .filter_map(|path| install::read(&path).ok().flatten())
-                .any(|settings| {
-                    install::managed_hooks(&settings, |_| true)
-                        .iter()
-                        .filter_map(|hook| install::parse_project_hook(*vendor, hook))
-                        .any(|registration| {
-                            registration.workspace_id == workspace.workspace_id
-                                && canonical(&registration.state_dir) == state
-                                && registration.root != std::path::Path::new(&workspace.root)
-                        })
-                })
-        })
-        .collect();
-    if hosts.is_empty() {
-        return;
-    }
-    println!("Project hooks name the old root; rerun:");
-    for vendor in hosts {
-        println!(
-            "  langspan hooks install {} --workspace {} --root {} --state-dir {} --apply",
-            vendor.name(),
-            install::quote(&workspace.workspace_id),
-            install::quote(&workspace.root),
-            install::quote(&state.to_string_lossy()),
-        );
-    }
-}
-
 /// The context a session's hooks added, in bytes and estimated tokens
 /// (issue #222).
 pub(super) fn context_line(context: &langspan_core::ContextUse) -> String {
@@ -80,7 +24,7 @@ pub(super) fn print_workspaces(workspaces: &[WorkspaceSummary], next: &Option<St
     }
     for workspace in workspaces {
         println!(
-            "{} {:?}{}: {} current sessions, {} notes, {} pending messages, {} check records",
+            "{} {:?}{}: {} current sessions, {} notes, {} pending messages",
             workspace.workspace_id,
             workspace.root,
             if workspace.root_exists {
@@ -91,7 +35,6 @@ pub(super) fn print_workspaces(workspaces: &[WorkspaceSummary], next: &Option<St
             workspace.sessions_current,
             workspace.notes,
             workspace.messages_pending,
-            workspace.checks,
         );
     }
     if let Some(next) = next {
@@ -109,7 +52,7 @@ pub(super) fn print_workspace_removal(
         sessions.push_str(&format!(" and {} more", ending.more_sessions));
     }
     let ends = format!(
-        "{} sessions{}, {} intents, {} notes, {} pending messages",
+        "{} sessions{}, {} intents, {} notes, {} decisions, {} pending messages",
         ending.sessions.len() + ending.more_sessions as usize,
         if sessions.is_empty() {
             String::new()
@@ -118,6 +61,7 @@ pub(super) fn print_workspace_removal(
         },
         ending.intents,
         ending.notes,
+        ending.decisions,
         ending.messages_pending,
     );
     if *applied {

@@ -18,7 +18,7 @@ use std::{
 };
 use write::{add_file_and_say_if_known, write_file, write_scan_blind};
 
-const SCHEMA: i64 = 13;
+const SCHEMA: i64 = 14;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub(crate) const MAX_RESULTS: u32 = 200;
@@ -115,7 +115,7 @@ impl Index {
         scan: &ScanView,
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
-        self.start_again_at(workspace_id, root, revision)?;
+        self.start_again_at(workspace_id, root, revision, &scan.common_dir)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
         let mut indexed = Indexed::new();
         let mut scanned = Scanned::new();
@@ -406,6 +406,35 @@ mod review_regressions {
             .unwrap_err();
         assert!(failed.to_string().contains("on purpose"), "{failed}");
         assert_eq!(cache(&index), before);
+    }
+
+    #[test]
+    fn the_first_definitions_of_a_common_name_cost_the_same_in_a_larger_folder() {
+        let steps = [300, 900].map(|files| {
+            let (dir, mut writer) = setup(&format!("common-{files}"));
+            let texts: Vec<(String, String)> = (0..files)
+                .map(|n| {
+                    (
+                        format!("src/f{n}.rs"),
+                        format!("pub fn run(n: [u8; {n}]) {{}}\n"),
+                    )
+                })
+                .collect();
+            let files: Vec<(&str, &str)> = (texts.iter()).map(|(p, t)| (&**p, &**t)).collect();
+            pass(&dir, &mut writer, &files);
+            let path = dir.0.join("graph.sqlite3");
+            let reader = Index::open_reader(&path)
+                .unwrap()
+                .read_through(|connection| crate::store::work::counted(connection, &path));
+            for at in [None, Some("src/f7.rs")] {
+                let found = reader.anchor_definitions("w", at, "run", 4).unwrap();
+                assert_eq!(found.len(), at.map_or(5, |_| 1));
+            }
+            assert_eq!(reader.symbol("w", "run", 4).unwrap().len(), 5);
+            let work = crate::store::work::take(&path);
+            work.steps.values().sum::<u64>()
+        });
+        assert!(steps[1] < steps[0] * 3 / 2, "{steps:?}");
     }
 
     #[test]

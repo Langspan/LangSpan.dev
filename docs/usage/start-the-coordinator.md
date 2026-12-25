@@ -35,7 +35,7 @@ The automatic start follows these rules:
 | Turn it off | Set `LANGSPAN_AUTOSTART=off`. |
 
 While the coordinator waits for a Git read, other sessions can still get
-admission and renew landing turns. If a request returns
+admission. If a request returns
 `coordination_unavailable`, retry with the same request ID and arguments.
 
 If requests keep timing out, run `langspan doctor`. When the state owner's
@@ -99,7 +99,7 @@ owner-only. It logs a `daemon_stopping` line with the reason.
 | `state_directory_replaced` | Another folder now sits at the same path. |
 | `state_directory_not_private` | The directory is no longer owner-only. |
 | `signal` | SIGTERM, SIGINT or SIGHUP; exit status 0. |
-| `idle` | A debug build only; see below. |
+| `idle` | Nobody needed it for five minutes; see below. |
 
 The next hook or `langspan mcp` call starts a coordinator for the folder now at
 that path, as it would after any stop. A folder that others can open is

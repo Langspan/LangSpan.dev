@@ -161,7 +161,18 @@ pub(super) fn prepare_move(
         (false, false) => {}
     }
     let verified_overlaps = verified_overlaps(state, workspace_id, &canonical, deadline)
-        .map_err(|message| (ErrorCode::WorkspaceConflict, message.into()))?;
+        .map_err(|message| {
+            let mut others = state.workspaces().values();
+            let begun = others.find(|other| other.workspace_id != workspace_id && other.root == text);
+            let way = begun.map(|other| {
+                format!(
+                    ". Workspace {0} was begun there. Run `langspan workspace remove {0} --apply`, which drops what was recorded there since, and then this move again. Nothing changed",
+                    other.workspace_id
+                )
+            });
+            let message = format!("{message}{}", way.unwrap_or_default());
+            (ErrorCode::WorkspaceConflict, message)
+        })?;
     Ok(Command::WorkspaceMoveVerified {
         workspace_id: workspace_id.into(),
         root: text,
@@ -316,7 +327,10 @@ fn prepare_called(
     match candidates {
         Ok(candidates) => called
             .iter()
-            .filter(|name| candidates.values().any(|names| names.contains(*name)))
+            .filter(|called| {
+                let mut asked = candidates.values().flatten();
+                asked.any(|(name, _)| name == *called)
+            })
             .cloned()
             .collect(),
         Err(_) => called.to_vec(),
@@ -358,10 +372,20 @@ pub(super) fn prepare(
         }
         | Command::Observe {
             session_id, paths, ..
-        }
-        | Command::ObserveTool {
-            session_id, paths, ..
         } => *paths = prepare_paths(state, session_id, paths)?,
+        Command::ObserveTool {
+            session_id,
+            paths,
+            written,
+            ..
+        } => {
+            *paths = prepare_paths(state, session_id, paths)?;
+            prepare_files(
+                state,
+                session_id,
+                written.as_deref_mut().unwrap_or_default(),
+            )?;
+        }
         Command::AdmitExpected {
             session_id,
             paths,

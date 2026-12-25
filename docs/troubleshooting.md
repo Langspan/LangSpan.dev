@@ -102,18 +102,18 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 ## Store version errors
 
-### The store was written by an older build
+### LangSpan started with an empty history
 
 ```text
-open coordination store: unsupported SQLite schema version 5; expected 7: an older LangSpan wrote this store; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
+This version of LangSpan started a new history, because it cannot read the one an earlier version kept; the old one is in ~/.local/state/langspan/state.sqlite3.format-4, and you can delete it.
 ```
 
-**Cause:** the store has an earlier format. The coordinator checks the store
-read-only and leaves `state.sqlite3` and `state.sqlite3-wal` untouched.
+**Cause:** an earlier version wrote the store in another format. The number in the
+name is that format; 0.70.0 wrote format 4. If the name is taken, the next one
+ends in `.2`. Nothing was deleted.
 
-**Fix:** move aside only the files the line names, so `config.json`,
-`graph.sqlite3`, and landing state stay intact. See
-[A store of another format](usage/retries-and-recovery.md#a-store-of-another-format).
+**Fix:** nothing to do. To delete the old history, delete that file and the ones
+with the same name and `-wal` or `-shm` at the end.
 
 ### The store was written by a newer build
 
@@ -143,7 +143,7 @@ a newer LangSpan wrote".
 ### A configuration file has a key this build doesn't know
 
 ```text
-~/.local/state/langspan/config.json has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
+~/.local/state/langspan/config.json has settings this version of LangSpan doesn't know; another version of LangSpan may have written them. Remove them from the file: `max_clients`, `notify`
 ```
 
 A file you edit by hand keeps its usual error and ends
@@ -152,10 +152,12 @@ repository file LangSpan reads from Git, `.langspan/land.json`, ends with `; if 
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.
 
-**Cause:** the key is misspelled, or a newer build documents it and this one
-doesn't.
+**Cause:** the key is misspelled, or another version knows it and this one
+doesn't. 0.70.0 had `notify` and `max_clients`, for example. The coordinator
+doesn't start until the file is right; `daemon.log` in the state directory has
+this line too.
 
-**Fix:** correct the key or value, remove it, or start the newer build. For a
+**Fix:** correct the key or value, or remove it. For a
 repository file, commit the fix on the integration branch. A source index
 export from a newer build is refused with `the export was written by a newer
 LangSpan`; export it again with this build.
@@ -176,7 +178,7 @@ LangSpan skill teaches agents to recognize them.
 
 | Reply starts with | Cause | What to do |
 | --- | --- | --- |
-| `LangSpan coordination conflict.` | Another session's edit of the same file or symbol is running. | Choose other work, or retry after that edit ends. To wait instead of refusing, see [coordination policies](usage/coordination-policies.md). |
+| `LangSpan coordination conflict.` | Another session's edit of the same file is running. | Choose other work, or retry after that edit ends. To wait instead of refusing, see [coordination policies](usage/coordination-policies.md). |
 | `LangSpan stale source.` | The file changed after this session last read it. | Read the file again and edit its current content. A retry isn't refused again. |
 | `LangSpan unread lines.` | The edit replaces lines another live session wrote in the last 30 minutes, and this session never read the file. | Read the file again and edit its current content. |
 | `LangSpan held this commit:` | The commit would take another live session's uncommitted changes. | Commit only your own lines with `langspan commit --mine`. Running the same command again isn't held. |

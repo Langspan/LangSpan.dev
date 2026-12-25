@@ -16,11 +16,10 @@ prints the table in effect, and `--json` prints it as rows:
 | Case | Policy | Configurable |
 | --- | --- | --- |
 | `advisory`: briefings, peer notices, interface notices, break alerts | Advisory: informs, never holds a write | No |
-| `conflict`: another session holds the file or an overlapping region | `refuse` (default) or `wait` | Yes, and the wait's bound |
+| `conflict`: another session holds the file | `refuse` (default) or `wait` | Yes, and the wait's bound |
 | `stale_base`: the file changed after this session last read it | Refuse | No |
 | `unread_lines`: the edit would change lines another live session wrote, unread | Refuse | No |
 | `commit_held`: a commit would take another live session's changes | Refuse | No |
-| `landing_not_ready`: `land` without passing evidence on the exact tree (exit code 6) | Refuse | No |
 
 ## The rename hold
 
@@ -91,9 +90,9 @@ langspan policy set WORKSPACE conflict refuse --request-id policy-2
 
 ## How a wait works
 
-With `wait`, an edit of a file another session holds now waits for that
-holder instead of being refused at once. A write of a file nobody holds never
-waits.
+An edit in a different function than the holder's always waits for that holder
+first. With `wait`, every edit of a file another session holds waits, instead of
+being refused at once. A write of a file nobody holds never waits.
 
 ```mermaid
 sequenceDiagram
@@ -104,32 +103,27 @@ sequenceDiagram
     end
     alt holder still there
         C-->>H: conflict refusal, with the time waited
-    else holder gone, file changed or unreadable
+    else holder gone, the lines this edit needs changed
         H-->>H: stale-source refusal, once
-    else holder gone, files unchanged
+    else holder gone, the edit still fits
         H->>C: asks again, with every usual check
         C-->>H: admitted
     end
 ```
 
 *Figure 2. A waiting edit polls the coordinator until its holder ends or the
-wait's bound; only a holder that ended with the file unchanged leads to an
-admission.*
+wait's bound; it is admitted if it still fits the file.*
 
 | Step | What happens |
 | --- | --- |
 | 1 | The hook asks the coordinator every 20 ms whether the holder's admission has ended. |
 | 2 | The wait ends at the bound, or when half of the hook's remaining budget is left (about 750 ms at the default 1,500 ms budget), whichever is first. |
 | 3 | A holder still there: the usual conflict refusal, which says how long the edit waited. |
-| 4 | The holder gone: the hook compares each file with the version it saw before the wait. A changed file is refused as a stale source ("These files changed while this edit waited … for the session holding them."), naming the path and the holder. That refusal is given once: the retry is admitted. A file that can no longer be read (now a symlink, a directory or over 4 MiB) is refused the same way, naming the path and saying it can no longer be read: the version the edit was planned against is gone. |
-| 5 | Files unchanged: the hook asks again, with every usual check, and the edit is admitted. |
+| 4 | The holder gone: the hook compares each file with the version it saw before the wait. If the edit no longer fits a changed file, it is refused as a stale source ("These files changed while this edit waited … for the session holding them."), naming the path and the holder. That refusal is given once: the retry is admitted. A file that can no longer be read (now a symlink, a directory or over 4 MiB) is refused the same way, naming the path and saying it can no longer be read: the version the edit was planned against is gone. |
+| 5 | The files are unchanged, or the edit still fits them: the hook asks again, with every usual check, and the edit is admitted. |
 
-When the holder writes the file, the wait ends in a stale-source refusal, not
-an admission: the agent reads the file again instead of trying later. A wait
-admits only when the holder's admission ends with the file unchanged: after a
-refused permission prompt, a failed edit or the end of its turn. If the
-coordinator stops answering during a wait, the hook gives no decision, as
-when coordination is unavailable, and logs `wait_unavailable`.
+If the coordinator stops answering during a wait for an edit tool, the edit is
+refused, because nothing shows that the holder is done.
 
 ## Events
 

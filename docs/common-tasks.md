@@ -51,9 +51,11 @@ has every option.
    {"version": 1, "onto": "main", "gate": ["cargo", "test"]}
    ```
 
-2. Run `langspan line on` in a terminal of your own, once. It shows the remote,
+2. Run `langspan line on` in a terminal of your own, once, unless you agreed
+   during `langspan setup`. It shows the remote,
    the branch and the check, and asks for your yes.
-3. Land the commits `commit --mine` printed, oldest first:
+3. In an own folder, a commit now lands by itself. In your checkout, land the
+   commits `commit --mine` printed, oldest first:
 
    ```sh
    langspan land 4d4ab73
@@ -105,8 +107,8 @@ has every query.
 
 ## Make a held edit wait instead of being refused
 
-By default, an edit of a file another session holds is refused at once. To
-make it wait up to 1.5 seconds for the holder, run:
+By default, an edit of a function another session is editing is refused at once;
+an edit elsewhere in that file waits a moment first. To make every such edit wait up to 1.5 seconds for the holder, run:
 
 ```sh
 langspan policy set WORKSPACE conflict wait --wait-ms 1500 --request-id p1

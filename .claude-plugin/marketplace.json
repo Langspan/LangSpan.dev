@@ -1,12 +1,12 @@
 {
   "name": "langspan",
   "owner": { "name": "LangSpan" },
-  "description": "LangSpan, coordination for coding agents that share a checkout.",
+  "description": "Keep your AI coding tools. Get them working together.",
   "plugins": [
     {
       "name": "langspan",
       "source": "./packaging/claude-code-plugin",
-      "description": "Starts a team of coding agents in one checkout with LangSpan, and installs it when it is missing."
+      "description": "Starts a team of coding agents with LangSpan, and installs it when it is missing."
     }
   ]
 }

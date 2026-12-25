@@ -37,7 +37,9 @@ pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut()
 #[cfg(unix)]
 pub fn fixture_entered(state: &std::path::Path, name: &str) -> std::path::PathBuf {
     let path = state.join(name);
-    wait_until(name, std::time::Duration::from_secs(30), || path.exists());
+    let gate = std::os::unix::net::UnixDatagram::unbound().unwrap();
+    let listens = || gate.connect(&path).is_ok();
+    wait_until(name, std::time::Duration::from_secs(30), listens);
     path
 }
 

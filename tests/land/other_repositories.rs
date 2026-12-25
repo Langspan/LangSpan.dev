@@ -28,7 +28,7 @@ impl World {
     }
 
     fn starts(&self) -> Owned {
-        self.agreed_to("../hub", "main")
+        self.agreed_to(&self.address(), "main")
     }
 
     fn cloned_anew(&self, how: &[&str]) -> Owned {
@@ -324,7 +324,7 @@ fn a_fork_whose_main_is_called_trunk_gets_the_pieces_and_its_upstream_none() {
         &["branch", "-q", "--set-upstream-to=upstream/trunk"],
     );
     git(&person, &["remote", "set-head", "upstream", "trunk"]);
-    let _daemon = world.agreed_to("../hub", "trunk");
+    let _daemon = world.agreed_to(&world.address(), "trunk");
     piece(&world.agent(ONE), "a.txt", "a\n");
     let subjects = |hub: &str| git(&world.base.join(hub), &["log", "--format=%s", "trunk"]);
     support::wait_until("the piece to land", LIMIT, || {

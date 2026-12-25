@@ -1226,8 +1226,8 @@ fn declare_gate(f: &Fixture) {
     git(&work, &["add", "."]);
     git(&work, &["commit", "-q", "-m", "gate"]);
     let place = support::line_place(&f.state(), &work);
-    git(&work, &["remote", "add", "origin", "../hub"]);
-    support::person_agreed(&place, "../hub", "trunk", json!(["sh", "gate.sh"]));
+    git(&work, &["remote", "add", "origin", "/nowhere/hub"]);
+    support::person_agreed(&place, "/nowhere/hub", "trunk", json!(["sh", "gate.sh"]));
 }
 
 #[test]
@@ -1238,7 +1238,10 @@ fn a_shared_commit_does_not_run_a_check_the_person_never_agreed_to() {
     let hook = f.work().join(".git/hooks/pre-commit");
     support::write_executable(&hook, "#!/bin/sh\ntest -z \"$LANGSPAN_COMMIT_GATE\"\n");
     f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
-    git(&f.work(), &["remote", "set-url", "origin", "../other"]);
+    git(
+        &f.work(),
+        &["remote", "set-url", "origin", "/nowhere/other"],
+    );
     f.edit(ALICE, "alice-1", "shared.txt", "line 3\n", "broken\n");
     let commit = "commit --shared -m 'Mine' shared.txt";
     let shared = f.langspan(ALICE, "alice-2", commit);
@@ -1247,7 +1250,7 @@ fn a_shared_commit_does_not_run_a_check_the_person_never_agreed_to() {
     assert!(shown.contains("the person has not agreed to it"), "{shown}");
     assert!(shown.contains("without a remote"), "{shown}");
 
-    git(&f.work(), &["remote", "set-url", "origin", "../hub"]);
+    git(&f.work(), &["remote", "set-url", "origin", "/nowhere/hub"]);
     let ends_the_yes = format!("#!/bin/sh\nrm '{}'\n", agreed.display());
     support::write_executable(&hook, &ends_the_yes);
     f.edit(ALICE, "alice-3", "shared.txt", "broken\n", "mended\n");

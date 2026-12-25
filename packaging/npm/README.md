@@ -1,8 +1,8 @@
 # langspan
 
-**Put several coding agents on one feature. Get one working change.**
+**Keep your AI coding tools. Get them working together.**
 
-[LangSpan](https://langspan.dev/) helps agents coordinate edits and tests their combined changes before they land. This npm package installs the verified native CLI for macOS and Linux.
+[LangSpan](https://langspan.dev/) tells your coding agents what the others are changing, and puts finished work on your main branch once it passes your tests. It works with Claude Code, Codex, Grok Build and Antigravity. This npm package installs the verified native CLI for macOS and Linux.
 
 ```shell
 npx langspan setup

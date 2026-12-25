@@ -126,7 +126,6 @@ pub(super) fn run<T>(
     commit: &str,
     body: impl FnOnce(&Path) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    super::disk::has_room(own)?;
     let own = fs::canonicalize(own)?;
     let checkout = Checkout {
         root,
@@ -280,6 +279,11 @@ impl Checkout<'_> {
             "--ignore-submodules=none",
         ];
         let (at, files) = at_and_shown(&self.dir, &self.index, &all)?;
+        if is_new && !files.is_empty() {
+            self.has_two_names_for_one_file()?;
+        }
+        let is_shown = |(one, _): &(String, String)| one.starts_with("1 .M ");
+        let only_changed = files.iter().all(is_shown);
         if is_new {
             let held = files.iter().filter_map(|(one, name)| {
                 let held = holds(&self.dir, name, LARGEST)?;
@@ -292,7 +296,7 @@ impl Checkout<'_> {
                 .next()
                 .is_none()
         };
-        if at == commit && (is_new || is_as_new()) {
+        if at == commit && (is_new && only_changed || is_as_new()) {
             return Ok(());
         }
         let root = self.root.display();
@@ -301,6 +305,32 @@ impl Checkout<'_> {
                 .into(),
         )
     }
+
+    fn has_two_names_for_one_file(&self) -> Result<(), Error> {
+        let index = [("GIT_INDEX_FILE", self.index.as_os_str())];
+        let until = Instant::now() + GIT_BUDGET;
+        let all = git::output_with_env(&self.dir, &["ls-files", "-z"], &index, until, 1 << 28)?;
+        let all = String::from_utf8_lossy(&all);
+        let mut seen = HashMap::new();
+        for name in all.split_terminator('\0') {
+            if let Some(other) = seen.insert(name.to_lowercase(), name)
+                && other != name
+                && is_one_file(&self.dir.join(other), &self.dir.join(name))
+            {
+                return Err(format!("{other} and {name} are one file on this disk").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_one_file(one: &Path, other: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let file = |path: &Path| {
+        let file = fs::symlink_metadata(path).ok()?;
+        Some((file.dev(), file.ino()))
+    };
+    file(one).is_some_and(|one| file(other) == Some(one))
 }
 
 fn prepared((status, said): (std::process::ExitStatus, String)) -> Result<(), Error> {

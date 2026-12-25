@@ -89,7 +89,7 @@ other's work.
 
 | Limit | Value |
 | --- | --- |
-| Peers per hook briefing | Every one that shares a file with the session's work, in as many briefings as that takes. Others up to six at a start and in a team of up to six; otherwise their number. |
+| Peers per hook briefing | Up to six have a line each: those that changed a function the session's files use first, then those that share a file with it, the most recent first. Any more that share a file are one line with their number and the files. The others are a number. |
 | Bytes per hook briefing | At most 2,400. |
 | Peers included | Current and relevant only; stale-generation, exited and aged-out work is excluded. |
 
@@ -146,12 +146,10 @@ prompts begin with the same lines. The line chosen keeps the same redaction and
 To leave prompt text out, install with `--prompt-summary off`:
 
 ```sh
-langspan hooks install claude-code \
-  --workspace demo --root /path/to/checkout --prompt-summary off
+langspan install --prompt-summary off
 ```
 
-Inspect the dry run and add `--apply` to write it. The option also applies to
-the Codex installer. `langspan install --prompt-summary off` sets it for every
+Inspect the dry run and add `--apply` to write it. It holds for every
 repository, and a later `install` keeps it until `--prompt-summary on`. File activity and admission information remain available
 when prompt summaries are off.
 
@@ -182,7 +180,7 @@ names defined become the session's prompt targets.
 | --- | --- |
 | What is kept | Paths only, never the prompt's words: at most 12 names and 3 definitions each. |
 | Lifetime | Replaced at the session's next prompt that finds a definition; ignored after 30 minutes or once the session ends. |
-| Not recorded | With `--prompt-summary off` or `--code-briefing off`, or while the source index has no complete scan. A name defined or mentioned in more than 3 files, such as a word of a shared prompt template, gives no target. |
+| Not recorded | With `--prompt-summary off`, or while the source index has no complete scan. A name defined or mentioned in more than 3 files, such as a word of a shared prompt template, gives no target. |
 | Effect | A target never holds a write, never counts as an admission. |
 | Where to see it | `langspan status --json` shows each session's `prompt_targets` under its activity. |
 
@@ -196,11 +194,12 @@ Code, otherwise its next prompt.
 ## What changed before a session started
 
 At a session's start only, the briefing adds one line about files changed in
-the last four hours by sessions it no longer shows, because they ended or have
-been quiet for a while:
+the last four hours that no session's own line names: by sessions that ended or
+have been quiet for a while, and by a session still at work, more than 30
+minutes ago, if you work on the file too:
 
 ```text
-Changed in the last 4 hours by sessions not at work now: "src/api.rs" (40m ago), 3 other file(s) (`langspan brief`)
+Also changed in the last 4 hours: "src/api.rs" (40m ago, in another worktree), 3 other file(s) (`langspan brief`)
 ```
 
 Files the starting session itself works on are named; the others are a count.
@@ -250,7 +249,8 @@ journal only.*
 The hook takes the target from `refs/remotes/origin/HEAD`, else `origin/main`,
 else a local `main`. A merged pull request reaches it once a fetch updates
 that ref. The hook reads this from Git and the line journal; the coordinator
-isn't involved.
+isn't involved. It compares up to 20 files, those the session edited first. A
+last line, `Not compared:`, says what it left out.
 
 After a squash merge or cherry-pick, the commit IDs can differ even
 when the files match. The hook skips a change if the affected paths match

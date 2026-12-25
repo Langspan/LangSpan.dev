@@ -15,10 +15,7 @@ pub(super) struct Signing {
 impl Signing {
     pub(super) fn read(&mut self, name: &str, value: Option<&str>) {
         match name {
-            "commit.gpgsign" => {
-                let off = ["false", "no", "off", "0", ""];
-                self.wanted = value.is_none_or(|value| !off.contains(&&*value.to_lowercase()));
-            }
+            "commit.gpgsign" => self.wanted = crate::git::is_on(value),
             "gpg.program" | "gpg.openpgp.program" => self.openpgp = value.map(str::to_owned),
             "gpg.x509.program" => self.x509 = value.map(str::to_owned),
             _ => {}

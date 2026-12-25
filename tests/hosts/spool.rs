@@ -17,8 +17,10 @@ use std::{
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
+const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 
 struct Fixture {
+    hooks_ask: PathBuf,
     base: PathBuf,
     child: Option<support::Owned>,
 }
@@ -52,7 +54,11 @@ impl Fixture {
                 "start",
             ],
         );
-        let mut fixture = Self { base, child: None };
+        let mut fixture = Self {
+            hooks_ask: base.join("state"),
+            base,
+            child: None,
+        };
         fixture.start();
         fixture
     }
@@ -145,9 +151,7 @@ impl Fixture {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
+            .arg(&self.hooks_ask)
             .args(["--budget-ms", &budget_ms.to_string()])
             .args(extra)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -259,7 +263,7 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     assert!(!again.detail.contains("sent again"), "{again:?}");
     assert_eq!(f.observations(ALICE, "b.txt").len(), 1);
     let context = f.prompt(BOB).context.unwrap_or_default();
-    assert!(!context.contains(r#""b.txt""#), "{context}");
+    assert!(context.contains(r#"edited: "b.txt""#), "{context}");
     let read = f.run(
         json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
@@ -276,6 +280,100 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
             || own.detail.contains("not compared for 1 file"),
         "{own:?}"
     );
+}
+
+#[test]
+fn an_edit_in_a_sessions_second_repository_is_kept_and_recorded_there() {
+    let mut f = Fixture::new();
+    f.prompt(ALICE);
+    let second = f.base.join("second");
+    fs::create_dir(&second).unwrap();
+    git(&second, &["init", "-q"]);
+    let write = |f: &Fixture, phase: &str| {
+        f.run(
+            json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Write", "tool_use_id": "alice-1",
+                "tool_input": {"file_path": second.join("b.txt"), "content": "x\n"},
+            }),
+            2_000,
+        )
+    };
+    assert_eq!(write(&f, "PreToolUse").coverage, "admitted");
+    fs::write(second.join("b.txt"), "x\n").unwrap();
+    f.stop();
+    let down = write(&f, "PostToolUse");
+    assert!(down.detail.contains("kept to send again"), "{down:?}");
+    f.start();
+    let next = f.write(BOB, "PreToolUse", "bob-1", "c.txt");
+    assert!(next.detail.contains("sent again"), "{next:?}");
+    let recorded: Vec<Value> = f
+        .events()
+        .into_iter()
+        .filter(|event| event["type"] == "operation_observed")
+        .collect();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let session = recorded[0]["observation"]["session_id"].as_str().unwrap();
+    assert!(
+        session.starts_with(&format!("claude-code.{ALICE}.w")),
+        "{session}"
+    );
+}
+
+#[test]
+fn a_report_whose_workspace_was_not_answered_is_kept_and_not_sent_under_a_guess() {
+    let mut f = Fixture::new();
+    let second = f.base.join("second");
+    fs::create_dir(&second).unwrap();
+    git(&second, &["init", "-q"]);
+    let words = ["workspace", "add", "app", second.to_str().unwrap()];
+    assert_eq!(f.cli(&[&words[..], &["--request-id", "add"]].concat()).0, 0);
+    fs::write(second.join("b.txt"), "x\n").unwrap();
+
+    let front = f.base.join("front");
+    fs::create_dir(&front).unwrap();
+    fs::set_permissions(&front, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = front.join("daemon.sock");
+    let door = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let real = f.state().join("daemon.sock");
+    std::thread::spawn(move || {
+        let mut never_answered = None;
+        for mut caller in door.incoming().flatten() {
+            let mut asked = [0; 4096];
+            let read = std::io::Read::read(&mut caller, &mut asked).unwrap_or(0);
+            if read == 0 {
+                continue;
+            }
+            if never_answered.is_none() {
+                never_answered = Some(caller);
+                continue;
+            }
+            let there = std::os::unix::net::UnixStream::connect(&real).unwrap();
+            let (mut from, mut to) = (caller.try_clone().unwrap(), there.try_clone().unwrap());
+            to.write_all(&asked[..read]).unwrap();
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(std::net::Shutdown::Write);
+            });
+            let _ = std::io::copy(&mut &there, &mut &caller);
+            let _ = caller.shutdown(std::net::Shutdown::Both);
+        }
+    });
+    f.hooks_ask = front;
+    let write = |session: &str, phase: &str, call: &str, file: &str| {
+        let event = json!({
+            "session_id": session, "cwd": second, "hook_event_name": phase,
+            "tool_name": "Write", "tool_use_id": call,
+            "tool_input": {"file_path": second.join(file), "content": "x\n"},
+        });
+        f.run(event, 2_000)
+    };
+    let guessed = write(CAROL, "PostToolUse", "carol-1", "b.txt");
+    assert!(guessed.detail.contains("kept to send again"), "{guessed:?}");
+    let next = write(BOB, "PreToolUse", "bob-1", "c.txt");
+    assert!(next.detail.contains("sent again"), "{next:?}");
+    assert_eq!(f.observations(CAROL, "b.txt").len(), 1);
 }
 
 #[test]
@@ -334,14 +432,16 @@ fn an_entry_is_tried_three_times_at_most_and_each_try_is_counted_before_sending(
     for tries in 1..=3 {
         let run = f.run(
             json!({
-                "session_id": BOB, "cwd": f.work(), "hook_event_name": "PreToolUse",
+                "session_id": BOB, "cwd": f.work(), "hook_event_name": "PostToolUse",
                 "tool_name": "Write", "tool_use_id": format!("bob-{tries}"),
                 "tool_input": {"file_path": f.work().join("c.txt"), "content": "x\n"},
+                "tool_response": {"type": "update"},
             }),
-            400,
+            800,
         );
         assert_eq!(run.coverage, "timeout", "{run:?}");
-        let spool = f.spool();
+        let mut spool = f.spool();
+        spool.retain(|entry| entry["host_session"] == ALICE);
         if tries < 3 {
             assert_eq!(spool.len(), 1, "after try {tries}");
             assert_eq!(spool[0]["tries"], tries, "after try {tries}");
@@ -353,7 +453,11 @@ fn an_entry_is_tried_three_times_at_most_and_each_try_is_counted_before_sending(
     let (code, _) = f.cli(&["status", "--json"]);
     assert_eq!(code, 0);
     assert!(f.observations(ALICE, "b.txt").len() <= 1);
-    assert!(f.spool().is_empty(), "and it is not sent again");
+    let owed = f.spool();
+    assert!(
+        owed.iter().all(|entry| entry["host_session"] == BOB),
+        "and it is not sent again: {owed:?}"
+    );
 }
 
 #[test]

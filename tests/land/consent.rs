@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use crate::{
-    own_folders::{World, said},
+    own_folders::{World, developer, said},
     support::{self, git},
 };
 use rmcp::{
@@ -20,7 +20,7 @@ use std::{
     time::Duration,
 };
 
-const ASKS: &str = "Push to main of ";
+pub(crate) const ASKS: &str = "Push to main of ";
 
 impl World {
     fn lands_now(&self, file: &str) -> (bool, String) {
@@ -72,7 +72,7 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
     for part in [
         ASKS,
         &format!("Repository: {} \n", person.display()),
-        "Push to main of ../hub? \n",
+        &format!("Push to main of {}? \n", world.address()),
         "Check before each push: sh check.sh \n",
         "From then on, finished work that passes goes there by itself.",
     ] {
@@ -93,17 +93,38 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
 }
 
 #[test]
+fn an_older_store_set_aside_takes_no_yes_away_and_gives_none() {
+    let world = never_asked();
+    let state = world.base.join("state");
+    let starts_over_to = |name: &str| {
+        let store = rusqlite::Connection::open(state.join("state.sqlite3")).unwrap();
+        store.pragma_update(None, "user_version", 4).unwrap();
+        drop(store);
+        drop(world.coordinator());
+        assert!(state.join(name).is_file(), "{name}");
+    };
+    drop(world.coordinator());
+    starts_over_to("state.sqlite3.format-4");
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && text.contains(ASKS), "{text}");
+    assert!(!world.has_run() && world.on_main() == ["base"]);
+
+    world.on();
+    starts_over_to("state.sqlite3.format-4.2");
+    let (done, text) = world.lands_now("b.txt");
+    assert!(done, "{text}");
+}
+
+#[test]
 fn another_address_or_check_is_asked_about_again() {
     let world = World::new();
     let person = world.person();
     git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
-    let push_to = |place: &str| {
-        git(&person, &["remote", "set-url", "--push", "origin", place]);
-    };
-    push_to("../other");
+    let goes_to = |place: &str| git(&person, &["remote", "set-url", "origin", place]);
+    goes_to("../other");
     let (done, text) = world.lands_now("a.txt");
-    assert!(!done && text.contains("../hub and ../other"), "{text}");
-    push_to("../hub");
+    assert!(!done && text.contains("/other? \n"), "{text}");
+    goes_to("../hub");
     let filter = ["config", "remote.origin.partialclonefilter", "blob:none"];
     git(&person, &filter);
     let (done, text) = world.lands_now("b.txt");
@@ -136,7 +157,7 @@ fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
         config("remote.origin.pushurl ../other"),
         config("url.../other.insteadOf ../hub"),
         config("url.../other.pushInsteadOf ../hub"),
-        config("remote.../hub.url ../other"),
+        config("remote.$(cd \"$HOME/hub\" && pwd -P).url ../other"),
         "touch \"$PLACE/declined\"\n".to_owned(),
         "rm \"$PLACE/agreed\"\n".to_owned(),
     ] {
@@ -150,6 +171,33 @@ fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
         let other = git(&world.base.join("other"), &["log", "--format=%s", "main"]);
         assert_eq!(other.trim(), "base", "{change}");
     }
+}
+
+#[test]
+fn a_repository_fetched_here_and_pushed_there_is_not_offered() {
+    let world = never_asked();
+    let person = world.person();
+    git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+    git(&person, &["config", "remote.origin.pushurl", "../other"]);
+    for (done, text) in [world.lands_now("a.txt"), world.switches_on(&[])] {
+        let why = "fetched from one repository and pushed to another";
+        assert!(text.contains(why) && !text.contains(ASKS), "{done}: {text}");
+    }
+    assert!(!world.agreed() && !world.has_run());
+}
+
+#[test]
+fn a_relative_address_is_the_same_one_from_every_folder() {
+    let world = World::new();
+    let far = world.base.join("far/away/one");
+    let add = ["worktree", "add", "-q", "--detach", far.to_str().unwrap()];
+    git(&world.person(), &add);
+    fs::write(far.join("a.txt"), "x\n").unwrap();
+    world.commit(&far, "a.txt", "a.txt");
+    let mut land = world.command(support::langspan_executable(), &far);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(done, "{text}");
+    assert_eq!(world.on_main(), ["a.txt", "base"]);
 }
 
 #[test]
@@ -252,7 +300,10 @@ fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
 fn the_yes_to_setup_covers_the_repository_it_runs_in() {
     let world = never_asked();
     let plan = said(&mut world.setup_here(&[])).1;
-    for part in ["main of ../hub?", "each push: sh check.sh \n"] {
+    for part in [
+        &*format!("main of {}?", world.address()),
+        "each push: sh check.sh \n",
+    ] {
         assert!(plan.contains(part), "{part}: {plan}");
     }
     assert!(!world.lands_now("a.txt").0 && !world.has_run());
@@ -584,4 +635,25 @@ fn a_check_too_long_for_the_dialog_is_shown_whole_in_the_terminal() {
     assert_eq!(host.asks(1)[0]["result"], "terminal");
     assert_eq!(host.questions(), 0);
     assert!(world.line_on().contains(&words));
+}
+
+#[test]
+fn a_yes_counts_and_work_lands_in_a_worktree_of_a_bare_git_folder() {
+    let world = never_asked();
+    let person = world.person();
+    fs::remove_dir_all(&person).unwrap();
+    let project = world.base.join("proj");
+    fs::create_dir(&project).unwrap();
+    git(&project, &["clone", "-q", "--bare", "../hub", ".git"]);
+    git(&project, &["worktree", "add", "-q", "main", "main"]);
+    std::os::unix::fs::symlink(project.join("main"), &person).unwrap();
+    developer(&person);
+    let _daemon = world.coordinator();
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && text.contains(ASKS), "{text}");
+    let answers = Host::of(&world, yes()).asks(1);
+    assert_eq!(answers[0]["result"], "agreed", "{answers:?}");
+    let (done, text) = world.lands_now("b.txt");
+    assert!(done, "{text}");
+    assert_eq!(world.on_main()[0], "b.txt");
 }

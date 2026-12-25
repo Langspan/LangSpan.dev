@@ -1,35 +1,25 @@
 # Checks and landing
 
-**For:** developers who want a recorded check of an exact tree before
-branches or commits reach the team's integration branch.
-**Covers:** `check run` and `land`; the check a repository
+**For:** developers who want a check of an exact tree before
+commits reach the team's integration branch.
+**Covers:** `land`; the check a repository
 declares for its integration branch; and
 how an agent's push to the default branch is routed.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
 
-## Check a tree
-
-| Command | What it does |
-| --- | --- |
-| `check run` | Records its command and result with a Git-tree ID, including tracked files and untracked files that Git does not ignore. Different before-and-after trees or an unfinished command produce an inconclusive result. |
-
-Check commands run with your environment; environment identity and ignored
-files are outside the record. A check's recorded command line is redacted like
-its output: a `--token` value or a key-shaped argument is stored and shown as
-`[redacted]`, while the check's name and program stay readable. Prefer passing
-secrets through the environment, which is never recorded.
-
 ## Landing by itself
 
 After the yes to `langspan setup`, landing is on in every repository where
-agents work: each agent works in a folder of its own, what it commits goes into
-one line, is checked together with what else waits, and is pushed to the main
+agents work: each Claude Code, Grok Build and Antigravity session works in a
+folder of its own, what it commits goes into one line, is checked together with what else waits, and is pushed to the main
 branch when it passes. Before the first check and push in a repository LangSpan
 asks you once more.
 
-Only what an agent committed in its own folder goes there. If it checks out,
+A Codex session stays in your checkout and lands its commits with
+`langspan land`. Only what an agent committed in its own folder goes there by
+itself. If it checks out,
 merges or rebases a branch of yours, nothing goes to the main branch from that
 folder, and the agent is told which commit stopped it. A `git cherry-pick` is
 the way to send one of your commits on purpose.
@@ -80,6 +70,8 @@ From then on, finished work that passes goes there by itself.
   `langspan line on` brings the question back.
 - The question is never shortened. If it doesn't fit your tool's dialog, you get
   the terminal command, which shows all of it.
+- The remote must be one repository. If it is fetched from one and pushed to
+  another, LangSpan doesn't ask and lands nothing there.
 - LangSpan pushes to a path or to an `https`, `http` or `ssh` address, such as
   `git@github.com:you/shop.git`. It refuses an address it can't take apart.
 - `langspan land` and `commit --shared` follow the same yes. Without it `land`
@@ -131,7 +123,9 @@ flowchart LR
 | The check fails | Finds the commit that breaks it, takes only that one out and lands the rest. |
 | A commit clashes with the branch | Names the files and pushes nothing of it. Repair, commit, land again. |
 | The branch moved during the check, also if you took commits off it | Applies the commits again and runs the check again. What you took off doesn't come back. |
-| The branch itself fails its check | Lands nothing and says so. |
+| A commit fails the check twice, or its check is killed or takes too long twice, and the branch before it passes | Takes that commit out, lands the others and sends its author one message, also after a restart or when the folder is gone. |
+| The branch itself fails its check | Looks for a commit on the line that repairs it and lands that. If there is none, lands nothing, blames nobody and says so. The check runs again when the branch or the waiting commits change, or with `langspan line land`. |
+| Two files in a commit differ only in upper and lower case, and this disk holds them as one | Takes that commit out like one that fails, names both files to its author and lands the others. |
 | The disk is almost full | The check does not start. No commit is blamed. |
 | The remote accepts only pull requests | Pushes nothing, says so and names `gh pr create`. |
 
@@ -246,8 +240,7 @@ syntax and input limits.
 
 ## Check that it worked
 
-Run `langspan check run WORKSPACE --name tests -- COMMAND`. It shows the
-recorded result and the tree it ran on. After a landing, `land` prints `COMMIT is on
+After a landing, `land` prints `COMMIT is on
 BRANCH.` for each commit.
 
 ## Next steps

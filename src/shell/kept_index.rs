@@ -8,7 +8,10 @@ use std::{path::Path, time::Instant};
 pub(crate) enum Copy {
     Make,
     Find,
+    Keep,
 }
+
+pub(crate) use unix::is_due;
 
 pub(crate) fn status(
     copy: Copy,
@@ -21,6 +24,9 @@ pub(crate) fn status(
     if let Some(printed) = unix::status(copy, (state_dir, root, git_dir), args, deadline, limit) {
         return Ok(printed);
     }
+    if copy == Copy::Keep {
+        return Ok(Vec::new());
+    }
     crate::git::output(root, args, deadline, limit)
 }
 
@@ -30,6 +36,7 @@ mod unix {
         fs::local::{new_private_directory, private_directory},
         git::{Locks, oid::Oid, run_locking},
         ids::wire_id,
+        process::bounded::poll_until,
         shell::index_times::settled,
     };
     use std::{
@@ -78,29 +85,82 @@ mod unix {
         pub(super) found: Metadata,
     }
 
+    struct Place {
+        source: Source,
+        folder: PathBuf,
+        checkout: String,
+        kept: PathBuf,
+    }
+
+    impl Place {
+        fn of((state_dir, root, git_dir): (&Path, &Path, &Path)) -> Option<Self> {
+            let redirected = |name: &&str| std::env::var_os(name).is_some();
+            if REDIRECTS.iter().any(redirected) || !stamps_folders(root) {
+                return None;
+            }
+            let index = git_dir.join("index");
+            let found = fs::symlink_metadata(&index).ok()?;
+            let folder = state_dir.join("git-index");
+            let checkout = wire_id("index", &[&root.to_string_lossy()]);
+            let kept = folder.join(format!("{checkout}.{}", stamp(&found)));
+            found.is_file().then_some(Self {
+                source: Source { index, found },
+                folder,
+                checkout,
+                kept,
+            })
+        }
+
+        fn is_kept(&self) -> bool {
+            fs::symlink_metadata(&self.kept).is_ok()
+        }
+
+        fn is_fresh(&self) -> bool {
+            fs::symlink_metadata(&self.kept).is_ok_and(|found| younger(&found, RENEW))
+        }
+    }
+
+    pub(crate) fn is_due(state_dir: &Path, root: &Path, git_dir: &Path) -> bool {
+        Place::of((state_dir, root, git_dir)).is_some_and(|place| !place.is_fresh())
+    }
+
+    fn turn(state_dir: &Path, checkout: &str, deadline: Instant) -> Option<Option<File>> {
+        let folder = state_dir.join("git-index-turns");
+        let of_sixteen = checkout.chars().last()?.to_string();
+        let lock = private_directory(&folder)
+            .and_then(|()| crate::fs::local::private_file(&folder.join(of_sixteen), true));
+        let Ok(lock) = lock else {
+            return Some(None);
+        };
+        if lock.try_lock().is_ok() {
+            return Some(Some(lock));
+        }
+        let free = || Ok(lock.try_lock().is_ok().then_some(None));
+        poll_until(deadline, Duration::from_millis(5), free).ok()?
+    }
+
     pub(super) fn status(
         copy: Copy,
-        (state_dir, root, git_dir): (&Path, &Path, &Path),
+        places @ (state_dir, root, _): (&Path, &Path, &Path),
         args: &[&str],
         deadline: Instant,
         limit: usize,
     ) -> Option<Vec<u8>> {
-        if REDIRECTS
-            .iter()
-            .any(|name| std::env::var_os(name).is_some())
-            || !stamps_folders(root)
-        {
-            return None;
-        }
-        let index = git_dir.join("index");
-        let found = fs::symlink_metadata(&index).ok()?;
-        if !found.is_file() {
-            return None;
-        }
-        let source = Source { index, found };
-        let folder = state_dir.join("git-index");
-        let checkout = wire_id("index", &[&root.to_string_lossy()]);
-        let kept = folder.join(format!("{checkout}.{}", stamp(&source.found)));
+        let place = Place::of(places)?;
+        let is_ready = || match copy {
+            Copy::Keep => place.is_fresh(),
+            Copy::Make | Copy::Find => place.is_kept(),
+        };
+        let _turn = match copy {
+            Copy::Make | Copy::Keep if !is_ready() => turn(state_dir, &place.checkout, deadline)?,
+            _ => None,
+        };
+        let Place {
+            source,
+            folder,
+            checkout,
+            kept,
+        } = &place;
         let ask = |index: &Path, more: &[&str], locks| {
             let args: Vec<&str> = CACHED.iter().chain(more).chain(args).copied().collect();
             let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
@@ -108,19 +168,21 @@ mod unix {
                 run_locking(root, &args, &env, deadline, limit, locks).ok()?;
             (status.success() && warned.is_empty()).then_some(printed)
         };
-        let usable = |found: Metadata| copy == Copy::Find || younger(&found, RENEW);
-        let printed = if fs::symlink_metadata(&kept).is_ok_and(usable) {
-            let printed = ask(&kept, &[], Locks::None)?;
-            fs::symlink_metadata(&kept).ok()?;
+        let printed = if is_ready() {
+            if copy == Copy::Keep {
+                return Some(Vec::new());
+            }
+            let printed = ask(kept, &[], Locks::None)?;
+            fs::symlink_metadata(kept).ok()?;
             printed
         } else if copy == Copy::Find {
             return None;
         } else {
             let clock = UNIX_EPOCH + Duration::from_millis(crate::shell::now_ms());
-            let making = Making::new(&folder, &checkout, &source, clock)?;
+            let making = Making::new(folder, checkout, source, clock)?;
             let printed = ask(&making.index(), &APART, Locks::Optional)?;
-            making.publish(&kept, hash_length(&printed));
-            prune(&folder, &checkout, &kept);
+            making.publish(kept, hash_length(&printed));
+            prune(folder, checkout, kept);
             printed
         };
         (source.unmoved() && repositories_still(root, &printed)).then_some(printed)

@@ -68,17 +68,7 @@ fn an_edit_that_brings_back_an_avoided_line_is_held_once_quoting_the_decision() 
             .args(args))
     };
     let _daemon = support::coordinator(&state);
-    let root = work.to_str().unwrap();
-    cli(&[
-        "hooks",
-        "install",
-        "claude-code",
-        "--workspace",
-        "live",
-        "--root",
-        root,
-        "--apply",
-    ]);
+    support::hooks_of_the_install(&state, "claude-code", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 

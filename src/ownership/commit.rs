@@ -55,6 +55,7 @@ pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
 use crate::{
+    fs::file_state::version_of,
     hosts::port::{Config, Reply, ShellCall},
     ownership::journal::{self, Entry},
     shell::GitStep,
@@ -83,12 +84,8 @@ pub(super) const COMMIT_TIMEOUT: Duration = Duration::from_secs(600);
 // `core.safecrlf=false` keeps Git's advisory LF/CRLF notice off stderr when
 // `core.autocrlf` is set (Git for Windows' default), so `git_bounded` does not
 // reject a read-only diff for printing a warning.
-const DIFF: [&str; 14] = [
-    "-c",
-    "core.quotePath=false",
-    "-c",
-    "core.safecrlf=false",
-    "diff",
+const PLAIN: [&str; 4] = ["-c", "core.quotePath=false", "-c", "core.safecrlf=false"];
+const LINES: [&str; 9] = [
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
@@ -106,12 +103,40 @@ pub(super) fn diff(
     pathspecs: &[String],
     deadline: Instant,
 ) -> Result<Vec<FileDiff>, String> {
-    let mut args: Vec<&str> = DIFF.to_vec();
-    args.extend_from_slice(extra);
-    args.push("--");
+    let mut args = [PLAIN.as_slice(), &["diff"], &LINES, extra, &["--"]].concat();
     args.extend(pathspecs.iter().map(String::as_str));
     let bytes = git_in(dir, &args, None, deadline)?;
     parse_diff(&bytes)
+}
+
+pub(super) fn made_by<'a>(
+    dir: &Path,
+    commits: &BTreeMap<&'a str, &'a str>,
+    pathspecs: &[String],
+    deadline: Instant,
+) -> Result<Vec<(&'a str, Vec<FileDiff>)>, crate::Error> {
+    if commits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let log = [
+        "log",
+        "--no-walk=unsorted",
+        "--no-follow",
+        "--no-show-signature",
+        "--no-notes",
+    ];
+    let mut args = [PLAIN.as_slice(), &log, &["--format=%x00%H"], &LINES].concat();
+    args.extend(commits.keys());
+    args.push("--");
+    args.extend(pathspecs.iter().map(String::as_str));
+    let said = String::from_utf8(git_in(dir, &args, None, deadline)?)?;
+    let said = format!("\n{said}");
+    let shown = said.split("\n\0").skip(1).map(|shown| {
+        let (commit, files) = shown.split_once("\n\n").ok_or("a commit without files")?;
+        let session = commits.get(commit).ok_or("a commit nobody asked for")?;
+        Ok((*session, parse_diff(files.as_bytes())?))
+    });
+    shown.collect()
 }
 
 /// Untracked, unignored files under `pathspecs`, each as a new file whose
@@ -156,6 +181,7 @@ pub(super) fn untracked(
             deleted: false,
             untracked: true,
             mode_change: false,
+            judged: content.as_deref().map(|content| version_of(Some(content))),
         };
         if let Some(content) = content {
             let added = line_keys(&content);
@@ -754,7 +780,7 @@ mod tests {
 
         let index = git_dir.join("private.index");
         git_in(&repo.0, &["read-tree", "HEAD"], Some(&index), deadline).unwrap();
-        stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap();
+        stage(&repo.0, &git_dir, &staged, Some((&index, "HEAD")), deadline).unwrap();
         let want = base
             .replace("3\n", "3\nmine 1\nmine 2\n")
             .replace("eleven\n", "eleven, mine\n");
@@ -763,15 +789,15 @@ mod tests {
             want.as_bytes()
         );
 
-        let index = git_dir.join("moved.index");
-        git_in(&repo.0, &["read-tree", "HEAD"], Some(&index), deadline).unwrap();
-        stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap();
-        let before = fs::read(&index).unwrap();
-        let error = stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap_err();
+        assert_eq!(repo.git(&["diff", "--cached", "--stat"]), b"");
+
+        stage(&repo.0, &git_dir, &staged, None, deadline).unwrap();
+        let shared = git_dir.join("index");
+        let before = fs::read(&shared).unwrap();
+        let error = stage(&repo.0, &git_dir, &staged, None, deadline).unwrap_err();
         assert!(error.contains("does not apply exactly"), "{error}");
         assert!(error.contains("f.txt"), "{error}");
-        assert_eq!(fs::read(&index).unwrap(), before);
-        assert_eq!(repo.git(&["diff", "--cached", "--stat"]), b"");
+        assert_eq!(fs::read(&shared).unwrap(), before);
     }
 
     /// The review's case: "A B C" in `HEAD`, "X" now. This session removed
@@ -805,7 +831,8 @@ mod tests {
             file.hunks = cut(&whole.hunks[0], 0, &layout);
             assert!(apply_exactly(b"A\nB\nC\n", &file, &[0, 2]).is_ok());
             let staged = vec![(file, Choice::Hunks(vec![0, 2]))];
-            let error = stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap_err();
+            let error =
+                stage(&repo.0, &git_dir, &staged, Some((&index, "HEAD")), deadline).unwrap_err();
             assert!(
                 error.contains("f.txt does not keep this session's lines in place"),
                 "{error}"
@@ -1045,17 +1072,9 @@ mod tests {
         assert_eq!(journal::entries(&state, &root).len(), 402);
 
         let config = Config {
-            state_dir: state.clone(),
             workspace_id: "work".into(),
             root: root.clone(),
-            ttl_ms: 30_000,
-            budget: Duration::from_millis(1500),
-            share_prompt: false,
-            code_briefing: false,
-            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
-            user_level: false,
-            native_grok: false,
-            registered: false,
+            ..Config::new(state.clone(), crate::hosts::vendor::Vendor::ClaudeCode)
         };
         let call = |command: &str| ShellCall {
             command: command.into(),
@@ -1117,17 +1136,9 @@ mod tests {
         .unwrap();
 
         let config = Config {
-            state_dir: state.clone(),
             workspace_id: "work".into(),
             root: repo.0.clone(),
-            ttl_ms: 30_000,
-            budget: Duration::from_millis(1500),
-            share_prompt: false,
-            code_briefing: false,
-            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
-            user_level: false,
-            native_grok: false,
-            registered: false,
+            ..Config::new(state.clone(), crate::hosts::vendor::Vendor::ClaudeCode)
         };
         let call = ShellCall {
             command: "git commit -m x -- f.txt".into(),
@@ -1153,7 +1164,7 @@ mod tests {
             &repo.0,
             &git_dir,
             &[(new_file, Choice::Whole)],
-            Some(&index),
+            Some((&index, "HEAD")),
             deadline,
         )
         .unwrap();

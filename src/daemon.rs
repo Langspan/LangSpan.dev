@@ -4,6 +4,7 @@ pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
+mod first_picture;
 mod host_worker;
 mod index_queries;
 mod index_worker;
@@ -77,6 +78,32 @@ mod unix {
         }
     }
     impl Config {
+        fn parse_or_name_all_unknown(
+            path: &Path,
+            mut text: serde_json::Value,
+        ) -> Result<Self, crate::Error> {
+            let mut unknown = Vec::new();
+            loop {
+                let error = match serde_json::from_value(text.clone()) {
+                    Ok(config) if unknown.is_empty() => return Ok(config),
+                    Ok(_) => break,
+                    Err(error) => error,
+                };
+                let key = crate::text::unknown_name(&error);
+                let was_there = |key: &String| {
+                    let keys = text.as_object_mut();
+                    keys.is_some_and(|keys| keys.remove(key).is_some())
+                };
+                match key.filter(was_there) {
+                    Some(key) => unknown.push(format!("`{key}`")),
+                    None if unknown.is_empty() => return Err(error.into()),
+                    None => break,
+                }
+            }
+            let unknown = unknown.join(", ");
+            Err(format!("{} has settings this version of LangSpan doesn't know; another version of LangSpan may have written them. Remove them from the file: {unknown}", path.display()).into())
+        }
+
         pub(super) fn read(directory: &Path) -> Result<Self, crate::Error> {
             let path = directory.join("config.json");
             let result = match local::private_file(&path, false) {
@@ -86,15 +113,7 @@ mod unix {
                     if bytes.len() > 8192 {
                         return Err("config.json exceeds 8 KiB".into());
                     }
-                    serde_json::from_slice(&bytes).map_err(|error| {
-                        crate::text::unknown_name(&error).map_or_else(
-                            || crate::Error::from(error),
-                            |key| {
-                                let shown = path.display();
-                                format!("{shown} has `{key}`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `{key}` from {shown}").into()
-                            },
-                        )
-                    })?
+                    Self::parse_or_name_all_unknown(&path, serde_json::from_slice(&bytes)?)?
                 }
                 Err(error)
                     if error
@@ -394,12 +413,21 @@ mod unix {
         let activity = Activity::new();
         let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
-        crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
+        crate::ipc::autostart::take(&lock, Instant::now() + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
+        super::endpoint::remove(&directory);
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let asked_to_stop = stop_on_signal()?;
         allow_open_files();
+        let earlier = || crate::store::earlier_format(&directory.join("state.sqlite3"));
+        if let Some(to) = crate::fs::set_aside::set_aside_or_finish(&directory, earlier)
+            .map_err(|e| format!("set the earlier coordination store aside: {e}"))?
+        {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"info","event":"store_set_aside","to":to}),
+            );
+        }
         open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
         open_private(&graph_path)?;
@@ -922,16 +950,20 @@ pub use unix::run;
 #[cfg(test)]
 mod config_tests {
     #[test]
-    fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
+    fn settings_of_another_version_are_refused_naming_the_file_and_all_of_them() {
         let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
-        crate::fs::local::replace_private(&state, "config.json", br#"{"from_the_future":1}"#)
-            .unwrap();
+        crate::fs::local::replace_private(
+            &state,
+            "config.json",
+            br#"{"notify":true,"retention_days":9,"max_clients":4}"#,
+        )
+        .unwrap();
         let shown = state.join("config.json").display().to_string();
         assert_eq!(
             super::unix::Config::read(&state).unwrap_err().to_string(),
             format!(
-                "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
+                "{shown} has settings this version of LangSpan doesn't know; another version of LangSpan may have written them. Remove them from the file: `notify`, `max_clients`"
             )
         );
         std::fs::remove_dir_all(state).unwrap();

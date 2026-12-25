@@ -847,7 +847,10 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     let holder = std::thread::spawn(move || {
         let mut incoming = listener.incoming().map(Result::unwrap);
         let connection = incoming
-            .find(|caller| langspan::protocol::read_frame(caller).is_ok())
+            .find(|caller| {
+                langspan::protocol::read_frame(caller)
+                    .is_ok_and(|frame| String::from_utf8_lossy(&frame).contains("workspace-op"))
+            })
             .unwrap();
         fs::write(work.join("a.txt"), "Bob's line\nshell\n").unwrap();
         drop(connection);

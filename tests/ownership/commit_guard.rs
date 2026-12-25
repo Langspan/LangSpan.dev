@@ -18,6 +18,8 @@ use crate::support;
 
 #[path = "commit_guard/hooks.rs"]
 mod hooks;
+#[path = "commit_guard/in_between.rs"]
+mod in_between;
 #[path = "commit_guard/moved_head.rs"]
 mod moved_head;
 
@@ -1080,46 +1082,15 @@ impl Fixture {
 
 /// From an agent's shell, `commit --mine` without --state-dir looks in the
 /// default state directory. When the hooks were installed with another one,
-/// the error names both and the command to run, not a missing session.
+/// the error names the one it looked in and what to pass.
 #[test]
-fn commit_mine_in_the_wrong_state_directory_names_it_and_the_installed_one() {
+fn commit_mine_in_the_wrong_state_directory_names_it() {
     let f = Fixture::new();
     let default = f.base.join("default-state").join("langspan");
     let said = f.commit_mine_default_state();
     assert!(said.contains(&format!("'{}'", default.display())), "{said}");
     assert!(said.contains("pass the same --state-dir"), "{said}");
 
-    let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hooks", "install", "claude-code", "--workspace", "work"])
-        .arg("--root")
-        .arg(f.work())
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .arg("--apply")
-        .output()
-        .unwrap();
-    assert!(installed.status.success(), "{installed:?}");
-    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    let command = f.commit_mine_command("Alice");
-    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-2", &command);
-    assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
-    let said = f.commit_mine_default_state();
-    assert!(said.contains(&format!("'{}'", default.display())), "{said}");
-    assert!(
-        said.contains(&format!(
-            "uses the state directory '{}'",
-            f.state_dir().display()
-        )),
-        "{said}"
-    );
-    assert!(
-        said.contains(&format!(
-            "langspan --state-dir '{}' commit --mine",
-            f.state_dir().display()
-        )),
-        "{said}"
-    );
     assert!(f.head_files().contains("start"));
 }
 
@@ -2386,10 +2357,7 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
         let case = format!("core.hooksPath set: {configured}");
         assert!(output.status.success(), "{case}: {}", said(&output));
         let log = fs::read_to_string(f.base.join("old-git.log")).unwrap_or_default();
-        assert!(
-            log.contains("hook run"),
-            "{case}: no git hook call: {log:?}"
-        );
+        assert!(log.contains("hook -h"), "{case}: no git hook call: {log:?}");
         assert_eq!(fs::read_to_string(&seen).unwrap(), "1\n", "{case}");
         assert_eq!(
             git(&f.work(), &["log", "-1", "--format=%B"]),

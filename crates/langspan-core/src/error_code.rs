@@ -40,7 +40,6 @@ error_codes! {
     IndexUnavailable = "index_unavailable",
     Internal = "internal",
     InvalidAdoption = "invalid_adoption",
-    InvalidAlert = "invalid_alert",
     InvalidBase = "invalid_base",
     InvalidBatch = "invalid_batch",
     InvalidBranchOids = "invalid_branch_oids",

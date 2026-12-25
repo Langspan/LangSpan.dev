@@ -274,6 +274,38 @@ fn interrupt_removes_the_tree(signal: Signal, code: i32) {
     run.group = None;
 }
 
+#[test]
+fn check_mine_under_nohup_outlives_its_terminal() {
+    let w = World::files("ls-check-mine-hup", &[("a.txt", "a\n")]).committed();
+    let (work, state) = (w.work(), w.state_dir());
+    private_dir(&state);
+    let (began, go) = (w.base.join("began"), w.base.join("go"));
+    let script = "touch \"$1\"; until [ -e \"$2\" ]; do sleep 0.1; done";
+    let mut check = support::Owned::spawn(
+        Command::new("sh")
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+            .arg(langspan_executable())
+            .arg("--state-dir")
+            .arg(&state)
+            .args(["check", "--mine", "--session", &session_of(ALICE), "--root"])
+            .arg(&work)
+            .args(["--", "/bin/sh", "-c", script, "sh"])
+            .args([&began, &go])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    let limit = Duration::from_secs(30);
+    wait_until("the command to start", limit, || began.exists());
+    kill_process(Pid::from_child(check.child()), Signal::HUP).unwrap();
+    support::holds_for("the command runs on", Duration::from_secs(1), || {
+        check.child().try_wait().unwrap().is_none()
+    });
+    fs::write(go, "").unwrap();
+    assert!(check.child().wait().unwrap().success());
+}
+
 struct Interrupt {
     langspan: Option<Child>,
     group: Option<Pid>,

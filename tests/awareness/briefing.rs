@@ -113,7 +113,7 @@ impl Fixture {
     fn run(&self, vendor: &str, anchor: &Path, extra: &[&str], event: &Value) -> Run {
         let mut run = self.run_once(vendor, anchor, extra, event);
         for _ in 0..4 {
-            if run.coverage != "timeout" {
+            if !["timeout", "denied_unanswered"].contains(&&*run.coverage) {
                 break;
             }
             run = self.run_once(vendor, anchor, extra, event);
@@ -578,12 +578,6 @@ fn lifecycle_hooks_print_nothing_when_coordination_is_unavailable_or_unsupported
         (run.coverage.as_str(), run.stdout.as_str()),
         ("unsupported", "")
     );
-    let outside = lifecycle("SessionStart", ALICE, &f.base, None);
-    let run = f.run("claude-code", &f.root(), &[], &outside);
-    assert_eq!(
-        (run.coverage.as_str(), run.stdout.as_str()),
-        ("unsupported", "")
-    );
 }
 
 fn claude_tool(
@@ -711,14 +705,6 @@ fn multi_edit_and_notebook_edit_are_coordinated_like_edit() {
     assert_eq!(other.coverage, "unsupported");
 }
 
-/// A linked worktree `tree` of the fixture's checkout, on branch `feature`,
-/// with `vendor`'s LangSpan hooks installed in it as workspace `tree`.
-fn linked_tree_with_install(f: &Fixture, vendor: &str) -> PathBuf {
-    let tree = linked_tree(f);
-    install_hooks(f, vendor, &tree);
-    tree
-}
-
 /// A linked worktree `tree` of the fixture's checkout, on branch `feature`.
 fn linked_tree(f: &Fixture) -> PathBuf {
     let tree = f.base.join("tree");
@@ -734,378 +720,6 @@ fn linked_tree(f: &Fixture) -> PathBuf {
         ],
     );
     fs::canonicalize(tree).unwrap()
-}
-
-fn install_hooks(f: &Fixture, vendor: &str, root: &Path) {
-    install_hooks_with(f, vendor, root, &[]);
-}
-
-/// `install_hooks`, with `extra` options (such as an opt-out) for the hook.
-fn install_hooks_with(f: &Fixture, vendor: &str, root: &Path, extra: &[&str]) {
-    let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hooks", "install", vendor, "--workspace"])
-        .arg(root.file_name().unwrap())
-        .arg("--root")
-        .arg(root)
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .args(extra)
-        .arg("--apply")
-        .output()
-        .unwrap();
-    assert!(installed.status.success(), "{installed:?}");
-}
-
-/// Claude Code 2.1.330 started in a linked worktree that has its own
-/// project install also runs the main checkout's project hooks. That
-/// inherited copy leaves every event to the worktree's own hook, quietly and
-/// without the coordinator, so each event is decided once.
-#[test]
-fn the_main_checkouts_hook_leaves_a_worktree_with_its_own_install_to_that_install() {
-    let mut f = Fixture::new();
-    let tree = linked_tree_with_install(&f, "claude-code");
-    let edit = json!({
-        "session_id": CAROL, "transcript_path": "/dev/null", "cwd": tree,
-        "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": "toolu_c1",
-        "tool_input": {"file_path": tree.join("a.txt"), "content": "hi\n"},
-    });
-    let root = f.root();
-
-    let run = f.run("claude-code", &root, &[], &edit);
-    assert_eq!(
-        (run.coverage.as_str(), run.stdout.as_str()),
-        ("deferred_to_worktree", "")
-    );
-
-    f.start();
-    let own = f.run("claude-code", &tree, &[], &edit);
-    let own = if own.coverage == "denied_stale" {
-        let mut retry = edit.clone();
-        retry["tool_use_id"] = json!("toolu_c1r");
-        f.run("claude-code", &tree, &[], &retry)
-    } else {
-        own
-    };
-    assert_eq!(own.coverage, "admitted");
-    for event in [
-        edit.clone(),
-        lifecycle("SessionStart", CAROL, &tree, None),
-        lifecycle("UserPromptSubmit", CAROL, &tree, Some("work in the tree")),
-        json!({
-            "session_id": CAROL, "transcript_path": "/dev/null", "cwd": tree,
-            "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "toolu_c2",
-            "tool_input": {"command": "git commit -am x"},
-        }),
-        lifecycle("Stop", CAROL, &tree, None),
-        lifecycle("SessionEnd", CAROL, &tree, None),
-    ] {
-        let run = f.run("claude-code", &root, &[], &event);
-        assert_eq!(
-            (run.coverage.as_str(), run.stdout.as_str()),
-            ("deferred_to_worktree", ""),
-            "{event}"
-        );
-    }
-    let workspaces: Vec<String> = f
-        .state()
-        .workspaces()
-        .keys()
-        .cloned()
-        .map(String::from)
-        .collect();
-    assert_eq!(workspaces, ["tree"]);
-
-    fs::remove_file(tree.join(".claude/settings.local.json")).unwrap();
-    let run = f.run(
-        "claude-code",
-        &root,
-        &[],
-        &json!({
-            "session_id": CAROL, "transcript_path": "/dev/null", "cwd": tree,
-            "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": "toolu_c3",
-            "tool_input": {"file_path": tree.join("b.txt"), "content": "hi\n"},
-        }),
-    );
-    assert_ne!(run.coverage, "deferred_to_worktree");
-}
-
-/// A Codex `apply_patch` of `a.txt` in `cwd`, before it runs.
-fn codex_patch(session: &str, call: &str, cwd: &Path) -> Value {
-    json!({
-        "session_id": session, "turn_id": "turn", "transcript_path": null, "cwd": cwd,
-        "hook_event_name": "PreToolUse", "model": "example", "permission_mode": "default",
-        "tool_name": "apply_patch", "tool_use_id": call,
-        "tool_input": {"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch"},
-    })
-}
-
-/// A Claude Code `Write` of `a.txt` in `cwd`, before it runs.
-fn claude_write(session: &str, call: &str, cwd: &Path) -> Value {
-    json!({
-        "session_id": session, "transcript_path": "/dev/null", "cwd": cwd,
-        "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": call,
-        "tool_input": {"file_path": cwd.join("a.txt"), "content": "hi\n"},
-    })
-}
-
-/// Codex 0.171.0 started in a linked worktree runs only the main checkout's
-/// project hooks, never the worktree's own (issue #2). The main checkout's
-/// hook must not step aside for an install Codex will not run: it decides,
-/// as the worktree's own install would, with the worktree as its workspace.
-#[test]
-fn codex_in_a_worktree_with_its_own_install_is_coordinated_by_the_main_checkouts_hook() {
-    let mut f = Fixture::new();
-    let tree = linked_tree_with_install(&f, "codex");
-    let root = f.root();
-    f.start();
-
-    let bob = f.run("codex", &root, &[], &codex_patch(BOB, "bob-1", &tree));
-    assert_eq!(bob.coverage, "admitted", "{}", bob.stdout);
-    let workspaces: Vec<String> = f
-        .state()
-        .workspaces()
-        .keys()
-        .cloned()
-        .map(String::from)
-        .collect();
-    assert_eq!(workspaces, ["tree"]);
-
-    let alice = f.run("codex", &root, &[], &codex_patch(ALICE, "alice-1", &tree));
-    assert_eq!(alice.coverage, "denied", "{}", alice.stdout);
-    assert!(
-        alice.stdout.contains("permissionDecision"),
-        "{}",
-        alice.stdout
-    );
-    install_hooks(&f, "claude-code", &tree);
-    let carol = f.run("claude-code", &tree, &[], &claude_write(CAROL, "c1", &tree));
-    assert_eq!(carol.coverage, "denied", "{}", carol.stdout);
-
-    let start = f.run(
-        "codex",
-        &root,
-        &[],
-        &lifecycle("SessionStart", ALICE, &tree, None),
-    );
-    assert_ne!(start.coverage, "deferred_to_worktree");
-}
-
-/// Hosts with no retained evidence of how they load a linked worktree's
-/// project hooks (Antigravity) do not step aside: the main checkout's hook
-/// decides, as the worktree's own install would. If the host runs both,
-/// both reach the same decision for the same workspace.
-#[test]
-fn an_unconfirmed_host_decides_in_a_worktree_with_its_own_install_rather_than_stepping_aside() {
-    let vendor = "antigravity";
-    let mut f = Fixture::new();
-    let tree = linked_tree_with_install(&f, vendor);
-    let root = f.root();
-    f.start();
-    let tree_text = tree.to_str().unwrap();
-    let mut edit: Value = serde_json::from_str(include_str!(
-        "../../fixtures/antigravity-constructed/pre-write-to-file.json"
-    ))
-    .unwrap();
-    edit["cwd"] = json!(tree_text);
-    edit["workspacePaths"] = json!([tree_text]);
-    edit["toolCall"]["args"]["TargetFile"] = json!(tree.join("a.txt"));
-    let event = ["--event", "PreToolUse"];
-    let inherited = f.run(vendor, &root, &event, &edit);
-    assert_eq!(inherited.coverage, "denied_stale", "{}", inherited.stdout);
-    let own = f.run(vendor, &tree, &event, &edit);
-    assert_eq!(own.coverage, "denied_stale", "{}", own.stdout);
-    edit["stepIdx"] = json!(99);
-    let held = f.run(vendor, &tree, &event, &edit);
-    assert_eq!(held.coverage, "admitted", "{}", held.stdout);
-    let workspaces: Vec<String> = f
-        .state()
-        .workspaces()
-        .keys()
-        .cloned()
-        .map(String::from)
-        .collect();
-    assert_eq!(workspaces, ["tree"]);
-    install_hooks(&f, "claude-code", &tree);
-    let carol = f.run("claude-code", &tree, &[], &claude_write(CAROL, "c1", &tree));
-    assert_eq!(carol.coverage, "denied", "{}", carol.stdout);
-}
-
-/// What `doctor --root root` says that names `tree`: (ok, detail) pairs.
-fn doctor_about(f: &Fixture, root: &Path, tree: &Path) -> Vec<(bool, String)> {
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["doctor", "--json", "--state-dir"])
-        .arg(f.state_dir())
-        .arg("--home")
-        .arg(&f.base)
-        .arg("--root")
-        .arg(root)
-        .output()
-        .unwrap();
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| {
-            (
-                item["ok"].as_bool().unwrap(),
-                item["detail"].as_str().unwrap().to_owned(),
-            )
-        })
-        .filter(|(_, detail)| detail.contains(tree.to_str().unwrap()))
-        .collect()
-}
-
-/// `doctor`'s finding about Codex not running `tree`'s own install.
-fn codex_worktree_finding(f: &Fixture, root: &Path, tree: &Path) -> Option<String> {
-    let mut findings = doctor_about(f, root, tree).into_iter();
-    let found = findings.find(|(_, detail)| detail.starts_with("codex: nothing coordinates"));
-    found.map(|(ok, detail)| {
-        assert!(!ok, "{detail}");
-        detail
-    })
-}
-
-/// `doctor` names a linked worktree whose install the host will not run.
-#[test]
-fn doctor_reports_a_worktree_install_the_host_will_not_run() {
-    let f = Fixture::new();
-    let tree = linked_tree_with_install(&f, "codex");
-
-    for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
-        assert!(finding.contains("which has none"), "{finding}");
-    }
-
-    install_hooks(&f, "codex", &f.root());
-    assert_eq!(codex_worktree_finding(&f, &f.root(), &tree), None);
-
-    install_hooks(&f, "claude-code", &tree);
-    let findings = doctor_about(&f, &f.root(), &tree);
-    assert!(
-        findings
-            .iter()
-            .all(|(_, detail)| !detail.starts_with("claude-code:")),
-        "{findings:?}"
-    );
-}
-
-/// A main-checkout install that cannot run, because its executable is gone
-/// or it lacks an event the host needs, does not cover a linked worktree
-/// whose own install the host will not run, whichever root `doctor` is
-/// given.
-#[test]
-fn doctor_does_not_count_a_broken_main_checkout_install_as_covering_a_worktree() {
-    let f = Fixture::new();
-    let tree = linked_tree_with_install(&f, "codex");
-    let hooks = f.root().join(".codex/hooks.json");
-    let executable = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
-    let gone = f.base.join("gone").join("langspan");
-
-    install_hooks(&f, "codex", &f.root());
-    let text = fs::read_to_string(&hooks).unwrap();
-    assert!(text.contains(executable.to_str().unwrap()), "{text}");
-    fs::write(
-        &hooks,
-        text.replace(executable.to_str().unwrap(), gone.to_str().unwrap()),
-    )
-    .unwrap();
-    for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
-        assert!(finding.contains("executable no longer exists"), "{finding}");
-    }
-
-    install_hooks(&f, "codex", &f.root());
-    assert_eq!(codex_worktree_finding(&f, &f.root(), &tree), None);
-    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&hooks).unwrap()).unwrap();
-    settings["hooks"]
-        .as_object_mut()
-        .unwrap()
-        .remove("UserPromptSubmit")
-        .unwrap();
-    fs::write(&hooks, settings.to_string()).unwrap();
-    for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
-        assert!(finding.contains("UserPromptSubmit"), "{finding}");
-    }
-}
-
-/// A Codex prompt event, submitted in `cwd`. `turn` numbers it.
-fn prompt_event(session: &str, turn: u32, cwd: &Path, text: &str) -> Value {
-    let mut event = lifecycle("UserPromptSubmit", session, cwd, Some(text));
-    event["turn_id"] = json!(format!("turn-{turn}"));
-    event["model"] = json!("example");
-    event["permission_mode"] = json!("default");
-    event
-}
-
-/// A host the main checkout's hook decides for in a linked worktree with its
-/// own install (Codex, which reads the prompt through `lifecycle_event`) keeps
-/// that install's opt-outs: with `--prompt-summary off` nothing of the prompt is
-/// recorded, and with `--code-briefing off` no source index section is sent,
-/// although the main checkout's hook has both on.
-#[test]
-fn a_worktree_installs_prompt_opt_outs_hold_when_the_main_checkouts_hook_decides() {
-    const HEADER: &str = "LangSpan source index:";
-    let vendor = "codex";
-    let mut f = Fixture::new();
-    let root = f.root();
-    fs::write(root.join("src/upload.rs"), "pub fn zebra_upload() {}\n").unwrap();
-    git(&root, &["add", "."]);
-    git(&root, &["commit", "--quiet", "-m", "upload"]);
-    let tree = linked_tree(&f);
-    install_hooks(&f, vendor, &tree);
-    f.start();
-    let events = || {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(f.state_dir())
-            .args(["events", "--limit", "1000", "--json"])
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap()
-    };
-
-    let mut turn = 0;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        turn += 1;
-        let text = "Where is zebra_upload defined?";
-        let run = f.run(vendor, &root, &[], &prompt_event(BOB, turn, &tree, text));
-        if run.stdout.contains(HEADER) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{vendor}: never code-briefed: {}",
-            run.stdout
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(events().contains("Where is zebra_upload"), "{vendor}");
-
-    install_hooks_with(
-        &f,
-        vendor,
-        &tree,
-        &["--prompt-summary", "off", "--code-briefing", "off"],
-    );
-    let text = "quokka_marker: where is zebra_upload defined?";
-    let run = f.run(
-        vendor,
-        &root,
-        &[],
-        &prompt_event(BOB, turn + 1, &tree, text),
-    );
-    assert_ne!(run.coverage, "deferred_to_worktree", "{vendor}");
-    assert!(
-        !events().contains("quokka_marker"),
-        "{vendor}: the prompt summary was recorded"
-    );
-    assert!(!run.stdout.contains(HEADER), "{vendor}: {}", run.stdout);
 }
 
 /// Roadmap C7 across hosts: Claude Code adds a function in a linked
@@ -1190,7 +804,7 @@ fn a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_wor
 }
 
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
-const GONE_CHANGED: &str = "Changed in the last 4 hours by sessions not at work now:";
+const ALSO_CHANGED: &str = "Also changed in the last 4 hours:";
 
 /// A Claude Code `Write` of `file` that is admitted, written and observed.
 /// A present file is read first, so this helper is the write itself and not
@@ -1243,18 +857,18 @@ fn a_session_starting_on_each_host_hears_how_much_a_killed_session_changed() {
         Duration::from_secs(30),
         || {
             let id = format!("look-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-            cli(&f, &["brief", &bob, "--request-id", &id]).contains(GONE_CHANGED)
+            cli(&f, &["brief", &bob, "--request-id", &id]).contains(ALSO_CHANGED)
         },
     );
-    let line = format!("{GONE_CHANGED} 1 other file(s) (`langspan brief`)\n");
+    let line = format!("{ALSO_CHANGED} 1 other file(s) (`langspan brief`)\n");
     for (host, session) in [("claude-code", CAROL), ("codex", DAVE)] {
         let start = f.lifecycle(host, "SessionStart", session, &f.root());
         let context = start.context.unwrap_or_default();
         assert!(context.contains(&line), "{host}: {context}");
         let prompt = f.prompt(host, session, "carry on", &[]);
-        assert!(!prompt.stdout.contains(GONE_CHANGED), "{}", prompt.stdout);
+        assert!(!prompt.stdout.contains(ALSO_CHANGED), "{}", prompt.stdout);
     }
-    let named = format!("{GONE_CHANGED} \"a.txt\" (");
+    let named = format!("{ALSO_CHANGED} \"a.txt\" (");
     let look = cli(
         &f,
         &[

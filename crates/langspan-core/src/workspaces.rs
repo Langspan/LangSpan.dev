@@ -21,7 +21,6 @@ pub struct WorkspaceSummary {
     pub sessions_current: u32,
     pub notes: u32,
     pub messages_pending: u32,
-    pub checks: u32,
 }
 
 /// Counts of retained state across a workspace move.
@@ -29,7 +28,6 @@ pub struct WorkspaceSummary {
 pub struct WorkspaceKept {
     pub notes: u32,
     pub messages_pending: u32,
-    pub checks: u32,
 }
 
 /// What a workspace removal ends (at most `MAX_ENDING_SESSIONS` listed; rest in `more_sessions`).
@@ -40,6 +38,8 @@ pub struct WorkspaceEnding {
     pub more_sessions: u32,
     pub intents: u32,
     pub notes: u32,
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub decisions: u32,
     pub messages_pending: u32,
 }
 
@@ -99,7 +99,6 @@ pub(crate) fn list(
                 sessions_current: count(current_sessions(state, id).count()),
                 notes: map_len(&state.notes, id),
                 messages_pending: count(state.messages.pending(id)),
-                checks: map_len(&state.checks, id),
             }
         })
         .collect();
@@ -157,7 +156,6 @@ pub(crate) fn decide_move(
     let kept = WorkspaceKept {
         notes: map_len(&state.notes, workspace_id),
         messages_pending: count(state.messages.pending(workspace_id)),
-        checks: map_len(&state.checks, workspace_id),
     };
     Ok(Decision {
         events: vec![Event::WorkspaceMoved {
@@ -247,6 +245,7 @@ pub(crate) fn decide_remove(
                 .count(),
         ),
         notes: map_len(&state.notes, workspace_id),
+        decisions: map_len(&state.decisions, workspace_id),
         messages_pending: count(state.messages.pending(workspace_id)),
     };
     Ok(Decision {
@@ -287,9 +286,9 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.leases.retain(|_, l| l.workspace_id != id);
     state.refusals.retain(|r| r.workspace_id != id);
     state.conflict_waits.remove(id);
-    state.checks.remove(id);
     state.interface_notices.remove(id);
     state.notes.remove(id);
+    state.decisions.remove(id);
     state.messages.remove_workspace(id);
     clear_checkout_state(state, id);
     Ok(())

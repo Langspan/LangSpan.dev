@@ -45,7 +45,14 @@ impl Fixture {
     /// The checkout as a Git repository with `a.txt` committed, so a shell
     /// command's snapshot is complete.
     fn new() -> Self {
-        let fixture = Self::without_git();
+        let base = support::scratch_dir("ls-lines");
+        fs::create_dir(base.join("work")).unwrap();
+        fs::write(base.join("work/a.txt"), FILE).unwrap();
+        let fixture = Self {
+            _daemon: support::coordinator(&base.join("state")),
+            base,
+            calls: AtomicU64::new(0),
+        };
         let root = fixture.base.join("work");
         git(&root, &["init", "--quiet", "-b", "main"]);
         git(&root, &["add", "a.txt"]);
@@ -63,19 +70,6 @@ impl Fixture {
             ],
         );
         fixture
-    }
-    /// The checkout as a plain directory: Git reports no working tree, so a
-    /// shell command's snapshot is incomplete.
-    fn without_git() -> Self {
-        let base = support::scratch_dir("ls-lines");
-        fs::create_dir(base.join("work")).unwrap();
-        fs::write(base.join("work/a.txt"), FILE).unwrap();
-        let daemon = support::coordinator(&base.join("state"));
-        Self {
-            base,
-            _daemon: daemon,
-            calls: AtomicU64::new(0),
-        }
     }
     fn path(&self) -> PathBuf {
         self.base.join("work/a.txt")
@@ -643,8 +637,9 @@ fn fail_questions_by_name(state: &Path) {
 /// denial, and says why.
 #[test]
 fn a_shell_write_with_an_incomplete_snapshot_gives_no_decision_and_says_why() {
-    let f = Fixture::without_git();
+    let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    fs::write(f.base.join("work/.git/index"), "not an index").unwrap();
     let run = f.shell("codex", BOB, "printf 'bob\\n' > a.txt");
     assert_eq!(run.coverage, "shell_unobserved", "{run:?}");
     assert!(run.reason.is_none(), "{run:?}");

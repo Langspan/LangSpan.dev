@@ -278,27 +278,32 @@ pub(super) fn started_by(state_dir: &Path) -> String {
         .into()
 }
 
-pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {
-    match outcome {
-        crate::ipc::autostart::Outcome::Running => {
-            println!("A coordinator is already running.")
+pub(super) fn show_start(outcome: &crate::ipc::autostart::Outcome, state_dir: &Path) {
+    use crate::ipc::autostart::{Outcome, why_the_last_start_ended};
+    let log = crate::ipc::client::log_path(state_dir);
+    let log = log.display();
+    let ended =
+        || why_the_last_start_ended(state_dir).unwrap_or_else(|| format!("read {log} for why"));
+    let why = match outcome {
+        Outcome::Running => return println!("A coordinator is already running."),
+        Outcome::Started { pid, ready: true } => {
+            return println!(
+                "Started a coordinator in the background (process {pid}); it logs to {log}."
+            );
         }
-        crate::ipc::autostart::Outcome::Started { pid, ready: true } => println!(
-            "Started a coordinator in the background (process {pid}); it logs to {}.",
-            crate::ipc::client::log_path(state_dir).display()
+        Outcome::Skipped("disabled") => {
+            return println!("No coordinator was started. {}", started_by(state_dir));
+        }
+        Outcome::Started { .. } => ended(),
+        Outcome::Skipped("started_recently") => format!(
+            "one was started less than 30 seconds ago and does not run now; try again in 30 seconds. {}",
+            ended()
         ),
-        crate::ipc::autostart::Outcome::Started { pid, ready: false } => println!(
-            "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
-            crate::ipc::client::log_path(state_dir).display()
-        ),
-        crate::ipc::autostart::Outcome::Skipped("disabled") => {
-            println!("No coordinator was started. {}", started_by(state_dir))
-        }
-        crate::ipc::autostart::Outcome::Skipped(reason) => {
-            println!("No coordinator was started ({reason}).")
-        }
-        crate::ipc::autostart::Outcome::Failed(error) => {
-            println!("No coordinator was started: {error}.")
-        }
-    }
+        Outcome::Skipped(reason) => reason.replace('_', " "),
+        Outcome::Failed(error) => error.clone(),
+    };
+    println!(
+        "The coordinator did not start, so nothing is coordinated yet: {}",
+        crate::text::literal(why)
+    );
 }

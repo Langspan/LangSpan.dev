@@ -38,7 +38,7 @@ and the constraints in `AGENTS.md`.
    recovery. Draw the wait-for graph for a suspected deadlock.
 6. **Test the properties** with property generation, fault injection and,
    where it fits, bounded model checking. Use real processes, sockets and
-   SQLite, as `tests/land/landing.rs`, `tests/hosts/spool.rs` and
+   SQLite, as `tests/land/line_writer.rs`, `tests/hosts/spool.rs` and
    `tests/coordinator/messages/output.rs` do.
 7. **Keep counterexamples** minimized, as regression tests.
    - Stop the worker after the effect and before its receipt is saved, then
@@ -56,7 +56,7 @@ and the constraints in `AGENTS.md`.
 
 - `proptest`, already a dependency, as in
   `crates/langspan-core/tests/core/properties.rs`.
-- Real processes, sockets and SQLite in tests, as `tests/land/landing.rs` uses them.
+- Real processes, sockets and SQLite in tests, as `tests/land/line_writer.rs` uses them.
 - A bounded model checker such as Loom or TLA+ only after checking its fit
   and adding it through [dependencies and supply chain](../../../docs/engineering.md#dependencies-and-supply-chain).
 

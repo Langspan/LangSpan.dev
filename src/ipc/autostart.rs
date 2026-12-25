@@ -28,6 +28,7 @@ use std::{
 /// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 const LOCK: &str = "autostart.lock";
+const STARTED: &str = "coordinator_started_on_demand";
 /// How long after a start that never became ready no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
 /// A log larger than this is moved to `daemon.log.1` before a start.
@@ -255,15 +256,14 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     let Some(lock) = open_lock(state_dir)? else {
         return Ok(false);
     };
-    let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
-    let answer = loop {
+    let pid = loop {
         if !held(&lock)? {
             return Ok(false);
         }
         if crate::ipc::client::accepts(state_dir, probe_deadline(deadline))
-            && let Ok(answer) = crate::ipc::client::call_until(state_dir, &asked, deadline)
+            && let Ok((_, pid)) = crate::ipc::client::who_runs(state_dir, deadline)
         {
-            break answer;
+            break pid;
         }
         if Instant::now() >= deadline {
             return Err(format!(
@@ -274,13 +274,8 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
         }
         wait_for_deadline(Instant::now() + Duration::from_millis(20));
     };
-    let pid = match answer.outcome {
-        langspan_core::Outcome::Version { pid, .. } => pid,
-        other => return Err(format!("the coordinator answered {other:?} when asked for its process id; stop it yourself and run this again").into()),
-    };
-    if pid == 0 || i32::try_from(pid).is_err() {
-        return Err(format!("the coordinator gave process id {pid}, which is not one").into());
-    }
+    let own = crate::process::own_command_lines(Duration::from_secs(2));
+    check_that_it_is_a_daemon_of_this_user(own.as_deref(), pid, state_dir)?;
     // Checked again after the answer: a free lock means the coordinator
     // ended meanwhile, and the id may now name another process: send nothing.
     if !held(&lock)? {
@@ -289,7 +284,34 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     terminate(pid)
         .map_err(|error| format!("cannot stop the coordinator, process {pid}: {error}"))?;
     wait_for_exit(&lock, pid, deadline)?;
+    forget_the_last_start(state_dir);
     Ok(true)
+}
+
+fn check_that_it_is_a_daemon_of_this_user(
+    own: Option<&[(u32, u32, String)]>,
+    pid: u32,
+    state_dir: &Path,
+) -> Result<(), crate::Error> {
+    let place = state_dir.display();
+    let Some(own) = own else {
+        return Err(format!(
+            "process {pid} answers as the coordinator of {place}, but the list of processes cannot be read to make sure; run this again, or stop it yourself"
+        )
+        .into());
+    };
+    let is_daemon =
+        |args: &str| args.contains("langspan") && args.split(' ').any(|word| word == "daemon");
+    if own
+        .iter()
+        .any(|(own, _, args)| *own == pid && is_daemon(args))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "process {pid} answers as the coordinator of {place}, but is not a `langspan daemon` of yours; stop it yourself and run this again"
+    )
+    .into())
 }
 
 /// Stops process `pid` with SIGTERM.
@@ -318,9 +340,13 @@ fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), cra
 }
 
 pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLockError> {
+    const FOR_THOSE_WHO_ONLY_ASK: Duration = Duration::from_secs(5);
     loop {
         match lock.try_lock() {
-            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+            Err(fs::TryLockError::WouldBlock)
+                if Instant::now() < deadline
+                    || Instant::now() < deadline + FOR_THOSE_WHO_ONLY_ASK && only_asked(lock) =>
+            {
                 wait_for_deadline(Instant::now() + Duration::from_millis(20));
             }
             taken => return taken,
@@ -328,7 +354,11 @@ pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLock
     }
 }
 
-pub(crate) fn became_ready(directory: &Path) {
+fn only_asked(lock: &fs::File) -> bool {
+    lock.try_lock_shared().is_ok() && lock.unlock().is_ok()
+}
+
+pub(crate) fn forget_the_last_start(directory: &Path) {
     let _ = fs::File::options()
         .write(true)
         .truncate(true)
@@ -433,7 +463,7 @@ fn start(
     let _ = writeln!(
         note,
         "{}",
-        serde_json::json!({"level":"info","event":"coordinator_started_on_demand","pid":pid,"by":std::process::id()})
+        serde_json::json!({"level":"info","event":STARTED,"pid":pid,"by":std::process::id()})
     );
     let ready = loop {
         if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
@@ -446,6 +476,29 @@ fn start(
         wait_for_deadline(next_probe.min(deadline));
     };
     Ok(Outcome::Started { pid, ready })
+}
+
+pub(crate) fn why_the_last_start_ended(directory: &Path) -> Option<String> {
+    const LAST: u64 = 64 << 10;
+    #[derive(serde::Deserialize)]
+    struct Record {
+        level: String,
+        message: Option<String>,
+        detail: Option<String>,
+    }
+    let mut log = fs::File::open(crate::ipc::client::log_path(directory)).ok()?;
+    let from = log.metadata().ok()?.len().saturating_sub(LAST);
+    log.seek(std::io::SeekFrom::Start(from)).ok()?;
+    let mut text = Vec::new();
+    log.take(LAST).read_to_end(&mut text).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    let since_the_start = text
+        .lines()
+        .rev()
+        .take_while(|line| !line.contains(STARTED));
+    let mut records = since_the_start.filter_map(|line| serde_json::from_str::<Record>(line).ok());
+    let error = records.find(|record| record.level == "error")?;
+    error.message.or(error.detail)
 }
 
 /// `daemon.log` in `directory`, owner-only, opened to append. One that has
@@ -474,6 +527,20 @@ pub fn prepare_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_process_list_is_not_called_a_foreign_process() {
+        let of = |own| check_that_it_is_a_daemon_of_this_user(own, 7, Path::new("/state"));
+        assert!(of(None).unwrap_err().to_string().contains("cannot be read"));
+        let daemon = [(7, 1, "/bin/langspan daemon --state-dir /state".to_owned())];
+        assert!(of(Some(&daemon)).is_ok());
+        let other = [
+            (7, 1, "/bin/other work".to_owned()),
+            (8, 1, "langspan daemon".into()),
+        ];
+        let why = of(Some(&other)).unwrap_err().to_string();
+        assert!(why.contains("is not a `langspan"), "{why}");
+    }
 
     fn caller() -> Vec<(OsString, OsString)> {
         [

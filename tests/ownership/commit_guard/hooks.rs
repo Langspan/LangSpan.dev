@@ -164,7 +164,7 @@ fn check_indexes(f: &Fixture) {
     assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
 }
 
-fn git_hook_command(f: &Fixture, intercept: &str) -> Process {
+pub(super) fn git_hook_command(f: &Fixture, intercept: &str) -> Process {
     let bin = f.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let shim = bin.join("git");
@@ -174,7 +174,6 @@ fn git_hook_command(f: &Fixture, intercept: &str) -> Process {
             r#"#!/bin/sh
 PATH=${{PATH#*:}}
 case " $* " in
-  *" hook run --ignore-missing langspan-no-such-hook "*) exit 0 ;;
   {intercept}
 esac
 exec git "$@"
@@ -327,4 +326,33 @@ fn lost_update_ref_status_recognizes_the_commit_and_runs_post_commit_once() {
         assert_eq!(git(&f.work(), &["show", ":a.txt"]), "alpha, by Alice\n");
         check_indexes(&f);
     }
+}
+
+#[test]
+fn a_hook_is_started_by_git_and_finds_what_git_brings() {
+    let f = staged_peer();
+    f.hooks(&[("pre-commit", ". git-sh-setup\necho ran >> .git/pre")]);
+    let output = f.commit_mine(ALICE, "Alice");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(f.read(".git/pre"), "ran\n");
+}
+
+#[test]
+fn a_hooks_folder_without_a_name_is_no_hooks_folder() {
+    let f = staged_peer();
+    f.git_dir_hooks(&[("pre-commit", "exit 1")]);
+    git(&f.work(), &["config", "core.hooksPath", ""]);
+    let output = f.commit_mine(ALICE, "Alice");
+    assert!(output.status.success(), "{}", said(&output));
+}
+
+#[test]
+fn a_git_that_knows_no_hooks_in_the_settings_runs_the_file() {
+    let f = staged_peer();
+    f.git_dir_hooks(&[("pre-commit", "echo ran >> .git/pre")]);
+    git(&f.work(), &["config", "hook.mine.event", "pre-commit"]);
+    git(&f.work(), &["config", "hook.mine.command", "exit 1"]);
+    let output = f.commit_mine_with_path(ALICE, "Alice", &f.old_git());
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(f.read(".git/pre"), "ran\n");
 }

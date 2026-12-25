@@ -47,20 +47,11 @@ pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, V
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
 /// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
 /// host's own variable moves it).
-/// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
         Vendor::ClaudeCode => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
         Vendor::Antigravity => dir.join("rules").join(format!("{NAME}.md")),
-    }
-}
-
-/// Where `vendor` reads the skill as a rule of the project at `root`.
-pub(crate) fn project_path(vendor: Vendor, root: &Path) -> PathBuf {
-    match vendor {
-        Vendor::Antigravity => path(vendor, &root.join(".agents")),
-        _ => path(vendor, root),
     }
 }
 
@@ -86,7 +77,7 @@ pub fn render(vendor: Vendor) -> String {
         // discarded silently; `always_on` puts it in every turn.
         Vendor::Antigravity => (
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
-            "<!-- Written by `langspan install` or `langspan hooks install antigravity`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
+            "<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->",
         ),
         Vendor::Codex => {
             return format!(
@@ -633,10 +624,6 @@ mod tests {
         assert_eq!(
             path(Vendor::Antigravity, Path::new("/h/.gemini/config")),
             Path::new("/h/.gemini/config/rules/langspan.md")
-        );
-        assert_eq!(
-            project_path(Vendor::Antigravity, Path::new("/r")),
-            Path::new("/r/.agents/rules/langspan.md")
         );
     }
 

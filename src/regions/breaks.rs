@@ -186,17 +186,12 @@ pub(crate) fn render(breaks: &[CallBreak]) -> Option<String> {
     layout(breaks).map(|(text, _)| text)
 }
 
-/// Distinct notice IDs shown by `render(breaks)`, in order.
-pub(crate) fn shown_notices(breaks: &[CallBreak]) -> Vec<String> {
-    let mut notices = Vec::new();
-    for index in layout(breaks).map(|(_, shown)| shown).unwrap_or_default() {
-        if let Some(id) = breaks.get(index).map(|b| &b.notice_id)
-            && !notices.contains(id)
-        {
-            notices.push(id.clone());
-        }
-    }
-    notices
+/// The notices and names shown by `render(breaks)`.
+pub(crate) fn shown_notices(breaks: &[CallBreak]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let shown = layout(breaks).map(|(_, shown)| shown).unwrap_or_default();
+    (shown.iter().filter_map(|index| breaks.get(*index)))
+        .map(|b| (b.notice_id.clone(), b.call.name.clone()))
+        .unzip()
 }
 
 fn layout(breaks: &[CallBreak]) -> Option<(String, Vec<usize>)> {

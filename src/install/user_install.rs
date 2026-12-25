@@ -13,7 +13,10 @@ pub(crate) mod own_folders;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub const SERVER_NAME: &str = "langspan";
 const TOML_BEGIN: &str = "# langspan-managed:mcp:v1 begin";
@@ -786,6 +789,49 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
             })
         }),
     }
+}
+
+/// Names what an earlier version wrote for one project into the repository
+/// `at` is in. The one install does all of it.
+pub(crate) fn of_one_project(at: &Path) -> Option<String> {
+    let top = at.ancestors().find(|dir| dir.join(".git").exists())?;
+    let files = [
+        ".claude/settings.local.json",
+        ".claude/settings.json",
+        ".codex/hooks.json",
+        ".agents/hooks.json",
+    ];
+    let left = files.map(|file| top.join(file)).into_iter().filter(|file| {
+        fs::read_to_string(file)
+            .is_ok_and(|text| text.contains("langspan-managed:") && text.contains(" --workspace "))
+    });
+    let hooks: Vec<_> = left.map(|file| file.display().to_string()).collect();
+    let hooks = (!hooks.is_empty()).then(|| {
+        format!(
+            "the entries with `langspan-managed` in {}",
+            hooks.join(" and ")
+        )
+    });
+    let mcp = top.join(".agents/mcp_config.json");
+    let mcp = super::read_mcp(Vendor::Antigravity, &mcp)
+        .ok()
+        .flatten()
+        .filter(|config| {
+            let entry = config.pointer("/mcpServers/langspan");
+            entry.is_some_and(|entry| parse_claude_entry(entry).is_some())
+        })
+        .map(|_| format!("the server `langspan` in {}", mcp.display()));
+    let rule = top.join(".agents/rules/langspan.md");
+    let rule = fs::read_to_string(&rule)
+        .is_ok_and(|text| text.contains("langspan-managed:skill:"))
+        .then(|| format!("the file {}", rule.display()));
+    let left: Vec<_> = [hooks, mcp, rule].into_iter().flatten().collect();
+    (!left.is_empty()).then(|| {
+        format!(
+            "What an earlier LangSpan wrote into this project is not needed any more. Delete {}.",
+            left.join(", and ")
+        )
+    })
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.

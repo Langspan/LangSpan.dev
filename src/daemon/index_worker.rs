@@ -2,7 +2,7 @@
 
 use super::Registration;
 use super::unix::{Job, ask_as, now_ms};
-use langspan_core::Command;
+use langspan_core::{Command, InterfaceChange};
 use std::{
     collections::VecDeque,
     path::Path,
@@ -246,7 +246,13 @@ pub(super) fn index_worker(
                 if !notices.is_empty() && !wait_to_report(report_gate) {
                     return;
                 }
-                for notice in notices {
+                let parts = notices.iter().flat_map(|notice| {
+                    let parts = event_pages(&notice.changes);
+                    parts
+                        .enumerate()
+                        .map(move |(part, changes)| (notice, part, changes))
+                });
+                for (notice, part, changes) in parts {
                     ask_as(
                         &sender,
                         Some(of.clone()),
@@ -260,13 +266,14 @@ pub(super) fn index_worker(
                                 &notice.before_digest,
                                 &notice.digest,
                                 &notice.pass.to_string(),
+                                &part.to_string(),
                                 &generation.to_string(),
                             ],
                         ),
                         Command::ObserveInterface {
                             workspace_id: of.workspace_id.clone(),
-                            path: notice.path,
-                            changes: notice.changes,
+                            path: notice.path.clone(),
+                            changes: changes.to_vec(),
                             unwatched: notice.unwatched,
                         },
                     );
@@ -290,6 +297,21 @@ pub(super) fn index_worker(
     }
 }
 
+/// A file's changes in events of a page; the state puts them together again.
+fn event_pages(changes: &[InterfaceChange]) -> impl Iterator<Item = &[InterfaceChange]> {
+    const FIRST_AND_REST: usize = 8 * 1024;
+    let mut bytes = FIRST_AND_REST;
+    changes.chunk_by(move |_, next| {
+        let size = serde_json::to_vec(next).map_or(0, |json| json.len() + 1);
+        bytes += size;
+        let fits = crate::store::event_fits_page(bytes);
+        if !fits {
+            bytes = FIRST_AND_REST + size;
+        }
+        fits
+    })
+}
+
 fn unavailable(out: &mut impl std::io::Write, detail: &str) {
     let _ = crate::text::log_line::write_json_line(
         out,
@@ -301,6 +323,25 @@ fn unavailable(out: &mut impl std::io::Write, detail: &str) {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn every_change_of_a_file_is_in_an_event_that_fits_a_page() {
+        let change = |n: usize| -> InterfaceChange {
+            serde_json::from_value(serde_json::json!({
+                "name": format!("step{n}"), "kind": "function", "change": "removed",
+                "before": "\"".repeat(n % 257), "after": null,
+            }))
+            .unwrap()
+        };
+        let changes: Vec<_> = (0..1000).map(change).collect();
+        let pages: Vec<_> = event_pages(&changes).collect();
+        assert_eq!(pages.concat(), changes);
+        assert!((2..40).contains(&pages.len()), "{}", pages.len());
+        for page in pages {
+            let bytes = serde_json::to_vec(page).unwrap().len();
+            assert!(crate::store::event_fits_page(bytes + 4096), "{bytes}");
+        }
+    }
 
     #[test]
     fn an_index_unavailable_record_reaches_stderr_in_one_write() {

@@ -41,14 +41,36 @@ pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
 }
 
 pub(crate) fn checkout(cwd: &Path, deadline: Instant) -> Option<Checkout> {
-    let redirected = std::env::vars_os().any(|(name, _)| {
-        name.as_encoded_bytes().starts_with(GIT_PREFIX)
-            && !MOVE_NO_CHECKOUT.iter().any(|harmless| name == *harmless)
-    });
-    if redirected || Instant::now() >= deadline {
+    if is_redirected(&[]) || Instant::now() >= deadline {
         return None;
     }
     placed(cwd)
+}
+
+const MOVE_NO_REF: [&str; 3] = [
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_CONFIG_SYSTEM",
+];
+
+fn is_redirected(harmless: &[&str]) -> bool {
+    std::env::vars_os().any(|(name, _)| {
+        name.as_encoded_bytes().starts_with(GIT_PREFIX)
+            && !(MOVE_NO_CHECKOUT.iter().chain(harmless)).any(|harmless| name == *harmless)
+    })
+}
+
+pub(crate) fn own_and_shared_git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dot_git = root.join(".git");
+    if is_redirected(&MOVE_NO_REF) {
+        return None;
+    }
+    if fs::symlink_metadata(&dot_git).ok()?.is_dir() {
+        return Some((dot_git.clone(), dot_git));
+    }
+    let own = root.join(small_text(&dot_git)?.strip_prefix("gitdir: ")?.trim_end());
+    let common = small_text(&own.join("commondir")).map(|to| own.join(to.trim_end()));
+    Some((own.clone(), common.unwrap_or(own)))
 }
 
 fn placed(cwd: &Path) -> Option<Checkout> {

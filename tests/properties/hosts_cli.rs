@@ -27,7 +27,6 @@ fn unusable() -> impl Strategy<Value = Vec<String>> {
         "[a-z]{1,6}".prop_map(|text| vec!["--ttl-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--budget-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--event".into(), text]),
-        "[a-z]{1,6}".prop_map(|text| vec!["--workspace".into(), text]),
         "[a-f]{1,6}".prop_map(|text| vec!["--caller".into(), text]),
     ]
 }

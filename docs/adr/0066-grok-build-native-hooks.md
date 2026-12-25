@@ -140,7 +140,8 @@ IDs are replaced; nothing else is changed.
 
 That session also said "Hooks loaded with 1 error". Grok's guide gives an error
 for each handler that sets `asyncRewake`. The one that did was LangSpan's own
-watcher in `~/.claude/settings.json`, which a new install removes.
+watcher in `~/.claude/settings.json`, which a new
+install no longer adds and doesn't remove either.
 
 In a second session the first edit was refused with a recorded LangSpan
 answer. Grok did not make it: the file was unchanged at the next event, no

@@ -63,9 +63,9 @@ fn scanned(state_dir: &Path, workspace_id: &str) {
 
 /// Issue #726: the shared checkout that was refused all day was a new linked
 /// worktree of the repository whose deleted worktree the ID was bound to.
-/// Its first hook takes the ID over, as `workspace move` would, with no
-/// refusal: a real deleted directory, Git's common directory and the real
-/// hook and coordinator are what decide it.
+/// Registering the ID there takes it over, as `workspace move` would, with no
+/// refusal, and the hook then works under it: a real deleted directory, Git's
+/// common directory and the real hook and coordinator are what decide it.
 #[test]
 fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
     let base = Dir(support::scratch_dir("ls-taken"));

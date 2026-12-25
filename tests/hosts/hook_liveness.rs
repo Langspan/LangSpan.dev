@@ -422,7 +422,11 @@ fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Va
             None => host.env_remove(key),
         };
     }
-    let mut argv = vec![hook.get_program().to_str().unwrap()];
+    let mut argv = match name {
+        "antigravity" => vec!["/bin/sh", "-c", "\"$@\"; exit $?", "sh"],
+        _ => Vec::new(),
+    };
+    argv.push(hook.get_program().to_str().unwrap());
     argv.extend(hook.get_args().map(|arg| arg.to_str().unwrap()));
     host.env_remove("LANGSPAN_TEST_HOST_PID")
         .env("LANGSPAN_STAND_IN_HOOK", json!(argv).to_string())
@@ -811,7 +815,18 @@ fn a_hook_of_a_known_session_commits_only_what_it_reports() {
     hook("PostToolUse", "Edit", "edit");
     assert_eq!(
         written()[before..],
-        ["admit_tool", "observe_tool", "observe_source", "complete"]
+        ["admit_tool", "observe_tool"],
+        "one flush before an edit and one after it"
+    );
+    let reported = |event: &Event| {
+        matches!(event, Event::LeaseCompleted { .. })
+            || matches!(event, Event::SourceObserved { files, origin, .. }
+                if *origin == langspan_core::SourceOrigin::Write && files[0].path == "a.txt")
+    };
+    assert_eq!(
+        f.recorded(reported),
+        2,
+        "the version written, and the admission over"
     );
 
     f.call(

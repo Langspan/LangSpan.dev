@@ -4,6 +4,11 @@
 24 November 2026. Tested against a temporary home with the real daemon, Git and
 hook executable. Not yet observed in a real Claude Code or Codex session.
 
+**Update, 24 December 2026:** the user-level install is the only one.
+`langspan hooks install` for a single project is gone, so the rules here and in
+ADRs 0002, 0003 and 0035 for a project install beside it no longer apply. Hooks
+such an install left in a project do nothing, and `install` names their files.
+
 ## Context
 
 `langspan hooks install` covers one checkout and writes that checkout's

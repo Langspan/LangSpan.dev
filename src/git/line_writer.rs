@@ -66,6 +66,17 @@ pub enum Answer {
     NotNow(String),
 }
 
+impl Answer {
+    fn says(&self) -> String {
+        let says = match self {
+            Self::Clash(files) => format!("it clashes in {}", files.join(", ")),
+            Self::Refused(why) | Self::NotNow(why) => why.clone(),
+            _ => format!("{self:?}"),
+        };
+        says.replace('\n', " ")
+    }
+}
+
 impl<E: std::error::Error> From<E> for Answer {
     fn from(error: E) -> Self {
         Self::NotNow(error.to_string())
@@ -85,6 +96,13 @@ struct Seen {
     who: Vec<u8>,
     message: Vec<u8>,
     signed: bool,
+}
+
+pub struct Remade {
+    pub main: String,
+    pub pieces: Vec<(String, String)>,
+    pub back: Vec<(String, Answer)>,
+    pub off: Vec<(String, String, String)>,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -219,6 +237,9 @@ impl LineWriter {
         }
         git.wants_signed(group.iter().filter_map(|(piece, _)| log.get(&piece.commit)));
         let (mut line, mut answers) = (old.clone(), Vec::new());
+        if line.tip == main {
+            line.base = main;
+        }
         for ((piece, _), ids) in group.iter().zip(ids.as_chunks().0) {
             let id = &piece.commit;
             let mut put = || {
@@ -229,7 +250,7 @@ impl LineWriter {
             };
             let answer = put().unwrap_or_else(|answer| answer);
             if matches!(answer, Answer::Clash(_)) {
-                line.keep(id, id, &format!("{answer:?}"));
+                line.keep(id, id, &answer.says());
             } else if matches!(answer, Answer::Landed(_) | Answer::Already(_)) {
                 let done = |one: &String| one == id || piece.replaces.contains(one);
                 line.kept.retain(|one, (_, why)| why == HELD || !done(one));
@@ -245,9 +266,7 @@ impl LineWriter {
         Ok(answers)
     }
 
-    /// On main as it is now, without the pieces in `bad`. Returns each other piece that
-    /// could not stay. If one cannot be merged now, nothing changes.
-    pub fn remake(&self, bad: &[String]) -> Result<Vec<(String, Answer)>, Answer> {
+    pub fn remake(&self, bad: &[String]) -> Result<Remade, Answer> {
         let mut turn = lock(&self.turn);
         let mut git = Git::new(self, &mut turn)?;
         let (old, main) = git.line()?;
@@ -261,8 +280,8 @@ impl LineWriter {
             }
         }
         git.wants_signed(old.pieces(&log));
-        let (mut line, mut back) = (old.clone(), Vec::new());
-        (line.tip, line.base) = (main.clone(), main);
+        let (mut line, mut back, mut pieces) = (old.clone(), Vec::new(), Vec::new());
+        (line.tip, line.base) = (main.clone(), main.clone());
         for seen in old.pieces(&log).into_iter().rev() {
             let (commit, id) = (&seen.commit, &seen.id);
             gone.remove(id);
@@ -275,12 +294,15 @@ impl LineWriter {
                 line.keep(id, commit, "taken out");
             } else if *base == line.tip && (seen.signed || !git.signing.wanted) {
                 line.tip.clone_from(commit);
+                pieces.push((id.clone(), commit.clone()));
             } else if let Err(answer) = git.put(&mut line, seen, id, base) {
                 if matches!(answer, Answer::NotNow(_)) {
                     return Err(answer);
                 }
-                line.keep(id, commit, &format!("{answer:?}"));
+                line.keep(id, commit, &answer.says());
                 back.push((id.clone(), answer));
+            } else {
+                pieces.push((id.clone(), commit.clone()));
             }
         }
         gone.retain(|id, _| !known.contains_key(*id));
@@ -288,8 +310,21 @@ impl LineWriter {
             line.keep(id, commit, "main gave it up");
             back.push((id.clone(), Answer::MainGaveUp));
         }
-        git.save(&old, line)?;
-        Ok(back)
+        let off = (line.kept.iter()).filter(|(_, (_, why))| why != HELD);
+        let off = off.map(|(id, (commit, why))| (id.clone(), commit.clone(), why.clone()));
+        let off = off.collect();
+        let made = git.save(&old, line)?;
+        for (_, commit) in &mut pieces {
+            if let Some(new) = made.get(commit) {
+                commit.clone_from(new);
+            }
+        }
+        Ok(Remade {
+            main,
+            pieces,
+            back,
+            off,
+        })
     }
 }
 

@@ -9,6 +9,7 @@ use crate::text::{age, clean, kept_bytes, quoted, truncate};
 pub(crate) use placement::messages_of;
 use placement::{keep_placed, none_placed};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
@@ -94,45 +95,60 @@ fn left_work_line(work: &langspan_core::LeftWork) -> String {
 /// line of at most `PEER_LINE_LIMIT` bytes, every repository value cleaned
 /// and quoted.
 pub(crate) fn interface_impact_line(impact: &langspan_core::InterfaceImpact) -> String {
-    truncate(&interface_impact_text(impact), PEER_LINE_LIMIT)
+    interface_impact_within(impact, PEER_LINE_LIMIT).0
 }
 
-/// `interface_impact_line` before it is cut to `PEER_LINE_LIMIT`: a
-/// briefing tells a notice only when its whole line was shown.
-fn interface_impact_text(impact: &langspan_core::InterfaceImpact) -> String {
-    let changes: Vec<String> = impact.changes.iter().map(interface_change_text).collect();
+/// The line, and how many of the changes it shows.
+pub(crate) fn interface_impact_within(
+    impact: &langspan_core::InterfaceImpact,
+    limit: usize,
+) -> (String, usize) {
     let by = impact
         .by_session
         .as_deref()
         .map_or(", found".into(), |session| {
             format!(" (last edited by session {}),", clean(session, 128))
         });
-    format!(
-        "Interface change in {}{by} {}: {}. Your files that mention these names (a name match, not a checked use): {}",
-        quoted(&impact.path),
-        age(impact.age_ms),
-        changes.join("; "),
-        impact
-            .affected
-            .iter()
-            .map(|path| quoted(path))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    let affected: Vec<String> = impact.affected.iter().map(|path| quoted(path)).collect();
+    let mut shown = impact.changes.len();
+    loop {
+        let changes: Vec<String> = (impact.changes.iter().take(shown))
+            .map(interface_change_text)
+            .collect();
+        let more = match impact.more as usize + impact.changes.len() - shown {
+            0 => String::new(),
+            more => format!(", with {more} more not shown"),
+        };
+        let text = format!(
+            "Interface change in {}{by} {}{more}: {}. Your files that mention these names (a name match, not a checked use): {}",
+            quoted(&impact.path),
+            age(impact.age_ms),
+            changes.join("; "),
+            affected.join(", ")
+        );
+        if text.len() <= limit || shown <= 1 {
+            return (truncate(&text, limit), shown);
+        }
+        shown -= 1;
+    }
 }
 
-/// The IDs of the briefing's interface notices whose whole line `text`
-/// shows. A briefing's byte cap can leave a notice out, and one left out
-/// is still owed to the session (issue #214).
-pub(crate) fn shown_notice_ids(briefing: &langspan_core::Briefing, text: &str) -> Vec<String> {
-    briefing
-        .interface_changes
-        .iter()
-        .zip(&briefing.interface_notice_ids)
-        .filter(|(impact, _)| text.contains(&interface_impact_line(impact)))
-        .map(|(_, id)| id.clone())
-        .take(langspan_core::BRIEF_INTERFACE_NOTICES)
-        .collect()
+/// The IDs of the briefing's interface notices whose line `text` shows, and
+/// the names those lines tell. A briefing's byte cap can leave a notice out,
+/// and one left out is still owed to the session (issue #214).
+pub(crate) fn shown_notices(
+    briefing: &langspan_core::Briefing,
+    text: &str,
+) -> (Vec<String>, BTreeSet<String>) {
+    let (mut ids, mut names) = (Vec::new(), BTreeSet::new());
+    for (impact, id) in (briefing.interface_changes.iter()).zip(&briefing.interface_notice_ids) {
+        let (line, shown) = interface_impact_within(impact, PEER_LINE_LIMIT);
+        if text.contains(&line) {
+            ids.push(id.clone());
+            names.extend(impact.changes.iter().take(shown).map(|c| c.name.clone()));
+        }
+    }
+    (ids, names)
 }
 
 /// A change in how many definitions share a name and kind, said as an
@@ -238,7 +254,7 @@ pub(crate) fn render_briefing_placed(
 /// skill quotes them (`skill::MESSAGES`), so changing one changes it too.
 pub const BRIEFING: &str = "LangSpan: other agent sessions are working in this repository.";
 pub(crate) const BRIEFING_CHANGES: &str = "LangSpan changes";
-pub(crate) const GONE_CHANGED: &str = "Changed in the last 4 hours by sessions not at work now:";
+pub(crate) const ALSO_CHANGED: &str = "Also changed in the last 4 hours:";
 pub(crate) const STALE_SOURCE: &str = "LangSpan stale source.";
 pub(crate) const UNREAD_LINES: &str = "LangSpan unread lines.";
 pub(crate) const CONFLICT: &str = "LangSpan coordination conflict.";
@@ -301,7 +317,14 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
 /// rest as a count.
 fn recent_line(recent: &langspan_core::RecentChanges) -> String {
     let mut parts: Vec<String> = (recent.paths.iter())
-        .map(|path| format!("{} ({})", quoted(&path.path), age(path.age_ms)))
+        .map(|path| {
+            let place = if path.elsewhere {
+                ", in another worktree"
+            } else {
+                ""
+            };
+            format!("{} ({}{place})", quoted(&path.path), age(path.age_ms))
+        })
         .collect();
     if recent.others > 0 {
         let more = if parts.len() < langspan_core::BRIEF_PATHS {
@@ -311,8 +334,19 @@ fn recent_line(recent: &langspan_core::RecentChanges) -> String {
         };
         parts.push(format!("{} other file(s){more}", recent.others));
     }
-    let line = format!("{GONE_CHANGED} {}", parts.join(", "));
+    let line = format!("{ALSO_CHANGED} {}", parts.join(", "));
     truncate(&line, PEER_LINE_LIMIT)
+}
+
+fn sharing_line(sharing: &langspan_core::Sharing) -> String {
+    let paths: Vec<String> = sharing.paths.iter().map(|path| quoted(path)).collect();
+    let line = format!(
+        "{} more session(s) work on {} file(s) of yours: {}",
+        sharing.sessions,
+        sharing.files,
+        paths.join(", ")
+    );
+    truncate(&line, PEER_LINE_LIMIT) + "\n"
 }
 
 /// The one line for all that a briefing leaves out, or nothing.
@@ -341,10 +375,54 @@ fn place(text: &mut String, skipped: &mut usize, room: usize, full: &str) -> usi
     kept_bytes(full, PEER_LINE_LIMIT)
 }
 
+fn peer_header(peer: &langspan_core::PeerWork, own_root: Option<&str>) -> String {
+    let short = |id: &str| id.chars().take(8).collect::<String>();
+    let mut line = match PeerSession::parse(&peer.session_id) {
+        PeerSession::Subagent {
+            host,
+            parent,
+            agent,
+        } => format!(
+            "- {} session {} subagent {}",
+            clean(host, 32),
+            short(parent),
+            clean(&short(agent), 8)
+        ),
+        PeerSession::Conversation { host, id } => {
+            format!("- {} session {}", clean(host, 32), short(id))
+        }
+    };
+    match peer.relation {
+        Some(langspan_core::PeerRelation::Subagent) => {
+            line.push_str(" (a subagent you started; this is its work on your request)")
+        }
+        Some(langspan_core::PeerRelation::Sibling) => line.push_str(
+            " (another subagent started by the session that started you, working on its own part)",
+        ),
+        None => {}
+    }
+    if peer.same_workspace {
+        line.push_str(" in this checkout");
+    } else if !peer.place_told {
+        let place = super::worktree::text(&peer.workspace_root, own_root);
+        line.push_str(&format!(" in worktree {place}"));
+    }
+    if let Some(branch) = peer.branch_ref.as_ref().filter(|_| !peer.place_told) {
+        line.push_str(&format!(
+            " on branch {}",
+            quoted(branch.strip_prefix("refs/heads/").unwrap_or(branch))
+        ));
+    }
+    if peer.ended {
+        line.push_str(" (session ended)");
+    } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
+        line.push_str(" (process no longer confirmed running)");
+    }
+    line
+}
+
 /// The peer briefing's text within `limit`, and the briefing cut to the
-/// items that text shows in full (review comment 4711375989): a line left
-/// out or cut short and a path past a cut are not in it, so the hook can
-/// have them told again.
+/// items that text shows in full, so the hook can have the others told again.
 pub(crate) fn render_peers_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
@@ -453,55 +531,15 @@ pub(crate) fn render_peers_placed(
     keep_placed(&mut placed.notes, &shown);
     let mut shown = Vec::new();
     for impact in &briefing.interface_changes {
-        let full = interface_impact_text(impact);
+        let full = interface_impact_line(impact);
         shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
     }
     keep_placed(&mut placed.interface_changes, &shown);
     let mut omitted = briefing.omitted_peers as usize;
+    let sharing = (briefing.sharing.as_ref()).map_or_else(String::new, sharing_line);
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
     for (index, peer) in briefing.peers.iter().enumerate() {
-        let short = |id: &str| id.chars().take(8).collect::<String>();
-        let mut line = match PeerSession::parse(&peer.session_id) {
-            PeerSession::Subagent {
-                host,
-                parent,
-                agent,
-            } => format!(
-                "- {} session {} subagent {}",
-                clean(host, 32),
-                short(parent),
-                clean(&short(agent), 8)
-            ),
-            PeerSession::Conversation { host, id } => {
-                format!("- {} session {}", clean(host, 32), short(id))
-            }
-        };
-        match peer.relation {
-            Some(langspan_core::PeerRelation::Subagent) => {
-                line.push_str(" (a subagent you started; this is its work on your request)")
-            }
-            Some(langspan_core::PeerRelation::Sibling) => line.push_str(
-                " (another subagent started by the session that started you, working on its own part)",
-            ),
-            None => {}
-        }
-        if peer.same_workspace {
-            line.push_str(" in this checkout");
-        } else if !peer.place_told {
-            let place = super::worktree::text(&peer.workspace_root, own_root);
-            line.push_str(&format!(" in worktree {place}"));
-        }
-        if let Some(branch) = peer.branch_ref.as_ref().filter(|_| !peer.place_told) {
-            line.push_str(&format!(
-                " on branch {}",
-                quoted(branch.strip_prefix("refs/heads/").unwrap_or(branch))
-            ));
-        }
-        if peer.ended {
-            line.push_str(" (session ended)");
-        } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
-            line.push_str(" (process no longer confirmed running)");
-        }
+        let mut line = peer_header(peer, own_root);
         line.push(':');
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
@@ -554,12 +592,20 @@ pub(crate) fn render_peers_placed(
             line.push('.');
         }
         let line = truncate(&line, PEER_LINE_LIMIT) + "\n";
-        if text.len() + line.len() + footer.len() + 64 > limit {
+        if text.len() + line.len() + sharing.len() + footer.len() + 64 > limit {
             omitted += 1;
             continue;
         }
         text.push_str(&line);
         peers_placed[index] = Some(placing);
+    }
+    if text.len() + sharing.len() + footer.len() + 64 > limit {
+        omitted += placed
+            .sharing
+            .take()
+            .map_or(0, |rest| rest.sessions as usize);
+    } else {
+        text.push_str(&sharing);
     }
     let mut index = 0;
     placed.peers.retain_mut(|peer| {
@@ -681,6 +727,7 @@ const CODE_TEXT_LIMIT: usize = 160;
 const CODE_COUNTS: usize = 80;
 /// Ends a ranked line whose list of files that mention the name is whole.
 const NO_OTHER_FILE: &str = "; no other indexed file mentions it";
+const UNCOUNTED_FILES: &str = "; any other files that mention it are not listed";
 
 fn code_quoted(text: &str) -> String {
     format!("{:?}", clean(text, CODE_TEXT_LIMIT))
@@ -714,16 +761,14 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
         line.push_str(&piece);
         listed += 1;
     }
-    let more = first
-        .dependent_count
-        .unwrap_or(listed)
-        .saturating_sub(listed);
-    match (listed, more) {
-        (0, 0) => line.push_str(NO_OTHER_FILE),
-        (_, 0) if first.dependent_count == Some(listed) => line.push_str(NO_OTHER_FILE),
-        (0, more) => line.push_str(&format!("; used by {more} file(s) not shown")),
-        (_, 0) => {}
-        (_, more) => line.push_str(&format!(" and {more} more file(s)")),
+    match (
+        listed,
+        first.dependent_count.map(|all| all.saturating_sub(listed)),
+    ) {
+        (_, None) => line.push_str(UNCOUNTED_FILES),
+        (_, Some(0)) => line.push_str(NO_OTHER_FILE),
+        (0, Some(more)) => line.push_str(&format!("; used by {more} file(s) not shown")),
+        (_, Some(more)) => line.push_str(&format!(" and {more} more file(s)")),
     }
     let mut shown = 1_u32;
     for symbol in definitions {
@@ -803,7 +848,7 @@ fn dependent_text(dependent: &langspan_core::Dependent) -> String {
 /// The prompt's whole `additionalContext`: the peer briefing, then the code
 /// section, together within `limit` bytes. The code section is sized first,
 /// up to `CODE_SHARE`, and the peer briefing gets the rest, so neither crowds
-/// the other out. Messages and check results are shown in full even past
+/// the other out. Messages are shown in full even past
 /// it: a delivered one is acknowledged.
 pub(crate) fn compose_context_within(
     peers: Option<&langspan_core::Briefing>,
@@ -948,6 +993,7 @@ pub(crate) fn has_content(briefing: &langspan_core::Briefing) -> bool {
 
 pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
     !briefing.peers.is_empty()
+        || briefing.sharing.is_some()
         || !briefing.stale_reads.is_empty()
         || !briefing.interface_changes.is_empty()
         || !briefing.inflight.is_empty()

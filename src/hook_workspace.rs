@@ -1,15 +1,11 @@
 mod deadline;
 pub(crate) use deadline::HookDeadline;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
-    hosts::{
-        port::{Config, Reply},
-        vendor::Vendor,
-    },
+    hosts::port::{Config, Reply},
     ids::{user_workspace_id, wire_id},
-    install::install_at,
     protocol::Request,
 };
 use langspan_core::{Command, Outcome};
@@ -18,6 +14,12 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+
+pub(crate) const NO_REPOSITORY: &str = "no_repository";
+
+pub(crate) const GIT_FAILED: &str = "git_failed";
+
+pub(crate) const GIT_SLOW: &str = "git_slow";
 
 fn unsupported(detail: impl Into<String>) -> Reply {
     Reply::none("unsupported", detail)
@@ -30,141 +32,63 @@ fn canonical_cwd(cwd: &str) -> Result<PathBuf, Reply> {
     fs::canonicalize(cwd).map_err(|e| unsupported(format!("cannot resolve host cwd: {e}")))
 }
 
-/// A linked worktree has a distinct physical identity, even when it inherits hooks.
-/// A user-level hook takes its workspace from the event's working directory.
+/// `reply`, with a sentence for the model where a session starts in no repository.
+pub(crate) fn told_at_start(reply: Reply, event: &str) -> Reply {
+    if reply.coverage != NO_REPOSITORY || event != "SessionStart" {
+        return reply;
+    }
+    let stdout = Reply::told(event, OUTSIDE);
+    Reply { stdout, ..reply }
+}
+
+const OUTSIDE: &str = "This folder is not in a Git repository, so LangSpan does not coordinate your edits here with other agents.";
+
+/// The workspace is the repository, or the linked worktree, that `cwd` is in.
 pub(crate) fn resolve_workspace(
     config: &Config,
     cwd: Option<&str>,
     deadline: impl Into<HookDeadline>,
 ) -> Result<Config, Reply> {
     let deadline = deadline.into();
-    resolve_event_workspace(config, cwd, deadline, None)
-}
-
-pub(crate) fn resolve_event_workspace(
-    config: &Config,
-    cwd: Option<&str>,
-    deadline: HookDeadline,
-    event: Option<&str>,
-) -> Result<Config, Reply> {
-    if config.user_level {
-        return resolve_user_event(config, cwd, deadline, event);
-    }
-    let anchor = fs::canonicalize(&config.root)
-        .map_err(|e| unsupported(format!("cannot resolve installed root: {e}")))?;
+    let root = event_root(cwd, deadline.by)?;
     let mut resolved = config.clone();
-    resolved.root = anchor.clone();
-    let Some(cwd) = cwd else { return Ok(resolved) };
-    let cwd = canonical_cwd(cwd)?;
-    let nested_boundary = cwd
-        .ancestors()
-        .take_while(|p| *p != anchor)
-        .any(|p| p.join(".git").try_exists().unwrap_or(true));
-    if cwd.starts_with(&anchor) && !nested_boundary {
-        return Ok(resolved);
-    }
-    let own = cwd
-        .ancestors()
-        .find(|dir| dir.join(".git").symlink_metadata().is_ok())
-        .filter(|worktree| *worktree != anchor)
-        .and_then(|worktree| install_at(config.vendor, &config.state_dir, worktree));
-    if let Some((file, _)) = &own
-        && config.vendor.worktree_hooks() == crate::install::WorktreeHooks::Both
-    {
-        return Err(Reply::none(
-            "deferred_to_worktree",
-            format!(
-                "the LangSpan hook installed in {} covers this worktree",
-                file.display()
-            ),
-        ));
-    }
-    let anchor_git = crate::git::identity(&anchor, deadline.by).map_err(unsupported)?;
-    let current_git = crate::git::identity(&cwd, deadline.by).map_err(unsupported)?;
-    if anchor_git.common_dir != current_git.common_dir {
-        return Err(unsupported(
-            "host cwd is outside the installed repository and its linked worktrees",
-        ));
-    }
-    match own {
-        Some((_, registration)) if registration.root == current_git.root => {
-            resolved.workspace_id = registration.workspace_id;
-            resolved.share_prompt &= registration.share_prompt;
-            resolved.code_briefing &= registration.code_briefing;
-        }
-        _ => {
-            resolved.workspace_id = wire_id(
-                "worktree",
-                &[&config.workspace_id, &current_git.root.to_string_lossy()],
-            );
-        }
-    }
-    resolved.root = current_git.root;
-    Ok(resolved)
-}
-
-pub(crate) fn resolve_user_workspace(
-    config: &Config,
-    cwd: Option<&str>,
-    deadline: HookDeadline,
-) -> Result<Config, Reply> {
-    resolve_user_event(config, cwd, deadline, None)
-}
-
-fn resolve_user_event(
-    config: &Config,
-    cwd: Option<&str>,
-    deadline: HookDeadline,
-    event: Option<&str>,
-) -> Result<Config, Reply> {
-    let root = user_event_root(config.vendor, cwd, deadline.by, event, !config.native_grok)?;
-    let mut resolved = config.clone();
-    let adopted = adopted_workspace_id(config, &root, deadline);
+    let adopted = adopted_workspace_id(config, &root, deadline.first());
     resolved.registered = adopted.is_some();
     resolved.workspace_id = adopted.unwrap_or_else(|| user_workspace_id(&root));
     resolved.root = root;
     Ok(resolved)
 }
 
-pub(crate) fn user_event_root(
-    vendor: Vendor,
-    cwd: Option<&str>,
-    deadline: Instant,
-    event: Option<&str>,
-    defer: bool,
-) -> Result<PathBuf, Reply> {
+pub(crate) fn event_root(cwd: Option<&str>, deadline: Instant) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
-        .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
+        .ok_or_else(|| unsupported("the event names no cwd"))?;
     let cwd = canonical_cwd(cwd)?;
-    let git = match crate::git::identity_if_repository(&cwd, deadline) {
-        Ok(Some(git)) => git,
-        Ok(None) => return Err(unsupported("host cwd is not inside a Git repository")),
-        Err(crate::git::GitError::TimedOut) => {
-            return Err(unsupported(
-                "Git did not answer within the hook's budget, so host cwd could not be placed",
-            ));
-        }
-        Err(error) => {
-            return Err(unsupported(format!(
-                "Git could not place host cwd: {error}"
-            )));
-        }
-    };
-    if defer && let Some(file) = project_install(vendor, &cwd, &git, event)? {
-        return Err(Reply::none(
-            "deferred_to_project",
-            format!(
-                "a project-level LangSpan hook in {} covers this repository",
-                file.display()
-            ),
-        ));
+    match crate::git::identity_if_repository(&cwd, deadline) {
+        Ok(Some(git)) => Ok(git.root),
+        Ok(None) => Err(Reply::none(
+            NO_REPOSITORY,
+            "host cwd is not inside a Git repository",
+        )),
+        Err(crate::git::GitError::TimedOut) => Err(Reply::none(
+            GIT_SLOW,
+            "Git did not answer within the hook's budget",
+        )),
+        Err(error) => match error.to_string() {
+            said if said.contains("must be run in a work tree") => {
+                Err(unsupported(format!("Git could not place host cwd: {said}")))
+            }
+            said => Err(Reply::none(GIT_FAILED, format!("Git says: {said}"))),
+        },
     }
-    Ok(git.root)
 }
 
 /// Returns the ID this root is registered under. The request ID is new, so no old receipt answers.
-fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) -> Option<String> {
+pub(crate) fn adopted_workspace_id(
+    config: &Config,
+    root: &Path,
+    deadline: HookDeadline,
+) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
     let response = deadline
@@ -186,72 +110,4 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) ->
         Outcome::Workspace { workspace } => Some(workspace.workspace_id),
         _ => None,
     }
-}
-
-/// Returns the project file holding a LangSpan project-level hook for `vendor` that the host
-/// would also run here, if there is one. An unreadable file fails closed with no decision.
-fn project_install(
-    vendor: Vendor,
-    cwd: &Path,
-    git: &crate::git::Identity,
-    event: Option<&str>,
-) -> Result<Option<PathBuf>, Reply> {
-    if vendor.project_hooks_at_cwd_only() {
-        return vendor
-            .project_hook_files()
-            .first()
-            .map_or(Ok(None), |file| covered(vendor, cwd, file, event));
-    }
-    let mut roots: Vec<PathBuf> = cwd
-        .ancestors()
-        .take_while(|dir| dir.starts_with(&git.root))
-        .map(Path::to_path_buf)
-        .collect();
-    if git.common_dir.file_name().and_then(|n| n.to_str()) == Some(".git")
-        && let Some(main) = git.common_dir.parent()
-    {
-        roots.push(main.to_path_buf());
-    }
-    if let Some(dir) = vendor.extra_project_root() {
-        roots.push(dir);
-    }
-    for root in roots {
-        for file in vendor.project_hook_files() {
-            if let Some(path) = covered(vendor, &root, file, None)? {
-                return Ok(Some(path));
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Returns `path` if it holds an active LangSpan project hook for `vendor`.
-fn covered(
-    vendor: Vendor,
-    root: &Path,
-    file: &str,
-    event: Option<&str>,
-) -> Result<Option<PathBuf>, Reply> {
-    let path = root.join(file);
-    let settings = crate::install::read(&path).map_err(|error| {
-        unsupported(format!(
-            "cannot tell whether a project install covers this repository: {error}"
-        ))
-    })?;
-    Ok(settings
-        .filter(|settings| !crate::install::switched_off(vendor, settings))
-        .filter(|settings| {
-            if vendor == Vendor::Antigravity {
-                return event
-                    .zip(std::env::current_exe().ok())
-                    .is_some_and(|(event, exe)| {
-                        crate::install::agy::covers(settings, root, event, &exe)
-                    });
-            }
-            !crate::install::managed_hooks(settings, |hook| {
-                crate::install::is_managed_for(vendor, hook)
-            })
-            .is_empty()
-        })
-        .map(|_| path))
 }

@@ -16,8 +16,8 @@ coordinator ([start the coordinator](start-the-coordinator.md)).
 | A completed Claude Code `Read` | The file's SHA-256 as the post hook sees it on disk. A partial read records the whole file's version. |
 | A reported successful edit, by either host | Its resulting version. The previous version is dropped first, so if the new record is lost the base becomes unknown instead of keeping the old version. |
 
-LangSpan keeps the 128 most recent records per session across daemon
-restarts.
+LangSpan keeps each session's records of the last 30 minutes, and the 128 newest
+before them, across daemon restarts.
 
 Version capture skips files over 4 MiB, symlinks and special files; normal path
 validation still applies. Versions belong to a physical workspace. The hook

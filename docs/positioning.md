@@ -5,10 +5,9 @@ The [mission](mission.md) says what it is for.
 
 ## What to say
 
-- **Tagline:** Put several coding agents on one feature. Get one working change.
-- **What it does:** LangSpan tells agents what the others in the repository are
-  changing, holds an edit that would overwrite another agent's work, commits
-  each agent's own lines, and checks the result before it lands.
+- **Tagline:** Keep your AI coding tools. Get them working together.
+- **What it does:** you keep your tools, your agents know about each other, and
+  finished work goes in on its own once it passes your tests.
 - **What it isn't:** a hosting provider, a CI replacement, a general agent
   launcher or a guarantee that work ships sooner. People keep their agents,
   Git and CI.

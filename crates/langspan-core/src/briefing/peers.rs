@@ -10,6 +10,11 @@ pub(super) struct Peers<'a> {
     pub(super) omitted: u32,
     /// Sessions of the repository with nothing current to show.
     pub(super) gone: Vec<&'a Session>,
+    pub(super) at_work: Vec<&'a Session>,
+}
+
+fn is_current(at_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(at_ms) <= BRIEF_HORIZON_MS
 }
 
 /// One session's current work, read in place.
@@ -26,7 +31,7 @@ struct Work<'a> {
 impl<'a> Work<'a> {
     fn of(state: &'a State, session: &'a Session, editing: BTreeSet<&'a str>, now_ms: u64) -> Self {
         let id = &session.session_id;
-        let current = |at_ms: u64| now_ms.saturating_sub(at_ms) <= BRIEF_HORIZON_MS;
+        let current = |at_ms: u64| is_current(at_ms, now_ms);
         let activity = (state.activity.get(id)).filter(|a| a.generation == state.generation);
         let recent: Vec<&TouchedPath> = activity
             .into_iter()
@@ -120,6 +125,7 @@ impl Work<'_> {
                 .map(|touch| RecentPath {
                     path: touch.path.clone(),
                     age_ms: now_ms.saturating_sub(touch.at_ms),
+                    elsewhere: false,
                 })
                 .collect(),
             overlap: owned(&mut overlap.into_iter()),
@@ -151,7 +157,7 @@ pub(super) fn peers<'a>(
     let mut mine = own_paths(state, me, now_ms);
     mine.extend(my_work.targets.iter().map(|path| (*path).to_owned()));
     let mut found = Vec::new();
-    let mut gone = Vec::new();
+    let (mut gone, mut at_work) = (Vec::new(), Vec::new());
     for peer in state.sessions.values() {
         let related = peer.workspace_id == me.workspace_id
             || repository.is_some()
@@ -175,6 +181,7 @@ pub(super) fn peers<'a>(
             }
             continue;
         }
+        at_work.push(peer);
         let overlap = work.overlap(&mine);
         let targeted: Vec<&str> = (work.targets.iter().copied())
             .filter(|path| !task_known && mine.contains(*path) && !overlap.contains(path))
@@ -203,6 +210,7 @@ pub(super) fn peers<'a>(
     found.truncate(touching.max(others));
     Peers {
         gone,
+        at_work,
         omitted: u32::try_from(total - found.len()).unwrap_or(u32::MAX),
         named: (found.into_iter())
             .map(|(_, work, overlap, targeted)| work.named(state, me, overlap, targeted, now_ms))
@@ -210,32 +218,41 @@ pub(super) fn peers<'a>(
     }
 }
 
-/// What the sessions in `gone` changed within `RECENT_WINDOW_MS`. A delivered
-/// briefing names this session's files and counts the rest; a look at one
+/// What other sessions changed within `RECENT_WINDOW_MS` and no peer's line
+/// says: of those at work, only this session's files. A delivered briefing names this session's files and counts the rest; a look at one
 /// (`every`) names the newest of the others too.
 pub(super) fn recent(
     state: &State,
-    gone: &[&Session],
+    me: &Session,
+    peers: &Peers<'_>,
     concerned: &BTreeSet<String>,
     every: bool,
     now_ms: u64,
 ) -> Option<RecentChanges> {
     let since = now_ms.saturating_sub(RECENT_WINDOW_MS);
-    let mut files: BTreeMap<&str, u64> = BTreeMap::new();
-    let left = (gone.iter())
-        .filter_map(|session| state.activity.get(&session.session_id))
-        .filter(|activity| activity.generation == state.generation)
-        .flat_map(|activity| activity.touched.iter());
-    for touch in left.filter(|touch| touch.at_ms >= since) {
-        let at_ms = files.entry(&touch.path).or_default();
-        *at_ms = touch.at_ms.max(*at_ms);
+    let mut files: BTreeMap<&str, (u64, bool)> = BTreeMap::new();
+    let gone = peers.gone.iter().map(|session| (session, true));
+    for (session, gone) in gone.chain(peers.at_work.iter().map(|session| (session, false))) {
+        let elsewhere = session.workspace_id != me.workspace_id;
+        let touched = (state.activity.get(&session.session_id))
+            .filter(|activity| activity.generation == state.generation)
+            .into_iter()
+            .flat_map(|activity| &activity.touched)
+            .filter(|touch| touch.at_ms >= since)
+            .filter(|touch| gone || !is_current(touch.at_ms, now_ms))
+            .filter(|touch| gone || concerned.contains(&touch.path));
+        for touch in touched {
+            let last = files.entry(&touch.path).or_default();
+            *last = (*last).max((touch.at_ms, elsewhere));
+        }
     }
     let total = files.len();
     let mut paths: Vec<(bool, RecentPath)> = (files.into_iter())
-        .map(|(path, at_ms)| {
+        .map(|(path, (at_ms, elsewhere))| {
             let path = RecentPath {
                 path: path.to_owned(),
                 age_ms: now_ms.saturating_sub(at_ms),
+                elsewhere,
             };
             (!concerned.contains(&path.path), path)
         })

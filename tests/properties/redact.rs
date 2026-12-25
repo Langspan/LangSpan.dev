@@ -4,14 +4,12 @@
 //! the daemon bounds: whatever secret the text holds, and however close to
 //! the bound it is, the redacted field holds no secret, stays within the
 //! bound and is a fixed point, so a retry redacted twice still equals its
-//! first request. A check record stored before check commands were redacted
-//! is redacted the same way when it is read.
+//! first request.
 
 use crate::generators as g;
-use langspan::text::redact::{redact_check, redact_command};
+use langspan::text::redact::redact_command;
 use langspan_core::{
-    CheckRecord, Command, MAX_CHECK_COMMAND_BYTES, MAX_CHECKOUT_COMMAND_BYTES,
-    MAX_INTENT_SUMMARY_BYTES, MAX_PROMPT_SUMMARY_BYTES,
+    Command, MAX_CHECKOUT_COMMAND_BYTES, MAX_INTENT_SUMMARY_BYTES, MAX_PROMPT_SUMMARY_BYTES,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -39,14 +37,6 @@ fn field() -> impl Strategy<Value = (Value, &'static str, usize)> {
             json!({"op": "intent_set", "session_id": "s-a", "paths": ["src/a.rs"]}),
             "summary",
             MAX_INTENT_SUMMARY_BYTES,
-        ),
-        (
-            json!({
-                "op": "record_check", "workspace_id": "w", "name": "test", "tree_oid": "t",
-                "head_oid": null, "result": {"type": "passed"}, "duration_ms": 1,
-            }),
-            "command",
-            MAX_CHECK_COMMAND_BYTES,
         ),
         (
             json!({
@@ -97,22 +87,5 @@ proptest! {
         prop_assert!(!field.contains(&value), "{value:?} survived in {field:?}");
         let (twice, _) = redacted(once.clone(), name)?;
         prop_assert_eq!(once, twice);
-    }
-
-    #[test]
-    fn a_stored_check_command_is_redacted_when_read(
-        (written, value) in g::secret(),
-        slack in 0_usize..24,
-    ) {
-        let text = near_the_limit(&written, MAX_CHECK_COMMAND_BYTES, slack);
-        let mut check: CheckRecord = serde_json::from_value(json!({
-            "check_id": "c1", "workspace_id": "w", "name": "test", "command": text,
-            "tree_oid": "t", "head_oid": null, "result": {"type": "passed"},
-            "duration_ms": 1, "recorded_ms": 1, "generation": 1,
-        }))
-        .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        redact_check(&mut check);
-        prop_assert!(check.command.len() <= MAX_CHECK_COMMAND_BYTES);
-        prop_assert!(!check.command.contains(&value), "{value:?} survived");
     }
 }

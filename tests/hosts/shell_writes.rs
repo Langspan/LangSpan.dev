@@ -3,11 +3,13 @@
 //! Git repository, with each command really run between its two hook calls
 //! (ADR 0011).
 
-use crate::support;
+use crate::{hook::retry::answered, support};
 use support::{HookRun, World, git};
 
+use langspan_core::Event;
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     fs,
     process::{Child, Command as Process, Stdio},
     time::Duration,
@@ -296,6 +298,96 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
+fn recorded(f: &Fixture, session: &str) -> [BTreeSet<String>; 2] {
+    let session = format!("claude-code.{session}");
+    let (mut edited, mut known) = (BTreeSet::new(), BTreeSet::new());
+    for event in f.events() {
+        match event {
+            Event::OperationObserved { observation } if observation.session_id == session => {
+                edited.extend(observation.paths);
+            }
+            Event::SourceObserved {
+                session_id, files, ..
+            } if session_id == session => known.extend(files.into_iter().map(|file| file.path)),
+            _ => {}
+        }
+    }
+    [edited, known]
+}
+
+#[test]
+fn a_command_that_writes_two_hundred_files_has_each_recorded() {
+    let mut f = Fixture::new();
+    let bash = |f: &Fixture, phase: &str, call: &str, command: &str| {
+        let mut event = f.tool_event(ALICE, phase, call, "Bash", json!({"command": command}));
+        event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+        answered(&event, &f.state_dir()).coverage
+    };
+    let mut written = BTreeSet::new();
+    for (call, coordinator_answers) in [("in-time", true), ("too-late", false)] {
+        let command = format!("for n in $(seq 200); do echo $n > {call}-$n.txt; done");
+        assert_eq!(bash(&f, "PreToolUse", call, &command), "shell_observing");
+        f.shell(&command);
+        if !coordinator_answers {
+            f.stop();
+        }
+        let post = bash(&f, "PostToolUse", call, &command);
+        if !coordinator_answers {
+            assert_eq!(post, "unavailable");
+            f.start(&[]);
+            assert_eq!(recorded(&f, ALICE), [written.clone(), written.clone()]);
+            let read = json!({"file_path": f.work().join("a.txt")});
+            let next = f.tool_event(BOB, "PostToolUse", "next", "Read", read);
+            assert_eq!(answered(&next, &f.state_dir()).coverage, "read_recorded");
+        }
+        written.extend((1..=200).map(|n| format!("{call}-{n}.txt")));
+        assert_eq!(recorded(&f, ALICE), [written.clone(), written.clone()]);
+    }
+}
+
+#[test]
+fn a_command_that_writes_a_hundred_files_does_not_take_over_a_peers_uncommitted_lines() {
+    let f = Fixture::new();
+    assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
+    fs::write(f.work().join("a.txt"), "held\n").unwrap();
+    let input = json!({"file_path": f.work().join("a.txt"), "content": "held\n"});
+    let wrote = f.tool_event(BOB, "PostToolUse", "bob-1", "Write", input);
+    assert_eq!(f.hook("claude-code", wrote).coverage, "observed");
+    let command = "for n in $(seq 100); do echo $n > new-$n.txt; done; for f in a.tx*; do echo mine > $f; done";
+    let (_, post) = f.bash_call(ALICE, "alice-1", command);
+    let post = post.unwrap();
+    assert_eq!(post.coverage, "contested", "{post:?}");
+    let mut recorded = BTreeSet::new();
+    for event in f.events() {
+        if let Event::OperationObserved { observation } = event
+            && observation.tool == "Bash"
+        {
+            recorded.extend(observation.paths);
+        }
+    }
+    let written: BTreeSet<_> = (1..=100).map(|n| format!("new-{n}.txt")).collect();
+    assert_eq!(recorded, written, "{post:?}");
+}
+
+#[test]
+fn a_file_the_coordinator_refuses_does_not_stop_the_report_of_the_others() {
+    let f = Fixture::new();
+    let command = "printf x > b.txt";
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-1", command);
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    f.shell(
+        "printf x > b.txt; for n in $(seq 100); do echo $n > new-$n.txt; done; ln b.txt a-link.txt",
+    );
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    assert!(post.detail.contains("refused 64 of them"), "{post:?}");
+    assert_eq!(credited(&f, ALICE).len(), 38, "{post:?}");
+    f.shell("rm a-link.txt");
+    assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
+    let again = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
+    assert!(again.detail.contains("already handled"), "{again:?}");
+}
+
 #[test]
 fn the_sessions_own_shell_write_is_its_known_version() {
     let f = Fixture::new();
@@ -484,18 +576,10 @@ fn a_codex_shell_call_is_admitted_or_denied_and_observed() {
 }
 
 #[test]
-fn a_post_without_a_snapshot_or_outside_git_records_nothing() {
+fn a_post_without_a_snapshot_records_nothing() {
     let f = Fixture::new();
     let post = f.claude_bash(ALICE, "PostToolUse", "never-pre", "printf x > b.txt");
     assert_eq!(post.coverage, "shell_unobserved");
-    fs::remove_dir_all(f.work().join(".git")).unwrap();
-    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-1", "printf x > b.txt");
-    assert_eq!(pre.coverage, "shell_unobserved", "{pre:?}");
-    assert!(
-        pre.detail.contains("not a Git working tree"),
-        "{}",
-        pre.detail
-    );
 }
 
 #[test]
@@ -992,4 +1076,38 @@ fn a_running_command_that_parses_contests_only_the_files_it_names() {
     assert_eq!(credited(&f, CAROL), ["gen1.txt*"]);
     shell.kill().unwrap();
     shell.wait().unwrap();
+}
+
+#[test]
+fn a_first_look_too_slow_for_a_hook_is_finished_for_the_next_call() {
+    let mut world = World::files("ls-slow-look", &[("a.txt", "a line\n")]).committed();
+    let bin = world.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let slow = "#!/bin/sh\ncase \"$*\" in\n*status*) case \"$GIT_INDEX_FILE\" in\n\
+                */git-index/*.new/index|'') [ -z \"$IN_A_HOOK\" ] || exec sleep 60; sleep 3 ;;\n\
+                esac ;;\nesac\n\
+                PATH=${PATH#*:}\nexec git \"$@\"\n";
+    support::write_executable(bin.join("git"), slow);
+    let path = support::launch_path(&bin);
+    world.start(&[("PATH", path.to_str().unwrap())]);
+    let (state, work) = (world.state_dir(), world.work());
+    let hook = |phase: &str, call: &str, command: &str| {
+        let input = json!({"command": command, "description": "test command"});
+        let mut event = world.tool_event(ALICE, phase, call, "Bash", input);
+        event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+        let mut hook = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event)
+    };
+    let command = "make thing";
+    let first = hook("PreToolUse", "first", command);
+    assert_eq!(first.coverage, "shell_unobserved", "{first:?}");
+    support::wait_until("the copy", Duration::from_secs(30), || {
+        fs::read_dir(state.join("git-index"))
+            .is_ok_and(|kept| kept.flatten().any(|kept| kept.path().is_file()))
+    });
+    let second = hook("PreToolUse", "second", command);
+    assert_eq!(second.coverage, "shell_observing", "{second:?}");
+    fs::write(work.join("a.txt"), "changed\n").unwrap();
+    let after = hook("PostToolUse", "second", command);
+    assert_eq!(after.coverage, "shell_observed", "{after:?}");
 }

@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::validate::{known_session, normalized_paths};
 use crate::{
-    CoreError, Decision, Event, NOTE_BYTES, Outcome, Stamp, State, error, validate_known_workspace,
-    validate_request_id,
+    Command, CoreError, Decision, Event, NOTE_BYTES, Outcome, Stamp, State, error,
+    validate_known_workspace, validate_request_id,
 };
 
 /// `keep` lines, and `avoid` lines, one decision holds, at most each.
@@ -176,10 +176,6 @@ pub fn reversals(
     out
 }
 
-/// At most this many decisions are held per workspace, newest first; the
-/// oldest is dropped past it, as with notes.
-pub(crate) const MAX_DECISIONS: usize = 64;
-
 /// A held decision and when it was recorded.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecordedDecision {
@@ -231,19 +227,39 @@ pub(crate) fn decide_decide(
 }
 
 #[allow(clippy::ptr_arg)]
-pub(crate) fn decide_decisions(
-    state: &State,
-    workspace_id: &String,
-) -> Result<Decision, CoreError> {
+pub(crate) fn decide_decisions(state: &State, asked: &Command) -> Result<Decision, CoreError> {
+    let Command::Decisions {
+        workspace_id,
+        paths,
+        after,
+    } = asked
+    else {
+        return Err(error("invalid_command", "Not a question about decisions"));
+    };
     validate_known_workspace(state, workspace_id)?;
+    let held = state.decisions.get(workspace_id);
+    let held = held.map(Vec::as_slice).unwrap_or_default();
+    let start = match after {
+        None => 0,
+        Some(after) => held
+            .iter()
+            .position(|kept| &kept.decision.decision_id == after)
+            .map(|at| at + 1)
+            .ok_or_else(|| {
+                error(
+                    "invalid_cursor",
+                    "The decision to go on after is no longer held; start again without `after`",
+                )
+            })?,
+    };
+    let about = |kept: &&RecordedDecision| {
+        paths.is_empty() || kept.decision.paths.iter().any(|path| paths.contains(path))
+    };
     Ok(Decision {
         events: Vec::new(),
         outcome: Outcome::Decisions {
-            decisions: state
-                .decisions
-                .get(workspace_id)
-                .cloned()
-                .unwrap_or_default(),
+            decisions: held.iter().skip(start).filter(about).cloned().collect(),
+            next: None,
         },
     })
 }
@@ -267,7 +283,6 @@ pub(crate) fn apply_decided(
             recorded_ms: at.at_ms,
         },
     );
-    held.truncate(MAX_DECISIONS);
     Ok(())
 }
 

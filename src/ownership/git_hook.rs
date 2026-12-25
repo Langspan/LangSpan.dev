@@ -12,6 +12,7 @@ use crate::ownership::journal;
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -257,9 +258,20 @@ pub(crate) fn follow_file(
         _ => {
             remember(state_dir, &path)?;
             write_hook(&path, &content)?;
+            is_examined_before_the_first_commit(&path);
             Ok(None)
         }
     }
+}
+
+fn is_examined_before_the_first_commit(hook: &Path) {
+    let once = crate::process::group::GroupCommand::configured(hook, |hook| {
+        hook.current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    });
+    drop(once.spawn_detached());
 }
 
 fn write_push_file(path: &Path, command: &str, state_dir: &Path) -> Result<(), crate::Error> {

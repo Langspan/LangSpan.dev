@@ -1,13 +1,12 @@
 # Quickstart
 
 **For:** a developer who has Claude Code, Codex, Grok Build or the Antigravity CLI and
-wants to see LangSpan coordinate several agents on one task, in a team or in
-[two sessions you open yourself](#two-sessions-you-open-yourself).
-**Covers:** installing LangSpan, connecting your agent, starting a team,
-seeing a refused edit and landing the result. It is the long version of the
-README's quickstart.
-**Before you start:** you need macOS or Linux, Git, and one agent host
-that you have started once and signed in to. Work from a Git checkout.
+wants to see two agents work on one project with LangSpan.
+**Covers:** installing LangSpan, connecting your tools, two agents at once,
+finished work reaching your main branch, and starting a team.
+**Before you start:** you need macOS or Linux, Git 2.45 or later, one coding
+tool that you have started once and signed in to, and a project in Git with a
+remote, such as GitHub.
 
 ## 1. Install
 
@@ -33,17 +32,17 @@ If the script did not run setup, run:
 langspan setup
 ```
 
-It shows one plan, with the tools it found and each file it would change,
-and asks once. Nothing changes until you answer yes. It adds LangSpan's
-status line to Claude Code and Grok Build, and keeps one you already have. For
-Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
-asks about them on their own.
+Run it in your project. It shows one plan, with the tools it found and each
+file it would change, and asks once. Nothing changes until you answer yes. It
+adds LangSpan's status line to Claude Code and Grok Build, and keeps one you
+already have. For Codex, enable `features.hooks`; setup then shows LangSpan's
+Codex hooks and asks about them on their own.
 
-Work lands only after a check. If the project names none yet, your agent
-[asks you once](usage/checks-and-landing.md#landing-by-itself) which command it is.
-
-From then on, your agents' status bars show LangSpan, and `langspan` prints
-a short status.
+If the project already says how it is checked, in `.langspan/land.json`, the
+plan also shows the remote, the branch and that check, and your yes covers
+them. If not, your agent
+[asks you once](usage/checks-and-landing.md#landing-by-itself) which command
+checks the project. Before your yes LangSpan pushes nothing.
 
 To check the setup at any time, run:
 
@@ -55,62 +54,56 @@ It names each fault with the command that fixes it, or says `Nothing needs
 attention.` Your first agent session registers the workspace. [Troubleshooting](troubleshooting.md)
 explains each problem.
 
-## 3. Start a team
+## 3. Let two agents work
 
-In your checkout, tell your coding tool: "Start a team on this: Fix the failing
-parser test and run the parser suite." Your conversation leads: it splits the
-work and starts the other agents. You stay where you are, and it passes on who
-is done, stuck or refused. `langspan status` lists the agents.
-[Start a team](usage/start-a-team.md) says how it works in each tool.
+1. Open a new session in your project and ask for a change. A session that was
+   open before the setup doesn't use LangSpan yet.
+2. Open a second session, in the same tool or another, and ask for a different
+   change.
+3. Run `langspan`. It shows who is working and what was refused.
 
-## 4. See a refused edit
+In Claude Code, Grok Build and Antigravity, each session gets its own copy of
+the project at its first edit: that edit is refused once, and the agent goes on
+in its copy. Your own folder stays yours. Codex works in your folder.
 
-When one agent edits a function, LangSpan holds it until that edit ends. If
-another agent tries to change the same function meanwhile, its hook refuses
-the edit and tells it which session holds the function. The agent can choose
-other work or retry after it rereads the file.
+Each agent is told what the others are changing. When one changes a function,
+the agents that work on files that name it hear about it.
 
-`langspan` names the newest refusals.
+## 4. See the finished work arrive
 
-## 5. Land the result
+When an agent has finished a piece, it commits. LangSpan puts the commit on the
+newest version of your main branch, runs your check on exactly that and pushes
+it if the check passes. If it fails, or clashes with other work, the agent is
+told and repairs it. In Codex the agent runs `langspan land` with its commits
+for the same steps.
 
-Ask the lead to have each agent commit its own lines with
-`langspan commit --mine` and land the commits with `langspan land`. Claude
-Code agents have a landing skill for these steps. `land` replays the
-commits onto the newest tip of the branch your landing policy names, runs
-the policy's command on exactly that result, and pushes only if it passes. A
-landing prints a line that starts with `LANDED`.
-[Checks and landing](usage/checks-and-landing.md) covers every option.
+Run `git fetch` and `git log origin/main` to see it.
+[Checks and landing](usage/checks-and-landing.md) covers every option, and how
+to turn it off.
 
-## Check that it worked
+## 5. Start a team
 
-1. Run `langspan status`. It lists the workspace and the team's sessions.
-2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. Run `langspan` to see who is working and what was refused.
+To put several agents on one goal, tell your coding tool: "Start a team on
+this: fix the failing parser test and run the parser suite." Your conversation
+leads: it splits the work, starts the other agents and tells you who is done or
+stuck. [Start a team](usage/start-a-team.md) says how it works in each tool.
 
-## Two sessions you open yourself
+The agents of one team share a folder. There, only one agent at a time can
+write a file:
 
-Open two agent sessions yourself in one checkout of a Git
-repository.
+- A second edit of the same function is refused, and the agent is told who has
+  the file. It rereads the file and tries again, or does other work first.
+- A second edit elsewhere in the file waits a moment for the first to end.
+- `langspan commit --mine` commits one agent's lines and leaves the others' alone.
 
-1. Ask the first session to change a function, and leave its edit waiting at
-   the permission prompt.
-2. Ask the second session to change the same function. LangSpan names the
-   first session's work in the second session's context and refuses the
-   overlapping edit.
-3. Approve the first edit. Its hold ends, and the second session can retry.
-4. Ask each session to commit with `langspan commit --mine`. Each commit takes
-   only that session's lines.
-
-Run `langspan status` to see both sessions.
+[When agents share a folder](concepts/shared-checkout.md) shows the messages.
 
 ## Next steps
 
 - Connect your host in detail: [Claude Code](hosts/claude-code.md),
   [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md) or
   [Antigravity](hosts/antigravity.md).
-- [Common tasks](common-tasks.md): a team, commit, land, message and look up
-  names.
+- [Common tasks](common-tasks.md): commit, land, message and look up names.
 - [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook
   call.
 - [Documentation index](README.md): every page.

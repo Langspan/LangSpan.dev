@@ -87,17 +87,6 @@ impl Vendor {
     pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
         self == Self::ClaudeCode && start == Some("resume")
     }
-
-    pub(crate) fn project_hooks_at_cwd_only(self) -> bool {
-        self == Self::Antigravity
-    }
-
-    pub(crate) fn extra_project_root(self) -> Option<std::path::PathBuf> {
-        (self == Self::ClaudeCode)
-            .then(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
-            .flatten()
-            .map(Into::into)
-    }
 }
 
 pub fn quote(word: &str) -> String {

@@ -125,7 +125,7 @@ any parameter shape not listed has no count, and its notice cannot alert.
   generation, not reported exited or ended;
 - for another worktree's notice, Git decides the two rules above instead
   (added later, issue #217; see "Committed, unmerged changes" below);
-- the session has not already been alerted to this notice;
+- the session has not already been alerted to this name of the notice;
 - the change is to a function or method: a signature change with a count, a
   rename or a removal;
 - the index still says so. For a signature change, it holds that new
@@ -162,34 +162,35 @@ stands against the asking session's checkout:
 - **Uncommitted**: the notice's file differs from its worktree's `HEAD`
   (staged counts as uncommitted). The rules above apply unchanged: within the
   horizon, while the session is live.
-- **Unmerged**: the file equals its worktree's `HEAD`, and the newest commit
-  of that `HEAD` touching the file (`rev-list -1 HEAD -- PATH`) is not an
-  ancestor of the asking checkout's `HEAD` (`merge-base --is-ancestor`). The
+- **Unmerged**: the file equals its worktree's `HEAD`, the asking checkout's
+  `HEAD` holds another version of it, and lacks a commit of that `HEAD` that
+  touches the file (`log THEIRS --not HEAD -- PATHS`). The
   change counts at any age and after its session has ended, still within this
-  daemon generation and once per notice per session.
-- **Merged**: that commit is an ancestor of the asking checkout's `HEAD`. The
+  daemon generation and once per session for each name of the notice.
+- **Merged**: otherwise. The
   notice is retired for that session: it is never alerted to, whatever the
   other rules say.
 
 The core decides from these answers; it never runs Git. Before looking up any
 name, the daemon asks `standing_questions` for the notices of other worktrees
-that the write's calls name and that could count if committed, at most 8 per
-write, each workspace's newest first, and gives Git at most 250 ms for them
-all, at most five read-only processes per notice under
-`--no-optional-locks`. The working file is hashed as raw bytes
+that the write's calls name and that could count if committed, and gives Git
+at most 250 ms for them all: at most five read-only processes per worktree
+under `--no-optional-locks`, however many notices it has, plus one for each
+file that differs from its commit and holds CRLF line endings, and one for each
+file when Git cannot hash them together; a file that fails costs only its own
+answer. The working file is hashed as raw bytes
 (`hash-object --no-filters`), so no repository-configured filter runs; a
 symbolic link or other non-regular file is not hashed. When that hash differs
 from the `HEAD` blob and the file holds CRLF line endings, LangSpan reads at
 most 1 MiB of the file and the blob (`cat-file blob`) and compares them with
 CRLF turned into LF, the normalization Git applies under `core.autocrlf` or a
 `text`/`eol=crlf` attribute. A file that differs from its commit only in line
-endings therefore counts as committed. A notice Git does not answer for (a timeout, a failure, a file
-that never was in a commit) keeps the uncommitted rules, and the failure is
+endings therefore counts as committed. A notice Git does not answer for (a
+timeout, a failure) keeps the uncommitted rules, and the failure is
 logged at info level. Notices of the session's own workspace are never asked
-about. Using the newest commit that touches the file means a later commit of
-that file, not yet merged, keeps an earlier merged change counting: it errs
-toward telling. A squash or rebase merge writes new commits, so a change
-merged that way is not seen as merged and counts until the generation ends.
+about. A later commit of that file, not yet merged, keeps an earlier merged
+change counting: it errs toward telling. A squash or rebase merge writes new
+commits, so it is seen as merged only while both `HEAD`s hold the same file.
 The prompt briefings of ADR 0008 and the `elsewhere` list are unchanged.
 
 For a signature change, a call to that name whose count does not fit is a
@@ -218,8 +219,8 @@ the old name (the one the calls still use, so the dependents are the files
 that mention it), with the new name in `after_name` and both signatures. A
 removal's notice now also keeps the signature it had, in `before`.
 
-**Once per notice per session.** When a break is found the daemon records an
-`interface_alerted` event naming the notices, before it answers; an alert it
+**Once per name of a notice and session.** When a break is found the daemon records an
+`interface_alerted` event with the notices and the names called, before it answers; an alert it
 cannot record is not given. It names only the notices the alert shows at
 least one break of: the daemon lays the alert out with the same function the
 hook renders it with (`breaks::shown_notices`), so a notice whose breaks were
@@ -290,7 +291,7 @@ Any failure is a note in the diagnostic, never a decision.
   a rename only while its lines stay the same (D7). A function without a body
   (a Rust trait method declaration) is linked only by its lines. Calls to a removed name may reach a library
   function of the same name that the index does not hold; such a call is
-  alerted to once per notice, like any other name match.
+  alerted to once, like any other name match.
 - A rename is told under the old name in the prompt briefing too (`function
   "scale" was renamed to "zoom"`), and on the dashboard. An index from before
   this build is kept; its baselines have no body digests, so the next change

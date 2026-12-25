@@ -202,8 +202,8 @@ pub enum LeaseRelation {
     InputMismatch,
 }
 
-/// Evidence of a reported tool result. It is never authority: recording it does
-/// not grant, renew, complete or reactivate any admission.
+/// Evidence of a reported tool result. It never grants, renews or reactivates an
+/// admission; only a report that says what the call wrote completes a current one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
@@ -418,6 +418,55 @@ pub(crate) fn decide_observation(
         }],
         outcome: Outcome::Observed { observation },
     })
+}
+
+pub(crate) fn decide_tool_observation(
+    state: &State,
+    command: &Command,
+    request_id: &str,
+    now_ms: u64,
+) -> Result<Decision, CoreError> {
+    let Command::ObserveTool {
+        session_id,
+        operation,
+        paths,
+        result,
+        lease_id,
+        written,
+    } = command
+    else {
+        return Err(error("internal", "Not an observed tool call"));
+    };
+    let input = ObservationInput {
+        session_id,
+        operation_id: &operation.operation_id,
+        source: &operation.source,
+        tool: &operation.tool,
+        paths,
+        result: *result,
+        lease_id: lease_id.as_deref(),
+        operation: Some(operation),
+    };
+    let mut decision = decide_observation(state, input, request_id, now_ms)?;
+    let (Some(written), Outcome::Observed { observation }) = (written, &decision.outcome) else {
+        return Ok(decision);
+    };
+    let files = written
+        .iter()
+        .filter(|file| observation.paths.contains(&file.path))
+        .cloned()
+        .collect();
+    let source = (*result == ToolResult::Succeeded)
+        .then(|| decide_observe_source(state, session_id, &files, &SourceOrigin::Write, now_ms));
+    let ended = lease_id
+        .as_ref()
+        .filter(|_| observation.lease_relation == LeaseRelation::Current)
+        .map(|lease| decide_complete(state, session_id, lease, now_ms));
+    let accepted = [source, ended].into_iter().flatten().flatten();
+    decision
+        .events
+        .extend(accepted.flat_map(|part| part.events));
+    Ok(decision)
 }
 
 /// The regions of `regions` that name the version `base` gives for their

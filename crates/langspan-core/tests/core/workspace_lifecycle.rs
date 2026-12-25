@@ -3,20 +3,16 @@
 use crate::records;
 
 use langspan_core::{
-    CheckResult, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State,
-    ToolIdentity, apply, decide,
+    Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State, ToolIdentity, apply,
+    decide,
 };
-use records::{Brief, RecordCheck, Remember, SendMessage, run};
+use records::{Brief, Remember, SendMessage, run};
 
 fn error_code(outcome: &Outcome) -> (&str, &str) {
     match outcome {
         Outcome::Error { code, message } => (code, message),
         other => panic!("expected an error, got {other:?}"),
     }
-}
-
-fn oid(c: char) -> String {
-    std::iter::repeat_n(c, 40).collect()
 }
 
 fn present(digest: char) -> FileState {
@@ -64,24 +60,6 @@ fn ready() -> State {
         ),
         Outcome::MessageSent { .. }
     ));
-    let Outcome::CheckRecorded { .. } = run(
-        &mut state,
-        "check",
-        RecordCheck {
-            head_oid: Some(oid('2')),
-            duration_ms: 10,
-        }
-        .of(
-            "work",
-            "test",
-            "cargo test",
-            oid('1'),
-            CheckResult::Passed {},
-        ),
-        3,
-    ) else {
-        panic!("check recorded")
-    };
     state
 }
 
@@ -119,14 +97,13 @@ fn list_shows_each_workspace_with_what_it_holds() {
     assert_eq!(work.sessions_current, 2);
     assert_eq!(work.notes, 1);
     assert_eq!(work.messages_pending, 1);
-    assert_eq!(work.checks, 1);
     assert!(!work.root_exists);
     let other = &workspaces[0];
     assert_eq!((other.sessions_current, other.notes), (1, 0));
 }
 
 #[test]
-fn a_move_rebinds_the_root_and_keeps_notes_messages_and_checks() {
+fn a_move_rebinds_the_root_and_keeps_notes_and_messages() {
     let mut state = ready();
     run(
         &mut state,
@@ -152,7 +129,7 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_and_checks() {
     };
     assert_eq!(workspace.root, "/work/app");
     assert_eq!(from_root, "/repos/work");
-    assert_eq!((kept.notes, kept.messages_pending, kept.checks), (1, 1, 1));
+    assert_eq!((kept.notes, kept.messages_pending), (1, 1));
     assert_eq!(state.workspaces()["work"].root, "/work/app");
     assert!(state.activity()["alice"].known.is_empty());
 
@@ -330,7 +307,6 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
     for map_has_work in [
         state.notes().contains_key("work"),
         state.messages().contains_key("work"),
-        state.checks().contains_key("work"),
         state.activity().contains_key("alice"),
     ] {
         assert!(!map_has_work);

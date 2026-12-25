@@ -6,10 +6,10 @@
 //!
 //! The core decides which lines a write reverses
 //! (`langspan_core::reversals`); this asks the coordinator for the
-//! workspace's decisions and compares each file as it is on disk with what
-//! the write leaves. A file no decision names is never held. Any failure,
-//! the coordinator down included, lets the write go on to admission, which
-//! then gives its own answer.
+//! decisions about the written files and compares each file as it is on
+//! disk with what the write leaves. A file no decision names is never held.
+//! Any failure, the coordinator down included, lets the write go on to
+//! admission, which then gives its own answer.
 //!
 //! The decision's text, author and lines are peer data: the reason quotes
 //! them as coordination data, not instructions, in at most
@@ -32,8 +32,8 @@ pub(super) const DECISION_REASON_BYTES: usize = 1200;
 
 impl Session<'_> {
     /// The decision hold: `None` when the write leaves no file text it can
-    /// compare or the workspace has no standing decision, so a write in a
-    /// workspace without decisions logs nothing about them. `Ok` is the
+    /// compare or no standing decision is about its files, so such a write
+    /// logs nothing about them. `Ok` is the
     /// hold; `Err` a note for the diagnostic, and the write goes on to
     /// admission.
     pub(super) fn decision_hold(
@@ -52,27 +52,45 @@ impl Session<'_> {
             self.not_checked(keys);
             return Some(Err(LATE.into()));
         };
-        let asked = self.call_by(
-            wire_id("decisions", &[self.source, &ids.operation_id]),
-            Command::Decisions {
-                workspace_id: self.config.workspace_id.clone(),
-            },
-            start_by,
-        );
-        let decisions = match asked.map(|response| response.outcome) {
-            Ok(Outcome::Decisions { decisions }) if decisions.is_empty() => return None,
-            Ok(Outcome::Decisions { decisions }) => decisions,
-            Ok(other) => {
-                return Some(Err(format!("decision check: unexpected outcome {other:?}")));
+        let mut decisions = Vec::new();
+        let mut after = None;
+        loop {
+            let from = after.as_deref().unwrap_or_default();
+            let asked = self.call_by(
+                wire_id("decisions", &[self.source, &ids.operation_id, from]),
+                Command::Decisions {
+                    workspace_id: self.config.workspace_id.clone(),
+                    paths: keys.to_vec(),
+                    after,
+                },
+                start_by,
+            );
+            after = match asked.map(|response| response.outcome) {
+                Ok(Outcome::Decisions {
+                    decisions: page,
+                    next,
+                }) => {
+                    decisions.extend(page);
+                    next
+                }
+                Ok(other) => {
+                    return Some(Err(format!("decision check: unexpected outcome {other:?}")));
+                }
+                Err(failure) => {
+                    self.not_checked(keys);
+                    return Some(Err(format!(
+                        "decision check unavailable: {}",
+                        failure_reply(failure).detail
+                    )));
+                }
+            };
+            if after.is_none() {
+                break;
             }
-            Err(failure) => {
-                self.not_checked(keys);
-                return Some(Err(format!(
-                    "decision check unavailable: {}",
-                    failure_reply(failure).detail
-                )));
-            }
-        };
+        }
+        if decisions.is_empty() {
+            return None;
+        }
         let mut written: Vec<(&String, Option<String>, String)> = Vec::new();
         for key in keys {
             if Instant::now() >= start_by {

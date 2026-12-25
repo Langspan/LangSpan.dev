@@ -86,7 +86,7 @@ Recorded nothing, with coverage `shell_unobserved`, when the comparison is not
 exact: the workspace is not the top level of a Git working tree; either
 snapshot hit a bound (1,024 listed files, 64 MiB read, 4 MiB per file, 1 MiB
 of status output, a symlink or special file among the changed files) or the
-hook deadline; more than 64 files changed; or no snapshot from before the
+hook deadline; or no snapshot from before the
 command exists.
 
 **Amended 23 December 2026: a moved `HEAD` is no reason.** A file listed only
@@ -739,17 +739,26 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
 
 - A copy belongs to one state of the user's index (device, inode, size and
   times). When that changes the copy is made again, by the same `git status`
-  that answers, and so it is after ten minutes.
+  that answers.
+- A hook has too little time for that in a large checkout (12 s with 100,000
+  files), so the coordinator makes the copy too, with 60 s for it: when a
+  session begins, and when a hook tells it that the copy is missing or older
+  than ten minutes. One process makes a copy at a time, by a lock file in
+  `STATE/git-index-turns/`; a hook waits for it as long as its deadline
+  allows. The coordinator runs no filter program and no file system monitor,
+  Git's own included.
 - A copy carries the time its reading began. Git looks again at a file or
   directory changed no earlier than its index, so nothing that changed while
   the copy was made is missed. A copy Git did not write, say on a full disk,
   is not kept.
 - The settings passed also make Git compare change times, whatever the user's
   say, so a file or directory whose earlier time was put back is looked at.
-- The start of a session records what differs from `HEAD` with the same status,
-  from a copy when there is one. It makes none: it takes attributes from the
-  empty tree, so that no filter program runs, and what Git notes then is not
-  what it would note for a command.
+- What differs from `HEAD` when a session starts is read with the same status
+  by the coordinator, after its answer, from that copy. This reading takes
+  attributes from the empty tree, so that no filter program runs, and never
+  makes a copy: what Git notes then is not what it would note for a command.
+  A file whose change time is later than the session's start counts as changed
+  since then.
 - Writing a copy runs no hook and touches nothing in the Git directory.
 - A copy is made in a directory of its own and renamed when whole, so hooks at
   work at once each answer and the last one's copy stays, and a hook stopped
@@ -780,7 +789,8 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
 
 Git's file system monitor (`core.fsmonitor`) is not started. It is one process
 per worktree, about 8 MB each, which stays until it is stopped or its worktree
-is removed. A user who has turned it on gets its gain here too.
+is removed. A user who has turned it on gets its gain in the hooks,
+not in the coordinator's copy.
 
 ## Known limit: BSD `sed -i` on macOS
 

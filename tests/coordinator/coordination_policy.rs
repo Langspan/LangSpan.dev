@@ -89,8 +89,6 @@ impl Fixture {
             .env_remove("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")

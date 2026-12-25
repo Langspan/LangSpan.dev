@@ -21,8 +21,6 @@ mod briefing_reach;
 mod call_breaks;
 #[path = "core/checkout_runs.rs"]
 mod checkout_runs;
-#[path = "core/checks.rs"]
-mod checks;
 #[path = "core/coordination.rs"]
 mod coordination;
 #[path = "core/coordination_policy.rs"]

@@ -220,6 +220,12 @@ fn a_ranked_line_says_when_it_lists_every_file_that_mentions_the_name() {
         let text = render_code_briefing(&[ranked.clone()], &coverage(), BRIEFING_LIMIT).unwrap();
         assert!(!text.contains("no other indexed file"), "{text}");
     }
+    ranked.definitions[0].dependents = Some(Vec::new());
+    let text = render_code_briefing(&[ranked], &coverage(), BRIEFING_LIMIT).unwrap();
+    assert!(
+        text.contains("; any other files that mention it are not listed"),
+        "{text}"
+    );
 }
 
 #[test]

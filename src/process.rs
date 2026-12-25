@@ -229,9 +229,9 @@ mod macos {
 }
 
 #[cfg(target_os = "linux")]
-use linux::Sample;
+use linux::{Sample, sample};
 #[cfg(target_os = "macos")]
-use macos::Sample;
+use macos::{Sample, sample};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn own(sample: Sample) -> std::io::Result<Sample> {
@@ -261,15 +261,9 @@ pub(crate) fn is_throttled(_: u32) -> bool {
 }
 
 pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        linux::sample(pid)
-            .map(|s| s.identity)
-            .map_err(|e| format!("cannot identify process: {e}"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::sample(pid)
+        sample(pid)
             .map(|s| s.identity)
             .map_err(|e| format!("cannot identify process: {e}"))
     }
@@ -442,6 +436,13 @@ pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
         };
         return identify(pid).ok().map(Some);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(parent) = parent_id().and_then(|pid| sample(pid).ok())
+        && !parent.zombie
+        && is_host(source, &parent.name)
+    {
+        return Some(Some(parent.identity));
+    }
     let mut above = ancestors(8, LISTING_TIMEOUT)?.0.into_iter();
     Some(above.find_map(|(process, name)| is_host(source, &name).then_some(process)))
 }
@@ -516,6 +517,11 @@ fn is_the_persons_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
             .any(|(one, marks)| one != host && is_marked(marks))
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn parent_id() -> Option<u32> {
+    u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()
+}
+
 fn is_shell_wrapper(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
     matches!(
@@ -548,7 +554,7 @@ pub(crate) fn caller_host() -> Option<ProcessIdentity> {
     {
         #[cfg(target_os = "macos")]
         let mut own = macos::own_processes(LISTING_TIMEOUT).ok()?;
-        let ppid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
+        let ppid = parent_id()?;
         #[cfg(target_os = "linux")]
         let parent = linux::sample(ppid).ok()?;
         #[cfg(target_os = "macos")]
@@ -652,7 +658,7 @@ pub(crate) fn ancestors(
     {
         #[cfg(target_os = "macos")]
         let mut own = macos::own_processes(timeout).ok()?;
-        let mut pid = u32::try_from(rustix::process::getppid()?.as_raw_nonzero().get()).ok()?;
+        let mut pid = parent_id()?;
         let mut chain = Vec::new();
         let real = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID").is_err();
         for _ in 0..max_depth {

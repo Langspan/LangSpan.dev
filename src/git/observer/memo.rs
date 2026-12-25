@@ -28,8 +28,8 @@ const SETTLE: Duration = Duration::from_secs(3);
 const AUDIT_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// What `lstat` says of a path. Equal stamps mean the same, unchanged file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct Stamp {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Stamp {
     device: u64,
     inode: u64,
     links: u64,
@@ -59,6 +59,11 @@ impl Stamp {
             modified: (time(stat.st_mtime), time(stat.st_mtime_nsec)),
             changed: (time(stat.st_ctime), time(stat.st_ctime_nsec)),
         }
+    }
+
+    pub(crate) fn is_settled(&self, now_ms: u64) -> bool {
+        let settle = crate::text::test_setting::at_most("LANGSPAN_TEST_SETTLE_MS", SETTLE);
+        self.settled(now_ms, settle)
     }
 
     /// Whether the last change was more than `settle` before `now_ms`. Some
@@ -118,6 +123,9 @@ pub(crate) struct Memo {
     left: HashSet<String>,
     published: Option<Arc<Snapshot>>,
     relisted: bool,
+    left_since_listed: HashSet<String>,
+    left_in_look_before: HashSet<String>,
+    pub(super) held_moves: bool,
     auditing: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
@@ -137,6 +145,8 @@ pub(crate) struct Memo {
     stamped: std::cell::Cell<usize>,
     #[cfg(test)]
     pub(crate) reads: usize,
+    #[cfg(test)]
+    looks: usize,
     /// What happens once Git has answered, before any file is read.
     #[cfg(test)]
     meanwhile: Option<fn(&Path)>,
@@ -155,6 +165,9 @@ impl Default for Memo {
             left: HashSet::new(),
             published: None,
             relisted: true,
+            left_since_listed: HashSet::new(),
+            left_in_look_before: HashSet::new(),
+            held_moves: false,
             auditing: false,
             now_ms: 0,
             asked_ms: 0,
@@ -169,6 +182,8 @@ impl Default for Memo {
             stamped: Default::default(),
             #[cfg(test)]
             reads: 0,
+            #[cfg(test)]
+            looks: 0,
             #[cfg(test)]
             meanwhile: None,
         }
@@ -214,6 +229,7 @@ impl Memo {
             self.found = None;
         }
         (self.now_ms, self.began) = (now_ms, Instant::now());
+        self.left_since_listed.clear();
     }
 
     fn seen(&self, stamp: Option<Stamp>) -> Seen {
@@ -293,7 +309,9 @@ impl Memo {
         self.found = Some(found);
         self.list(old, listing);
         #[cfg(test)]
-        if let (Some(meanwhile), Some(found)) = (self.meanwhile.take(), &self.found) {
+        (self.looks += 1);
+        #[cfg(test)]
+        if let (Some(meanwhile), Some(found)) = (self.meanwhile, &self.found) {
             meanwhile(&found.place.identity.root);
         }
         Ok(())
@@ -327,6 +345,7 @@ impl Memo {
         let candidates = self.candidates.take().ok_or_else(unlisted)?;
         let waiting = self.waiting(&folder, &candidates.paths);
         (self.auditing, self.borrowed_young) = (false, false);
+        self.left_in_look_before = std::mem::take(&mut self.left_since_listed);
         let settled = waiting.is_empty() && self.left.is_empty() && !self.relisted;
         let done = if settled && self.published.is_some() {
             Ok(None)
@@ -522,6 +541,10 @@ impl Memo {
                 }
                 continue;
             };
+            if matches!(content, Content::Missing) && self.just_left(&file.path) {
+                left.insert(file.path);
+                continue;
+            }
             let mut seen = self.seen(file.stamp);
             seen.trusted &= stamp_below(folder, &file.path) == file.stamp;
             let kept = KeptFile {
@@ -534,6 +557,53 @@ impl Memo {
             self.relisted = true;
         }
         Ok(left)
+    }
+
+    fn just_left(&mut self, path: &str) -> bool {
+        let Some(listing) = &self.listing else {
+            return false;
+        };
+        let known = match self.files.get(path) {
+            Some(kept) => !matches!(kept.content, Content::Missing),
+            None => listing.index.contains_key(path) || self.moving(),
+        };
+        let listed_again = self.left_in_look_before.contains(path);
+        known
+            && !listed_again
+            && listing.status.reported.get(path) != Some(&true)
+            && self.left_since_listed.insert(path.to_owned())
+    }
+
+    pub(super) fn settled(&self) -> bool {
+        self.left_since_listed.is_empty()
+    }
+
+    fn moving(&self) -> bool {
+        !self.left_since_listed.is_empty() || !self.left_in_look_before.is_empty()
+    }
+
+    fn without_halves_of_moves(&self, mut snapshot: Snapshot) -> Snapshot {
+        let Some(last) = &self.published else {
+            return snapshot;
+        };
+        let there = |snapshot: &Snapshot, path: &String| {
+            let version = snapshot.files.get(path);
+            version.is_some_and(|version| version.kind != FileKind::Missing)
+        };
+        let paths: BTreeSet<_> = last.files.keys().chain(snapshot.files.keys()).collect();
+        let moving = |path: &&&String| there(last, path) != there(&snapshot, path);
+        let moving: Vec<_> = paths
+            .iter()
+            .filter(moving)
+            .map(|path| (*path).clone())
+            .collect();
+        for path in moving {
+            snapshot.files.remove(&path);
+            snapshot.head_objects.remove(&path);
+            snapshot.unread.insert(path.clone(), Unread::Omitted);
+            snapshot.coverage.omitted += u64::from(snapshot.unobserved.insert(path));
+        }
+        snapshot
     }
 
     fn assemble(&self, candidates: &Candidates) -> Result<Snapshot, GitError> {
@@ -624,7 +694,12 @@ impl Memo {
     }
 
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {
-        self.relisted = false;
+        self.held_moves = !self.settled() && !self.held_moves;
+        self.relisted = self.held_moves;
+        let snapshot = match snapshot {
+            Some(snapshot) if self.held_moves => Some(self.without_halves_of_moves(snapshot)),
+            snapshot => snapshot,
+        };
         let given = match (self.published.take(), snapshot) {
             (Some(last), Some(new)) if *last != new => Arc::new(new),
             (Some(last), _) => last,
@@ -710,7 +785,7 @@ pub(super) fn stamps(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
     paths.iter().map(|path| stamp_of(path)).collect()
 }
 
-fn stamp_of(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp_of(path: &Path) -> Option<Stamp> {
     let stat = rustix::fs::lstat(path).ok()?;
     let mut stamp = Stamp::of(&stat);
     if path.ends_with(".git") && stamp.is_directory() {

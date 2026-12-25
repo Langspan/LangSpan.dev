@@ -9,6 +9,7 @@ pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::
     placed.notes.clear();
     placed.interface_changes.clear();
     placed.peers.clear();
+    placed.sharing = None;
     placed
 }
 

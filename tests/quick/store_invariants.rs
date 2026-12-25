@@ -46,8 +46,8 @@ use langspan::store::{PAGE_BUDGET_BYTES, Store, event_fits_page};
 #[cfg(unix)]
 use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
-    CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus, LivenessStatus,
-    ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State, ToolIdentity,
+    Command, ErrorCode, Event, FileKind, FileState, LeaseStatus, LivenessStatus, ObservedFile,
+    Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State, ToolIdentity,
     validate_request_id,
 };
 use proptest::prelude::*;
@@ -347,7 +347,6 @@ enum HistoryStep {
         session: usize,
     },
     Remember,
-    RecordCheck,
     AdvanceClock {
         mono_ms: u64,
         wall_hours: u64,
@@ -368,7 +367,6 @@ fn history_step() -> impl Strategy<Value = HistoryStep> {
         3 => s.clone().prop_map(|session| HistoryStep::SendMessage { session }),
         2 => (s.clone()).prop_map(|session| HistoryStep::ReadMessages { session }),
         2 => Just(HistoryStep::Remember),
-        2 => Just(HistoryStep::RecordCheck),
         3 => (100_u64..6_000, 0_u64..=240)
             .prop_map(|(mono_ms, wall_hours)| HistoryStep::AdvanceClock { mono_ms, wall_hours }),
         2 => Just(HistoryStep::Restart),
@@ -514,18 +512,6 @@ impl StoreHarness {
                     paths: vec!["src/a.rs".into()],
                     symbol: None,
                     tags: Vec::new(),
-                });
-            }
-            HistoryStep::RecordCheck => {
-                let n = self.next_id + 1;
-                self.exec(Command::RecordCheck {
-                    workspace_id: "w1".into(),
-                    name: "test".into(),
-                    command: "cargo test".into(),
-                    tree_oid: format!("{n:040x}"),
-                    head_oid: None,
-                    result: CheckResult::Passed {},
-                    duration_ms: 5,
                 });
             }
             HistoryStep::AdvanceClock {
@@ -1010,7 +996,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 7);
+        assert_eq!(user_version, 9);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1041,9 +1027,9 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5, 6]
+    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5, 6, 7, 8]
         .into_iter()
-        .chain(8..=20_i32)
+        .chain(10..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1053,7 +1039,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
-        let writer = if bad_version > 7 {
+        let writer = if bad_version > 9 {
             "a newer"
         } else {
             "an older"

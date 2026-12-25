@@ -37,7 +37,7 @@ against, so it stays an owner command, as with `remote enable`.
 - `langspan workspace list [--after ID] [--json]` is a read (no receipt, no
   event): each workspace's ID and root, whether the root is a directory now
   (the daemon looks; the pure core cannot), its current sessions (this
-  generation, not ended), notes, pending messages, check records, and whether
+  generation, not ended), notes, pending messages, and whether
   an automatic check and remote sharing are on. It is paged so that any
   number of workspaces can be read: the core gives at most
   `MAX_WORKSPACE_PAGE` (100) in ID order after the cursor `after`, a
@@ -81,7 +81,7 @@ against, so it stays an owner command, as with `remote enable`.
   overlapping one other than a verified linked worktree, is
   `workspace_conflict`. A refused move changes nothing and says which check
   failed. The core appends `workspace_moved` (the new registration and the
-  old root): the ID, notes, pending messages, check records, landings, the
+  old root): the ID, notes, pending messages, landings, the
   automatic check and the remote setting stay, since they name
   workspace-relative paths. An automatic check waiting to run or running in
   the old root is canceled when the move is recorded (as turning the check
@@ -129,7 +129,7 @@ against, so it stays an owner command, as with `remote enable`.
   the ID was bound to was deleted, and nothing a person looks at said so.
 - `langspan workspace remove ID [--request-id ID]` is a dry run, a read that
   lists what would end: current sessions (by ID, at most 32, the rest
-  counted), intents, notes, pending messages and the automatic check.
+  counted), intents, notes, decisions and pending messages.
   `--apply` (with `--request-id`) appends `workspace_removed`: the workspace,
   its sessions with their intents, admissions, activity, liveness and
   undelivered check results, and its checks, landings, notes, messages,

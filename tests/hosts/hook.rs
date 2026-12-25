@@ -17,7 +17,7 @@ use std::{
 };
 
 #[path = "hook/retry.rs"]
-mod retry;
+pub(crate) mod retry;
 use crate::support;
 use support::{HookRun, World};
 
@@ -28,10 +28,9 @@ crate::fixture!(Fixture);
 impl Fixture {
     fn new() -> Self {
         let files = ["a.txt", "b.txt", "src/c.rs"];
-        Fixture(World::files(
-            "ls-hook",
-            &files.map(|file| (file, "hello\n")),
-        ))
+        let world = World::files("ls-hook", &files.map(|file| (file, "hello\n")));
+        support::git(&world.work(), &["init", "-q"]);
+        Fixture(world)
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
@@ -68,19 +67,13 @@ impl Fixture {
     fn claude(&self, event: &Value) -> HookRun {
         self.hook_with("claude-code", &["--ttl-ms", "30000"], event)
     }
-    /// The same against the coordinator at `state`, for at most `budget_ms`;
-    /// a user-level hook is not told its workspace.
-    fn hook_at(&self, event: &Value, state: &Path, budget_ms: u64, user_level: bool) -> HookRun {
+    /// The same against the coordinator at `state`, for at most `budget_ms`.
+    fn hook_at(&self, event: &Value, state: &Path, budget_ms: u64) -> HookRun {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(state);
-        if !user_level {
-            command
-                .args(["--workspace", "work", "--root"])
-                .arg(self.work());
-        }
         command
             .args(["--budget-ms", &budget_ms.to_string()])
             .args(["--ttl-ms", "30000"]);
@@ -332,6 +325,14 @@ fn added_context(stdout: &str) -> Option<String> {
     Some(context.to_owned())
 }
 
+fn held_back(stdout: &str) {
+    let reply: Value = serde_json::from_str(stdout).expect("a decision");
+    let output = &reply["hookSpecificOutput"];
+    assert_eq!(output["permissionDecision"], "deny", "{stdout}");
+    let said = output["permissionDecisionReason"].as_str().unwrap();
+    assert!(said.contains("make the same edit again"), "{said}");
+}
+
 fn allowed_uncoordinated(stdout: &str) {
     let told = added_context(stdout).expect("the agent is told");
     assert!(told.contains("your edits are not coordinated"), "{told}");
@@ -506,7 +507,7 @@ fn a_session_hears_that_an_overloaded_coordinator_does_not_coordinate_its_edit()
     let f = Fixture::new();
     let _listener = silent_coordinator(&f);
     let edit = f.event("PreToolUse", ALICE, "toolu_slow", "a.txt");
-    let run = f.hook_at(&edit, &f.state_dir(), 300, false);
+    let run = f.hook_at(&edit, &f.state_dir(), 300);
     assert_eq!(run.coverage, "timeout", "{}", run.detail);
     allowed_uncoordinated(&run.stdout);
 }

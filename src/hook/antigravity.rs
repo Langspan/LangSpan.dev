@@ -33,7 +33,7 @@ use std::{
 };
 
 use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
-/// What `install`, `hooks install` and `doctor` say was verified, and its
+/// What `install` and `doctor` say was verified, and its
 /// limits: the real-host run on issue #110 (ADR 0035, "Evidence").
 pub const VERIFIED: &str = "verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
 /// Tools admitted before they run. `edit_file` and `write_file` are what
@@ -256,17 +256,22 @@ fn lifecycle(
     if folders.is_empty() {
         folders.push(None);
     }
+    let session = format!("{SOURCE}.{conversation}");
     let mut workspaces = Vec::new();
     let mut replies = Vec::new();
     let mut used = 0_usize;
     for folder in folders {
-        let resolved = match crate::hook_workspace::resolve_event_workspace(
-            config,
-            folder,
-            deadline.into(),
-            Some(event_name),
-        ) {
+        let resolved = match crate::hook_workspace::resolve_workspace(config, folder, deadline) {
             Ok(resolved) => resolved,
+            Err(reply) if event_name == "PreInvocation" => {
+                replies.push(super::coordinator_notice::without_git(
+                    reply,
+                    event_name,
+                    &session,
+                    &config.state_dir,
+                ));
+                continue;
+            }
             Err(reply) => {
                 replies.push(reply);
                 continue;
@@ -294,11 +299,10 @@ fn lifecycle(
         replies.push(reply);
         workspaces.push(resolved.workspace_id);
     }
-    let reply = joined(replies);
+    let reply = crate::hook_workspace::told_at_start(joined(replies), event_name);
     if event_name != "PreInvocation" {
         return reply;
     }
-    let session = format!("{SOURCE}.{conversation}");
     super::coordinator_notice::once_per_outage(reply, event_name, &session, &config.state_dir)
 }
 
@@ -340,11 +344,10 @@ fn tool_call(
         .ok_or_else(|| unsupported("Antigravity tool call has no args"))?;
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let resolve = |folder| {
-        crate::hook_workspace::resolve_event_workspace(
+        crate::hook_workspace::resolve_workspace(
             config,
             folder,
             crate::hook_workspace::HookDeadline::new(deadline, pre),
-            Some(if pre { "PreToolUse" } else { "PostToolUse" }),
         )
     };
     if tool == SHELL_TOOL {
@@ -357,8 +360,12 @@ fn tool_call(
             None => folder.map(PathBuf::from),
         };
         let cwd = cwd.as_deref().and_then(Path::to_str);
-        // The workspace is the folder's, as for a file tool: Antigravity
-        // reads `.agents/hooks.json` there, not in the command's directory.
+        if pre && let Some(refused) = hook::refused_push(&config.state_dir, command, cwd, deadline)
+        {
+            return Err(refused);
+        }
+        // The workspace is the folder's, as for a file tool, not the one of
+        // the command's directory.
         let config = resolve(folder)?;
         let operation = hook::shell_operation(
             SOURCE,
@@ -505,7 +512,6 @@ mod tests {
     use std::{
         fs,
         sync::atomic::{AtomicU64, Ordering},
-        time::Duration,
     };
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -544,22 +550,15 @@ mod tests {
             fs::create_dir(&root).unwrap();
             let root = fs::canonicalize(root).unwrap();
             fs::write(root.join("a.txt"), "hello\n").unwrap();
+            crate::hook_workspace::tests::init_repository(&root);
             Self(root)
         }
 
         fn config(&self) -> Config {
             Config {
-                state_dir: self.0.join("state"),
                 workspace_id: "demo".into(),
                 root: self.0.clone(),
-                ttl_ms: 30_000,
-                budget: Duration::from_millis(1500),
-                share_prompt: true,
-                code_briefing: true,
-                vendor: crate::install::Vendor::Antigravity,
-                user_level: false,
-                native_grok: false,
-                registered: false,
+                ..Config::new(self.0.join("state"), crate::install::Vendor::Antigravity)
             }
         }
 
@@ -919,7 +918,7 @@ mod tests {
             detail: "one".into(),
         };
         let both = joined(vec![
-            Reply::none("deferred_to_project", "deferred"),
+            Reply::none("no_repository", "no repository"),
             briefed("first"),
             briefed("second"),
         ]);
@@ -929,7 +928,7 @@ mod tests {
             value["hookSpecificOutput"]["additionalContext"],
             "first\n\nsecond"
         );
-        assert!(both.detail.contains("deferred"), "{}", both.detail);
+        assert!(both.detail.contains("no repository"), "{}", both.detail);
         let long = joined(vec![briefed(&"x".repeat(BRIEFING_LIMIT)), briefed("tail")]);
         let value: Value = serde_json::from_str(&long.stdout).unwrap();
         let text = value["hookSpecificOutput"]["additionalContext"]

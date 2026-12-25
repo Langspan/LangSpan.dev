@@ -532,14 +532,14 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
         let text = format!(r#"{{"version":11,"request_id":"w","command":{command}}}"#);
         read::<Request>(&text)
     };
-    let shown =
-        r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}"#;
+    let shown = r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"],"names":["save"]}"#;
     let request = asked(shown);
     assert_eq!(
         request.command,
         Command::InterfaceShown {
             session_id: "claude-code.alice".into(),
             notice_ids: vec!["n1".into(), "n2".into()],
+            names: ["save".into()].into(),
         }
     );
     assert_eq!(serde_json::to_string(&request.command).unwrap(), shown);

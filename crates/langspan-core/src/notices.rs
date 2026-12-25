@@ -81,10 +81,7 @@ pub struct InterfaceChange {
     pub name: String,
     pub kind: String,
     /// `added`, `removed`, `signature_changed`, `renamed`, `definition_added`
-    /// or `definition_removed`. `added` is a new exported name with its
-    /// signature in `after`: kept in the log for a definition's history
-    /// (roadmap D4), never held for briefings. A removal recorded since
-    /// then carries the removed signature in `before`. `renamed` means the
+    /// or `definition_removed`. `added` is in older logs only. `renamed` means the
     /// only definition of `name` went and one with the same signature but
     /// for the name came as `after_name`, with the evidence `evidence`
     /// names; with `file_moved`, the definition kept its name and moved with
@@ -224,6 +221,7 @@ pub enum NoticeVia {
     /// In the refusal of a write to a file that mentions a changed name,
     /// before the write (issue #881; capability `interface_held`).
     Admission,
+    Alert,
 }
 
 /// An interface notice a session was told, and how.
@@ -231,6 +229,8 @@ pub enum NoticeVia {
 #[serde(deny_unknown_fields)]
 pub struct ToldNotice {
     pub notice_id: String,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub names: BTreeSet<String>,
     pub via: NoticeVia,
 }
 
@@ -256,6 +256,8 @@ pub struct InterfaceImpact {
     pub path: String,
     pub by_session: Option<String>,
     pub changes: Vec<InterfaceChange>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: u32,
     /// The asking session's files that mention a changed name.
     pub affected: Vec<String>,
     pub age_ms: u64,
@@ -366,7 +368,6 @@ pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<In
 
 /// Interface notices kept per workspace once no briefing can name them.
 const SPARE_NOTICES: usize = 32;
-pub const NOTICE_CHANGES: usize = 16;
 
 /// A code-context query names at most this many identifiers.
 pub const CONTEXT_NAMES: usize = 12;
@@ -493,12 +494,23 @@ pub fn validate_graph_context(names: &[String], limit: u32) -> Result<(), CoreEr
     Ok(())
 }
 
-fn validate_alerted(notice_ids: &[String]) -> Result<(), CoreError> {
-    if notice_ids.is_empty() || notice_ids.len() > MAX_CALL_BREAKS {
-        return Err(error(
-            "invalid_alert",
-            "An interface alert names 1 to 8 notices",
-        ));
+fn validate_told(
+    notice_ids: &[String],
+    names: &BTreeSet<String>,
+    via: NoticeVia,
+) -> Result<(), CoreError> {
+    let (most, message) = match via {
+        NoticeVia::Alert => (MAX_CALL_BREAKS, "An alert names 1 to 8 interface notices"),
+        _ => (
+            BRIEF_INTERFACE_NOTICES,
+            "A delivery tells 1 to 4 interface notices",
+        ),
+    };
+    if notice_ids.is_empty() || notice_ids.len() > most {
+        return Err(error("invalid_told", message));
+    }
+    if names.iter().any(|name| name.is_empty() || name.len() > 128) {
+        return Err(error("invalid_told", "A told name has 1 to 128 bytes"));
     }
     notice_ids.iter().try_for_each(|id| validate_request_id(id))
 }
@@ -578,10 +590,6 @@ pub enum Standing {
 /// as one Git could not answer for in time, keeps the uncommitted rules.
 pub type Standings = BTreeMap<(String, String), Standing>;
 
-/// Notices of other worktrees whose standing one write check asks Git for,
-/// at most.
-pub(crate) const MAX_STANDING_QUESTIONS: usize = 8;
-
 /// A notice of another worktree whose standing a write check asks Git for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandingQuestion {
@@ -594,9 +602,8 @@ pub struct StandingQuestion {
 /// The notices of other worktrees that `calls` could be alerted to if they
 /// were committed and not merged: those the uncommitted rules would also
 /// keep, and those they leave out only because the change is older than the
-/// briefing horizon or its session has ended. At most
-/// `MAX_STANDING_QUESTIONS`, each workspace's newest first. Usually none, and
-/// then Git is not asked.
+/// briefing horizon or its session has ended. Usually none, and then Git is
+/// not asked.
 pub fn standing_questions(
     state: &State,
     session_id: &str,
@@ -615,9 +622,6 @@ pub fn standing_questions(
             || !calls.iter().any(|call| call.name == change.name)
         {
             continue;
-        }
-        if questions.len() == MAX_STANDING_QUESTIONS {
-            break;
         }
         questions.push(StandingQuestion {
             workspace_id: notice.workspace_id.clone(),
@@ -649,12 +653,9 @@ fn alertable<'a>(
     standings: Option<&Standings>,
 ) -> Result<Vec<(&'a InterfaceNotice, &'a InterfaceChange, &'a str)>, CoreError> {
     let me = current_session(state, session_id)?;
-    let alerted = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        .map(|activity| activity.alerted.as_slice())
-        .unwrap_or(&[]);
+    let alerted: Vec<&ToldNotice> = told_notices(state, session_id)
+        .filter(|told| told.via == NoticeVia::Alert)
+        .collect();
     let live = |peer: &str| live_session(state, peer);
     let mut found = Vec::new();
     let own = state.interface_notices.get(&me.workspace_id);
@@ -687,7 +688,6 @@ fn alertable<'a>(
         };
         if notice.generation != state.generation
             || peer == session_id
-            || alerted.contains(&notice.notice_id)
             || (!committed
                 && (now_ms.saturating_sub(notice.at_ms) > BRIEF_HORIZON_MS || !live(peer)))
         {
@@ -700,7 +700,10 @@ fn alertable<'a>(
                 "removed" => true,
                 _ => false,
             };
-            if alerts && matches!(change.kind.as_str(), "function" | "method") {
+            if alerts
+                && matches!(change.kind.as_str(), "function" | "method")
+                && !alerted.iter().any(|told| told.tells(notice, change))
+            {
                 found.push((notice, change, peer));
             }
         }
@@ -709,19 +712,19 @@ fn alertable<'a>(
 }
 
 /// The names among `calls` that a write check must look up in the index,
-/// by the workspace whose index holds the change: those of a change it
-/// could alert to, and a renamed function's new name. `standings` holds
-/// Git's answers for `standing_questions`. Usually none, and then nothing
-/// is looked up.
+/// each with the file of the change, by the workspace whose index holds it:
+/// those of a change it could alert to, and a renamed function's new name.
+/// `standings` holds Git's answers for `standing_questions`. Usually none,
+/// and then nothing is looked up.
 pub fn call_candidates(
     state: &State,
     session_id: &str,
     calls: &[CallSite],
     standings: &Standings,
     now_ms: u64,
-) -> Result<BTreeMap<String, BTreeSet<String>>, CoreError> {
+) -> Result<BTreeMap<String, BTreeSet<(String, String)>>, CoreError> {
     validate_calls(calls)?;
-    let mut candidates: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut candidates: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
     for (notice, change, _) in alertable(state, session_id, now_ms, Some(standings))? {
         if calls.iter().any(|call| call.name == change.name) {
             candidates
@@ -731,7 +734,7 @@ pub fn call_candidates(
                     [&change.name]
                         .into_iter()
                         .chain(&change.after_name)
-                        .cloned(),
+                        .map(|name| (name.clone(), notice.path.clone())),
                 );
         }
     }
@@ -741,7 +744,8 @@ pub fn call_candidates(
 /// What one workspace's index holds of a write check's candidate names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IndexedNames {
-    /// Every definition of a candidate name.
+    /// Every definition of a candidate name in the file of its change, and
+    /// one of each name that is defined anywhere.
     pub definitions: Vec<SymbolRef>,
     /// The index reads every supported file of the workspace at its current
     /// content (`GraphCoverage::blind_in_scope` is zero).
@@ -840,53 +844,42 @@ pub fn call_breaks(
     Ok(breaks)
 }
 
-#[allow(clippy::ptr_arg)]
-pub(crate) fn decide_acknowledge_interface(
-    state: &State,
-    session_id: &String,
-    notice_ids: &Vec<String>,
-) -> Result<Decision, CoreError> {
-    current_session(state, session_id)?;
-    validate_alerted(notice_ids)?;
-    Ok(Decision {
-        events: vec![Event::InterfaceAlerted {
+pub(crate) fn decide_told(state: &State, command: &Command) -> Result<Decision, CoreError> {
+    let (session_id, notice_ids, names, via) = match command {
+        Command::AcknowledgeInterface {
+            session_id,
+            notice_ids,
+            names,
+        } => (session_id.clone(), notice_ids, names, NoticeVia::Alert),
+        Command::InterfaceShown {
+            session_id,
+            notice_ids,
+            names,
+        } => (session_id.clone(), notice_ids, names, NoticeVia::Briefing),
+        _ => return Err(error("invalid_command", "Not a report of told changes")),
+    };
+    current_session(state, &session_id)?;
+    validate_told(notice_ids, names, via)?;
+    let newly_told = delivery::untold(state, &session_id, notice_ids, names);
+    let event = match via {
+        NoticeVia::Alert => Some(Event::InterfaceAlerted {
             session_id: session_id.clone(),
-            notice_ids: notice_ids.clone(),
-        }],
-        outcome: Outcome::InterfaceAcknowledged {
-            session_id: session_id.clone(),
-            notice_ids: notice_ids.clone(),
-        },
-    })
-}
-
-#[allow(clippy::ptr_arg)]
-pub(crate) fn decide_interface_shown(
-    state: &State,
-    session_id: &String,
-    notice_ids: &Vec<String>,
-) -> Result<Decision, CoreError> {
-    current_session(state, session_id)?;
-    delivery::validate_told(notice_ids)?;
-    let newly_told: Vec<String> = notice_ids
-        .iter()
-        .filter(|id| !told_notices(state, session_id).any(|told| told.notice_id == **id))
-        .cloned()
-        .collect();
-    let events = if newly_told.is_empty() {
-        Vec::new()
-    } else {
-        vec![Event::InterfaceNoticesTold {
+            notice_ids: notice_ids.to_vec(),
+            names: names.clone(),
+        }),
+        _ if newly_told.is_empty() => None,
+        _ => Some(Event::InterfaceNoticesTold {
             session_id: session_id.clone(),
             notice_ids: newly_told,
-            via: NoticeVia::Briefing,
-        }]
+            names: names.clone(),
+            via,
+        }),
     };
     Ok(Decision {
-        events,
+        events: event.into_iter().collect(),
         outcome: Outcome::InterfaceAcknowledged {
-            session_id: session_id.clone(),
-            notice_ids: notice_ids.clone(),
+            session_id,
+            notice_ids: notice_ids.to_vec(),
         },
     })
 }
@@ -924,11 +917,6 @@ pub(crate) fn decide_observe_interface(
     })
 }
 
-fn held_notices(state: &State) -> BTreeSet<String> {
-    let notices = state.interface_notices.values().flatten();
-    notices.map(|notice| notice.notice_id.clone()).collect()
-}
-
 pub(crate) fn apply_interface_changed(
     state: &mut State,
     notice: &InterfaceNotice,
@@ -952,11 +940,10 @@ pub(crate) fn apply_interface_changed(
             if older.generation == held.generation
                 && held.at_ms.saturating_sub(older.at_ms) <= BRIEF_HORIZON_MS
             {
-                older
-                    .changes
-                    .retain(|c| held.changes.iter().all(|n| n.name != c.name));
-                held.changes.extend(older.changes);
-                held.changes.truncate(NOTICE_CHANGES);
+                let of = |change: &InterfaceChange| (change.name.clone(), change.kind.clone());
+                let newer: BTreeSet<_> = held.changes.iter().map(of).collect();
+                older.changes.retain(|change| !newer.contains(&of(change)));
+                held.changes.append(&mut older.changes);
             }
         }
         notices.insert(0, held);
@@ -967,47 +954,45 @@ pub(crate) fn apply_interface_changed(
     Ok(())
 }
 
-#[allow(clippy::ptr_arg)]
-pub(crate) fn apply_interface_alerted(
-    state: &mut State,
-    session_id: &String,
-    notice_ids: &Vec<String>,
-) -> Result<(), CoreError> {
+pub(crate) fn apply_told(state: &mut State, event: &Event) -> Result<(), CoreError> {
+    let (session_id, notice_ids, names, via) = match event {
+        Event::InterfaceAlerted {
+            session_id,
+            notice_ids,
+            names,
+        } => (session_id, notice_ids, names, NoticeVia::Alert),
+        Event::InterfaceNoticesTold {
+            session_id,
+            notice_ids,
+            names,
+            via,
+        } => (session_id, notice_ids, names, *via),
+        _ => return Err(error("invalid_event", "Not an event of told changes")),
+    };
     current_session(state, session_id)?;
-    validate_alerted(notice_ids)?;
-    let held = held_notices(state);
-    let alerted = &mut activity_mut(state, session_id).alerted;
-    alerted.retain(|held| !notice_ids.contains(held));
-    for id in notice_ids.iter().rev() {
-        alerted.insert(0, id.clone());
-    }
-    let mut index = 0;
-    alerted.retain(|id| {
-        index += 1;
-        index <= SPARE_TOLD || held.contains(id)
-    });
-    Ok(())
-}
-
-#[allow(clippy::ptr_arg)]
-pub(crate) fn apply_interface_notices_told(
-    state: &mut State,
-    session_id: &String,
-    notice_ids: &Vec<String>,
-    via: &NoticeVia,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    delivery::validate_told(notice_ids)
+    validate_told(notice_ids, names, via)
         .map_err(|failure| error("invalid_event", &failure.message))?;
-    let held = held_notices(state);
+    let held: BTreeSet<String> = (state.interface_notices.values().flatten())
+        .map(|notice| notice.notice_id.clone())
+        .collect();
     let told = &mut activity_mut(state, session_id).notices_told;
-    told.retain(|held| !notice_ids.contains(&held.notice_id));
     for id in notice_ids.iter().rev() {
+        let mut names = names.clone();
+        if let Some(at) = (told.iter()).position(|told| told.notice_id == *id && told.via == via) {
+            let before = told.remove(at).names;
+            if before.is_empty() || names.is_empty() {
+                names.clear();
+            } else {
+                names.extend(before);
+            }
+        }
+        let notice_id = id.clone();
         told.insert(
             0,
             ToldNotice {
-                notice_id: id.clone(),
-                via: *via,
+                notice_id,
+                names,
+                via,
             },
         );
     }

@@ -208,6 +208,25 @@ fn ten_checkouts_of_the_same_files_keep_their_definitions_and_mentions_once() {
 }
 
 #[test]
+fn a_checkout_that_becomes_another_projects_is_read_again() {
+    let (scratch, mut index) = opened();
+    let text = "pub fn f0() { shared(); }\n";
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
+    std::fs::write(scratch.path().join("a.rs"), text).unwrap();
+    for common_dir in ["one", "two"] {
+        let view = ScanView {
+            common_dir: common_dir.into(),
+            files: [("a.rs".to_owned(), digest.clone())].into(),
+            ..ScanView::default()
+        };
+        let until = Instant::now() + Duration::from_secs(20);
+        index.update("w", scratch.path(), 0, &view, until).unwrap();
+        assert_eq!(index.symbol("w", "f0", 5).unwrap().len(), 1);
+        assert_eq!((sizes(&index).0, astray(&index)), (1, 0));
+    }
+}
+
+#[test]
 fn an_edit_in_one_checkout_leaves_the_answers_of_the_other() {
     let (scratch, mut index) = opened();
     let files = [Some(0), Some(1), None, None];
@@ -259,60 +278,6 @@ fn the_same_bytes_in_two_languages_are_two_contents() {
         &[None, None, Some(1), Some(1)],
     );
     assert_eq!(sizes(&index).0, 2);
-}
-
-/// A briefing asks this for each changed name. The work, counted in SQLite's
-/// own steps, does not grow with the other projects that mention a common
-/// name, nor with this project's files for a name nobody mentions.
-#[test]
-fn finding_a_names_files_costs_the_same_in_a_larger_index() {
-    let (scratch, mut index) = opened();
-    let work = |index: &Index, name: &str, found: usize| {
-        let sql = index.mentioning_query(name).unwrap();
-        let mut plan = index
-            .connection
-            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-            .unwrap();
-        let steps: Vec<String> = plan
-            .query_map(rusqlite::params!["last", name, 4], |row| row.get(3))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(!steps.iter().any(|step| step.contains("TEMP")), "{steps:?}");
-        let mut count = index
-            .connection
-            .prepare(super::query::CONTENTS_WITH_NAME)
-            .unwrap();
-        count.query_row([name], |_| Ok(())).unwrap();
-        let mut asked = index.connection.prepare(sql).unwrap();
-        let files = asked
-            .query_map(rusqlite::params!["last", name, 4], |_| Ok(()))
-            .unwrap()
-            .count();
-        assert_eq!(files, found);
-        let steps = rusqlite::StatementStatus::VmStep;
-        count.get_status(steps) + asked.get_status(steps)
-    };
-    let project = |index: &mut Index, name: &str, files: usize| {
-        let folder = scratch.path().join(name);
-        std::fs::create_dir_all(&folder).unwrap();
-        let text = |n| format!("pub fn {name}{n}() {{ shared(); }}\n");
-        let files = (0..files).map(|n| (format!("{n}.rs"), text(n))).collect();
-        scan(index, &folder, name, &files, true);
-    };
-    project(&mut index, "other", 300);
-    project(&mut index, "last", 2);
-    let small = [work(&index, "shared", 2), work(&index, "nowhere", 0)];
-    index.forget(&["last".to_owned()]).unwrap();
-    project(&mut index, "another", 900);
-    project(&mut index, "last", 2);
-    assert_eq!(
-        work(&index, "shared", 2),
-        small[0],
-        "900 more files elsewhere"
-    );
-    project(&mut index, "last", 40);
-    assert_eq!(work(&index, "nowhere", 0), small[1], "38 more files here");
 }
 
 /// The new content is written and the old one dropped in one transaction:

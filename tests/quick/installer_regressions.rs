@@ -1,22 +1,23 @@
 #[cfg(unix)]
 use crate::support;
 
-use langspan::install::{self, Registration};
+use langspan::install::{self, UserRegistration};
 use serde_json::{Value, json};
 
-fn registration(executable: &str, root: &str) -> Registration {
-    Registration {
+fn registration(executable: &str) -> UserRegistration {
+    UserRegistration {
         executable: executable.into(),
         state_dir: "/state".into(),
-        workspace_id: "demo".into(),
-        root: root.into(),
         share_prompt: true,
-        code_briefing: true,
     }
 }
 
+fn plan(existing: Option<Value>, registration: Option<&UserRegistration>) -> Result<Value, String> {
+    install::plan_user_for(install::Vendor::ClaudeCode, existing, registration)
+}
+
 fn is_managed(hook: &Value) -> bool {
-    install::is_managed_for(install::Vendor::ClaudeCode, hook)
+    install::is_user_managed_for(install::Vendor::ClaudeCode, hook)
 }
 
 fn serialized(value: &Value) -> String {
@@ -32,21 +33,20 @@ fn removal_preserves_unrelated_empty_groups_and_event_keys() {
             "PostToolUse": [], "Stop": []
         }, "after": 2}),
     ] {
-        let removed = install::plan(Some(original.clone()), None).unwrap();
+        let removed = plan(Some(original.clone()), None).unwrap();
         assert_eq!(serialized(&removed), serialized(&original));
     }
 }
 
 #[test]
 fn removing_managed_entries_preserves_remaining_key_order() {
-    let managed =
-        json!({"type": "command", "command": registration("/bin/langspan", "/root").command()});
+    let managed = json!({"type": "command", "command": registration("/bin/langspan").command_for(install::Vendor::ClaudeCode)});
     let mut original: Value = serde_json::from_str(
         r#"{"first":1,"hooks":{"PreToolUse":[{"hooks":[]}],"Stop":[],"SessionStart":[],"UserPromptSubmit":[]},"middle":2,"last":3}"#,
     )
     .unwrap();
     original["hooks"]["PreToolUse"][0]["hooks"] = json!([managed.clone()]);
-    let removed = install::plan(Some(original), None).unwrap();
+    let removed = plan(Some(original), None).unwrap();
     let event_keys: Vec<_> = removed["hooks"].as_object().unwrap().keys().collect();
     assert_eq!(event_keys, ["Stop", "SessionStart", "UserPromptSubmit"]);
 
@@ -55,7 +55,7 @@ fn removing_managed_entries_preserves_remaining_key_order() {
     )
     .unwrap();
     only_ours["hooks"]["PreToolUse"][0]["hooks"] = json!([managed]);
-    let removed = install::plan(Some(only_ours), None).unwrap();
+    let removed = plan(Some(only_ours), None).unwrap();
     let keys: Vec<_> = removed.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["first", "middle", "last"]);
 }
@@ -66,11 +66,7 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
         r#"{"first":1,"hooks":{"PreToolUse":[],"Stop":[],"PostToolUse":[],"SessionStart":[],"PostToolUseFailure":[]},"middle":2,"last":3}"#,
     )
     .unwrap();
-    let installed = install::plan(
-        Some(original.clone()),
-        Some(&registration("/bin/langspan", "/root")),
-    )
-    .unwrap();
+    let installed = plan(Some(original.clone()), Some(&registration("/bin/langspan"))).unwrap();
     let before: Vec<_> = original["hooks"].as_object().unwrap().keys().collect();
     let after: Vec<_> = installed["hooks"].as_object().unwrap().keys().collect();
     assert_eq!(after[..before.len()], before[..]);
@@ -85,9 +81,9 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
             "PostToolBatch"
         ]
     );
-    let upgraded = install::plan(
+    let upgraded = plan(
         Some(installed.clone()),
-        Some(&registration("/bin/langspan", "/new root")),
+        Some(&registration("/new place/langspan")),
     )
     .unwrap();
     let before: Vec<_> = installed.as_object().unwrap().keys().collect();
@@ -100,8 +96,9 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
 
 #[test]
 fn codex_registration_covers_patch_shell_and_session_events_only() {
-    let registration = registration("/opt/langspan-0.2.0", "/installed project");
-    let planned = install::plan_for(install::Vendor::Codex, None, Some(&registration)).unwrap();
+    let registration = registration("/opt/langspan-0.2.0");
+    let planned =
+        install::plan_user_for(install::Vendor::Codex, None, Some(&registration)).unwrap();
     let hooks = planned["hooks"].as_object().unwrap();
     let events: Vec<_> = hooks.keys().collect();
     assert_eq!(
@@ -133,11 +130,10 @@ fn codex_registration_covers_patch_shell_and_session_events_only() {
             hook["command"],
             registration.command_for(install::Vendor::Codex)
         );
-        assert!(install::is_managed_for(install::Vendor::Codex, hook));
+        assert!(install::is_user_managed_for(install::Vendor::Codex, hook));
         assert!(!is_managed(hook));
-        assert!(hook["command"].as_str().unwrap().contains(
-            "hook codex --state-dir '/state' --workspace 'demo' --root '/installed project'"
-        ));
+        let command = hook["command"].as_str().unwrap();
+        assert!(command.contains("hook codex --state-dir '/state' #"));
     }
 }
 
@@ -147,32 +143,28 @@ fn codex_upgrade_and_remove_preserve_claude_and_other_hooks() {
         r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/other/setup"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[]}]},"other":true}"#,
     )
     .unwrap();
-    let claude = install::plan(
-        Some(original),
-        Some(&registration("/opt/langspan-claude", "/root")),
-    )
-    .unwrap();
-    let codex_registration = registration("/opt/langspan-codex-v1", "/root");
-    let installed = install::plan_for(
+    let claude = plan(Some(original), Some(&registration("/opt/langspan-claude"))).unwrap();
+    let codex_registration = registration("/opt/langspan-codex-v1");
+    let installed = install::plan_user_for(
         install::Vendor::Codex,
         Some(claude.clone()),
         Some(&codex_registration),
     )
     .unwrap();
-    let repeated = install::plan_for(
+    let repeated = install::plan_user_for(
         install::Vendor::Codex,
         Some(installed.clone()),
         Some(&codex_registration),
     )
     .unwrap();
     assert_eq!(serialized(&repeated), serialized(&installed));
-    let upgraded = install::plan_for(
+    let upgraded = install::plan_user_for(
         install::Vendor::Codex,
         Some(installed),
-        Some(&registration("/new/bin/langspan-codex-v2", "/new root")),
+        Some(&registration("/new/bin/langspan-codex-v2")),
     )
     .unwrap();
-    let removed = install::plan_for(install::Vendor::Codex, Some(upgraded), None).unwrap();
+    let removed = install::plan_user_for(install::Vendor::Codex, Some(upgraded), None).unwrap();
     assert_eq!(serialized(&removed), serialized(&claude));
 }
 
@@ -180,12 +172,13 @@ fn codex_upgrade_and_remove_preserve_claude_and_other_hooks() {
 fn unmarked_codex_commands_remain_user_owned() {
     let hook = json!({
         "type": "command",
-        "command": "'/bin/langspan' hook codex --state-dir '/state' --workspace 'demo' --root '/root'"
+        "command": "'/bin/langspan' hook codex --state-dir '/state'"
     });
-    assert!(!install::is_managed_for(install::Vendor::Codex, &hook));
+    assert!(!install::is_user_managed_for(install::Vendor::Codex, &hook));
     let original =
         json!({"hooks": {"PreToolUse": [{"matcher": "^apply_patch$", "hooks": [hook]}]}});
-    let removed = install::plan_for(install::Vendor::Codex, Some(original.clone()), None).unwrap();
+    let removed =
+        install::plan_user_for(install::Vendor::Codex, Some(original.clone()), None).unwrap();
     assert_eq!(serialized(&removed), serialized(&original));
 }
 
@@ -274,7 +267,10 @@ mod filesystem {
         let scratch = Scratch::new();
         let executable = scratch.0.join("langspan-versioned");
         support::write_executable(&executable, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
-        let registration = registration(executable.to_str().unwrap(), "/it's here");
+        let registration = UserRegistration {
+            state_dir: "/it's here".into(),
+            ..registration(executable.to_str().unwrap())
+        };
         for (vendor, name) in [
             (install::Vendor::ClaudeCode, "claude-code"),
             (install::Vendor::Codex, "codex"),
@@ -287,9 +283,7 @@ mod filesystem {
             assert!(output.status.success(), "{output:?}");
             assert_eq!(
                 String::from_utf8(output.stdout).unwrap(),
-                format!(
-                    "hook\n{name}\n--state-dir\n/state\n--workspace\ndemo\n--root\n/it's here\n"
-                )
+                format!("hook\n{name}\n--state-dir\n/it's here\n")
             );
         }
     }
@@ -297,10 +291,10 @@ mod filesystem {
 
 #[test]
 fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
-    let mut private = registration("/bin/langspan", "/root");
+    let mut private = registration("/bin/langspan");
     private.share_prompt = false;
     for vendor in [install::Vendor::ClaudeCode, install::Vendor::Codex] {
-        let installed = install::plan_for(vendor, None, Some(&private)).unwrap();
+        let installed = install::plan_user_for(vendor, None, Some(&private)).unwrap();
         let hook = &installed["hooks"]["UserPromptSubmit"][0]["hooks"][0];
         assert!(
             hook["command"]
@@ -308,11 +302,11 @@ fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
                 .unwrap()
                 .contains("--prompt-summary off #")
         );
-        assert!(install::is_managed_for(vendor, hook));
-        let shared = install::plan_for(
+        assert!(install::is_user_managed_for(vendor, hook));
+        let shared = install::plan_user_for(
             vendor,
             Some(installed.clone()),
-            Some(&registration("/bin/langspan", "/root")),
+            Some(&registration("/bin/langspan")),
         )
         .unwrap();
         assert_eq!(
@@ -323,60 +317,13 @@ fn the_prompt_summary_opt_out_is_installed_recognised_replaced_and_removed() {
             1
         );
         assert!(!shared.to_string().contains("--prompt-summary"));
-        let removed = install::plan_for(vendor, Some(installed), None).unwrap();
+        let removed = install::plan_user_for(vendor, Some(installed), None).unwrap();
         assert_eq!(removed, serde_json::json!({}));
     }
     let foreign = serde_json::json!({"type":"command","command":
-        "'/bin/langspan' hook codex --state-dir '/s' --workspace 'w' --root '/r' && id # langspan-managed:codex:v1"});
-    assert!(!install::is_managed_for(install::Vendor::Codex, &foreign));
-}
-
-#[test]
-fn the_code_briefing_opt_out_alone_or_with_the_prompt_opt_out_is_recognised_and_removed() {
-    for (share_prompt, expected) in [
-        (true, "--root '/root' --code-briefing off #"),
-        (false, "--prompt-summary off --code-briefing off #"),
-    ] {
-        let mut quiet = registration("/bin/langspan", "/root");
-        quiet.code_briefing = false;
-        quiet.share_prompt = share_prompt;
-        for vendor in [install::Vendor::ClaudeCode, install::Vendor::Codex] {
-            let installed = install::plan_for(vendor, None, Some(&quiet)).unwrap();
-            let hook = &installed["hooks"]["UserPromptSubmit"][0]["hooks"][0];
-            assert!(
-                hook["command"].as_str().unwrap().contains(expected),
-                "{hook}"
-            );
-            assert!(install::is_managed_for(vendor, hook));
-            let default = install::plan_for(
-                vendor,
-                Some(installed.clone()),
-                Some(&registration("/bin/langspan", "/root")),
-            )
-            .unwrap();
-            assert_eq!(
-                default["hooks"]["UserPromptSubmit"]
-                    .as_array()
-                    .unwrap()
-                    .len(),
-                1
-            );
-            assert!(!default.to_string().contains("--code-briefing"));
-            let removed = install::plan_for(vendor, Some(installed), None).unwrap();
-            assert_eq!(removed, json!({}));
-        }
-    }
-    for tail in [
-        "--code-briefing off --prompt-summary off",
-        "--code-briefing off --code-briefing off",
-        "--code-briefing on",
-        "--code-briefing",
-    ] {
-        let hook = json!({"type":"command","command": format!(
-            "'/bin/langspan' hook codex --state-dir '/state' --workspace 'demo' --root '/root' {tail} # langspan-managed:codex:v1")});
-        assert!(
-            install::is_managed_for(install::Vendor::Codex, &hook),
-            "{tail}: the next setup rewrites it"
-        );
-    }
+        "'/bin/langspan' hook codex --state-dir '/s' && id # langspan-managed:codex:user:v1"});
+    assert!(!install::is_user_managed_for(
+        install::Vendor::Codex,
+        &foreign
+    ));
 }

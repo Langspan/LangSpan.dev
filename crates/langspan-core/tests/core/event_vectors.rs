@@ -57,7 +57,6 @@ vectors! {
     InterfaceAlerted => "interface-alerted-event-v11.json",
     InterfaceNoticesTold => "interface-notices-told-event-v11.json",
     SourceObserved => "source-observed-event-v11.json",
-    CheckRecorded => "check-recorded-event-v11.json",
     InterfaceChanged => "interface-changed-event-v11.json",
     Remembered => "remembered-event-v11.json",
     Forgotten => "forgotten-event-v11.json",

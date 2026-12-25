@@ -107,13 +107,7 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
     .unwrap();
     let mut hooks = Command::new(langspan);
     isolated(&mut hooks);
-    run(hooks
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["hooks", "install", "claude-code", "--workspace", "live"])
-        .arg("--root")
-        .arg(&work)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "langspan files"]);
 

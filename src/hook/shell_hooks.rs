@@ -2,7 +2,9 @@
 //! before and after the command runs (what it may write, what it changed).
 use super::{
     BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, TurnNews,
-    add_alert, failure_reply, file_key, file_state, input_fingerprint, observed_files, wire_id,
+    add_alert, failure_reply, file_key, file_state, input_fingerprint,
+    observe::{FILES_PER_REQUEST, paged_id},
+    observed_files, wire_id,
 };
 use crate::ownership::worktree;
 use crate::protocol::Response;
@@ -200,8 +202,23 @@ fn new_shell_record(
 }
 
 impl Session<'_> {
-    fn snapshot(&self, deadline: Instant) -> Result<crate::shell::Snapshot, String> {
-        crate::shell::snapshot(&self.config.state_dir, self.root, deadline)
+    fn snapshot(
+        &self,
+        ids: &Identities,
+        deadline: Instant,
+    ) -> Result<crate::shell::Snapshot, String> {
+        let taken = crate::shell::snapshot(&self.config.state_dir, self.root, deadline);
+        if crate::shell::wants_a_copy(&self.config.state_dir, self.root, self.deadline)
+            && self.attach(ids).is_ok()
+        {
+            let _ = self.call(
+                wire_id("copy", &[self.source, &ids.operation_id]),
+                Command::SessionSeen {
+                    session_id: ids.session_id.clone(),
+                },
+            );
+        }
+        taken
     }
 
     /// The admission of a shell command's literal targets `keys`. A quoted
@@ -243,11 +260,6 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
-        if let Some(call) = call
-            && let Some(reply) = super::push_route::check(self.config, call, self.deadline)
-        {
-            return reply;
-        }
         let mut guarded = None;
         if let Some(call) = call {
             match worktree::guard_commit(self.config, &ids.session_id, call, self.deadline) {
@@ -258,7 +270,7 @@ impl Session<'_> {
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
-        let before = self.snapshot(snapshot_deadline);
+        let before = self.snapshot(ids, snapshot_deadline);
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
             && let Some(hold) = worktree::formatter_notice(
@@ -352,6 +364,7 @@ impl Session<'_> {
 
     fn compared(
         &self,
+        ids: &Identities,
         run: &mut crate::shell::Record,
         (background, ran): (bool, bool),
     ) -> Result<(Vec<String>, usize), crate::Error> {
@@ -361,7 +374,7 @@ impl Session<'_> {
             return Ok((Vec::new(), 0));
         }
         let before = run.before.as_ref().map_err(Clone::clone)?;
-        let after = self.snapshot(self.deadline)?;
+        let after = self.snapshot(ids, self.deadline)?;
         let head = before.head.as_deref();
         let at = (self.config.state_dir.as_path(), self.root);
         let not_compared = std::cell::Cell::new(0);
@@ -439,7 +452,7 @@ impl Session<'_> {
             }
             None => {
                 let mut run = record;
-                let result = self.compared(&mut run, (background, ran));
+                let result = self.compared(ids, &mut run, (background, ran));
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
@@ -684,56 +697,57 @@ impl Session<'_> {
             ));
         }
         let attributed = run.attributed(changed);
-        if attributed.len() > 64 {
-            self.release(ids, run)?;
-            return Ok(Reply::none(
-                "shell_unobserved",
-                "more than 64 files changed; nothing recorded",
-            ));
-        }
         let mut relation = String::new();
+        let mut ended = false;
+        let mut refused = (0, String::new());
         if !attributed.is_empty() {
             self.attach(ids)?;
+        }
+        for (page, paths) in attributed.chunks(FILES_PER_REQUEST).enumerate() {
             match self.call(
-                wire_id(
-                    "observe-shell",
-                    &[self.source, &ids.session_id, &ids.operation_id],
-                ),
+                paged_id("observe-shell", self.source, ids, page),
                 Command::ObserveTool {
                     session_id: ids.session_id.clone(),
                     operation: operation.clone(),
-                    paths: attributed.clone(),
+                    paths: paths.to_vec(),
                     result: ToolResult::Succeeded,
                     lease_id: Some(super::wait::admission_of(
                         &self.config.state_dir,
                         &ids.operation_id,
                         &ids.admit,
                     )),
+                    written: Some(observed_files(self.root, paths)),
                 },
-            )? {
-                Response {
+            ) {
+                Err(Failure::Rejected(why)) => refused = (refused.0 + paths.len(), why),
+                Err(failure) => return Err(failure),
+                Ok(Response {
                     outcome: Outcome::Observed { observation },
                     ..
-                } => {
+                }) => {
+                    ended |= observation.lease_relation == langspan_core::LeaseRelation::Current;
                     relation = format!(
                         "; admission {}",
                         format!("{:?}", observation.lease_relation).to_lowercase()
                     );
                 }
-                other => {
+                Ok(other) => {
                     return Ok(Reply::none(
                         "unknown",
                         format!("unexpected outcome {other:?}"),
                     ));
                 }
             }
-            let _ = self.record_source(
-                ids,
-                observed_files(self.root, &attributed),
-                langspan_core::SourceOrigin::Write,
-            );
         }
-        self.release(ids, run)?;
+        if !ended {
+            self.release(ids, run)?;
+        }
+        if refused.0 > 0 {
+            relation.push_str(&format!(
+                "; the coordinator refused {} of them: {}",
+                refused.0, refused.1
+            ));
+        }
         let elsewhere = match run.edited_elsewhere.len() {
             0 => String::new(),
             theirs => format!(

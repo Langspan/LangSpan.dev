@@ -180,6 +180,26 @@ pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()>
     replace_file_inner(path, bytes, Sync::Store, None)
 }
 
+pub(crate) fn private_directory_as_store(path: &Path) -> Result<(), crate::Error> {
+    let missing = path.ancestors().take_while(|folder| !folder.exists());
+    let parents: Vec<&Path> = missing.filter_map(Path::parent).collect();
+    private_directory(path)?;
+    for parent in parents {
+        sync_parent_by(parent, Sync::Store)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn flushes() -> usize {
+    FLUSHES.with(|done| done.replace(0))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sync {
     No,
@@ -189,6 +209,8 @@ enum Sync {
 
 impl Sync {
     fn apply(self, file: &File) -> io::Result<()> {
+        #[cfg(test)]
+        FLUSHES.with(|done| done.set(done.get() + usize::from(self != Self::No)));
         match self {
             Self::No => Ok(()),
             Self::Store => rustix::fs::fsync(file).map_err(Into::into),

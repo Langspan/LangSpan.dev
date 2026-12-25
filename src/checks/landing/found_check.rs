@@ -1,6 +1,7 @@
 use super::line::{run, soon};
 use crate::{
     Error,
+    checks::integrate::FetchError,
     git::{self, landing_policy::CONFIG_PATH},
 };
 use std::path::Path;
@@ -64,7 +65,12 @@ pub(super) fn target_the_remote_names(root: &Path) -> Result<(String, String), E
         .or(remotes.next());
     let remote = remote.ok_or("this repository has no remote to land on")?;
     let ask = ["ls-remote", "--symref", remote, "HEAD"];
-    let (_, said) = git::run_network_output(root, &ask, soon(), 8192)?;
+    let (status, said, why) = git::network_output_in_c(root, &ask, soon(), 8192)?;
+    if !status.success() {
+        return Err(
+            FetchError(format!("could not ask {remote} for its main branch: {why}")).into(),
+        );
+    }
     let said = String::from_utf8_lossy(&said);
     let onto = said.lines().find_map(|line| {
         let name = line.strip_prefix("ref: refs/heads/")?;

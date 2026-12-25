@@ -59,45 +59,6 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
 }
 
 #[test]
-fn doctor_names_a_project_mcp_file_langspan_did_not_write() {
-    let base = Base::new();
-    let root = base.0.join("repo");
-    fs::create_dir(&root).unwrap();
-    let root_text = root.to_str().unwrap();
-    base.stdout(&[
-        "hooks",
-        "install",
-        "antigravity",
-        "--workspace",
-        "work",
-        "--root",
-        root_text,
-        "--apply",
-    ]);
-    let mcp = root.join(".agents/mcp_config.json");
-    let unreadable = format!("{}: ", mcp.display());
-    for (contents, expected) in [
-        ("{}", "the MCP server is not registered in"),
-        (
-            r#"{"mcpServers":{"langspan":{"command":"someone-else"}}}"#,
-            "but LangSpan did not write it",
-        ),
-        ("not json", unreadable.as_str()),
-    ] {
-        fs::write(&mcp, contents).unwrap();
-        let output = base.langspan(&["doctor", "--root", root_text]);
-        let text = String::from_utf8(output.stdout).unwrap();
-        let line = line_with(&text, expected);
-        assert!(!line.starts_with("ok "), "{contents}: {line}");
-        assert!(line.contains(&mcp.display().to_string()), "{line}");
-        assert!(
-            !output.status.success(),
-            "{contents}: a finding fails doctor"
-        );
-    }
-}
-
-#[test]
 fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     let base = Base::new();
     let home = base.home();
@@ -115,6 +76,40 @@ fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     );
     assert!(line.contains("langspan install --hosts"), "{line}");
     assert!(!output.status.success(), "{text}");
+}
+
+#[test]
+fn doctor_names_an_mcp_file_without_the_server_langspan_wrote() {
+    let Registered { base, _daemon } = Registered::start();
+    let home = base.home();
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let mcp = home.join(".claude.json");
+    fs::write(&mcp, "{}").unwrap();
+    let home_text = home.to_str().unwrap();
+    base.stdout(&["install", "--apply", "--home", home_text]);
+    let doctor = || {
+        let output = base.langspan(&["doctor", "--home", home_text]);
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.success(), text)
+    };
+    let (healthy, text) = doctor();
+    assert!(healthy, "{text}");
+    let unreadable = format!("{}: ", mcp.display());
+    for (contents, expected) in [
+        ("{}", "the MCP server is not registered in"),
+        (
+            r#"{"mcpServers":{"langspan":{"command":"someone-else"}}}"#,
+            "but LangSpan did not write it",
+        ),
+        ("not json", unreadable.as_str()),
+    ] {
+        fs::write(&mcp, contents).unwrap();
+        let (healthy, text) = doctor();
+        let line = line_with(&text, expected);
+        assert!(!line.starts_with("ok "), "{contents}: {line}");
+        assert!(line.contains(mcp.to_str().unwrap()), "{line}");
+        assert!(!healthy, "{contents}: a finding fails doctor");
+    }
 }
 
 struct Registered {
@@ -182,10 +177,6 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     let f = Registered::start();
     let old = f.add("app");
     support::git(&old, &["init", "--quiet"]);
-    let install = ["hooks", "install", "claude-code", "--workspace", "app"];
-    let at = ["--root", old.to_str().unwrap(), "--apply"];
-    f.base.stdout(&[&install[..], &at].concat());
-    fs::remove_dir(f.add("elsewhere")).unwrap();
     let new = old.with_file_name("renamed");
     fs::rename(&old, &new).unwrap();
     fs::create_dir(new.join("src")).unwrap();
@@ -202,6 +193,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     let (code, text) = f.doctor_in(&plain);
     assert_eq!(code, Some(0), "no checkout, no renamed project: {text}");
     support::git(&plain, &["init", "--quiet"]);
+    fs::remove_dir(f.add("elsewhere")).unwrap();
     let (code, text) = f.doctor_in(&plain);
     assert_eq!(code, Some(1), "{text}");
     let command = format!("`langspan workspace move ID '{}'`", plain.display());
@@ -212,17 +204,11 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     );
 
     let (_, text) = f.doctor_in(&new);
-    let words: Vec<&str> = line_with(&text, "workspace move 'app'")
-        .split('`')
-        .find(|part| part.starts_with("langspan workspace move"))
-        .unwrap()
-        .split(' ')
-        .skip(1)
-        .map(|word| word.trim_matches('\''))
-        .collect();
+    assert!(text.contains("workspace move ID"), "{text}");
+    let words = ["workspace", "move", "app", new.to_str().unwrap()];
     f.base.stdout(&words);
     let (_, text) = f.doctor_in(&new);
-    assert!(!text.contains("workspace move 'app'"), "{text}");
+    assert!(!text.contains("workspace move"), "{text}");
 }
 
 #[test]

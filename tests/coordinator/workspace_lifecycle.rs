@@ -60,14 +60,6 @@ fn a_moved_checkouts_session_counts_after_the_binding_moves() {
         };
         summary.active
     };
-    let refused = prompt();
-    assert!(
-        refused["detail"]
-            .as_str()
-            .unwrap()
-            .contains("workspace_conflict"),
-        "{refused}"
-    );
     assert_eq!(active(), 0);
     home.ok(&[
         "workspace",
@@ -338,14 +330,12 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     let (_, coverage) = home.session_start(".codex/hooks.json", BOB, &old);
     assert_ne!(coverage, "unsupported");
     home.ok(&["remember", &id, NOTE, "--request-id", "note-1"]);
-    home.ok(&["check", "run", &id, "--name", "unit", "--", "true"]);
     let listed = home.workspaces();
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["workspace_id"], id.as_str());
     assert_eq!(listed[0]["root_exists"], true);
     assert_eq!(listed[0]["sessions_current"], 2);
     assert_eq!(listed[0]["notes"], 1);
-    assert_eq!(listed[0]["checks"], 1);
 
     fs::create_dir_all(home.base.join("work")).unwrap();
     let new = home.base.join("work/app");
@@ -365,8 +355,6 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
         "{moved}"
     );
     assert!(moved.contains("Kept: 1 notes"), "{moved}");
-    assert!(moved.contains("1 check records"), "{moved}");
-    assert!(!moved.contains("hooks install"), "{moved}");
     let (code, again) = home.cli(&[
         "workspace",
         "move",
@@ -381,7 +369,6 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     let state = home.status();
     assert_eq!(state["workspaces"][&id]["root"], text(&new));
     assert_eq!(state["notes"][&id][0]["text"], NOTE);
-    assert_eq!(state["checks"][&id].as_array().unwrap().len(), 1);
     let listed = home.workspaces();
     assert_eq!(listed[0]["root"], text(&new));
     assert_eq!(listed[0]["root_exists"], true);
@@ -408,46 +395,37 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
 }
 
 #[test]
-fn a_move_names_the_project_hook_installs_to_rerun_and_edits_none() {
+fn a_moved_folder_that_an_agent_already_used_says_how_to_bring_its_notes_back() {
     let mut home = Home::new();
+    home.install();
     home.start();
-    let old = home.repo("proj");
-    for vendor in ["claude-code", "codex"] {
-        home.ok(&[
-            "hooks",
-            "install",
-            vendor,
-            "--workspace",
-            "app",
-            "--root",
-            text(&old),
-            "--apply",
-        ]);
-    }
-    home.ok(&["workspace", "add", "app", text(&old), "--request-id", "add"]);
-    let settings = fs::read_to_string(old.join(".claude/settings.local.json"))
-        .or_else(|_| fs::read_to_string(old.join(".claude/settings.json")))
-        .unwrap();
-    let new = home.base.join("moved");
+    let old = home.repo("before");
+    let id = user_workspace_id(&old);
+    home.session_start(".claude/settings.json", ALICE, &old);
+    home.ok(&["remember", &id, NOTE, "--request-id", "note-1"]);
+    let new = home.base.join("after");
     fs::rename(&old, &new).unwrap();
-    let moved = home.ok(&["workspace", "move", "app", text(&new), "--request-id", "m"]);
-    assert!(
-        moved.contains("Project hooks name the old root; rerun:"),
-        "{moved}"
-    );
-    for vendor in ["claude-code", "codex"] {
-        assert!(
-            moved.contains(&format!(
-                "langspan hooks install {vendor} --workspace 'app' --root '{}'",
-                new.display()
-            )),
-            "{vendor}: {moved}"
-        );
-    }
-    let after = fs::read_to_string(new.join(".claude/settings.local.json"))
-        .or_else(|_| fs::read_to_string(new.join(".claude/settings.json")))
-        .unwrap();
-    assert_eq!(after, settings, "host configuration is not edited");
+    home.session_start(".claude/settings.json", ALICE_LATER, &new);
+    let begun = user_workspace_id(&new);
+
+    let remove = format!("langspan workspace remove '{begun}' --apply");
+    let again = format!("langspan workspace move '{id}' '{}'", text(&new));
+    let at_home = home.home();
+    let doctor = ["doctor", "--root", text(&new), "--home", text(&at_home)];
+    let (_, said) = home.cli(&doctor);
+    assert!(said.contains(&remove) && said.contains(&again), "{said}");
+    let words = ["workspace", "move", &id, text(&new), "--request-id"];
+    let (code, refused) = home.cli(&[&words[..], &["m-1"]].concat());
+    assert_ne!(code, 0, "{refused}");
+    let remove = format!("langspan workspace remove {begun} --apply");
+    assert!(refused.contains(&remove), "{refused}");
+
+    support::owner_grants(&home.state_dir(), true);
+    home.ok(&["workspace", "remove", &begun, "--apply"]);
+    let moved = home.ok(&[&words[..], &["m-2"]].concat());
+    assert!(moved.contains("Kept: 1 notes"), "{moved}");
+    let (_, said) = home.cli(&doctor);
+    assert!(!said.contains("workspace move"), "{said}");
 }
 
 #[test]

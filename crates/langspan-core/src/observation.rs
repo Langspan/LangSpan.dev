@@ -191,7 +191,7 @@ const SPARE_UNCOORDINATED: usize = 4;
 /// Changed files one uncoordinated change keeps, at most.
 pub const MAX_UNCOORDINATED_FILES: usize = 8;
 /// Codex sessions one uncoordinated change names, at most.
-pub const MAX_UNCOORDINATED_SESSIONS: usize = 2;
+pub(crate) const MAX_UNCOORDINATED_SESSIONS: usize = 2;
 /// The host name that starts a Codex session's ID (`codex.<host session>`).
 pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
@@ -202,8 +202,7 @@ pub const SHELL_TOOL: &str = "Bash";
 
 /// Files a scan saw change in one physical workspace that no session of it
 /// reported, while Codex sessions are registered there (issue #129). Codex
-/// trusts project hooks by the exact path of their file, so a session resumed
-/// under another path for the same directory runs none of them. The sessions
+/// runs hooks only once a person approved them. The sessions
 /// named are the likely cause, not a proven author: a hand edit looks the same.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1111,16 +1110,6 @@ pub(crate) fn apply_disk_observed(
     observation: &DiskObservation,
 ) -> Result<(), CoreError> {
     validate_disk_observation(state, observation)?;
-    if observation
-        .before
-        .as_ref()
-        .is_some_and(|before| before != &observation.after)
-        && let Some(records) = state.checks.get_mut(&observation.workspace_id)
-    {
-        for record in records.iter_mut() {
-            record.changed_since = true;
-        }
-    }
     Ok(())
 }
 

@@ -18,6 +18,7 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
             .map(|path| RecentPath {
                 path: path.clone(),
                 age_ms: 1_000,
+                elsewhere: false,
             })
             .collect(),
         overlap: Vec::new(),
@@ -34,6 +35,7 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         changed: true,
         peers,
         omitted_peers: 0,
+        sharing: None,
         unchanged: 0,
         delta: false,
         stale_reads: Vec::new(),
@@ -82,6 +84,31 @@ fn assert_placed_items_are_shown(text: &str, placed: &Briefing) {
     for stale in &placed.stale_reads {
         assert!(text.contains(&quoted(&stale.path)), "{text}");
     }
+}
+
+#[test]
+fn the_line_for_the_rest_of_a_crowd_has_room_or_is_not_placed() {
+    let mut crowd = briefing(
+        (0..6)
+            .map(|n| peer(&format!("peer{n}"), &paths("own", 4, 90)))
+            .collect(),
+    );
+    crowd.sharing = Some(langspan_core::Sharing {
+        sessions: 94,
+        files: 1,
+        paths: vec!["src/shared.rs".into()],
+        keys: vec![7],
+    });
+    let line = "\n94 more session(s) work on 1 file(s) of yours: \"src/shared.rs\"\n";
+    let (text, placed) = render_peers_placed(&crowd, 2_400, None);
+    assert!(text.contains(line) && text.len() <= 2_400, "{text}");
+    assert!(langspan_core::briefing_keys(&placed).contains(&7));
+    let (text, placed) = render_peers_placed(&crowd, 500, None);
+    assert!(
+        !text.contains(line) && text.contains("100 other session(s)"),
+        "{text}"
+    );
+    assert!(!langspan_core::briefing_keys(&placed).contains(&7));
 }
 
 #[test]

@@ -6,6 +6,10 @@
 
 #[path = "main_moved/equivalent.rs"]
 mod equivalent;
+#[path = "main_moved/known.rs"]
+mod known;
+#[path = "main_moved/left_over.rs"]
+mod left_over;
 use crate::support;
 use serde_json::json;
 use std::{fs, path::Path};
@@ -40,15 +44,25 @@ impl Fixture {
     /// hook allows, so a loaded runner does not decide what the hook says.
     /// The text it adds to her context, or "".
     fn prompt(&self) -> String {
+        self.prompt_in("work", &self.work())
+    }
+    fn prompt_in(&self, workspace: &str, root: &Path) -> String {
+        self.told_at("UserPromptSubmit", ALICE, workspace, root)
+    }
+    fn told_at(&self, event: &str, session: &str, workspace: &str, root: &Path) -> String {
         let event = json!({
-            "session_id": ALICE, "transcript_path": "/dev/null", "cwd": self.work(),
-            "hook_event_name": "UserPromptSubmit", "prompt": "carry on",
+            "session_id": session, "transcript_path": "/dev/null", "cwd": root,
+            "hook_event_name": event, "prompt": "carry on", "source": "startup",
         });
-        let (state, work) = (self.state_dir(), self.work());
-        let mut command = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        let state = self.state_dir();
+        let mut command = support::hook_command(&state, "claude-code", workspace, root, &[]);
         let (bin, path) = (self.base.join("bin"), std::env::var("PATH").unwrap());
         command.env("PATH", format!("{}:{path}", bin.display()));
-        HookRun::of(&mut command, &event).told()
+        command.env("LANGSPAN_TEST_SETTLE_MS", "0");
+        command.env("HOME", &self.base);
+        command.env_remove("GIT_CONFIG_GLOBAL");
+        command.env_remove("GIT_CONFIG_NOSYSTEM");
+        HookRun::with_git_as_set(&mut command, &event).told()
     }
     /// Alice reads and writes `file` through the hooks, as Claude Code does.
     fn write(&self, file: &str, content: &str) {
@@ -174,6 +188,75 @@ fn a_change_on_main_is_told_to_a_branch_of_many_other_files() {
     f.on_main(&[("src/lib.rs", Some(&theirs))], "change State");
     let told = f.told();
     assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+}
+
+fn names_of_80_kib(folder: &Path) {
+    for n in 0..400 {
+        fs::write(folder.join(format!("{n:0200}.txt")), "x\n").unwrap();
+    }
+}
+
+#[test]
+fn a_change_is_told_however_many_files_main_changed() {
+    let f = Fixture::new();
+    f.write("src/lib.rs", &LIB.replace("a: u32", "a: u64"));
+    f.claude_writes(
+        ALICE,
+        "write-2",
+        "src/other.rs",
+        "pub fn other() { mine() }\n",
+    );
+    names_of_80_kib(&f.base.join("main-tree"));
+    let theirs = LIB.replace("a: u32", "a: i64");
+    let main = [
+        ("src/lib.rs", Some(theirs.as_str())),
+        ("src/other.rs", None),
+    ];
+    f.on_main(&main, "change State and more");
+    let told = f.told();
+    assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+    assert!(
+        told.contains("`other` removed from `src/other.rs`"),
+        "{told}"
+    );
+    assert!(told.contains("- Not compared: where code went"), "{told}");
+}
+
+#[test]
+fn a_file_changed_on_both_sides_beyond_those_compared_is_counted() {
+    let f = Fixture::new();
+    let root = f.work();
+    let main_tree = f.base.join("main-tree");
+    for n in 0..25 {
+        fs::write(root.join(format!("a{n}.txt")), "mine\n").unwrap();
+        fs::write(main_tree.join(format!("a{n}.txt")), "theirs\n").unwrap();
+    }
+    fs::write(root.join("same.txt"), "same\n").unwrap();
+    fs::write(main_tree.join("same.txt"), "same\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "--quiet", "-m", "many files"]);
+    f.on_main(&[], "the same files");
+    let told = f.told();
+    assert!(
+        told.contains("Not compared: 5 more file(s) that you and `main` changed"),
+        "{told}"
+    );
+}
+
+#[test]
+fn files_of_a_branch_that_were_not_compared_are_said_once() {
+    let f = Fixture::new();
+    let root = f.work();
+    names_of_80_kib(&root);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "--quiet", "-m", "many files"]);
+    f.write("src/lib.rs", &LIB.replace("a: u32", "a: u64"));
+    let theirs = LIB.replace("a: u32", "a: i64");
+    f.on_main(&[("src/lib.rs", Some(&theirs))], "change State");
+    let told = f.told();
+    assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+    assert!(told.contains("\n- Not compared: "), "{told}");
+    assert!(!f.prompt().contains("Not compared"));
 }
 
 #[test]

@@ -139,6 +139,13 @@ whether an older or a newer build wrote it. The version floor,
 `oldest_writer`, the background chaining of events without a digest and the
 golden stores are removed; `events.digest` is `NOT NULL`.
 
+**Amended 24 December 2026 (an older store is set aside).** The coordinator,
+holding `daemon.lock`, renames a store of an older format and its `-wal` and
+`-shm` to `state.sqlite3.format-N`, or to the next free name, and starts an
+empty one. `store-set-aside.json` names the place before the first rename, so
+the next start finishes a move that was cut off. Nothing is deleted. A newer,
+damaged or unmarked store is still refused untouched.
+
 **Amended 8 December 2026 (state files outside the store).** Landing,
 hook and ownership state lives in files beside the store, and an
 earlier build can meet a field, enum variant or version a newer build wrote
@@ -153,7 +160,7 @@ It never names the state directory. Paths are relative to the state
 directory, except the repository files. A file a person
 edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
 upgrade, or move FILE aside", since an unknown key there may be a typo;
-`config.json` names the key to remove instead. A repository file is read from
+`config.json` names all the keys to remove instead. A repository file is read from
 Git at a revision, where moving it aside does nothing, so its advice is
 "upgrade, or change it at REVISION" (the revision advice), and its version
 refusal is "FILE at REVISION was written by a newer LangSpan (…); upgrade, or

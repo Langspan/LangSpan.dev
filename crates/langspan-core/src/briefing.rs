@@ -24,7 +24,7 @@ use crate::{
     UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
     error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice, inflight_told,
     interface_impacts, is_false, is_zero, known_versions, left_work, message_cost, reaches,
-    related_workspace, takes_handoff, told_notices, uncoordinated_owed,
+    related_workspace, takes_handoff, uncoordinated_owed, untold,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
@@ -42,14 +42,25 @@ pub const RECENT_WINDOW_MS: u64 = 4 * 60 * 60 * 1000;
 pub struct RecentPath {
     pub path: String,
     pub age_ms: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub elsewhere: bool,
 }
 
-/// Files changed by sessions a briefing no longer shows.
+/// Files other sessions changed that no peer's line names.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentChanges {
     /// This session's own files first, then newest first.
     pub paths: Vec<RecentPath>,
     pub others: u32,
+}
+
+/// The sessions of a crowd that share files with this one and have no line.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Sharing {
+    pub sessions: u32,
+    pub files: u32,
+    pub paths: Vec<String>,
+    pub keys: Vec<u64>,
 }
 
 /// One other session's relevant work, as shown to the asking session.
@@ -131,6 +142,8 @@ pub struct Briefing {
     pub changed: bool,
     pub peers: Vec<PeerWork>,
     pub omitted_peers: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharing: Option<Sharing>,
     /// Items left out because this session was already told them and they
     /// are unchanged, in a briefing asked for with `changes_only` (#222).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -246,10 +259,11 @@ impl FullBriefing {
     fn into_delta(
         mut self,
         told: &BTreeSet<u64>,
+        crowded: bool,
         acted: &dyn Fn(&str) -> bool,
         stale_again: &dyn Fn(&StaleRead) -> bool,
     ) -> Briefing {
-        keep_changes(&mut self.0, told, acted, stale_again);
+        keep_changes(&mut self.0, told, crowded, acted, stale_again);
         self.0
     }
 }
@@ -276,17 +290,14 @@ fn brief(
         recent,
     } = inputs;
     let me = current_session(state, session_id)?;
-    let found = peers::peers(state, me, max_peers, changes_only, now_ms);
+    let mut found = peers::peers(state, me, max_peers, changes_only, now_ms);
     let stale_reads = stale_reads(state, me, now_ms);
     let concerned = concerned_paths(state, me, now_ms);
     let recent =
-        recent.and_then(|every| peers::recent(state, &found.gone, &concerned, every, now_ms));
+        recent.and_then(|every| peers::recent(state, me, &found, &concerned, every, now_ms));
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &concerned, mentioned, &[], now_ms)
-            .filter(|(id, _)| {
-                !told_notices(state, session_id)
-                    .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)
-            })
+        interface_impacts(state, me, (&concerned, mentioned, &[]), false, now_ms)
+            .map(|(id, _, impact)| (id, impact))
             .unzip();
     let notes = anchors::notes_for(state, me, &concerned, mentioned, now_ms);
     let uncoordinated: Vec<UncoordinatedNotice> = uncoordinated_owed(state, session_id, now_ms)
@@ -303,7 +314,7 @@ fn brief(
         .filter(|message| takes_handoff(state, me, message))
         .filter(|message| reaches(state, &concerned, message, now_ms))
         .collect();
-    let messages: Vec<Message> = (owed.iter().take(BRIEF_MESSAGES))
+    let mut messages: Vec<Message> = (owed.iter().take(BRIEF_MESSAGES))
         .take_while(|message| {
             bytes += message_cost(message);
             bytes <= message_bytes
@@ -379,16 +390,17 @@ fn brief(
         })
         .collect();
     let (inflight_keys, inflight_notices) = select_inflight(&owed);
-    let mut messages = messages;
     if defer_messages {
         messages.clear();
     }
     let left_work = left_work(state, session_id, left)?;
+    closest_first(&mut found.named, &interface_changes, &inflight_notices);
     Ok((
         FullBriefing(Briefing {
             session_id: session_id.into(),
             changed: false,
             omitted_peers: found.omitted,
+            sharing: None,
             unchanged: 0,
             delta: false,
             peers: found.named,
@@ -407,6 +419,21 @@ fn brief(
         }),
         inflight_keys,
     ))
+}
+
+fn closest_first(
+    peers: &mut [PeerWork],
+    interfaces: &[InterfaceImpact],
+    inflight: &[InflightNotice],
+) {
+    let same_function: BTreeSet<&str> = (interfaces.iter())
+        .filter_map(|impact| impact.by_session.as_deref())
+        .chain(inflight.iter().filter_map(|n| n.session.as_deref()))
+        .collect();
+    peers.sort_by_key(|peer| {
+        let apart = peer.overlap.is_empty() && peer.target_overlap.is_empty();
+        (apart, !same_function.contains(peer.session_id.as_str()))
+    });
 }
 
 /// The key of one briefing item: what it says, without ages, so that the
@@ -530,7 +557,7 @@ fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
 }
 
 /// Every item key of `briefing`, in the order a reader meets them. Messages,
-/// withdrawals, check results, in-flight signatures, uncoordinated changes
+/// in-flight signatures, uncoordinated changes
 /// and left work are not keyed: each is delivered once already. A hook
 /// names the keys of the items it could not place to `Command::ForgetTold`.
 pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
@@ -551,6 +578,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             );
         }
     }
+    keys.extend(briefing.sharing.iter().flat_map(|sharing| &sharing.keys));
     keys
 }
 
@@ -562,6 +590,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
 fn keep_changes(
     briefing: &mut Briefing,
     told: &BTreeSet<u64>,
+    crowded: bool,
     acted: &dyn Fn(&str) -> bool,
     stale_again: &dyn Fn(&StaleRead) -> bool,
 ) {
@@ -602,6 +631,10 @@ fn keep_changes(
             .cloned()
             .collect();
         peer.place_told = told.contains(&place_key(peer));
+        let named_before = ["editing", "recent"].iter().any(|kind| {
+            (peer_paths(peer, kind).iter())
+                .any(|path| told.contains(&peer_path_key(peer, kind, path)))
+        });
         let header = peer_key(peer);
         let header_fresh = keep(header, false);
         let task = task_line::task_key(peer);
@@ -624,7 +657,8 @@ fn keep_changes(
             peer.summary = None;
             peer.intent = None;
         }
-        header_fresh || task_fresh || any
+        let followed = !crowded || named_before || shared(peer).next().is_some();
+        followed && (header_fresh || task_fresh || any)
     });
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
     briefing.delta = !told.is_empty();
@@ -660,13 +694,11 @@ fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
 /// and peers up to `BRIEF_BYTES`. Peers with something `told` does not hold
 /// come first, so that a repeated warning keeps none of them waiting. What
 /// is cut is counted, was not told, and so comes with the next delivery.
-fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
-    briefing.peers.sort_by_key(|peer| {
-        let new = |kind: &str, paths: &[String]| {
-            (paths.iter()).any(|path| !told.contains(&peer_path_key(peer, kind, path)))
-        };
-        !new("overlap", &peer.overlap) && !new("target", &peer.target_overlap)
-    });
+fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>, crowd: Option<usize>) {
+    (briefing.peers)
+        .sort_by_key(|peer| !shared(peer).any(|(key, _)| crowd.is_some() || !told.contains(&key)));
+    let lines = crowd.unwrap_or(usize::MAX).min(briefing.peers.len());
+    let rest = briefing.peers.split_off(lines);
     let owed = [
         cut(&mut briefing.stale_reads, BRIEF_PATHS),
         cut(&mut briefing.interface_changes, BRIEF_INTERFACE_NOTICES),
@@ -690,11 +722,35 @@ fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
     }
     briefing.omitted_peers += (found - room) as u32;
     briefing.peers.truncate(room);
+    let mut sharing = Sharing::default();
+    let mut paths = BTreeSet::new();
+    let mut room = MAX_TOLD.saturating_sub(briefing_keys(briefing).len());
+    for peer in &rest {
+        let shared: Vec<(u64, &str)> = shared(peer).collect();
+        if shared.is_empty() || shared.len() > room {
+            briefing.omitted_peers += 1;
+            continue;
+        }
+        room -= shared.len();
+        sharing.sessions += 1;
+        sharing.keys.extend(shared.iter().map(|(key, _)| key));
+        paths.extend(shared.into_iter().map(|(_, path)| path));
+    }
+    sharing.files = paths.len() as u32;
+    sharing.paths = (paths.into_iter().take(BRIEF_PATHS).map(str::to_owned)).collect();
+    briefing.sharing = (sharing.sessions > 0).then_some(sharing);
+}
+
+fn shared(peer: &PeerWork) -> impl Iterator<Item = (u64, &str)> {
+    let overlap = peer.overlap.iter().map(|path| ("overlap", path));
+    (overlap.chain(peer.target_overlap.iter().map(|path| ("target", path))))
+        .map(|(kind, path)| (peer_path_key(peer, kind, path), path.as_str()))
 }
 
 /// Whether a `changes_only` briefing still has an item to place in context.
 fn shown_anything(briefing: &Briefing) -> bool {
     !briefing.peers.is_empty()
+        || briefing.sharing.is_some()
         || !briefing.stale_reads.is_empty()
         || !briefing.interface_changes.is_empty()
         || !briefing.inflight.is_empty()
@@ -783,14 +839,14 @@ pub(crate) fn decide_brief(
             recent: recent.then_some(!*deliver),
         },
     )?;
+    let at_work = full.0.peers.len() + full.0.omitted_peers as usize;
+    let crowd = Some(*max_peers as usize).filter(|most| *deliver && at_work > *most);
     let once = delivery::has_pending_items(&full.0);
     let activity = state
         .activity
         .get(session_id)
         .filter(|activity| activity.generation == state.generation);
-    let told: BTreeSet<u64> = activity
-        .map(|activity| activity.told.iter().copied().collect())
-        .unwrap_or_default();
+    let told: BTreeSet<u64> = (activity.iter()).flat_map(|a| &a.told).copied().collect();
     let keys: BTreeSet<u64> =
         task_line::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
             .into_iter()
@@ -827,14 +883,14 @@ pub(crate) fn decide_brief(
                         .any(|known| known.path == stale.path && known.at_ms >= since)
                 })
         };
-        let mut briefing = full.into_delta(&told, &acted, &stale_again);
-        fit(&mut briefing, &told);
+        let mut briefing = full.into_delta(&told, crowd.is_some(), &acted, &stale_again);
+        fit(&mut briefing, &told, crowd);
         news = once || shown_anything(&briefing);
         briefing.changed = news;
         briefing
     } else {
         let mut briefing = full.into_full();
-        fit(&mut briefing, &BTreeSet::new());
+        fit(&mut briefing, &BTreeSet::new(), crowd);
         news = !briefing.inflight.is_empty()
             || briefing_keys(&briefing)
                 .iter()
@@ -884,16 +940,14 @@ pub(crate) fn decide_brief(
         } else {
             events.extend(in_flight_delivered(state, &session, inflight_keys));
         }
-        let newly_told: Vec<String> = briefing
-            .interface_notice_ids
-            .iter()
-            .filter(|id| !told_notices(state, session_id).any(|told| told.notice_id == **id))
-            .cloned()
-            .collect();
+        let changes = (briefing.interface_changes.iter()).flat_map(|impact| &impact.changes);
+        let names = changes.map(|change| change.name.clone()).collect();
+        let newly_told = untold(state, session_id, &briefing.interface_notice_ids, &names);
         if *mcp && !newly_told.is_empty() {
             events.push(Event::InterfaceNoticesTold {
                 session_id: session_id.clone(),
                 notice_ids: newly_told,
+                names,
                 via: NoticeVia::Briefing,
             });
         }
