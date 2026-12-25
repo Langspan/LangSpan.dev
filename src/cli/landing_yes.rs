@@ -7,7 +7,7 @@ use crate::{
 };
 use std::path::Path;
 
-pub fn line(state_dir: &Path, form: &[&str]) -> Result<u8, Error> {
+pub(crate) fn line(state_dir: &Path, form: &[&str]) -> Result<u8, Error> {
     let is_on = form.first() == Some(&"on");
     let here = std::env::current_dir()?;
     let done = landing::line(state_dir, &here, form, &mut |said| println!("{said}"))?;

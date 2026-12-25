@@ -160,12 +160,8 @@ pub(crate) fn interface_change_author(
 ) -> Option<String> {
     let mut holders = state
         .leases
-        .values()
-        .filter(|lease| {
-            live_lease(state, lease, now_ms)
-                && lease.workspace_id == workspace_id.as_str()
-                && lease.paths.iter().any(|held| held == path)
-        })
+        .on_path(workspace_id.as_str(), path)
+        .filter(|lease| live_lease(state, lease, now_ms))
         .map(|lease| lease.session_id.as_str());
     if let Some(first) = holders.next()
         && holders.all(|other| other == first)

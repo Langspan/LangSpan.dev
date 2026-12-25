@@ -60,7 +60,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         sessions,
         intents,
         leases,
-        permission_holds: _,
         session_liveness,
         witnessed_hosts: _,
         workspace_git,
@@ -84,7 +83,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         unsettled: _,
     } = state;
     let mut summary = StatusSummary::default();
-    let mut open = BTreeMap::new();
+    let mut open = crate::holds::Holds::default();
     let mut holding = BTreeSet::new();
     for (id, lease) in leases.iter() {
         if lease.status == LeaseStatus::Active {

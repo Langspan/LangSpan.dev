@@ -69,22 +69,17 @@ fn watcher_as_0_70_0_wrote_it(f: &Fixture) -> Process {
 }
 
 fn told_until_git_was_quick_enough(f: &Fixture, prompt: &str) -> String {
-    let mut told = String::new();
-    for again in 0..5 {
-        let id = match again {
-            0 => prompt.to_owned(),
-            n => format!("{prompt}-{n}"),
-        };
+    let (mut told, mut id) = (String::new(), prompt.to_owned());
+    support::wait_until(MOVED, WAIT, || {
         let max = langspan::hook::MAX_BUDGET.as_millis().to_string();
         let mut hook = Process::new(env!("CARGO_BIN_EXE_langspan"));
         as_a_host_runs(&mut hook, f);
         hook.args(["hook", "claude-code", "--budget-ms", &max, "--state-dir"])
             .arg(f.state_dir());
         told += &HookRun::with_git_as_set(&mut hook, &event(f, &id)).told();
-        if told.contains(MOVED) {
-            break;
-        }
-    }
+        id += "-again";
+        told.contains(MOVED)
+    });
     told
 }
 

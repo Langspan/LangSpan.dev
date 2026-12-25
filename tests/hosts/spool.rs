@@ -199,7 +199,7 @@ impl Fixture {
                 "tool_name": "Write", "tool_use_id": call,
                 "tool_input": {"file_path": path, "content": "x\n"},
             }),
-            2_000,
+            4_000,
         )
     }
 

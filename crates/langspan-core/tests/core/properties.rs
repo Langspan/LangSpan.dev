@@ -1,5 +1,5 @@
 //! Properties of `decide` and `apply` over generated command sequences
-//! (issue #336). Each case registers two workspaces and four sessions, then
+//! (issue #336). Each case registers two workspaces and four sessions, one a subagent, then
 //! runs a generated sequence of admissions (manual and by a tool), completions,
 //! intents, re-registrations, daemon restarts, clock advances and retries,
 //! deciding each as the store does: the expiry events due at a command's time
@@ -33,11 +33,11 @@
 //! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
 //! replayed first on every later run; commit that file with the fix.
 
-use crate::records::Brief;
+use crate::records::{AdmitTool, Brief, SessionRegister, missing, present, tool};
 use langspan_core::{
-    Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_NOTES, MAX_UNSETTLED,
-    ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity, apply, decide,
-    expiry_events,
+    Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_HOSTS, MAX_NOTES,
+    MAX_UNSETTLED, ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity, apply,
+    decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -46,7 +46,22 @@ use std::collections::BTreeMap;
 const WORKSPACES: [(&str, &str); 2] = [("w1", "/repos/w1"), ("w2", "/repos/w2")];
 /// Each session and its workspace: three share `w1`, so they contend.
 const SESSIONS: [(&str, &str); 4] = [("s0", "w1"), ("s1", "w1"), ("s2", "w1"), ("s3", "w2")];
+const SUBAGENT_OF_S0: usize = 2;
+const HOSTS: usize = 2 * MAX_HOSTS;
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
+
+type OnDisk = [Option<u8>; PATHS.len()];
+
+fn files(on_disk: OnDisk) -> Vec<ObservedFile> {
+    let named = PATHS.iter().zip(on_disk);
+    let named = named.filter_map(|(path, version)| Some((path, version?)));
+    named
+        .map(|(path, version)| match version {
+            0 => missing(*path),
+            _ => present(*path, format!("{version:064x}")),
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -71,6 +86,30 @@ enum Step {
         session: usize,
         paths: u8,
     },
+    Write {
+        session: usize,
+        on_disk: OnDisk,
+        whole_file: u8,
+    },
+    Saw {
+        session: usize,
+        on_disk: OnDisk,
+        origin: SourceOrigin,
+    },
+    End {
+        session: usize,
+    },
+    Handoff {
+        session: usize,
+    },
+    Brief {
+        session: usize,
+        confirm: bool,
+    },
+    Hosts {
+        first: usize,
+        count: usize,
+    },
     Advance {
         ms: u64,
     },
@@ -83,7 +122,23 @@ enum Step {
 fn step() -> impl Strategy<Value = Step> {
     let session = 0..SESSIONS.len();
     let paths = 1_u8..(1 << PATHS.len());
+    let on_disk = || prop::array::uniform3(prop::option::of(0_u8..3));
+    let origin = prop_oneof![
+        Just(SourceOrigin::Read),
+        Just(SourceOrigin::Write),
+        Just(SourceOrigin::Snapshot)
+    ];
     prop_oneof![
+        4 => (session.clone(), on_disk(), 0_u8..(1 << PATHS.len()))
+            .prop_map(|(session, on_disk, whole_file)| Step::Write { session, on_disk, whole_file }),
+        3 => (session.clone(), on_disk(), origin)
+            .prop_map(|(session, on_disk, origin)| Step::Saw { session, on_disk, origin }),
+        1 => session.clone().prop_map(|session| Step::End { session }),
+        2 => session.clone().prop_map(|session| Step::Handoff { session }),
+        2 => (session.clone(), any::<bool>())
+            .prop_map(|(session, confirm)| Step::Brief { session, confirm }),
+        2 => (0_usize..HOSTS, 0_usize..=MAX_HOSTS)
+            .prop_map(|(first, count)| Step::Hosts { first, count }),
         2 => session.clone().prop_map(|session| Step::Register { session }),
         6 => (session.clone(), paths.clone(), 1_u64..=400, any::<bool>()).prop_map(
             |(session, paths, ttl_ms, tool)| Step::Admit { session, paths, ttl_ms, tool }
@@ -228,6 +283,10 @@ impl Run {
             let again = decide(&before, &command, &id, at_ms);
             prop_assert_eq!(&again, &first, "the same inputs decided differently");
         }
+        let the_receipt_answers = matches!(command, Command::Handoff { .. });
+        if the_receipt_answers {
+            return Ok(());
+        }
         for event in expiry_events(&self.state, self.now_ms) {
             self.record(event)?;
         }
@@ -315,6 +374,60 @@ impl Run {
                 paths: chosen(paths),
                 summary: "change the parser".into(),
             }),
+            Step::Write {
+                session,
+                on_disk,
+                whole_file,
+            } => {
+                let base = files(on_disk);
+                let paths: Vec<_> = base.iter().map(|file| file.path.clone()).collect();
+                let mut whole_file = chosen(whole_file);
+                whole_file.retain(|path| paths.contains(path));
+                let operation = tool(
+                    format!("op{}", self.next_id + 1),
+                    "test",
+                    "Write",
+                    "a".repeat(64),
+                );
+                let write = AdmitTool {
+                    base,
+                    whole_file,
+                    ..AdmitTool::default()
+                };
+                self.decide(write.of(SESSIONS[session].0, paths, 300, operation))
+            }
+            Step::Saw {
+                session,
+                on_disk,
+                origin,
+            } => self.decide(Command::ObserveSource {
+                session_id: SESSIONS[session].0.into(),
+                files: files(on_disk),
+                origin,
+            }),
+            Step::End { session } => self.decide(Command::SessionEnd {
+                session_id: SESSIONS[session].0.into(),
+            }),
+            Step::Handoff { session } => self.decide(Command::Handoff {
+                session_id: SESSIONS[session].0.into(),
+                text: format!("handoff {}", self.next_id),
+                paths: Vec::new(),
+            }),
+            Step::Brief { session, confirm } => {
+                let brief = Brief {
+                    max_peers: 4,
+                    deliver: true,
+                    confirm,
+                    ..Brief::default()
+                };
+                self.decide(brief.of(SESSIONS[session].0))
+            }
+            Step::Hosts { first, count } => {
+                let names = (first..first + count).map(|n| "h".repeat(1 + n % HOSTS));
+                self.decide(Command::ObserveHosts {
+                    not_installed: names.collect(),
+                })
+            }
             Step::Advance { ms } => {
                 self.now_ms += ms;
                 Ok(())
@@ -548,12 +661,11 @@ impl Run {
 
 fn register(session: usize) -> Command {
     let (session_id, workspace_id) = SESSIONS[session];
-    Command::SessionRegister {
-        session_id: session_id.into(),
-        workspace_id: workspace_id.into(),
-        parent: None,
-        headless: false,
-    }
+    let register = SessionRegister {
+        parent: (session == SUBAGENT_OF_S0).then(|| "s0".into()),
+        ..SessionRegister::default()
+    };
+    register.of(session_id, workspace_id)
 }
 
 fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {

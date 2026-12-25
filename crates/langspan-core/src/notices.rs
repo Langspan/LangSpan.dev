@@ -210,7 +210,7 @@ pub(crate) const MAX_CALL_BREAKS: usize = 8;
 /// held (issue #214).
 const SPARE_TOLD: usize = 64;
 /// Interface notices one briefing tells.
-pub const BRIEF_INTERFACE_NOTICES: usize = 4;
+pub(crate) const BRIEF_INTERFACE_NOTICES: usize = 4;
 /// How an interface notice reached a session's context (issue #214).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

@@ -113,7 +113,7 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
         || parts.is_landing.load(Ordering::Relaxed)
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
-        || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
+        || state.leases().any_live(now)
 }
 
 /// While something stirs in one of `checkouts`, each gets a fiftieth of a core

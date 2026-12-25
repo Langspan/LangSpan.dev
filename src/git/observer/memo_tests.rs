@@ -1701,12 +1701,15 @@ fn a_new_folder_reads_only_what_no_other_folder_has_read() {
     assert_eq!(found, other.fresh());
     assert_eq!(reads, 1, "only the symbolic link is read");
 
-    repo.write("src/a.rs", "pub fn a(x: u8) {}\n");
-    repo.git(&["add", "."]);
-    repo.commit("two");
-    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "ahead", &[]);
-    assert_eq!(found, other.fresh());
-    assert_eq!(reads, 2, "the link and the file that differs");
+    for (name, as_long) in [("two", "pub fn b() {}\n"), ("three", "pub fn c() {}\n")] {
+        repo.write("src/a.rs", as_long);
+        repo.git(&["add", "."]);
+        repo.commit(name);
+        let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, name, &[]);
+        assert_eq!(found, other.fresh(), "{name}");
+        assert_eq!(reads, 2, "the link and the file that differs");
+        repo.remembering(&mut known);
+    }
 }
 
 #[test]

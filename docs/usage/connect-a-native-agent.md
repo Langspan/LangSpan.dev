@@ -231,8 +231,7 @@ also uses that ID to recover a lost admission reply. The original hook budget
 shell commands use to identify another session's writes. If the next retry
 would reach the coordination deadline, the hook refuses the edit and says to make
 it again. After 30 seconds without an answer to any of its edits, the agent's edits
-go through and it is told once. A shell command is not held for this. If storage stalls
-while preparing the edit mark, the time runs out before requesting admission. A lost admission reply
+go through and it is told once. A shell command is not held for this. A lost admission reply
 can still correspond to a recorded lease.
 
 ```mermaid

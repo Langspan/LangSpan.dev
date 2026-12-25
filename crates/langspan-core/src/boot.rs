@@ -1,4 +1,4 @@
-use crate::{ClockAnchor, CoreError, LeaseStatus, LivenessStatus, State, error};
+use crate::{ClockAnchor, CoreError, LivenessStatus, State, error};
 
 pub(super) fn apply_clock_anchor(state: &mut State, anchor: &ClockAnchor) -> Result<(), CoreError> {
     if anchor.generation != state.generation {
@@ -40,12 +40,7 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
     state.generation = generation;
     state.clock_anchor = None;
     state.unsettled.clear();
-    state.permission_holds.clear();
-    for lease in state.leases.values_mut() {
-        if lease.status == LeaseStatus::Active {
-            lease.status = LeaseStatus::Invalidated;
-        }
-    }
+    state.leases.invalidate(None);
     let mut not_seen_to_end = Vec::from_iter(state.session_liveness.values_mut());
     not_seen_to_end.retain(|liveness| liveness.status != LivenessStatus::Exited);
     for liveness in not_seen_to_end {

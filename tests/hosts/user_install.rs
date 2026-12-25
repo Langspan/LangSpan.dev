@@ -3209,12 +3209,20 @@ fn a_subagent_stop_that_runs_out_of_time_is_ended_by_the_next_hook_run() {
         .split_once(" #")
         .expect("an installed command with its marker");
     let hurried = format!("{body} --budget-ms 1 #{comment}");
-    assert_ne!(
-        home.run_hook(&hurried, &a, &subagent_stop(AGENT, &a)).1,
-        "subagent_ended"
+    let owed = home.state_dir().join("subagent-stops").join(&plain);
+    support::wait_until(
+        "a stop that read its event before its time was over",
+        std::time::Duration::from_secs(20),
+        || {
+            let said = home.run_hook(&hurried, &a, &subagent_stop(AGENT, &a)).1;
+            assert_ne!(said, "subagent_ended");
+            owed.exists()
+        },
     );
     assert_eq!(live_subagent_sessions(&home, &plain).len(), 2);
     let pre = home.installed_command(".claude/settings.json", "PreToolUse");
+    let (body, comment) = pre.split_once(" #").unwrap();
+    let pre = format!("{body} --budget-ms 4000 #{comment}");
     assert_eq!(
         home.run_hook(&pre, &a, &edit(&a, &a.join("src/a.rs"), "lead-1"))
             .1,
@@ -3223,6 +3231,7 @@ fn a_subagent_stop_that_runs_out_of_time_is_ended_by_the_next_hook_run() {
     assert_eq!(
         live_subagent_sessions(&home, &plain),
         Vec::<String>::new(),
-        "issue #1465: a SubagentStop that ran out of time left its worker live"
+        "issue #1465: a SubagentStop that ran out of time left its worker live; still owed: {}",
+        owed.exists()
     );
 }

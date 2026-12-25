@@ -14,30 +14,38 @@ coordinator ([start the coordinator](start-the-coordinator.md)).
 When several sessions work in one checkout they share one Git index, and a
 commit takes whole files. The shell pre-tool hook (Claude Code and Codex
 `Bash`) holds a command that would stage or commit another
-live session's uncommitted changes.
+live session's uncommitted changes, or files you left uncommitted yourself.
 
 ```mermaid
 flowchart LR
     Cmd["git add or git commit<br/>in an agent's shell"] -->|"pre-tool hook"| Guard["Commit guard:<br/>line journal of those files"]
     Guard -->|"another live session's<br/>uncommitted changes"| Held["Held once: denied_commit"]
-    Guard -->|"own, ended or no<br/>session's changes"| Run["Runs"]
+    Guard -->|"yours, from before<br/>the session began"| Held
+    Guard -->|"own or ended<br/>session's changes"| Run["Runs"]
     Held -->|"same command again"| Run
 ```
 
 *Figure 1. The commit guard reads the line journal for the files a command
 would take, and holds it once when another live session's uncommitted changes
-are among them.*
+or your own are among them.*
 
 | Held | Not held |
 | --- | --- |
-| `git add -A`, `git add .`, `git add -u`, `git add PATH…` | Changes no session made (your own editor). |
+| `git add -A`, `git add .`, `git add -u`, `git add PATH…` | Files you change after the session began: LangSpan cannot tell them from what its commands wrote. |
 | `git commit -a`, `git commit PATH…` | This session's own changes. |
 | A plain `git commit` while the index already holds such changes | Changes of sessions that have ended. |
 
-The reason names the other session and its files and lines, and gives the
-options. The same command run again is not held: each is held once, so the
-choice stays with the agent and the owner. The hold has the same text and
-coverage, `denied_commit`, on every host.
+A file counts as yours when it already differed from the commit at the session's
+first look and no agent is known to have written it since.
+A change within 10 seconds of an agent's edit counts as the agent's: most often a
+formatter made it.
+Nothing is held for you in an agent's own folder. `commit --mine` takes such a
+file only when it is named, and is held once too.
+
+The reason names the other session and its files and lines, or up to five of your
+files and how many more there are, and gives the options. The same command run
+again is not held: each is held once, so the choice stays with the agent and the
+owner. The hold has the same text and coverage, `denied_commit`, on every host.
 
 The guard reads the line journal only for the files the command would take,
 so its time grows with those files, not with the journal. It makes no

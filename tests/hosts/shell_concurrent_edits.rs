@@ -67,6 +67,33 @@ impl Fixture {
         )
     }
 
+    /// The edit marks: the open ones, or each finished folder's.
+    fn edit_marks(&self) -> Vec<PathBuf> {
+        let folders = fs::read_dir(self.state_dir().join("shell/edits")).unwrap();
+        folders
+            .map(|folder| folder.unwrap().path())
+            .filter(|folder| folder.is_dir())
+            .flat_map(|folder| fs::read_dir(folder).into_iter().flatten())
+            .map(|mark| mark.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .collect()
+    }
+
+    fn starts_with_a_clock_of_its_own(&mut self) {
+        let ahead = self.base.join("clock-ahead");
+        self.start(&[("LANGSPAN_TEST_CLOCK_AHEAD", ahead.to_str().unwrap())]);
+    }
+
+    /// Moves that clock on until `done`, for up to an hour.
+    fn lets_time_pass_until(&self, what: &str, done: impl Fn() -> bool) {
+        let mut ahead = 0;
+        support::wait_until(what, Duration::from_secs(20), || {
+            ahead = (ahead + 10_000).min(3_600_000);
+            fs::write(self.base.join("clock-ahead"), ahead.to_string()).unwrap();
+            done()
+        });
+    }
+
     fn write_event(
         &self,
         session: &str,
@@ -785,31 +812,46 @@ fn backdate_running_command(state: &Path, by: Duration) {
     age(&run, by);
 }
 
-const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
-
 /// A shell call can run for longer than ten minutes (a background command
-/// for up to two hours): another session's later edit must not prune the
-/// finished edit marks the still-running command needs, or its result
-/// credits that session's file to the command's session.
+/// for up to two hours): until then the coordinator keeps the finished edit
+/// marks the still-running command needs, or its result credits that
+/// session's file to the command's session.
 #[test]
 fn a_command_running_longer_than_ten_minutes_keeps_the_edit_marks_it_needs() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    f.starts_with_a_clock_of_its_own();
+    let old = f.state_dir().join("shell/edits/1");
+    let edits = f.state_dir().join("shell/edits");
+    owner_only(&old, &[&old, &edits, &f.state_dir().join("shell")]);
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
     f.claude_writes(BOB, "bob-1", "a.txt", "Bob's line\n");
-
-    backdate_running_command(&f.state_dir(), Duration::from_secs(11 * 60));
-    let [bob] = files_with(&f.state_dir().join("shell").join("edits"), "json")
-        .try_into()
-        .unwrap();
-    age(&bob, Duration::from_secs(5 * 60));
-
-    f.claude_writes(CAROL, "carol-1", "b.txt", "Carol's line\n");
+    f.lets_time_pass_until("an old folder is removed", || !old.exists());
     held.release();
 
     let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["mine.txt"]);
     assert_eq!(f.credited(BOB, "Write"), ["a.txt"]);
+}
+
+/// Without a coordinator marks only pile up: edits are still marked, and the
+/// next coordinator removes the finished ones.
+#[test]
+fn marks_left_while_no_coordinator_ran_are_removed_by_the_next() {
+    let mut f = Fixture::new();
+    f.stop();
+    leave_finished_edit_marks(&f.state_dir(), &f.work());
+    let pre = f.write_event(BOB, "PreToolUse", "bob-1", "b.txt", "Bob's line\n");
+    assert_eq!(f.edit_marks().len(), A_BUSY_MINUTE + 1, "{pre:?}");
+
+    f.starts_with_a_clock_of_its_own();
+    f.lets_time_pass_until("the finished marks are removed", || {
+        f.edit_marks().len() == 1
+    });
+    let [open] = f.edit_marks().try_into().unwrap();
+    let open: Value = serde_json::from_slice(&fs::read(open).unwrap()).unwrap();
+    assert_eq!(open["session_id"], format!("claude-code.{BOB}"));
+    assert_eq!(open["finished_ms"], Value::Null);
 }
 
 /// A run older than the longest a shell call can run may have lost the
@@ -869,50 +911,55 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     assert_eq!(post.coverage, "contested", "{post:?}");
 }
 
-/// The most edit marks kept at once (`MAX_RECORDS` in `src/shell.rs`).
-const MAX_MARKS: usize = 4096;
+/// What 100 edits a second leave in a minute.
+const A_BUSY_MINUTE: usize = 6_000;
 
-/// Fill the edit-mark directory to its cap with edits still under way in
-/// this workspace, as 4,096 concurrent edit calls would leave it.
-fn fill_edit_marks(state: &Path, work: &Path) {
-    let directory = state.join("shell").join("edits");
-    fs::create_dir_all(&directory).unwrap();
-    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+fn owner_only(made: &Path, folders: &[&Path]) {
+    fs::create_dir_all(made).unwrap();
+    for folder in folders {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+fn leave_finished_edit_marks(state: &Path, work: &Path) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
+    let edits = state.join("shell/edits");
+    let folder = edits.join((now / 10_000).to_string());
+    owner_only(&folder, &[&folder, &edits, &state.join("shell")]);
     let mark = json!({
-        "session_id": "filler", "workspace": work, "started_ms": now,
-        "finished_ms": null, "files": {},
+        "session_id": "busy", "workspace": work, "started_ms": now,
+        "finished_ms": now, "files": {},
     })
     .to_string();
-    let existing = files_with(&directory, "json").len();
-    for n in existing..MAX_MARKS {
-        let path = directory.join(format!("filler-{n}.json"));
+    for n in 0..A_BUSY_MINUTE {
+        let path = folder.join(format!("busy-{n}.json"));
         fs::write(&path, &mark).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
 }
 
-/// While the edit-mark directory is full, an edit whose start could not be
-/// marked must not be marked by its post hook either (the directory would
-/// outgrow what a shell observation reads), and a shell run going at the
-/// same time credits nothing it changed: it cannot tell its own changes from
-/// that unmarked edit's.
+/// However many edits the last minute saw, the next one is marked too: a
+/// shell run going at the same time is credited with what it changed, and
+/// not with that edit's file.
 #[test]
-fn a_full_edit_mark_directory_stays_bounded_and_credits_the_command_nothing() {
+fn an_edit_after_a_busy_minute_is_marked_and_the_command_keeps_its_own_change() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
-    fill_edit_marks(&f.state_dir(), &f.work());
+    leave_finished_edit_marks(&f.state_dir(), &f.work());
     f.claude_writes(BOB, "bob-1", "b.txt", "Bob's line\n");
-    let marks = files_with(&f.state_dir().join("shell").join("edits"), "json").len();
-    assert!(marks <= MAX_MARKS, "{marks} edit marks kept");
+    assert_eq!(
+        f.edit_marks().len(),
+        A_BUSY_MINUTE + 1,
+        "Bob's edit left no mark"
+    );
     held.release();
 
     let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
-    assert_eq!(post.coverage, "contested", "{post:?}");
-    assert!(f.credited(ALICE, "Bash").is_empty());
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    assert_eq!(f.credited(ALICE, "Bash"), ["mine.txt"]);
     assert_eq!(f.credited(BOB, "Write"), ["b.txt"]);
 }
 

@@ -149,11 +149,14 @@ pub(super) fn peers<'a>(
     changes_only: bool,
     now_ms: u64,
 ) -> Peers<'a> {
-    let mut held = held_paths(state, now_ms);
+    let held = |id: &str| -> BTreeSet<&str> {
+        let live = (state.leases.of_session(id)).filter(|lease| live_lease(state, lease, now_ms));
+        live.flat_map(|lease| lease.paths.iter().map(String::as_str))
+            .collect()
+    };
     let git = |workspace: &str| state.workspace_git.get(workspace);
     let repository = git(&me.workspace_id).map(|git| git.repository_id.as_str());
-    let my_claims = held.remove(me.session_id.as_str()).unwrap_or_default();
-    let my_work = Work::of(state, me, my_claims, now_ms);
+    let my_work = Work::of(state, me, held(&me.session_id), now_ms);
     let mut mine = own_paths(state, me, now_ms);
     mine.extend(my_work.targets.iter().map(|path| (*path).to_owned()));
     let mut found = Vec::new();
@@ -172,8 +175,7 @@ pub(super) fn peers<'a>(
         {
             continue;
         }
-        let editing = held.remove(peer.session_id.as_str()).unwrap_or_default();
-        let work = Work::of(state, peer, editing, now_ms);
+        let work = Work::of(state, peer, held(&peer.session_id), now_ms);
         let task_known = super::relation(me, peer) == Some(PeerRelation::Subagent);
         if exited || !work.shows(task_known) {
             if !task_known {

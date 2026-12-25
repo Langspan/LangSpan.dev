@@ -20,6 +20,7 @@ pub(super) fn start_line_workers(
     const EVERY: Duration = Duration::from_millis(500);
     let bell = crate::ownership::own_folder::Bell::hang(&directory);
     let mut keeper = crate::checks::landing::Keeper::new(directory.clone());
+    let mut tidier = crate::shell::tidy::EditTidier::new(directory.clone());
     let mut clearer = crate::checks::landing::Clearer::new(directory);
     let state = move |sessions: &std::collections::BTreeSet<&str>| {
         let read = |command| {
@@ -39,6 +40,7 @@ pub(super) fn start_line_workers(
     let clear = move || {
         panic_in_thread_for_test();
         loop {
+            tidier.tidy(crate::shell::Clocks::now());
             clearer.clear(&state);
             crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
         }

@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::holds::Holds;
 use crate::messages::mail::Mail;
 use crate::{
     Adoption, CheckoutChange, CheckoutRun, ClockAnchor, FileState, Intent, InterfaceNotice,
-    KnownVersion, Lease, Message, Note, RecentRefusal, ScanCoverage, ScanFailure, Session,
+    KnownVersion, Message, Note, RecentRefusal, ScanCoverage, ScanFailure, Session,
     SessionActivity, SessionId, SessionLiveness, UncoordinatedChange, UninstalledHost,
     UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
 };
@@ -44,6 +45,46 @@ impl<T: Clone> DerefMut for Shared<T> {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod passed {
+    use crate::Lease;
+    use crate::holds::Holds;
+    use crate::state::Shared;
+    use std::cell::Cell;
+    use std::collections::BTreeMap;
+
+    thread_local!(static PASSED: Cell<usize> = const { Cell::new(0) });
+
+    pub(crate) fn one() {
+        PASSED.set(PASSED.get() + 1);
+    }
+
+    pub(crate) fn take() -> usize {
+        PASSED.take()
+    }
+
+    impl<K, V> Shared<BTreeMap<K, V>> {
+        pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
+            self.0.values().inspect(|_| one())
+        }
+
+        pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+            self.0.iter().inspect(|_| one())
+        }
+    }
+
+    impl Holds {
+        pub(crate) fn values(&self) -> impl Iterator<Item = &Lease> {
+            self.iter().map(|(_, lease)| lease)
+        }
+
+        pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Lease)> {
+            let all: &BTreeMap<_, _> = self;
+            all.iter().inspect(|_| one())
+        }
+    }
+}
+
 impl<T: Serialize> Serialize for Shared<T> {
     fn serialize<S: serde::Serializer>(&self, writer: S) -> Result<S::Ok, S::Error> {
         T::serialize(self, writer)
@@ -63,9 +104,7 @@ pub struct State {
     pub(crate) workspaces: Shared<BTreeMap<WorkspaceId, Workspace>>,
     pub(crate) sessions: Shared<BTreeMap<SessionId, Session>>,
     pub(crate) intents: Shared<BTreeMap<String, Intent>>,
-    pub(crate) leases: Shared<BTreeMap<String, Lease>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) permission_holds: Shared<BTreeMap<String, String>>,
+    pub(crate) leases: Shared<Holds>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) session_liveness: Shared<BTreeMap<String, SessionLiveness>>,
     #[serde(skip)]
@@ -179,6 +218,22 @@ impl State {
         changed
     }
 
+    pub fn folders(&self, session: Option<&str>) -> Self {
+        let session = session.and_then(|id| self.sessions.get_key_value(id));
+        let sessions: BTreeMap<_, _> = session
+            .map(|(id, held)| (id.clone(), held.clone()))
+            .into_iter()
+            .collect();
+        Self {
+            generation: self.generation,
+            workspaces: self.workspaces.clone(),
+            workspace_git: self.workspace_git.clone(),
+            workspace_revisions: self.workspace_revisions.clone(),
+            sessions: sessions.into(),
+            ..Self::default()
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -195,7 +250,7 @@ impl State {
         &self.intents
     }
 
-    pub fn leases(&self) -> &BTreeMap<String, Lease> {
+    pub fn leases(&self) -> &Holds {
         &self.leases
     }
 

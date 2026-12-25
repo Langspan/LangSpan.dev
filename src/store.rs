@@ -290,6 +290,8 @@ pub struct Store {
     /// The digest the next event chains from, or the rows still to chain
     /// (`chain`).
     head: String,
+    last_save_failed: bool,
+    next_walk_for_idle_sessions_ms: u64,
 }
 
 /// Error text when an event's JSON exceeds the event-page budget (S11).
@@ -410,6 +412,8 @@ impl Store {
             behind: Default::default(),
             deleting: None,
             head,
+            last_save_failed: false,
+            next_walk_for_idle_sessions_ms: 0,
         };
         let anchor = ClockAnchor {
             generation,
@@ -439,6 +443,10 @@ impl Store {
         self.replayed_at_open
     }
 
+    pub(crate) fn folders(&self, session: Option<&str>) -> Arc<State> {
+        Arc::new(self.state.folders(session))
+    }
+
     pub(crate) fn state_snapshot(&self) -> Arc<State> {
         Arc::clone(&self.state)
     }
@@ -448,6 +456,11 @@ impl Store {
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
+        if now_ms < self.next_walk_for_idle_sessions_ms && !self.state.leases().any_expired(now_ms)
+        {
+            return Ok(());
+        }
+        self.next_walk_for_idle_sessions_ms = now_ms.saturating_add(60_000);
         let events = expiry_events(&self.state, now_ms);
         if !events.is_empty() {
             self.commit(&events, None)?;
@@ -600,9 +613,50 @@ impl Store {
         snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
-        let mut next_state = Arc::clone(&self.state);
+        let kept = self.last_save_failed.then(|| Arc::clone(&self.state));
+        let saved =
+            self.save_or_leave_half_applied(events, &encoded, receipt, settlement, snapshot);
+        self.last_save_failed = saved.is_err();
+        if saved.is_err() {
+            self.state = kept.unwrap_or_else(|| match Self::recover(&self.connection) {
+                Ok((state, _)) => Arc::new(state),
+                Err(error) => {
+                    crate::text::log_line::log_json(&serde_json::json!({
+                        "level": "error",
+                        "event": "state_lost",
+                        "detail": format!("a save failed and the stored events cannot be read; the next request starts the coordinator again: {error}"),
+                    }));
+                    std::process::abort()
+                }
+            });
+            return saved;
+        }
+        self.since_snapshot = self
+            .since_snapshot
+            .saturating_add(u64::try_from(events.len()).unwrap_or(u64::MAX));
+        if self.since_snapshot >= self.snapshot_every {
+            self.since_snapshot = 0;
+            if let Err(error) = self.write_snapshot() {
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "event": "snapshot_skipped",
+                    "detail": format!("the snapshot was not written, and the next start replays the events instead: {error}"),
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    fn save_or_leave_half_applied(
+        &mut self,
+        events: &[Event],
+        encoded: &[String],
+        receipt: Option<(&str, &Command, &Outcome)>,
+        settlement: Option<replay::Settlement<'_>>,
+        snapshot: Option<(&str, &baseline::Rows)>,
+    ) -> StoreResult<()> {
         for event in events {
-            apply(Arc::make_mut(&mut next_state), event)?;
+            apply(Arc::make_mut(&mut self.state), event)?;
         }
         let recorded_at = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
         let transaction = self
@@ -613,7 +667,7 @@ impl Store {
             _ => None,
         };
         let mut head = self.head.clone();
-        for (event, json) in events.iter().zip(&encoded) {
+        for (event, json) in events.iter().zip(encoded) {
             head = chain::link(&head, json);
             transaction.execute(
                 "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
@@ -676,21 +730,7 @@ impl Store {
             }
         }
         transaction.commit()?;
-        self.state = next_state;
         self.head = head;
-        self.since_snapshot = self
-            .since_snapshot
-            .saturating_add(u64::try_from(events.len()).unwrap_or(u64::MAX));
-        if self.since_snapshot >= self.snapshot_every {
-            self.since_snapshot = 0;
-            if let Err(error) = self.write_snapshot() {
-                crate::text::log_line::log_json(&serde_json::json!({
-                    "level": "warn",
-                    "event": "snapshot_skipped",
-                    "detail": format!("the snapshot was not written, and the next start replays the events instead: {error}"),
-                }));
-            }
-        }
         Ok(())
     }
 
@@ -826,6 +866,165 @@ mod tests {
         );
         assert!(std::ptr::eq(before.sessions(), after.sessions()));
         assert!(std::ptr::eq(before.leases(), after.leases()));
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    fn filled(name: &str) -> (std::path::PathBuf, Store) {
+        let path = std::env::temp_dir().join(format!("langspan-{name}-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let env = faults::StoreEnv {
+            wall_ms: Box::new(|| 1_000),
+            faults: &faults::NoFaults,
+            build_version: env!("CARGO_PKG_VERSION"),
+        };
+        let mut store = Store::open_with(&path.join("state.sqlite"), env).unwrap();
+        let work = Command::WorkspaceRegister {
+            workspace_id: "w".into(),
+            root: "/w".into(),
+        };
+        store.execute("w", &work, &work, 1).unwrap();
+        for id in ["a", "b"] {
+            let read = serde_json::json!({"op": "observe_source", "session_id": id,
+                "origin": "read", "files": [{"path": "r.rs", "state": {"type": "missing"}}]});
+            let steps = [
+                session(id),
+                admit(id, "first"),
+                serde_json::from_value(read).unwrap(),
+            ];
+            for (n, step) in steps.iter().enumerate() {
+                let name = format!("{id}-{n}");
+                let done = store.execute(&name, step, step, 1).unwrap();
+                assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+            }
+        }
+        (path, store)
+    }
+
+    fn session(id: &str) -> Command {
+        Command::SessionRegister {
+            session_id: id.into(),
+            workspace_id: "w".into(),
+            parent: None,
+            headless: false,
+        }
+    }
+
+    fn admit(id: &str, file: &str) -> Command {
+        serde_json::from_value(serde_json::json!({
+            "op": "admit", "session_id": id, "paths": [format!("{id}-{file}.rs")], "ttl_ms": 30_000,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_session_idle_for_a_day_ends_though_a_look_just_found_none() {
+        let (path, mut store) = filled("idle");
+        store.refresh(60_000).unwrap();
+        store.refresh(3 * 24 * 60 * 60 * 1_000).unwrap();
+        assert!(store.state().activity().values().all(|done| done.ended));
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    fn addresses_of_the_maps_that_grow(state: &State) -> [usize; 4] {
+        [
+            std::ptr::from_ref(state.sessions()).addr(),
+            std::ptr::from_ref(state.leases()).addr(),
+            std::ptr::from_ref(state.activity()).addr(),
+            std::ptr::from_ref(&*state.activity()["a"]).addr(),
+        ]
+    }
+
+    #[test]
+    fn a_write_copies_no_map_while_a_worker_reads_the_folders() {
+        let (path, mut store) = filled("in-place");
+        let (before, held) = (
+            addresses_of_the_maps_that_grow(store.state()),
+            store.folders(Some("a")),
+        );
+        for (n, op) in [
+            serde_json::json!({"op": "complete", "session_id": "a", "lease_id": "a-1"}),
+            serde_json::json!({"op": "admit", "session_id": "a", "paths": ["c.rs"], "ttl_ms": 30_000}),
+            serde_json::json!({"op": "session_prompt", "session_id": "a", "summary": "task"}),
+            serde_json::json!({"op": "observe_source", "session_id": "a", "origin": "read",
+                "files": [{"path": "d.rs", "state": {"type": "missing"}}]}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let op: Command = serde_json::from_value(op).unwrap();
+            let done = store.execute(&format!("op-{n}"), &op, &op, 2).unwrap();
+            assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+            assert_eq!(addresses_of_the_maps_that_grow(store.state()), before, "{op:?}");
+        }
+        assert_eq!(held.sessions().len(), 1);
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_state_the_head_and_the_next_answer_as_they_were() {
+        let refused = [
+            Event::SessionEnded {
+                session_id: "a".into(),
+                ended_by: None,
+            },
+            Event::LeaseExpired {
+                lease_id: "nobody".into(),
+            },
+        ];
+        let accepted = &refused[..1];
+        let insert = "CREATE TEMP TRIGGER fails BEFORE INSERT ON events
+                      BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+        let commit = "PRAGMA foreign_keys = ON;
+                      CREATE TEMP TABLE one (id INTEGER PRIMARY KEY);
+                      CREATE TEMP TABLE fk (id REFERENCES one(id) DEFERRABLE INITIALLY DEFERRED);
+                      CREATE TEMP TRIGGER fails AFTER INSERT ON events
+                      BEGIN INSERT INTO fk VALUES (7); END";
+        let (path, mut store) = filled("failed-save");
+        for beside_the_plain_state in [
+            serde_json::json!({"type": "write_refused", "kind": "conflict", "session_id": "b", "workspace_id": "w",
+                "paths": ["a-first.rs"], "peer_session_id": "a", "at_ms": 2, "generation": 1}),
+            serde_json::json!({"type": "policy_set", "workspace_id": "w", "case": "conflict", "policy": "wait", "wait_ms": 400}),
+        ] {
+            let event = serde_json::from_value(beside_the_plain_state).unwrap();
+            store.commit(&[event], None).unwrap();
+        }
+        store.write_snapshot().unwrap();
+        let (from_snapshot, _) = retention::snapshot(&store.connection).unwrap();
+        assert_eq!(store.state(), &from_snapshot);
+        for (n, (events, fault, says)) in [
+            (&refused[..], "", "unknown lease"),
+            (accepted, insert, "the disk is full"),
+            (accepted, commit, "FOREIGN KEY"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            store.connection.execute_batch(fault).unwrap();
+            for _ in 0..2 {
+                let (state, head) = (store.state().clone(), store.head.clone());
+                let error = store.commit(events, None).unwrap_err().to_string();
+                assert!(error.contains(says), "{error}");
+                assert_eq!((store.state(), &store.head), (&state, &head), "{says}");
+            }
+            store
+                .connection
+                .execute_batch("DROP TRIGGER IF EXISTS fails")
+                .unwrap();
+            let next = admit("b", &n.to_string());
+            let done = store
+                .execute(&format!("again-{n}"), &next, &next, 3)
+                .unwrap();
+            assert!(matches!(done.outcome, Outcome::Admitted { .. }), "{done:?}");
+            let stored = Store::recover(&store.connection).unwrap().0;
+            assert_eq!(store.state(), &stored, "{says}");
+        }
+        assert!(
+            !store.last_save_failed,
+            "the next save copies nothing again"
+        );
         drop(store);
         std::fs::remove_dir_all(&path).unwrap();
     }

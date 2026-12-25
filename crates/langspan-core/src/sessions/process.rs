@@ -1,16 +1,12 @@
 //! Process observations and verified resumes of hooked sessions.
 use crate::{
-    Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
-    SessionLiveness, State, error, validate_session_liveness,
+    Command, CoreError, Decision, ErrorCode, Event, LivenessStatus, Outcome, SessionLiveness,
+    State, error, validate_session_liveness,
 };
 
 impl State {
     pub(crate) fn invalidate_session_leases(&mut self, session_id: &crate::SessionId) {
-        for lease in self.leases.values_mut() {
-            if lease.session_id == session_id.as_str() && lease.status == LeaseStatus::Active {
-                lease.status = LeaseStatus::Invalidated;
-            }
-        }
+        self.leases.invalidate(Some(session_id.as_str()));
     }
 }
 
@@ -77,12 +73,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
         events.extend(
             state
                 .leases
-                .values()
-                .filter(|lease| {
-                    lease.session_id == *session_id
-                        && lease.status == LeaseStatus::Active
-                        && lease.generation == state.generation
-                })
+                .of_session(session_id)
                 .map(|lease| Event::LeaseCompleted {
                     lease_id: lease.lease_id.clone(),
                 }),

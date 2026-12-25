@@ -117,7 +117,7 @@ not name.
 review): two hours (`RUN_LIFETIME_MS`), the longest Claude Code lets a
 `run_in_background` command run; a foreground call stops at ten minutes.
 It was ten minutes, so a longer run's still-open record was taken as
-abandoned: another session's next edit then pruned the finished edit marks
+abandoned: another session's next edit then removed the finished edit marks
 the run still needed, and the run's result credited that session's file to
 the command's session. Until the lifetime has passed an unfinished run
 counts as running, and the run records and marks it needs are kept. A run
@@ -160,9 +160,7 @@ than a shell call's supported lifetime). For each changed file one or more of th
 
 A changed file no mark touched is the command's as before. A mark whose post
 never arrives is closed, with its result unknown, when its session's reply or
-the session ends. Marks are pruned as run records are: a finished mark is
-kept while a shell run that could overlap it is still going, and nothing is
-kept for more than a day; at most 4,096 are kept. Tests:
+the session ends. Tests:
 `tests/hosts/shell_concurrent_edits.rs` (a real command held open by a signal file
 while the other session's real hooks edit), and
 `an_edit_that_alone_explains_a_change_is_the_editors_and_anything_else_is_unknown`.
@@ -303,7 +301,7 @@ refused; so is a credited line whose content the uncredited part also adds
 or removes, since the journal matches lines by content. Nothing is credited
 when the file has a write whose lines are not known, is not UTF-8, or its
 content before the command, now or in `HEAD` is not known; nor on the paths
-that contest every file (past a call's lifetime, an edit mark overflow).
+that contest every file (past a call's lifetime, marks not all read in time).
 Since #158, a change of whitespace inside a Rust, TypeScript, JavaScript or
 Python string literal, or of a line's indentation in Python and the other
 indentation-sensitive files listed above, is a change of tokens. Elsewhere
@@ -393,16 +391,40 @@ directories: `cargo test` or `cargo nextest run` with no test filter, `-E`,
 it is not held. Tests: `tests/hosts/formatter_notice.rs` and the unit tests of
 `src/shell/formatters.rs`.
 
-The cap holds on every path that creates a mark: an edit's pre-tool hook, and
-its post-tool hook when the start was not kept. An edit call refused a mark at
-the cap goes unmarked and leaves an overflow note (`STATE/shell/edits/overflow`,
-the time it happened). A shell run then cannot vouch for any file it changed:
-if the note is younger than a shell call's supported lifetime before the run
-started, or the directory holds more marks than a listing reads (as an older
-build could leave), every changed file is `contested` and the run's session
-is credited with nothing. Tests:
-`a_full_edit_mark_directory_stays_bounded_and_credits_the_command_nothing` and
-`overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete`.
+**Where the marks are, and who removes them** (changed 25 December 2026). An
+open mark is in `STATE/shell/edits/open/`. When the edit finishes, its mark is
+written as finished there and renamed into `STATE/shell/edits/NUMBER/`, one
+folder for each ten seconds since 1970. So the end of a turn reads the open
+marks alone, and a shell run's post-tool hook reads the open marks, then the
+folders since its command began, earlier by as much as the clock was set back
+meanwhile. No edit hook lists marks, and their number has no limit. Until then
+at most 4,096 were kept, each for at least a minute, so above 68 edits a second
+an edit ran without a mark.
+
+The coordinator removes them (`src/shell/tidy.rs`), beside its owner thread. A
+folder goes once no mark has come into it for two minutes and no shell run that
+overlapped it is still going; an open mark goes after a day. Both are counted
+on the clock since boot, so setting the time of day removes none early. While
+no coordinator runs, marks stay, and the next one removes them. Marks that
+0.71.0 left directly in `STATE/shell/edits/` are read and removed too.
+
+A result the host sends again within two minutes makes no second mark, whose
+versions before the edit would be unknown: the hook looks for the first one in
+the folders of that time. Hosts are not known to send one again
+([ADR 0014](0014-observation-spool.md)), and an outage of the coordinator is
+none: the hook run that finished the mark keeps the report, and only the report
+is sent again. One constant says how long the hook looks back and how long the
+coordinator keeps a finished mark. Tests:
+`a_result_sent_again_within_two_minutes_is_not_a_second_edit` and
+`a_result_sent_again_beside_a_coordinator_that_tidies_is_not_a_second_edit`.
+
+A shell run's hook stops reading marks at half of its remaining time. Every
+file the command changed is then `contested` and its session is credited with
+nothing. Tests: those of `src/shell/tidy.rs`,
+`an_edit_after_a_busy_minute_is_marked_and_the_command_keeps_its_own_change`,
+`marks_left_while_no_coordinator_ran_are_removed_by_the_next`,
+`a_mark_that_moves_while_marks_are_read_is_seen_once` and
+`marks_at_the_turn_of_a_folder_or_dated_after_now_are_read`.
 
 The window between an edit's pre-tool hook and the tool's own write is not
 seen: a command that writes the file inside it, before the tool reads and
@@ -498,8 +520,8 @@ is used.
 - `STATE/shell/` holds one small file per running or recently finished
   command. A finished run is kept while a running run overlaps it, a running
   one for at most a day; at most 4,096 are kept. `STATE/shell/edits/` holds
-  one small owner-only file per recent edit tool call, pruned the same way,
-  so each edit tool call's hooks write one more file.
+  one small owner-only file per recent edit tool call, so each edit tool
+  call's hooks write one more file; the coordinator removes them.
 - `STATE/shell-changes/` holds, per workspace and file, a change note: the
   last shell command known to have changed the file, its session, its command
   line (redacted and capped at 120 bytes, as the run record now keeps it) and

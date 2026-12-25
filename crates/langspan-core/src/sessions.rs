@@ -954,12 +954,8 @@ pub(crate) fn decide_session_stop(
     }
     let released: Vec<String> = state
         .leases
-        .values()
-        .filter(|lease| {
-            lease.session_id == *session_id
-                && lease.operation.is_some()
-                && crate::live_lease(state, lease, now_ms)
-        })
+        .of_session(session_id)
+        .filter(|lease| lease.operation.is_some() && crate::live_lease(state, lease, now_ms))
         .map(|lease| lease.lease_id.clone())
         .collect();
     let mut events: Vec<Event> = released

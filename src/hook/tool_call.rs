@@ -1,7 +1,6 @@
 use super::coordinator_notice::held_unanswered;
 use super::*;
 use crate::ownership::worktree;
-mod edit_mark;
 
 /// The host identity of a subagent: the parent's host session joined to the
 /// subagent's ID, so each subagent is its own LangSpan session with its own
@@ -84,10 +83,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     // one, what it left. Both are read here, on entry and before any daemon
     // call, so that a shell write landing while this hook waits on the
     // daemon is not taken for the edit's result.
-    let preparing = matches!(operation.phase, Phase::Pre)
-        .then(|| edit_mark::EditStart::prepare(config, &ids, &operation.paths));
-    let marked_after = matches!(operation.phase, Phase::Post(_))
-        .then(|| edit_mark::versions(&config.root, &operation.paths));
+    let versions = matches!(operation.phase, Phase::Pre | Phase::Post(_)).then(|| {
+        let version = |path: &String| (path.clone(), file_state(&config.root, path));
+        operation.paths.iter().map(version).collect()
+    });
     let files = match operation.phase {
         Phase::Post(ToolResult::Succeeded) | Phase::Read => {
             observed_files(&config.root, &operation.paths)
@@ -143,13 +142,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             &operation.edits,
         )
     });
-    let prepared = match preparing
-        .map(|work| work.ready(session.deadline))
-        .transpose()
-    {
-        Ok(result) => result,
-        Err(reply) => return held_unanswered(reply, &config.state_dir, &ids.session_id),
-    };
     let mut reply = match operation.phase {
         Phase::Pre => {
             let reply = session.pre(
@@ -194,21 +186,18 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(Err(error)) = journaled {
         reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
-    let marked = match (operation.phase, prepared, marked_after) {
-        (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
-            edit.and_then(crate::shell::PreparedEdit::publish)
-                .map_err(|e| e.to_string()),
-        ),
-        (Phase::Post(_), _, Some(after)) => Some(crate::shell::edit_finished(
-            &config.state_dir,
-            &ids.operation_id,
-            &ids.session_id,
-            &config.root,
-            after,
-        )),
-        _ => None,
+    let (state, operation_id) = (&config.state_dir, &ids.operation_id);
+    let (session_id, root) = (&ids.session_id, &config.root);
+    let marked = match (operation.phase, versions) {
+        (Phase::Pre, Some(before)) if !reply.coverage.starts_with("denied") => {
+            crate::shell::edit_started(state, operation_id, session_id, root, before)
+        }
+        (Phase::Post(_), Some(after)) => {
+            crate::shell::edit_finished(state, operation_id, session_id, root, after)
+        }
+        _ => Ok(()),
     };
-    if let Some(Err(error)) = marked {
+    if let Err(error) = marked {
         reply.detail = format!("{}; edit mark: {error}", reply.detail);
     }
     if let (Some(report), Some(request_id)) = (report, report_id)

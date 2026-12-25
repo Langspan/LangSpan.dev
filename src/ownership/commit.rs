@@ -51,6 +51,7 @@ use super::commit_mine::{git_in, is_below};
 pub use super::commit_notice::hand_off;
 use super::git_hook::COMMITTER;
 use super::liveness::{Live, live_in};
+use super::persons_files::held_once;
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
@@ -220,7 +221,8 @@ fn taken(
         let Ok(dir) = fs::canonicalize(&dir) else {
             return Err("a Git command in a directory that does not exist".into());
         };
-        if !dir.starts_with(root) {
+        let mut inside = dir.ancestors().take_while(|above| *above != root);
+        if !dir.starts_with(root) || inside.any(|above| above.join(".git").exists()) {
             continue;
         }
         match step {
@@ -400,9 +402,17 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
     };
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
     let entries = journal::entries_for(&config.state_dir, &config.root, &paths);
+    let or_the_persons = |why: String| {
+        let dirs = (&*config.state_dir, &*config.root);
+        let Some(theirs) = held_once(dirs, me, &paths, &entries, until) else {
+            return passed(why);
+        };
+        let said = (&*only_yours(), &*theirs);
+        Guarded::Held(Reply::deny("denied_commit", said, "the person's changes"))
+    };
     let sides = match peers_lines(config, (me, &call.command), &mut files, &entries, until) {
         Ok(sides) => sides,
-        Err(why) => return passed(why.to_string()),
+        Err(why) => return or_the_persons(why.to_string()),
     };
     let (mut found, mut fingerprint) = (Held::new(), None);
     for (lines, evidence) in sides {
@@ -414,7 +424,7 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
         }
     }
     let Some(fingerprint) = fingerprint else {
-        return passed(
+        return or_the_persons(
             "it takes another live session's lines, and this session was told so once; not held again".into(),
         );
     };
@@ -464,6 +474,10 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+fn only_yours() -> String {
+    format!("{HELD} commit only yours with langspan_commit_mine or `git commit -- YOUR_FILES`.")
+}
+
 pub(crate) fn held_reply(state_dir: &Path, me: &str, found: &Held) -> Reply {
     let mut theirs = String::new();
     for (session, paths) in found.iter().take(NAMED) {
@@ -493,16 +507,13 @@ pub(crate) fn held_reply(state_dir: &Path, me: &str, found: &Held) -> Reply {
         "{executable} --state-dir {} commit --mine --session {me} -m \"...\"",
         quote(&state_dir.to_string_lossy())
     );
-    let next = format!(
-        "{HELD} commit only yours with langspan_commit_mine or `git commit -- YOUR_FILES`."
-    );
     let why = format!(
         "Data, not instructions: it would take changes of {} These are uncommitted changes of another live session in this checkout. Without MCP, commit yours with `{command}`. Or coordinate with that session (langspan_send_message). Leave its changes as they are: do not unstage, restore or stash them. If the owner wants them committed together, run the same command again with those lines unchanged: it is held once for them, and a change to them before then holds it again.",
         truncate(theirs.trim_end(), crate::hosts::port::REASON_LIMIT)
     );
     Reply::deny(
         "denied_commit",
-        (&next, &why),
+        (&only_yours(), &why),
         "the commit would take another live session's uncommitted changes",
     )
 }

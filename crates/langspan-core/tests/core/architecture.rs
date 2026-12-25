@@ -88,11 +88,13 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         &[
             "use serde::Serialize;",
             "use std::borrow::Borrow;",
+            "use std::cell::Cell;",
             "use std::collections::BTreeMap;",
             "use std::collections::BTreeSet;",
             "use std::collections::VecDeque;",
             "use std::mem;",
             "use std::ops::Bound;",
+            "use std::ops::Deref;",
             "use std::ops::{Deref, DerefMut};",
             "use std::sync::Arc;",
             "use std::{iter, mem};",

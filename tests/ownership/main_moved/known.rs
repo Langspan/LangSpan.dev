@@ -23,8 +23,19 @@ pub(super) fn logging(f: &Fixture, more: &str) {
 const GIT_FINDS_A_REFTABLE_CHECKOUT: usize = 1;
 
 fn settled_in(f: &Fixture, root: &Path, rest: usize) {
-    let quiet = (0..5).any(|_| counted(f, root).1 == rest);
-    assert!(quiet, "each prompt asks Git though nothing moved");
+    let quiet = "a prompt that asks Git nothing more, as nothing moved";
+    support::wait_until(quiet, WAIT, || counted(f, root).1 == rest);
+}
+
+/// What the prompts say until `all` is told and one had nothing left to ask Git.
+pub(super) fn all_told(f: &Fixture, all: &[String]) -> String {
+    let mut told = String::new();
+    support::wait_for("everything to be told once", WAIT, || {
+        let (more, asked) = counted(f, &f.work());
+        told += &more;
+        let done = asked == 0 && all.iter().all(|what| told.contains(what));
+        done.then(|| told.clone()).ok_or_else(|| told.clone())
+    })
 }
 
 fn at_work() -> Fixture {
@@ -292,9 +303,10 @@ fn what_did_not_fit_or_could_not_be_read_is_told_at_a_later_prompt() {
     let told: String = (0..3).map(|_| f.prompt()).collect();
     assert!(!told.contains("part_0.rs"), "{told}");
     fs::remove_file(broken).unwrap();
-    let told: String = (0..5).map(|_| f.prompt()).collect();
-    for n in 0..10 {
-        assert_eq!(told.matches(&format!("part_{n}.rs")).count(), 1, "{told}");
+    let all = Vec::from_iter((0..10).map(|n| format!("part_{n}.rs")));
+    let told = all_told(&f, &all);
+    for part in all {
+        assert_eq!(told.matches(&part).count(), 1, "{told}");
     }
 }
 

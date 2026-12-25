@@ -133,3 +133,66 @@ fn a_write_not_marked_whole_file_is_unchanged() {
     let outcome = run(&mut state, "e1", edit, 10);
     assert!(admitted(&outcome), "{outcome:?}");
 }
+
+fn refused_for_both_then_admitted(state: &mut State, whole_file: Vec<String>) {
+    let mut write = |id: &str| {
+        let admit = AdmitTool {
+            base: ["a.txt", "z.txt"]
+                .map(|path| ObservedFile {
+                    path: path.into(),
+                    state: version(2),
+                })
+                .into(),
+            whole_file: whole_file.clone(),
+            ..AdmitTool::default()
+        };
+        let paths = vec!["a.txt".into(), "z.txt".into()];
+        let tool = records::tool(format!("op-{id}"), "test", "Write", "a".repeat(64));
+        run(state, id, admit.of("bob", paths, 1_000, tool), 20)
+    };
+    let first = write("both");
+    let Outcome::StaleBase { stale } = &first else {
+        panic!("{first:?}");
+    };
+    let named: Vec<_> = stale.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(named, ["a.txt", "z.txt"]);
+    let retry = write("retry");
+    assert!(admitted(&retry), "{retry:?}");
+}
+
+fn read_an_old_z(state: &mut State) {
+    let observe = Command::ObserveSource {
+        session_id: "bob".into(),
+        files: vec![ObservedFile {
+            path: "z.txt".into(),
+            state: version(1),
+        }],
+        origin: SourceOrigin::Read,
+    };
+    run(state, "z", observe, 5);
+}
+
+#[test]
+fn a_file_changed_since_and_one_never_read_are_refused_together() {
+    let mut state = ready();
+    read_an_old_z(&mut state);
+    refused_for_both_then_admitted(&mut state, vec!["a.txt".into()]);
+}
+
+#[test]
+fn a_subagent_that_ended_and_goes_on_is_refused_for_both() {
+    let mut state = records::ready_with("work", "/repos/work", &["alice"]);
+    let subagent = records::SessionRegister {
+        parent: Some("alice".into()),
+        ..Default::default()
+    };
+    let register = subagent.of("bob", "work");
+    records::run_ok(&mut state, "bob", register.clone(), 0);
+    let end = Command::SessionEnd {
+        session_id: "bob".into(),
+    };
+    records::run_ok(&mut state, "end", end, 1);
+    records::run_ok(&mut state, "again", register, 2);
+    read_an_old_z(&mut state);
+    refused_for_both_then_admitted(&mut state, Vec::new());
+}

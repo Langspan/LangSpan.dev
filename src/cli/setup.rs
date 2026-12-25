@@ -3,7 +3,7 @@
 mod grok_flag;
 mod overview;
 mod own_folders;
-pub use overview::overview;
+pub(crate) use overview::overview;
 mod plan;
 
 use super::doctor::doctor;
@@ -166,7 +166,7 @@ fn unless_without(without: &[String], code: u8) -> Result<u8, crate::Error> {
 
 /// How `user_install` runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// Show the plan and how to apply it.
     DryRun,
     /// `setup`'s plan: each file's text or a line for it, with landing or without.
@@ -706,7 +706,7 @@ fn codex_tools<'a>(
     })
 }
 
-pub fn install(
+pub(crate) fn install(
     install: bool,
     options: &mut BTreeMap<String, String>,
     mode: Mode,
@@ -763,7 +763,7 @@ fn show_grok_import(home: &UserHome) {
 }
 
 /// A hook that finds no coordinator starts one; so it does beside an older one.
-pub fn start_for_a_hook() {
+pub(crate) fn start_for_a_hook() {
     start_on_demand(Some(one_beside_an_older_build));
 }
 
@@ -777,7 +777,7 @@ fn start_on_demand(one_beside_an_older_build: Option<fn(&std::path::Path) -> boo
     });
 }
 
-pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
+pub(crate) fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
     start_on_demand(None);
     let outcome = start_for(None, state_dir, until);
     if let Some(line) = outcome.log_line(state_dir) {
@@ -805,7 +805,7 @@ fn before_the_next_start() {
     crate::process::bounded::wait_for_deadline(next);
 }
 
-pub fn start_for_a_command(state_dir: &std::path::Path) {
+pub(crate) fn start_for_a_command(state_dir: &std::path::Path) {
     let _ = crate::ipc::client::START.set(crate::ipc::client::Starts {
         one: |state_dir, until| {
             before_the_next_start();
@@ -837,7 +837,10 @@ fn start_for(
 /// `setup`: one plan for the user-level install with the skill, the
 /// state directory; one question; then the install, a running coordinator
 /// and `doctor`.
-pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
+pub(crate) fn setup(
+    options: &mut BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, crate::Error> {
     if json {
         return Err(
             "--json is not valid for `setup`; run `langspan doctor --json` after it".into(),

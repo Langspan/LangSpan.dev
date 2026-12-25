@@ -22,6 +22,8 @@ mod hooks;
 mod in_between;
 #[path = "commit_guard/moved_head.rs"]
 mod moved_head;
+#[path = "commit_guard/persons_files.rs"]
+mod persons_files;
 
 use support::{HookRun, World, git, has, numbered};
 

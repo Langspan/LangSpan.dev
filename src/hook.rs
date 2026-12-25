@@ -247,13 +247,17 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn attach(&self, ids: &Identities) -> Result<(), Failure> {
-        let root = self.root.to_string_lossy().into_owned();
+    fn begin(&self, ids: &Identities) {
         crate::ownership::worktree::baseline::begin(
             crate::shell::now_ms(),
             &self.config.state_dir,
             (&ids.session_id, &ids.operation_id),
         );
+    }
+
+    fn attach(&self, ids: &Identities) -> Result<(), Failure> {
+        let root = self.root.to_string_lossy().into_owned();
+        self.begin(ids);
         if !self.config.registered {
             self.call(
                 wire_id(

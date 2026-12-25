@@ -265,7 +265,12 @@ impl Reader {
         let Some(read) = read else {
             return Some((job, Inputs::None));
         };
-        let sent = self.0.send((job, store.state_snapshot(), read));
+        let state = match &read {
+            Read::Workspace => store.folders(None),
+            Read::Standings(session, _) => store.folders(Some(session)),
+            Read::Renames => store.state_snapshot(),
+        };
+        let sent = self.0.send((job, state, read));
         if let Err(mpsc::SendError((job, ..))) = sent {
             refuse(job, "workspace reader unavailable");
         }

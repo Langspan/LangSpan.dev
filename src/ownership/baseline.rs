@@ -129,7 +129,7 @@ fn keep(state_dir: &Path, session_id: &str, picture: &[u8]) {
     }
 }
 
-fn stamp_ms(path: &Path) -> Option<u64> {
+pub(crate) fn stamp_ms(path: &Path) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(path).ok()?;
     u64::try_from(meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000).ok()
@@ -173,7 +173,7 @@ fn last_peer_write(
         .map(|entry| (entry.session_id, entry.at_ms))
 }
 
-type Dirty = std::collections::BTreeMap<String, Option<langspan_core::FileState>>;
+pub(crate) type Dirty = std::collections::BTreeMap<String, Option<langspan_core::FileState>>;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Start {
@@ -192,6 +192,15 @@ fn recorded(state_dir: &Path, session_id: &str) -> Option<Start> {
     }
     let start: Start = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     Oid::is_valid(&start.oid).then_some(start)
+}
+
+pub(crate) fn at_the_first_look(
+    (state_dir, root): (&Path, &Path),
+    session_id: &str,
+    deadline: Instant,
+) -> Option<(u64, Dirty)> {
+    take_picture(state_dir, root, session_id, deadline);
+    recorded(state_dir, session_id).map(|start| (start.at_ms, start.dirty))
 }
 
 #[cfg(test)]

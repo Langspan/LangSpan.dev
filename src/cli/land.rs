@@ -1,4 +1,4 @@
-use crate::flags::number;
+use crate::cli::flags::number;
 use std::collections::BTreeMap;
 
 pub(crate) fn land_commits(
@@ -6,7 +6,7 @@ pub(crate) fn land_commits(
     commits: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -17,7 +17,7 @@ pub(crate) fn land_commits(
         true => said.push(text),
         false => println!("{text}"),
     };
-    let landed = langspan::checks::landing::land_commits(state_dir, &root, &commits, &mut say)?;
+    let landed = crate::checks::landing::land_commits(state_dir, &root, &commits, &mut say)?;
     if json {
         println!("{}", serde_json::json!({ "landed": landed, "said": said }));
     }
@@ -28,8 +28,8 @@ pub(crate) fn catch_up(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::checks::integrate::catch_up::{self, CaughtUp};
+) -> Result<u8, crate::Error> {
+    use crate::checks::integrate::catch_up::{self, CaughtUp};
     let remote = options
         .remove("--remote")
         .unwrap_or_else(|| "origin".into());

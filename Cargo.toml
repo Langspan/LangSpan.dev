@@ -23,6 +23,13 @@ repository.workspace = true
 homepage.workspace = true
 description = "Local cooperative coordination for AI coding agents"
 
+# Its tests are the library's: a test program of its own is 64 MB more to
+# link and for macOS to examine.
+[[bin]]
+name = "langspan"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 langspan-core = { path = "crates/langspan-core" }
 langspan-graph = { path = "crates/langspan-graph" }
