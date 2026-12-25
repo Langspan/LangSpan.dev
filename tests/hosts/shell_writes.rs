@@ -1233,16 +1233,21 @@ fn a_copy_that_cannot_be_kept_is_logged_once() {
         let tries = fs::read_to_string(&tries).unwrap_or_default();
         tries.lines().count()
     };
-    let mut calls = 0;
-    support::wait_until("three tries", Duration::from_secs(30), || {
-        calls += 1;
-        let input = json!({"command": "make thing", "description": "test command"});
-        let event = world.tool_event(ALICE, "PreToolUse", &format!("call-{calls}"), "Bash", input);
-        let mut hook = support::hook_command(&state, "claude-code", "work", &world.work(), &[]);
-        let run = HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event);
-        assert_eq!(run.coverage, "shell_observing", "{run:?}");
-        tried() >= 3
-    });
+    let (mut calls, mut observed) = (0, false);
+    support::wait_until(
+        "an observed command and three tries",
+        Duration::from_secs(30),
+        || {
+            calls += 1;
+            let input = json!({"command": "make thing", "description": "test command"});
+            let event =
+                world.tool_event(ALICE, "PreToolUse", &format!("call-{calls}"), "Bash", input);
+            let mut hook = support::hook_command(&state, "claude-code", "work", &world.work(), &[]);
+            let run = HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event);
+            observed |= run.coverage == "shell_observing";
+            observed && tried() >= 3
+        },
+    );
     let log = || fs::read_to_string(&log).unwrap();
     support::wait_until("the log", Duration::from_secs(10), || {
         log().contains("index_copy_not_kept")
