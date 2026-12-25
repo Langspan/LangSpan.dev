@@ -256,6 +256,16 @@ fn a_move_never_writes_over_what_git_ignores() {
         fs::write(&theirs, "theirs\n").unwrap();
         git(&two, &["add", "-f", theirs.to_str().unwrap()]);
         world.commit(&two, "a.txt", "theirs");
+        let both_fit = one.join(name).symlink_metadata().is_err();
+        assert!(!both_fit || ignored != name, "{ignored}");
+        if both_fit {
+            let (_, told) = world.line(&one, &["follow"]);
+            assert_eq!(fs::read_to_string(&mine).unwrap(), "only here\n", "{told}");
+            assert_eq!(head(&one), tip(&world), "{ignored}: {told}");
+            assert_eq!(fs::read_to_string(one.join(name)).unwrap(), "theirs\n");
+            assert_eq!(git(&one, &["status", "--porcelain"]), "", "{told}");
+            continue;
+        }
         for killed in ["", "planned", ""] {
             let mut follow = world.command(support::langspan_executable(), &one);
             follow.env("LANGSPAN_TEST_MOVE_KILLED", killed);
