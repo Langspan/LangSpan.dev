@@ -14,7 +14,7 @@ been written down since this index was added.
 
 | Boundary | Section | Last verified |
 | --- | --- | --- |
-| CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
+| CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/quick/versions_in_docs.rs` holds them. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [User-level install](#user-level-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |

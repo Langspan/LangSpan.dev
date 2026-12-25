@@ -37,7 +37,7 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |
 | Runtime verification | Run the change with the tools a person debugs with. | `tests/critical_flows/session.rs`. |
-| Feature map | One user-facing name per feature, shared by requests, tests and reviews. | `tests/tool_count_in_docs.rs` checks [the map](feature-map.md) against the commands and views. |
+| Feature map | One user-facing name per feature, shared by requests, tests and reviews. | `tests/quick/tool_count_in_docs.rs` checks [the map](feature-map.md) against the commands and views. |
 | Executable knowledge | Turn a repeated verification procedure into a tested tool. | Convention: a reviewer judges whether the procedure repeats. |
 | Formal models for key flows | Model admission, leases and landing in TLA+; each model has a configuration that must fail. | Convention: no model runs in CI; see `docs/evidence/hot-path/model/HookReceipts.tla`. |
 | User-facing state charts | Chart the states a user sees; a state with no way out is a finding. | Convention: no check exists. |

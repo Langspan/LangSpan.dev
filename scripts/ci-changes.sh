@@ -6,7 +6,7 @@
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
-# (tests/readme_and_agent_docs.rs). Other files under docs/
+# (tests/quick/readme_and_agent_docs.rs). Other files under docs/
 # count as code, since a test replays a recorded host session kept in
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to

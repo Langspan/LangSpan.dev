@@ -2,7 +2,7 @@
 
 Each record states a decision's context, the decision and its consequences.
 Take the next free number for a new record and add it here;
-`tests/adr_numbers.rs` checks that every record has a number of its own and
+`tests/quick/adr_numbers.rs` checks that every record has a number of its own and
 is listed below.
 
 Keep earlier links and moved records when a decision changes. A dated
@@ -20,7 +20,7 @@ Amended 7 December 2026. ADR 0065
 of ADRs 0007, 0024, 0046, 0054, 0058, 0060 and 0061. Those records are
 history for delivery. Each one's status starts `Superseded for delivery by:`
 and names the clauses ADR 0065 replaced and those that still stand.
-`tests/adr_numbers.rs` checks that this section's first paragraph links one
+`tests/quick/adr_numbers.rs` checks that this section's first paragraph links one
 record, that no other line of the index calls a different record the current
 delivery decision, and that the record linked isn't superseded for delivery.
 

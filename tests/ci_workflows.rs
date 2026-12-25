@@ -1421,7 +1421,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+/// Markdown that tests read (tests/quick/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [
@@ -2347,11 +2347,11 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
     assert!(fast.contains("default-filter = "), "{fast}");
-    assert!(fast.contains("(langspan::versions_in_docs)"), "{fast}");
     for (program, reads_versions) in [
         ("shipped", "npm_package"),
         ("shipped", "claude_plugin"),
         ("shipped", "binary_versions"),
+        ("quick", "versions_in_docs"),
         ("quick", "writing_style"),
     ] {
         assert!(
@@ -3869,6 +3869,7 @@ kid=$!
 leftovers; status=$?
 kill $kid
 echo \"kid $kid\" >&2
+echo 'sh: line 40: 1 Terminated: 15' >&2
 exit $status"
         ),
     );
@@ -3876,7 +3877,7 @@ exit $status"
         !ok,
         "a leftover the check's own shell started passed: {stderr}"
     );
-    let kid = stderr.lines().last().unwrap().trim_start_matches("kid ");
+    let kid = stderr.lines().find_map(|line| line.strip_prefix("kid ")).unwrap();
     assert!(stderr.contains(&format!("{kid} sh -c")), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }

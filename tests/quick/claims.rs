@@ -2,8 +2,7 @@
 //! `gate-checks claims` is the subject here, so these tests run it as a child
 //! process on the real README and on copies with a figure added.
 
-mod support;
-
+use crate::support;
 use std::fs;
 use std::path::Path;
 

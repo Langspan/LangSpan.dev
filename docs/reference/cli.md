@@ -8,7 +8,7 @@ environment variables, the output streams and the exit codes.
 command. This page summarizes it and links the guide that has the options and
 examples.
 
-`tests/tool_count_in_docs.rs` fails when a command in the parser's command
+`tests/quick/tool_count_in_docs.rs` fails when a command in the parser's command
 table has no row here, so this list stays complete.
 
 ## Global options and conventions
