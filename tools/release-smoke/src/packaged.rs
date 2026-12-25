@@ -46,6 +46,10 @@ pub const REPLAY_LIMIT: Duration = Duration::from_millis(15);
 pub(crate) const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
 pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
 
+const NOT_AGREED: &str = "the person has not agreed yet to what is checked and pushed here";
+const NOT_THE_PERSON: &str = "Only the owner can switch the line on or off";
+const AGREED: &str = "The person agreed: finished work that passes the check goes to ";
+
 pub enum Candidate {
     Binary(PathBuf),
     Release {
@@ -74,6 +78,7 @@ struct Tools {
     npm: PathBuf,
     git: PathBuf,
     tar: PathBuf,
+    script: PathBuf,
 }
 
 struct Smoke {
@@ -107,6 +112,7 @@ fn tools() -> Result<Tools, String> {
         npm: find_tool("npm")?,
         git: find_tool("git")?,
         tar: find_tool("tar")?,
+        script: find_tool("script")?,
     })
 }
 
@@ -632,12 +638,61 @@ impl Smoke {
         Ok("a Git repository with .langspan/land.json, registered as workspace app".into())
     }
 
-    fn land(&self) -> Result<String, String> {
-        let work = self.work();
+    fn land_without_a_yes(&self) -> Result<String, String> {
+        let (work, hub) = (self.work(), self.hub());
         write(&work.join("change.txt"), "landed by the smoke test\n")?;
         self.git(&work, &["add", "change.txt"])?;
         self.git(&work, &["commit", "-q", "-m", "smoke change"])?;
-        let commit = self.git(&work, &["rev-parse", "HEAD"])?.trim().to_owned();
+        let refs = || self.git(&hub, &["for-each-ref"]);
+        let before = refs()?;
+        let ran = self.cli(&["land", "HEAD"], SLOW)?;
+        if ran.status.code() != Some(1) || !ran.text().contains(NOT_AGREED) {
+            return Err(format!(
+                "land without the person's yes ended with {}, not with exit status 1 and {NOT_AGREED:?}:\n{}",
+                ran.status,
+                proc::tail(&ran.text(), 40)
+            ));
+        }
+        let after = refs()?;
+        if after != before {
+            return Err(format!(
+                "land refused, but the bare remote moved from\n{before}to\n{after}"
+            ));
+        }
+        Ok("refused with exit status 1; the bare remote has not moved".into())
+    }
+
+    fn types_yes(&self, cwd: &Path, args: &[&str]) -> Result<Ran, String> {
+        let langspan = self.langspan();
+        let mut command = self.command(&self.tools.script, cwd);
+        command.args(proc::on_a_terminal(&langspan.to_string_lossy(), args));
+        let ran = proc::answered(&mut command, "y\n", SLOW)?;
+        self.leak_check(&ran.shown, &ran.text())?;
+        Ok(ran)
+    }
+
+    fn agree(&self) -> Result<String, String> {
+        self.types_yes(&self.home, &["setup", "--hosts", "claude-code"])?
+            .require_success()?;
+        let ran = self.types_yes(&self.work(), &["line", "on"])?;
+        if ran.text().contains(NOT_THE_PERSON) {
+            return Err(format!(
+                "the program takes the yes only from a person: run this in CI or in a terminal of your own\n{}",
+                proc::tail(&ran.text(), 40)
+            ));
+        }
+        ran.require_success()?;
+        if !ran.text().contains(AGREED) {
+            return Err(format!("line on took no yes:\n{}", ran.text()));
+        }
+        Ok("`langspan setup` and `langspan line on`, each answered in a terminal".into())
+    }
+
+    fn land(&self) -> Result<String, String> {
+        let commit = self
+            .git(&self.work(), &["rev-parse", "HEAD"])?
+            .trim()
+            .to_owned();
         let ran = self.cli(&["land", &commit], SLOW)?;
         ran.require_success()?;
         if !ran.text().contains("is on trunk") {
@@ -728,6 +783,8 @@ impl Smoke {
         self.step("daemon", Smoke::start_daemon)?;
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
+        self.step("land-refused", |smoke| smoke.land_without_a_yes())?;
+        self.step("agree", |smoke| smoke.agree())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
         self.step("two-sessions", |smoke| smoke.two_sessions())?;

@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -98,6 +98,25 @@ fn remaining(deadline: Instant) -> Duration {
 
 pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
     run_with(command, Stdio::null(), limit)
+}
+
+pub fn on_a_terminal(program: &str, args: &[&str]) -> Vec<String> {
+    let words = [&[program], args].concat();
+    if cfg!(target_os = "macos") {
+        let quiet = ["-q", "/dev/null"].into_iter();
+        return quiet.chain(words).map(str::to_owned).collect();
+    }
+    let line: Vec<String> = words.iter().map(|word| format!("'{word}'")).collect();
+    vec!["-qec".into(), line.join(" "), "/dev/null".into()]
+}
+
+pub fn answered(command: &mut Command, answer: &str, limit: Duration) -> Result<Ran, String> {
+    let typed = |error| format!("type the answer: {error}");
+    let (read, mut keyboard) = io::pipe().map_err(typed)?;
+    keyboard.write_all(answer.as_bytes()).map_err(typed)?;
+    let ran = run_with(command, read.into(), limit);
+    drop(keyboard);
+    ran
 }
 
 pub fn run_with(command: &mut Command, stdin: Stdio, limit: Duration) -> Result<Ran, String> {

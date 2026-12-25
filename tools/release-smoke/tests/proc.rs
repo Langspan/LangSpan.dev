@@ -1,9 +1,13 @@
 #![cfg(unix)]
 
+use release_smoke::packaged::find_tool;
 use release_smoke::proc::{
-    TEXT_FILE_BUSY_ATTEMPTS, start_retrying_while_a_forked_child_holds_the_binary_open as start,
+    self, TEXT_FILE_BUSY_ATTEMPTS,
+    start_retrying_while_a_forked_child_holds_the_binary_open as start,
 };
 use std::io;
+use std::process::Command;
+use std::time::Duration;
 
 fn busy() -> io::Error {
     io::Error::from(io::ErrorKind::ExecutableFileBusy)
@@ -59,4 +63,14 @@ fn a_start_error_other_than_text_file_busy_is_not_retried() {
         "{error}"
     );
     assert!(!error.contains("attempts"), "{error}");
+}
+
+#[test]
+fn a_program_on_a_terminal_reads_the_typed_answer_and_keeps_its_exit_code() {
+    let asks = "test -t 0 && test -t 1 && test -t 2 && read said && echo \"heard $said\"; exit 3";
+    let mut command = Command::new(find_tool("script").unwrap());
+    command.args(proc::on_a_terminal("/bin/sh", &["-c", asks]));
+    let ran = proc::answered(&mut command, "y\n", Duration::from_secs(60)).unwrap();
+    assert!(ran.text().contains("heard y"), "{}", ran.text());
+    assert_eq!(ran.status.code(), Some(3), "{}", ran.text());
 }
