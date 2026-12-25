@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.74.2](https://github.com/Langspan/LangSpan.dev/compare/v0.74.1...v0.74.2) (2026-12-25)
+
+
+### Bug fixes
+
+* a turn in your folder stays with a working agent and leaves an interrupted one ([#1986](https://github.com/Langspan/LangSpan.dev/issues/1986)) ([95cd2af](https://github.com/Langspan/LangSpan.dev/commit/95cd2afdcfccac5105fe4c1b77f1545a641f2f35))
+* an automatic start of landing never undoes what you chose meanwhile ([4856b42](https://github.com/Langspan/LangSpan.dev/commit/4856b42ead68973d36d0b69ac886fd3d427b557e))
+
+
+### Performance
+
+* sessions that start together share one look at the checkout ([4856b42](https://github.com/Langspan/LangSpan.dev/commit/4856b42ead68973d36d0b69ac886fd3d427b557e))
+
 ## [0.74.1](https://github.com/Langspan/LangSpan.dev/compare/v0.74.0...v0.74.1) (2026-12-25)
 
 
