@@ -381,12 +381,12 @@ cases! {
         ObserveCheckout, ObserveCheckoutRun,
     ],
     "messages" => [
-        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, ShowMessage, Remember,
+        SendMessage, ConfirmMessageOutput, Handoff, ShowMessage, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
         Decide, Decisions,
     ],
     "checks" => [
-        RecordCheck, CheckStatus,
+        RecordCheck,
     ],
     "graph" => [
         ObserveInterface, InterfaceShown,
@@ -397,7 +397,7 @@ cases! {
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "projections" => [
-    Compact, Events, Status, StatusLine, StatusRecords, Version,
+    Events, Status, StatusLine, StatusRecords, Version,
     ],
 }
 

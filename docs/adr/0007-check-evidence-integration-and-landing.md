@@ -49,13 +49,6 @@ tree (at most 20 named, each added, modified or deleted and whether it is
 untracked; paths redacted, as data) and the next step. The reason is part of
 the result, not the record: a replay of the same request says only that.
 
-**Applicability is a comparison, not a memory.** `langspan check status`
-builds the tree as it is now and compares. A record applies only if its tree
-is that tree. A pass on any other tree is shown, labeled as not applying.
-Independently, when the Git observer sees a file change, working-tree records
-for that workspace are marked changed-since. History is kept; nothing is
-rewritten.
-
 **Combining without a checkout.** `langspan integrate check WORKSPACE --onto
 BRANCH --name NAME BRANCH... -- COMMAND...` fetches the remote's current
 `BRANCH`, combines the named branches onto it in order inside the object

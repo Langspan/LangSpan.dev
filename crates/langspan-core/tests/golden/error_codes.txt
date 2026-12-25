@@ -49,7 +49,6 @@ invalid_refusal
 invalid_regions
 invalid_request
 invalid_request_id
-invalid_retention
 invalid_root
 invalid_session
 invalid_summary
@@ -83,7 +82,6 @@ session_conflict
 session_ended
 session_live
 session_not_found
-snapshot_mismatch
 stale_lease
 stale_liveness_observation
 stale_session

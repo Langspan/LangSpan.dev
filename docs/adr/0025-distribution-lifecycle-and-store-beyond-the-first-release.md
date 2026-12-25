@@ -528,11 +528,10 @@ nothing keeps no receipt. A briefing that offers a message or an in-flight
 symbol keeps one, which its confirmation reads and deletes; the confirmation's
 own goes after a day.
 
-## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
+## J7 amendment (24 December 2026): only by itself, and new files get smaller
 
-`langspan compact` is worked out and applied as the daily compaction is, so no
-request waits for it (issue #1930). It answers once the snapshot is committed,
-while the rows are still being deleted.
+`langspan compact` and its request are gone. The coordinator compacts at its
+start and once a day, as `retention_days` says, so no request waits for it.
 
 - **New files** have `auto_vacuum = INCREMENTAL`. When nothing is left to delete
   and no request waits, the owner gives 16 pages back at a time until at most a

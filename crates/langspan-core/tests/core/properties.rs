@@ -33,6 +33,7 @@
 //! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
 //! replayed first on every later run; commit that file with the fix.
 
+use crate::records::Brief;
 use langspan_core::{
     BRIEF_HORIZON_MS, CheckResult, Command, Decision, Event, FileKind, FileState, Lease,
     LeaseStatus, MAX_CHECKS, MAX_NOTES, MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN,
@@ -1120,9 +1121,8 @@ enum BoundStep {
         from: Option<usize>,
         to: Option<usize>,
     },
-    AckMessage {
+    ReadMessages {
         session: usize,
-        index: usize,
     },
     Remember {
         workspace: usize,
@@ -1157,8 +1157,7 @@ fn bound_step() -> impl Strategy<Value = BoundStep> {
     prop_oneof![
         6 => (ws.clone(), prop::option::of(sess.clone()), prop::option::of(sess.clone()))
             .prop_map(|(workspace, from, to)| BoundStep::SendMessage { workspace, from, to }),
-        2 => (sess.clone(), 0_usize..16)
-            .prop_map(|(session, index)| BoundStep::AckMessage { session, index }),
+        2 => sess.clone().prop_map(|session| BoundStep::ReadMessages { session }),
         6 => ws.clone().prop_map(|workspace| BoundStep::Remember { workspace }),
         1 => (ws.clone(), 0_usize..16)
             .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
@@ -1250,20 +1249,13 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 sender_source: None,
             })?;
         }
-        BoundStep::AckMessage { session, index } => {
-            let (session_id, ws) = SESSIONS[session];
-            if let Some(id) = run
-                .state
-                .messages()
-                .get(ws)
-                .and_then(|list| list.get(index % list.len().max(1)))
-                .map(|m| m.message_id.clone())
-            {
-                run.decide_fast(Command::AckMessage {
-                    session_id: session_id.into(),
-                    message_id: id,
-                })?;
-            }
+        BoundStep::ReadMessages { session } => {
+            let brief = Brief {
+                max_peers: 4,
+                deliver: true,
+                ..Brief::default()
+            };
+            run.decide_fast(brief.of(SESSIONS[session].0))?;
         }
         BoundStep::Remember { workspace } => {
             let ws = WORKSPACES[workspace].0;

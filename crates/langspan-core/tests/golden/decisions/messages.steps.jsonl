@@ -5,9 +5,6 @@
 {"name":"send-to-unknown-session","now_ms":2100,"command":{"op":"send_message","workspace_id":"app","from":"codex.bob","to":"codex.nobody","text":"Anyone there?","paths":[]}}
 {"name":"send-empty-text","now_ms":2200,"command":{"op":"send_message","workspace_id":"app","from":"codex.bob","to":"claude-code.alice","text":"","paths":[]}}
 {"name":"send-unknown-workspace","now_ms":2300,"command":{"op":"send_message","workspace_id":"nowhere","from":"codex.bob","to":"claude-code.alice","text":"Hello","paths":[]}}
-{"name":"ack-alice","now_ms":3000,"command":{"op":"ack_message","session_id":"claude-code.alice","message_id":"send-bob-to-alice"}}
-{"name":"ack-unknown-message","now_ms":3100,"command":{"op":"ack_message","session_id":"claude-code.alice","message_id":"no-such-message"}}
-{"name":"ack-not-the-recipient","now_ms":3200,"command":{"op":"ack_message","session_id":"codex.bob","message_id":"send-bob-to-alice"}}
 {"name":"handoff-alice","now_ms":4000,"command":{"op":"handoff","session_id":"claude-code.alice","text":"Finish the login form tests","paths":["tests/login.rs"]}}
 {"name":"handoff-unknown-session","now_ms":4100,"command":{"op":"handoff","session_id":"codex.nobody","text":"Anything","paths":[]}}
 {"name":"show-message","now_ms":5000,"command":{"op":"show_message","workspace_id":"app","message_id":"send-bob-to-alice"}}

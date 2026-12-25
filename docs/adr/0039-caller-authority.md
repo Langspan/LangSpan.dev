@@ -38,11 +38,9 @@ until it has a class.
 | `remote_enable` | `langspan remote enable` | Sends work metadata off the machine. |
 | `set_policy` | `langspan policy set` | Changes the safety control every session's admission meets. |
 | `workspace_remove` | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
-| `compact` | `langspan compact` | Deletes events and receipts. |
 
-The class is per command, not per argument: a dry run of `compact` or
-`workspace_remove` is an owner grant too, so one rule covers
-each command. Turning a grant off (`auto_check_disable`, `remote_disable`) and
+The class is per command, not per argument: a dry run of
+`workspace_remove` is an owner grant too, so one rule covers each command. Turning a grant off (`auto_check_disable`, `remote_disable`) and
 `workspace_move`, which rebinds a workspace only to a checkout of the same
 repository, are coordination.
 

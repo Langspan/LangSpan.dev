@@ -11,7 +11,7 @@ official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
 records the local foundation. The derived source index lives in
 `crates/langspan-graph`.
 
-Wire protocol is version 10, the only one answered (ADR 0037), and the SQLite schema
+Wire protocol is version 11, the only one answered (ADR 0037), and the SQLite schema
 marker version 6, the only one opened ([ADR 0038](adr/0038-store-rollback.md)). The
 [coordination protocol specification](protocol/README.md) states the part of
 the wire protocol another coordinator or client implements (ADR 0043), with JSON

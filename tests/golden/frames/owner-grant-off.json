@@ -1,12 +1,12 @@
 {
-  "version": 10,
-  "request_id": "compact-1",
+  "version": 11,
+  "request_id": "workspace-remove-1",
   "replayed": false,
   "generation": 0,
   "lease_valid": null,
   "outcome": {
     "type": "error",
     "code": "owner_grant_off",
-    "message": "Owner: create the missing file with mode 0600.\n$STATE/config.json\nFrom its directory, run:\n(umask 077; set -C; echo '{\"owner_grants\": true}' > config.json)\nThis command deletes events and receipts.\nThen run the command again and set owner_grants back to false."
+    "message": "Owner: create the missing file with mode 0600.\n$STATE/config.json\nFrom its directory, run:\n(umask 077; set -C; echo '{\"owner_grants\": true}' > config.json)\nThis command ends a workspace's sessions, notes and messages.\nThen run the command again and set owner_grants back to false."
   }
 }

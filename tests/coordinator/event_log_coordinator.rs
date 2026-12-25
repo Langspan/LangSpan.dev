@@ -294,7 +294,7 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
     let page = |id: &str, after: u64, chained: bool| {
         ask_raw(
             &world,
-            &serde_json::json!({"version": 10, "request_id": id, "chained": chained,
+            &serde_json::json!({"version": 11, "request_id": id, "chained": chained,
                 "command": {"op": "events", "after": after, "limit": 1000}}),
         )["outcome"]["events"]
             .as_array()
@@ -376,7 +376,7 @@ fn a_full_event_page_with_its_links_fits_the_frame() {
     let page = |chained: bool| {
         let answer = ask_raw(
             &world,
-            &serde_json::json!({"version": 10, "request_id": "page", "chained": chained,
+            &serde_json::json!({"version": 11, "request_id": "page", "chained": chained,
                 "command": {"op": "events", "after": 0, "limit": 1000}}),
         );
         let events = answer["outcome"]["events"].as_array();

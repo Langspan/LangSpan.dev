@@ -5,7 +5,6 @@ Adoption
 AnchorIndex
 AnchorLookup
 AnchorState
-Applicability
 Arity
 Authority
 BRIEF_HORIZON_MS
@@ -27,7 +26,6 @@ CallBreak
 CallSite
 CheckRecord
 CheckResult
-CheckView
 CheckoutChange
 CheckoutNotice
 CheckoutRun

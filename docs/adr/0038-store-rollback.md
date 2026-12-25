@@ -51,7 +51,7 @@ has no variant for), and in `tests/quick/store.rs`
 
 What a build promises to builds before and after it.
 
-- **Clients.** The daemon answers protocol version 10 and no other (since 23
+- **Clients.** The daemon answers protocol version 11 and no other (since 23
   December 2026; before, versions 3 to 10, each in its own shape). It sends
   every client the whole answer. A client of this build ignores fields it
   doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).

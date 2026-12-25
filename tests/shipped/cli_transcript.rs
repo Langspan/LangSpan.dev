@@ -222,9 +222,7 @@ cases! {
     UnreadLines => "admit tool, unread lines",
     InterfaceHeld => "admit tool, interface held",
     SourceObserved => "observe source",
-    Compaction => "compact",
     CheckRecorded => "record check",
-    Checks => "check status",
     InterfaceObserved => "observe interface",
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
@@ -232,7 +230,6 @@ cases! {
     Decided => "decide",
     Decisions => "decisions",
     MessageSent => "message",
-    MessageAcknowledged => "ack",
     MessageShown => "messages show",
     ScanObserved => "observe scan",
     HostsObserved => "observe hosts",
@@ -573,11 +570,6 @@ fn transcript_of_the_coordination_commands() {
         ],
     );
     t.request(
-        "ack",
-        "r-m2",
-        json!({"op":"ack_message","session_id":"s2","message_id":message}),
-    );
-    t.request(
         "session end",
         "r-e1",
         json!({"op": "session_end", "session_id": "s2"}),
@@ -595,7 +587,6 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.request("compact", "r-c1", json!({"op":"compact","keep_days":90}));
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
     let moved = t.base.join("moved").display().to_string();
@@ -653,11 +644,6 @@ fn transcript_of_the_remaining_outcomes() {
             "tree_oid": tree, "head_oid": head, "result": {"type": "passed"},
             "duration_ms": 1200}),
     );
-    t.request(
-        "check status",
-        "read",
-        json!({"op": "check_status", "workspace_id": "w", "tree_oid": tree}),
-    );
     let notice = t.request(
         "observe interface",
         "r-f1",
@@ -710,7 +696,7 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
-    let edited = json!({"version": 10, "request_id": "r-v3e", "command": {"op": "observe",
+    let edited = json!({"version": 11, "request_id": "r-v3e", "command": {"op": "observe",
         "session_id": "s1", "operation_id": "op-3e", "source": "cli", "tool": "Edit",
         "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null}});
     assert_eq!(t.run(&["request", &edited.to_string()]).0, Some(0));
@@ -763,6 +749,6 @@ fn transcript_of_the_remaining_outcomes() {
 
     t.case(
         "state summary request",
-        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
+        &["request", r#"{"version":11,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
     );
 }

@@ -228,12 +228,6 @@ pub enum Command {
         result: CheckResult,
         duration_ms: u64,
     },
-    /// Read-only: every record for the workspace and whether it applies to
-    /// `tree_oid`.
-    CheckStatus {
-        workspace_id: String,
-        tree_oid: Option<String>,
-    },
     ObserveInterface {
         workspace_id: String,
         path: String,
@@ -300,11 +294,6 @@ pub enum Command {
         /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
-    },
-    /// The session has seen the message; it is not delivered to it again.
-    AckMessage {
-        session_id: String,
-        message_id: String,
     },
     /// The hook wrote the complete reply containing this delivered brief.
     ConfirmMessageOutput {
@@ -717,15 +706,6 @@ pub enum Command {
     Events {
         after: u64,
         limit: u32,
-    },
-    /// Retention (ADR 0025, J7): snapshot the derived state and delete the
-    /// events and receipts recorded more than `keep_days` ago. A dry run
-    /// (`apply` false) deletes nothing and reports what would go. Answered
-    /// by the daemon's store; never recorded and never replayed.
-    Compact {
-        keep_days: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        apply: bool,
     },
 }
 

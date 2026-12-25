@@ -256,7 +256,7 @@ fn vectors() -> Vec<(String, Value)> {
     let mut vectors: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_str().unwrap().ends_with("-command-v10.json"))
+        .filter(|path| path.to_str().unwrap().ends_with("-command-v11.json"))
         .map(|path| {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             (
@@ -316,7 +316,7 @@ fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
 fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_shape() {
     let daemon = Daemon::start();
     let mut largest =
-        br#"{"version":10,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
+        br#"{"version":11,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
     largest.resize(MAX_FRAME_BYTES - 1, b' ');
     largest.push(b'\n');
     let mut over = largest.clone();
@@ -326,7 +326,7 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
         ("request-over-64-kib", &over),
         (
             "request-without-newline",
-            br#"{"version":10,"request_id":"r","command":{"op":"status"}}"#,
+            br#"{"version":11,"request_id":"r","command":{"op":"status"}}"#,
         ),
         (
             "request-not-read",
@@ -353,7 +353,7 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
 fn a_session_older_than_the_coordinator_hears_to_restart() {
     let daemon = Daemon::start();
     let reply = daemon.exchange(
-        b"{\"version\":10,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
+        b"{\"version\":11,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
     );
     let sentence = "This session started before LangSpan was updated. Restart the session.";
     assert!(reply.contains(sentence), "{reply}");
@@ -500,7 +500,7 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
 #[test]
 fn the_summary_vector_reads_counts() {
     let daemon = Daemon::start();
-    let vector = include_bytes!("../../fixtures/state-summary-command-v10.json");
+    let vector = include_bytes!("../../fixtures/state-summary-command-v11.json");
     let request: Value = serde_json::from_slice(vector).unwrap();
     let reply = daemon.exchange(&frame(&request));
     let response: Response = serde_json::from_str(&reply).unwrap();
