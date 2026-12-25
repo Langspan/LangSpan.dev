@@ -587,17 +587,20 @@ fn step_script(name: &str, header: &str) -> String {
         .join("\n")
 }
 
-/// The release's own archives, on both platforms the archives are for: a
+fn targets_and_runners(job: &str) -> Vec<&str> {
+    let rows = job.lines().map(str::trim);
+    rows.filter(|row| row.starts_with("- { target: ")).collect()
+}
+
+/// The release's own archives, on every platform they are built for: a
 /// skipped or failed run leaves the release a draft.
 #[test]
 fn the_release_is_smoked_from_its_own_archives() {
     let smoke = job(&workflow("release.yml"), "smoke");
-    for part in [
-        "target: x86_64-unknown-linux-gnu",
-        "target: aarch64-apple-darwin",
-        "ref: ${{ env.TAG }}",
-        "$SMOKE packaged --release-dir",
-    ] {
+    let build = job(&workflow("release-build.yml"), "build");
+    assert_eq!(targets_and_runners(&build).len(), 4, "{build}");
+    assert_eq!(targets_and_runners(&smoke), targets_and_runners(&build));
+    for part in ["ref: ${{ env.TAG }}", "$SMOKE packaged --release-dir"] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
     assert!(!smoke.contains("continue-on-error"), "{smoke}");

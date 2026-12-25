@@ -164,19 +164,22 @@ jobs:
           subject-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.tar.gz
           sbom-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.cdx.json
 
-  # The packed release itself, before anyone can install it. Each platform
-  # packs the npm package from the archives as npm-publish.yml stages it,
-  # installs it and runs it end to end, then checks the time limits.
+  # The packed release itself, before anyone can install it. Each target, on
+  # the build job's runner, packs the npm package from the archives as
+  # npm-publish.yml stages it, installs it and runs it end to end, then
+  # checks the time limits.
   smoke:
-    name: Smoke ${{ matrix.platform }}
+    name: Smoke ${{ matrix.target }}
     needs: [release-please, build]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { platform: macos, os: macos-26, target: aarch64-apple-darwin }
+          - { target: aarch64-apple-darwin, os: macos-26 }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
