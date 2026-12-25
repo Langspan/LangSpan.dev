@@ -145,6 +145,7 @@ impl LineWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     #[test]
     fn a_script_is_written_again_only_for_another_program() {
@@ -157,7 +158,7 @@ mod tests {
             let script = place.join("gpg.program");
             let text = fs::read_to_string(&script).unwrap();
             assert!(text.contains(program), "{text}");
-            script.metadata().unwrap().modified().unwrap()
+            script.metadata().unwrap().ino()
         };
         let first = written("/bin/one");
         assert_eq!(written("/bin/one"), first);
