@@ -13,12 +13,16 @@ impl World {
         let person = self.person();
         let mut hook = self.command(support::langspan_executable(), &person);
         hook.args(["hook", "codex", "--budget-ms", "4000"]);
+        let trace = self.base.join("codex-start");
+        hook.env("GIT_TRACE2_EVENT", &trace);
         let start = json!({
             "session_id": ONE, "transcript_path": null, "cwd": person,
             "hook_event_name": "SessionStart", "model": "example-model",
             "permission_mode": "default", "source": "startup",
         });
         let output = support::hook_output(&mut hook, &start);
+        let trace = fs::read_to_string(trace).unwrap();
+        assert!(!trace.contains("ls-remote"), "asked the remote: {trace}");
         let start: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
         let told = start["hookSpecificOutput"]["additionalContext"].as_str();
         told.unwrap_or_default().to_owned()
@@ -50,6 +54,15 @@ fn a_codex_session_hears_how_to_hand_in_its_work_only_where_it_would_land() {
     fs::remove_file(world.base.join("state/landing-agreed")).unwrap();
     let told = world.codex_is_told();
     assert!(!told.contains(HAND_IN), "never set up: {told}");
+
+    fs::write(world.base.join("state/landing-agreed"), "").unwrap();
+    git(&world.person(), &["rm", "-q", ".langspan/land.json"]);
+    git(&world.person(), &["commit", "-qm", "no check"]);
+    let told = world.codex_is_told();
+    assert!(told.contains("what to ask the person"), "no check: {told}");
+    git(&world.person(), &["remote", "remove", "origin"]);
+    let told = world.codex_is_told();
+    assert!(!told.contains(HAND_IN), "no remote: {told}");
 }
 
 #[test]

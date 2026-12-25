@@ -117,7 +117,11 @@ fn a_first_change_through_the_shell_is_sent_to_the_sessions_own_folder() {
         world.lines_on() == 1
     });
     let folders = agents.map(|(agent, change, first)| {
-        let refusal = agent.runs(change).err().unwrap_or(first);
+        let refusal = match agent.runs(change) {
+            Err(refusal) => refusal,
+            Ok(_) if change == "./format.sh" => first,
+            Ok(said) => panic!("{change} went through: {said}"),
+        };
         agent.sent_away_in(&refusal)
     });
     assert_eq!(BTreeSet::from(folders).len(), 3);

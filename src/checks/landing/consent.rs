@@ -431,11 +431,12 @@ pub(crate) fn hand_in(state_dir: &Path, cwd: &Path) -> Option<String> {
         let onto = literal(&agreed.policy.onto);
         return Some(format!("It is checked and goes to {onto}."));
     }
-    let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
-    place.mains().next()?;
+    let found = crate::git::identity(cwd, soon()).ok()?;
+    let own = own_place(&std::path::absolute(state_dir).ok()?, &found.common_dir);
     let may_ask = has_agreed(state_dir)
-        && !is_off(state_dir, &place.own)
-        && !place.own.join(DECLINED).exists();
+        && !is_off(state_dir, &own)
+        && !own.join(DECLINED).exists()
+        && !run(&found.root, &["remote"]).ok()?.is_empty();
     may_ask.then(|| "Nothing is checked or pushed here yet: the first answer says what to ask the person, once.".into())
 }
 
