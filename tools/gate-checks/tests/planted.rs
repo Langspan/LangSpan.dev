@@ -38,6 +38,13 @@ tests/a.rs | fn a() { sleep(Duration::from_secs(1)); } | tests/a.rs:2: a fixed s
 tests/a.rs | fn a() { wait_for("x", Duration::from_secs(180), f); } | tests/a.rs:2: a limit no shorter than the time after which nextest kills the test; lower it
 tests/a.rs | fn a() { fs::write(dir.join("bin/git"), x); } | tests/a.rs:2: writes a fixture executable with fs::write
 src/app.rs | fn f() { Command::new("git"); } | src/app.rs:2: direct git outside its owner: start git through crate::git
+src/app.rs | fn f() { exchange(Path::new("git"), go); } | src/app.rs:2: direct git outside its owner: start git through crate::git
+src/app.rs | fn f() { crate::process::git::command(); } | src/app.rs:2: direct git outside its owner
+src/app.rs | fn f() { bounded::run_program("git", &args); } | src/app.rs:2: direct git outside its owner
+src/app.rs | fn f() { crate::git::run_hook(root, "pre-commit"); } | src/app.rs:2: direct commit as the agent outside its owner
+src/app.rs | fn f() { bounded::run_hook_executable(&hook); } | src/app.rs:2: direct commit as the agent outside its owner
+src/app.rs | fn f() { git::run_as_the_agent(); } | src/app.rs:2: direct commit as the agent outside its owner
+src/app.rs | fn f() { commit::commit_mine(&root); } | src/app.rs:2: direct commit as the agent outside its owner
 src/app.rs | fn f() { db.execute(sql, params![x, y]); } | src/app.rs:2: direct sql outside its owner: use crate::store
 src/app.rs | fn f() { db.prepare(sql); } | src/app.rs:2: direct sql outside its owner: use crate::store
 src/app.rs | use rusqlite::Connection; | src/app.rs:2: direct sql outside its owner: use crate::store

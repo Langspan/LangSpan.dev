@@ -177,3 +177,19 @@ fn a_kill_time_that_cannot_be_read_stops_the_check() {
         assert!(out.contains(expected), "{out}");
     }
 }
+
+#[test]
+fn a_shell_loop_that_nothing_ends_is_refused() {
+    let tree = Tree::new("loops");
+    let naps = "do sleep 0.1; done";
+    let endless = format!("while [ ! -f go ]; {naps}");
+    let text = format!(
+        "fn a() {{\n    let one = \"{endless}\";\n    let two = \"x\\nuntil [ -e go ]; {naps}\";\n    // INVARIANT: a program that has to be stopped\n    let three = \"{endless}\";\n    let four = \"n=0; while [ $n -lt 9 ]; {naps}\";\n    let five = \"while kill -0 $PPID; {naps}\";\n}}\n"
+    );
+    tree.write("tests/a.rs", &text);
+    tree.write("tests/support/b.rs", &text);
+    assert_eq!(
+        tree.failures(),
+        [2, 3].map(|line| format!("tests/a.rs:{line}: a shell loop that nothing ends"))
+    );
+}

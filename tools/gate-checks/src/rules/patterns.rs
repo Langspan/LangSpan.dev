@@ -14,7 +14,7 @@ struct Pattern {
     banned: Option<&'static str>,
 }
 
-const PATTERNS: [Pattern; 8] = [
+const PATTERNS: [Pattern; 9] = [
     Pattern {
         what: "process",
         owners: &[
@@ -37,8 +37,22 @@ const PATTERNS: [Pattern; 8] = [
     },
     Pattern {
         what: "git",
-        owners: &["src/git.rs"],
+        owners: &["src/git.rs", "src/ownership/head_files.rs"],
         banned: Some("start git through crate::git for a caller-owned deadline and bounded output"),
+    },
+    Pattern {
+        what: "commit as the agent",
+        owners: &[
+            "src/git.rs",
+            "src/git/agents.rs",
+            "src/process/bounded.rs",
+            "src/ownership/commit_mine.rs",
+            "src/cli/local.rs",
+            "src/mcp/commits.rs",
+        ],
+        banned: Some(
+            "this runs the hooks and programs of the folder it is in. LangSpan runs none in an agent's folder: only `langspan commit --mine`, which the agent runs itself, does. Ask crate::git::agents::of first, as langspan_commit_mine does, and then add the file to this list",
+        ),
     },
     Pattern {
         what: "sql",
@@ -107,6 +121,7 @@ fn lines(re: &Re, text: &str) -> Vec<usize> {
 
 fn command_lines(source: &Source, git: bool) -> Vec<usize> {
     let mut names = vec!["Command".to_string()];
+    names.extend(git.then(|| "Path".to_string()));
     let renamed = py::finds(re!(r"\bCommand\s+as\s+(\w+)"), &source.text, 0);
     names.extend(renamed.iter().map(|m| m[1].to_string()));
     let constructor = py::compile(&format!(r"\b(?:{})\s*::\s*new\s*\(", names.join("|")));
@@ -132,7 +147,18 @@ fn sleep_lines(source: &Source) -> Vec<usize> {
 fn found(what: &str, source: &Source) -> Vec<usize> {
     match what {
         "process" => command_lines(source, false),
-        "git" => command_lines(source, true),
+        "git" => [
+            command_lines(source, true),
+            lines(re!(r"\bgit\s*::\s*command\s*\("), &source.text),
+            source.api_lines(re!(r"\brun_(?:program|to_stderr)\s*\("), |_, rest| {
+                re_at!(r"\s*\x02").is_match(rest)
+            }),
+        ]
+        .concat(),
+        "commit as the agent" => lines(
+            re!(r"\b(?:run_hook|run_hook_executable|run_as_the_agent|commit_mine)\s*\("),
+            &source.text,
+        ),
         "sleep" => sleep_lines(source),
         "sql" => source.api_lines(
             re!(r"\brusqlite\b|\.\s*(execute|execute_batch|prepare|prepare_cached|query_row)\s*\("),

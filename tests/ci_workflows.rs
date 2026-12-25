@@ -3867,6 +3867,7 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
     let (ok, stderr) = sweep(
         &dir,
         &format!(
+            // INVARIANT: the leftover that the sweep has to find; the script below ends it
             "{NO_REST}sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
 kid=$!
 leftovers; status=$?
@@ -5757,7 +5758,7 @@ fn a_toolchain_installed_beside_other_steps_is_waited_for_and_its_failure_is_the
     for (end, code) in [("", 0), ("echo no such channel >&2; exit 7", 7)] {
         let install = format!(
             "#!/bin/sh\n[ \"$1\" = toolchain ] || exit 0\n\
-             while [ -d '{0}' ] && [ ! -e '{0}/go' ]; do sleep 0.05; done\n{end}\n",
+             n=0; while [ ! -e '{0}/go' ] && [ $n -lt 1200 ]; do n=$((n+1)); sleep 0.05; done\n{end}\n",
             dir.display()
         );
         let _ = fs::remove_file(dir.join("go"));
