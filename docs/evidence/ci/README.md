@@ -127,6 +127,6 @@ minutes, run one after the other, on every pull request push (#305).
   - A larger macOS runner through `MACOS_RUNNER`, which is billed.
   - Run on macOS only the tests that depend on the platform, and leave the
     rest to Linux.
-- **Cache.** Linux meets the criterion. macOS needs the save problem above
-  found and fixed. Start with the save step's log on a push to main, and
-  check whether `scripts/ci-cache-size.sh` stops the save.
+- **Cache.** Linux meets the criterion. The macOS save
+  problem above is found: the job that saved ran on no push to main. Since 25
+  December `macos-postmerge.yml` saves the entry.

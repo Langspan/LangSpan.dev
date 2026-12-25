@@ -2563,12 +2563,104 @@ fn the_suite_does_not_follow_the_git_variables_of_the_hook_that_runs_it() {
 }
 
 #[test]
-fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
-    let text = workflow("check.yml");
+fn only_main_saves_a_cache_in_four_jobs_of_two_workflows() {
+    const PUSH: &str = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+    let allowed = [
+        ("check.yml", "linux", PUSH),
+        ("check.yml", "linux-lint", PUSH),
+        (
+            "macos-postmerge.yml",
+            "macos",
+            "github.ref == 'refs/heads/main'",
+        ),
+        (
+            "macos-postmerge.yml",
+            "macos-lint",
+            "github.ref == 'refs/heads/main'",
+        ),
+    ];
+    let mut found = BTreeSet::new();
+    for file in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let text = workflow(&name);
+        let uses = |action: &str| text.matches(&format!("uses: {action}")).count();
+        assert_eq!(uses("actions/cache@") + uses("Swatinem/"), 0, "{name}");
+        let mut seen = 0;
+        for (_, id, main) in allowed.iter().filter(|(file, ..)| *file == name) {
+            let all = steps(&job(&text, id));
+            for save in all.iter().filter(|s| s.contains("actions/cache/save@")) {
+                let when = |step: &str| {
+                    let line = step
+                        .lines()
+                        .find(|l| l[2..].trim_start().starts_with("if: "));
+                    let line = line.unwrap_or_else(|| panic!("{name} {id}: {step}"));
+                    line.split_once("if: ").unwrap().1.to_owned()
+                };
+                let mut guard = when(save);
+                if let Some(rest) = guard.strip_prefix("${{ !cancelled() && steps.") {
+                    let by = format!("\n        id: {}\n", rest.split('.').next().unwrap());
+                    guard = when(all.iter().find(|step| step.contains(&by)).unwrap());
+                }
+                let trusted = format!("${{{{ !cancelled() && {main} && steps.");
+                assert!(guard.starts_with(&trusted), "{name} {id}: {guard}");
+                assert!(!guard.contains("||"), "{name} {id}: {guard}");
+                seen += 1;
+            }
+            found.insert((name.clone(), id.to_string()));
+        }
+        assert_eq!(
+            uses("actions/cache/save@"),
+            seen,
+            "{name} saves a cache elsewhere, and later runs execute what they restore"
+        );
+    }
+    assert_eq!(found.len(), allowed.len());
+    let text = workflow("macos-postmerge.yml");
+    assert!(!text.contains("pull_request") && !text.contains("merge_group"));
+    assert!(job(&text, "resolve").contains("is not an ancestor of origin/main"));
+    for id in ["macos", "macos-lint"] {
+        let job = job(&text, id);
+        for line in [
+            "    needs: [resolve]\n    if: needs.resolve.outputs.run == 'true'\n",
+            "          ref: ${{ needs.resolve.outputs.sha }}\n",
+        ] {
+            assert!(job.contains(line), "{id} lacks {line}");
+        }
+    }
+}
+
+#[test]
+fn a_build_cache_key_follows_the_dependencies_and_not_our_own_version() {
+    let dir = temp_dir("cache-key");
+    let key = |lock: &str| {
+        fs::write(dir.join("Cargo.lock"), lock).unwrap();
+        let out = Command::new("bash")
+            .arg(root().join("scripts/ci-cache-key.sh"))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let lock = "[[package]]\nname = \"langspan-core\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n";
+    let now = key(lock);
+    let released = key(&lock.replacen("1.0.0", "1.1.0", 1));
+    let updated = key(&lock.replace("serde\"\nversion = \"1.0.0", "serde\"\nversion = \"1.0.1"));
+    let added = key(&format!(
+        "{lock}\n[[package]]\nname = \"toml\"\nversion = \"1.0.0\"\n"
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(now.trim().len(), 40, "{now}");
+    assert_eq!(now, released, "a release empties the build cache");
     assert!(
-        !text.contains("Swatinem/rust-cache"),
-        "the build cache has one owner"
+        now != updated && now != added,
+        "a stale entry counts as current"
     );
+}
+
+#[test]
+fn every_run_reads_the_build_cache_and_main_saves_it_after_the_size_check() {
+    let (text, postmerge) = (workflow("check.yml"), workflow("macos-postmerge.yml"));
     for (id, built) in [
         ("linux", ""),
         (
@@ -2587,9 +2679,8 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n",
             "echo \"build-prefix=$BUILD_PREFIX\"\n",
-            "echo \"build=$BUILD_PREFIX$BUILD_HASH\"\n",
+            "echo \"build=$BUILD_PREFIX$(bash scripts/ci-cache-key.sh)\"\n",
         ] {
             assert!(job.contains(part), "{id}'s cache keys lack {part}");
         }
@@ -2604,8 +2695,15 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
             job.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n        uses: actions/cache/restore@"),
             "{id} restores the build cache on a cold run"
         );
+        let (job, main) = match id {
+            "macos" => (self::job(&postmerge, id), "github.ref == 'refs/heads/main'"),
+            _ => (
+                job,
+                "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true'",
+            ),
+        };
         assert!(job.contains(
-            &format!("if: ${{{{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
+            &format!("if: ${{{{ !cancelled() && {main} && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
         ), "{id} could save a cache off trusted pushes, or not after a failed test");
         let save = job
             .split("uses: actions/cache/save@")
@@ -2680,7 +2778,6 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
     for (id, kinds) in [
         ("linux", &["build"][..]),
         ("linux-lint", &["build", "audit"][..]),
-        ("macos", &["build"][..]),
     ] {
         let job = job(&text, id);
         let steps = steps(&job);
@@ -2836,7 +2933,7 @@ fn each_platform_lints_beside_its_build_and_never_in_it() {
         "\n    if: github.event_name != 'push' && needs.lane.outputs.fast != 'true'\n",
         "\n    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}\n",
         "\n    permissions:\n      contents: read\n    steps:\n",
-        "        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: |\n          sh scripts/check.sh\n",
+        "        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh",
     ] {
         assert!(macos.contains(line), "macos-lint lacks {line}");
     }
@@ -3034,52 +3131,52 @@ fn the_gate_checks_build_that_is_saved_is_one_the_same_job_built() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-fn run_step(job: &str, part: &str, home: &Path, runner: &Path) -> std::process::Output {
-    let all = steps(job);
-    let step = all.iter().find(|step| step.contains(part)).unwrap();
-    let script = step.split_once("\n        run: |\n").unwrap().1;
-    Command::new("bash")
-        .args(["-e", "-c", script])
-        .current_dir(runner)
-        .env("HOME", home)
-        .env("RUNNER_TEMP", runner)
-        .env("GITHUB_PATH", runner.join("path"))
-        .output()
-        .unwrap()
-}
-
 #[test]
-fn every_macos_shard_gets_the_gate_checks_its_lint_job_built() {
-    for name in ["check.yml", "macos-postmerge.yml"] {
+fn every_macos_shard_restores_the_gate_checks_main_built_and_does_not_wait_for_lint() {
+    const PATH: &str = "path: ~/Library/Caches/langspan/gate-checks\n";
+    assert!(
+        read("scripts/gate-checks.sh")
+            .contains("cache=$HOME/Library/Caches/langspan/gate-checks\n")
+    );
+    for (name, needs) in [
+        ("check.yml", "\n    needs: [macos]\n"),
+        ("macos-postmerge.yml", "\n    needs: [resolve, macos]\n"),
+    ] {
         let text = workflow(name);
-        let dir = temp_dir("macos-gate-checks");
-        let (lint_home, shard_home) = (dir.join("lint"), dir.join("shard"));
-        let built = "Library/Caches/langspan/gate-checks/key/gate-checks";
-        fs::create_dir_all(lint_home.join(built).parent().unwrap()).unwrap();
-        fs::create_dir_all(dir.join("scripts")).unwrap();
-        fs::create_dir_all(&shard_home).unwrap();
-        fs::write(lint_home.join(built), "built by lint").unwrap();
-        fs::write(dir.join("cargo-nextest"), "").unwrap();
-        for script in ["check.sh", "gate-checks.sh"] {
-            fs::write(dir.join("scripts").join(script), "").unwrap();
-        }
-        let lint = run_step(&job(&text, "macos-lint"), "LANE: lint", &lint_home, &dir);
-        assert!(lint.status.success(), "{name}: {lint:?}");
         let shards = job(&text, "macos-tests");
-        assert!(shards.contains("macos, macos-lint]\n"), "{name}");
-        let step = "- name: Put the test runner on PATH";
-        let shard = run_step(&shards, step, &shard_home, &dir);
-        assert!(shard.status.success(), "{name}: {shard:?}");
-        let handed = fs::read_to_string(shard_home.join(built)).unwrap();
-        assert_eq!(handed, "built by lint", "{name}");
-        for download in shards.split("uses: actions/download-artifact@").skip(1) {
-            assert!(
-                download.contains("pattern: \"*-macos\"\n          merge-multiple: true\n"),
-                "{name}: {download}"
-            );
-        }
-        let _ = fs::remove_dir_all(&dir);
+        assert!(shards.contains(needs), "{name}: {shards}");
+        assert!(shards.contains("name: tests-macos\n"), "{name}: {shards}");
+        let result = job(&text, "macos-result");
+        assert!(
+            result.contains("macos, macos-lint, macos-tests]\n"),
+            "{name}"
+        );
+        let all = steps(&shards);
+        let at = |part: &str| all.iter().position(|step| step.contains(part)).unwrap();
+        let restore = at("- name: Restore the gate-checks build\n");
+        assert!(restore < at("run: sh scripts/check.sh"), "{name}");
+        let step = &all[restore];
+        assert!(step.contains("actions/cache/restore@"), "{name}: {step}");
+        assert!(step.contains(PATH), "{name}: {step}");
+        assert!(step.contains(GATE_CHECKS_CACHE_KEY), "{name}: {step}");
+        assert!(!step.contains("restore-keys"), "{name}: {step}");
     }
+    let all = steps(&job(&workflow("macos-postmerge.yml"), "macos-lint"));
+    let save = all.last().unwrap();
+    let built = &all[all.len() - 2];
+    assert!(
+        save.contains(PATH) && save.contains(GATE_CHECKS_CACHE_KEY),
+        "{save}"
+    );
+    assert!(
+        save.contains("steps.gate-checks-built.outcome == 'success'"),
+        "{save}"
+    );
+    assert!(built.contains("id: gate-checks-built\n"), "{built}");
+    assert!(
+        built.ends_with("run: bash scripts/gate-checks.sh --binary"),
+        "{built}"
+    );
 }
 
 #[test]
@@ -3365,8 +3462,14 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
     let text = workflow("check.yml");
     assert!(text.contains("\n  CACHE_LIMIT_MB: 3072\n"));
     assert!(read("scripts/ci-cache-prune.sh").contains("\"$target/doc\""));
-    assert!(job(&text, "linux").contains("cached: ${{ steps.cache.outputs.cache-hit }}\n"));
-    assert!(job(&text, "linux-result").contains("needs.linux.outputs.cached != 'true'\n"));
+    for (id, platform) in [("linux-result", "linux"), ("macos-result", "macos")] {
+        let nightly = format!(
+            "if: github.event_name == 'schedule' && needs.{platform}.outputs.cached != 'true'\n"
+        );
+        assert!(job(&text, id).contains(&nightly), "{id}");
+        assert!(job(&text, platform).contains("cached: ${{ steps.cache.outputs.cache-hit }}\n"));
+    }
+    assert!(workflow("macos-postmerge.yml").contains("\n  CACHE_LIMIT_MB: 3072\n"));
     let dir = temp_dir("cache-tree");
     fs::create_dir_all(dir.join("target/debug")).unwrap();
     fs::write(dir.join("target/debug/big"), vec![7u8; 3 * 1024 * 1024]).unwrap();
@@ -4480,7 +4583,6 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
     assert!(text.contains("\npermissions: {}\n"));
     assert!(!text.contains("merge_group"));
-    assert!(!text.contains("actions/cache/save"));
     let resolve = job(&text, "resolve");
     assert!(resolve.contains("      actions: read\n      contents: read\n"));
     assert!(resolve.contains("repos/$GH_REPO/git/ref/heads/main"));
@@ -4493,10 +4595,8 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     let lint = job(&text, "macos-lint");
     assert!(lint.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     assert!(lint.contains("LANGSPAN_CHECK_LANE: lint\n"));
-    assert!(lint.contains("name: gate-checks-macos\n"));
     let shards = job(&text, "macos-tests");
-    assert!(shards.contains("needs: [resolve, macos, macos-lint]\n"));
-    assert!(shards.contains("pattern: \"*-macos\"\n"));
+    assert!(shards.contains("needs: [resolve, macos]\n"));
     assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
     assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     let result = job(&text, "macos-result");
