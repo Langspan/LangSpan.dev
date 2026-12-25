@@ -114,6 +114,39 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
     reply
 }
 
+fn tell_unrecorded(reply: &mut Reply, what: Option<String>, stuck: bool, context: bool) {
+    let told = match what {
+        _ if stuck => format!(
+            "LangSpan could not see what your last {STUCK_AFTER} shell commands changed here, and other agents do not hear of it. Read a file again before you edit it."
+        ),
+        Some(what) => format!(
+            "LangSpan did not record which lines are yours in {what} this command changed. Name the files that are yours when you commit: `langspan commit --mine -m MESSAGE FILE...`."
+        ),
+        None => return,
+    };
+    let note = "lines not recorded".to_owned();
+    add_alert(reply, "PostToolUse", (context.then_some(told), note));
+}
+
+fn is_stuck(state_dir: &Path, session: &str, seen: bool) -> bool {
+    use std::os::unix::fs::FileExt;
+    let dir = state_dir.join("unseen-commands");
+    let row = super::held_once::mark_path(&dir, session);
+    if seen {
+        let _ = std::fs::remove_file(row);
+        return false;
+    }
+    let _ = crate::fs::local::private_directory(&dir);
+    super::wait::prune(&dir);
+    let Ok(row) = crate::fs::local::private_file(&row, true) else {
+        return false;
+    };
+    let before = row.metadata().map_or(0, |row| row.len());
+    row.write_all_at(b".", before).is_ok() && before + 1 == STUCK_AFTER
+}
+
+const STUCK_AFTER: u64 = 5;
+
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
     let mut keys = std::collections::BTreeSet::new();
     for target in crate::shell::write_targets(command)? {
@@ -437,6 +470,7 @@ impl Session<'_> {
         operation: &langspan_core::ToolIdentity,
         (context, background, ran): (bool, bool, bool),
     ) -> Reply {
+        self.look_owed.set(true);
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
             return Reply::none(
@@ -444,7 +478,7 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
-        let (mut replaced, mut not_compared) = (None, 0);
+        let (mut replaced, mut not_compared, mut unrecorded_in) = (None, 0, None);
         let (run, kept) = match record.finished_ms {
             Some(_) if record.pending => (record, Ok(())),
             Some(_) => {
@@ -453,8 +487,7 @@ impl Session<'_> {
             None => {
                 let mut run = record;
                 let result = self.compared(ids, &mut run, (background, ran));
-                run.finished_ms = Some(crate::shell::now_ms());
-                run.finished_clock_ms = Some(crate::time::clock::now_ms());
+                run.finish_now();
                 match result {
                     Ok((changed, unknown)) => {
                         not_compared = unknown;
@@ -554,33 +587,30 @@ impl Session<'_> {
                             ) {
                                 journal_unavailable(&mut std::io::stderr().lock(), &error);
                             }
-                            let attributed = run.attributed(&changed);
-                            if let Err(error) = worktree::record(
-                                state_dir,
-                                self.root,
-                                &ids.session_id,
-                                &attributed,
-                                worktree::Origin::Shell {
-                                    snapshot: before,
-                                    deadline: self.deadline,
-                                    started_ms: run.started_ms,
-                                },
-                            ) {
-                                journal_unavailable(&mut std::io::stderr().lock(), &error);
-                            }
+                            unrecorded_in = self.record_lines(&run, before, &changed);
                         }
                         run.changed = Some(changed);
                     }
-                    Err(reason) => run.unobserved = Some(reason.to_string()),
+                    Err(reason) => {
+                        unrecorded_in = run.before.is_ok().then(|| "any file".into());
+                        run.unobserved = Some(reason.to_string());
+                    }
                 }
                 let kept = crate::shell::computed(state_dir, &ids.operation_id, &run);
                 (run, kept)
             }
         };
+        let stuck = is_stuck(state_dir, &ids.session_id, run.before.is_ok());
+        let tell = |reply: &mut Reply| tell_unrecorded(reply, unrecorded_in, stuck, context);
         let mut reply = match self.publish_shell(ids, operation, &run) {
             Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),
-            Err(failure) => return unrecorded(failure, kept.err()),
+            Err(failure) => {
+                let mut reply = unrecorded(failure, kept.err());
+                tell(&mut reply);
+                return reply;
+            }
         };
+        tell(&mut reply);
         if not_compared > 0 {
             let told = format!(
                 "LangSpan could not compare {not_compared} file(s) with the commit from before this command, so it records them as nobody's changes. Check them before you commit."
@@ -595,6 +625,26 @@ impl Session<'_> {
                 ..reply
             },
         }
+    }
+
+    fn record_lines(
+        &self,
+        run: &crate::shell::Record,
+        before: &crate::shell::Snapshot,
+        changed: &[String],
+    ) -> Option<String> {
+        let (paths, state_dir) = (run.attributed(changed), &*self.config.state_dir);
+        let at = (state_dir, self.root);
+        let missed = worktree::record_shell(at, run, before, &paths, self.deadline);
+        let missed = missed.unwrap_or_else(|error| {
+            journal_unavailable(&mut std::io::stderr().lock(), &error.to_string());
+            0
+        });
+        let some = match paths.len() - missed {
+            0 => "any".to_owned(),
+            _ => missed.to_string(),
+        };
+        (missed > 0).then(|| format!("{some} of the {} files", paths.len()))
     }
 
     /// Note, on this machine, that this run's command made each of `paths`

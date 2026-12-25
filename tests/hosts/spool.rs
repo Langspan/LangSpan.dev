@@ -447,6 +447,11 @@ fn an_entry_is_tried_three_times_at_most_and_each_try_is_counted_before_sending(
             assert_eq!(spool[0]["tries"], tries, "after try {tries}");
         } else {
             assert!(spool.is_empty(), "its last try spent, it is owed no longer");
+            let told = run.context.unwrap_or_default();
+            assert!(
+                told.contains("could not pass on 1 earlier report"),
+                "{told}"
+            );
         }
     }
     f.signal("CONT");

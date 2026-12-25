@@ -45,7 +45,8 @@ impl Index {
                 "SELECT workspace_id FROM
                     (SELECT workspace_id FROM roots UNION SELECT workspace_id FROM files
                      UNION SELECT workspace_id FROM passes)
-                 WHERE workspace_id {which} (SELECT value FROM json_each(?1))"
+                 WHERE substr(workspace_id, 1, instr(workspace_id || ' ', ' ') - 1)
+                 {which} (SELECT value FROM json_each(?1))"
             ))?
             .query_map([list], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
@@ -107,7 +108,10 @@ impl Index {
     }
 }
 
-fn delete_workspaces(tx: &rusqlite::Transaction<'_>, workspaces: &[String]) -> Result<(), Failure> {
+pub(super) fn delete_workspaces(
+    tx: &rusqlite::Transaction<'_>,
+    workspaces: &[String],
+) -> Result<(), Failure> {
     for workspace in workspaces {
         for table in WORKSPACE_TABLES.iter().chain(&["roots"]) {
             tx.execute(

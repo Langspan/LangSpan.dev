@@ -27,18 +27,18 @@ pub(crate) fn briefing_message_events(
 ) -> Vec<Event> {
     let (defer, via) = match command {
         Command::Brief {
-            confirm_messages,
+            confirm,
             mcp,
             mid_turn,
             ..
         }
         | Command::BriefPrepared {
-            confirm_messages,
+            confirm,
             mcp,
             mid_turn,
             ..
         } => (
-            *confirm_messages,
+            *confirm,
             if *mid_turn {
                 Delivery::MidTurn
             } else if *mcp {

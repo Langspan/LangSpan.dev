@@ -196,7 +196,7 @@ time:
 | `unknown_notice` | No | The interface notice is no longer held. |
 | `unknown_session` | No | A checkout run names an unregistered session. |
 | `unknown_workspace` | No | The workspace is not registered. |
-| `unsupported_version` | No | Session and coordinator are different builds: restart the session, or the daemon if that is the older one. |
+| `unsupported_version` | No | Session and coordinator are different builds. An older coordinator is replaced by the next hook, or by `langspan setup`; a session older than the coordinator needs a restart. |
 | `workspace_busy` | New ID | An admission holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |

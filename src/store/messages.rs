@@ -84,7 +84,7 @@ impl Store {
         };
         let Command::Brief {
             session_id: owner,
-            confirm_messages: true,
+            confirm: true,
             deliver: true,
             mid_turn,
             ..

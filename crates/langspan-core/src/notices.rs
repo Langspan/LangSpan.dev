@@ -494,7 +494,7 @@ pub fn validate_graph_context(names: &[String], limit: u32) -> Result<(), CoreEr
     Ok(())
 }
 
-fn validate_told(
+pub(crate) fn validate_told(
     notice_ids: &[String],
     names: &BTreeSet<String>,
     via: NoticeVia,
@@ -844,41 +844,22 @@ pub fn call_breaks(
     Ok(breaks)
 }
 
-pub(crate) fn decide_told(state: &State, command: &Command) -> Result<Decision, CoreError> {
-    let (session_id, notice_ids, names, via) = match command {
-        Command::AcknowledgeInterface {
-            session_id,
-            notice_ids,
-            names,
-        } => (session_id.clone(), notice_ids, names, NoticeVia::Alert),
-        Command::InterfaceShown {
-            session_id,
-            notice_ids,
-            names,
-        } => (session_id.clone(), notice_ids, names, NoticeVia::Briefing),
-        _ => return Err(error("invalid_command", "Not a report of told changes")),
-    };
-    current_session(state, &session_id)?;
-    validate_told(notice_ids, names, via)?;
-    let newly_told = delivery::untold(state, &session_id, notice_ids, names);
-    let event = match via {
-        NoticeVia::Alert => Some(Event::InterfaceAlerted {
-            session_id: session_id.clone(),
+pub(crate) fn decide_acknowledge_interface(
+    state: &State,
+    session_id: &str,
+    notice_ids: &[String],
+    names: &BTreeSet<String>,
+) -> Result<Decision, CoreError> {
+    current_session(state, session_id)?;
+    validate_told(notice_ids, names, NoticeVia::Alert)?;
+    Ok(Decision {
+        events: vec![Event::InterfaceAlerted {
+            session_id: session_id.to_owned(),
             notice_ids: notice_ids.to_vec(),
             names: names.clone(),
-        }),
-        _ if newly_told.is_empty() => None,
-        _ => Some(Event::InterfaceNoticesTold {
-            session_id: session_id.clone(),
-            notice_ids: newly_told,
-            names: names.clone(),
-            via,
-        }),
-    };
-    Ok(Decision {
-        events: event.into_iter().collect(),
+        }],
         outcome: Outcome::InterfaceAcknowledged {
-            session_id,
+            session_id: session_id.to_owned(),
             notice_ids: notice_ids.to_vec(),
         },
     })

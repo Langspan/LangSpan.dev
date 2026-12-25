@@ -160,7 +160,7 @@ fn the_line_reads_the_zone_without_starting_date() {
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
-    assert_eq!(fixture.line(), "◆ langspan  0 working · all clear");
+    assert_eq!(fixture.line(), "◆ langspan  not active here");
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
     }
@@ -248,15 +248,14 @@ fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
     let ask = |root: &Path| {
-        let command = Command::StatusLine {
+        let command = Command::WorkspaceAt {
             root: root.to_string_lossy().into_owned(),
-            from_ms: 0,
         };
         match client::call(&fixture.state_dir(), &Request::new("read", command))
             .unwrap()
             .outcome
         {
-            Outcome::StatusLine { line } => line,
+            Outcome::WorkspaceAt { workspace } => workspace.map(|at| at.workspace_id),
             other => panic!("{other:?}"),
         }
     };
@@ -264,11 +263,12 @@ fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
     std::os::unix::fs::symlink(fixture.work(), &link).unwrap();
     fs::create_dir(fixture.work().join("sub")).unwrap();
     for root in [link.clone(), link.join("sub")] {
-        let line = ask(&root);
-        assert_eq!(line.workspace_id.as_deref(), Some("work"), "{root:?}");
-        assert_eq!(line.sessions_here, 1, "{root:?}");
+        assert_eq!(ask(&root).as_deref(), Some("work"), "{root:?}");
+        let args = ["--root", &root.to_string_lossy()];
+        let line = text(&status_line(&fixture.state_dir(), &args, None).0);
+        assert_eq!(line, "◆ langspan  1 working · all clear", "{root:?}");
     }
-    assert_eq!(ask(&fixture.base.join("gone")).workspace_id, None);
+    assert_eq!(ask(&fixture.base.join("gone")), None);
 }
 
 #[test]
@@ -293,20 +293,20 @@ fn the_command_writes_nothing_to_the_state_directory() {
 }
 
 #[test]
-fn statusline_outside_a_registered_workspace_keeps_the_coordinator_running() {
+fn statusline_outside_a_registered_workspace_says_that_langspan_is_not_active_there() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
     let input = INPUT.replace("__CWD__", &fixture.base.to_string_lossy());
     let (out, _) = status_line(&fixture.state_dir(), &[], Some(&input));
-    assert_eq!(text(&out), "◆ langspan  0 working · all clear");
+    assert_eq!(text(&out), "◆ langspan  not active here");
     let (out, _) = status_line(&fixture.state_dir(), &["--json"], Some(&input));
     let answer: Value = serde_json::from_str(&text(&out)).unwrap();
     assert_eq!(answer["coordinator"], "running");
-    assert_eq!(answer["summary"]["active"], 0);
+    assert_eq!(answer["summary"], Value::Null);
 }
 
 #[test]
-fn a_workspace_refusal_is_an_answer_from_the_coordinator() {
+fn a_refusal_is_an_answer_from_the_coordinator() {
     use std::io::{BufRead, BufReader};
     let base = base("refused-line");
     let state = base.join("state");
@@ -323,7 +323,7 @@ fn a_workspace_refusal_is_an_answer_from_the_coordinator() {
             let answer = json!({
                 "version": request["version"], "request_id": request["request_id"],
                 "replayed": false, "generation": 1, "lease_valid": null,
-                "outcome": {"type": "error", "code": "unknown_workspace", "message": "unknown workspace"}
+                "outcome": {"type": "error", "code": "invalid_request", "message": "refused"}
             });
             writeln!(socket, "{answer}").unwrap();
         }
@@ -331,7 +331,7 @@ fn a_workspace_refusal_is_an_answer_from_the_coordinator() {
     let args = ["--root", ".", "--deadline-ms", "2000"];
     assert_eq!(
         text(&status_line(&state, &args, None).0),
-        "langspan · not set up here"
+        "langspan · status unavailable"
     );
     let args = [args.as_slice(), &["--json"]].concat();
     let answer: Value = serde_json::from_str(&text(&status_line(&state, &args, None).0)).unwrap();

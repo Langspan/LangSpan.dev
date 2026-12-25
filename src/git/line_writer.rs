@@ -30,6 +30,7 @@ const HELD: &str = "main has it";
 const OUTPUT_LIMIT: usize = 256 << 20;
 const GIT_LIMIT: Duration = Duration::from_secs(120);
 const START_LIMIT: Duration = Duration::from_secs(2);
+const LEFT_BEHIND: &str = "a Git that an interrupted landing left behind still works on the line; it ends by itself: try again in a minute";
 const POLL: Duration = Duration::from_millis(20);
 /// On a Mac `fsync` empties the whole drive's memory: `update-ref` does it for all.
 const FLUSH: &str = match cfg!(target_os = "macos") {
@@ -162,7 +163,7 @@ impl LineWriter {
         let turn = options.open(state.join("turn"))?;
         let free = || Ok(turn.try_lock().is_ok().then_some(()));
         bounded::poll_until(Instant::now() + START_LIMIT, POLL, free)?
-            .ok_or("another process writes the line of this repository")?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, LEFT_BEHIND))?;
         let own = state.join("own");
         let _ = fs::remove_dir_all(&own);
         fs::create_dir(&own)?;

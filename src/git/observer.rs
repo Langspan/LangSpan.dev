@@ -1,9 +1,11 @@
 //! Bounded, read-only observations of physical Git workspaces.
 
+pub(crate) mod common;
 pub(crate) mod memo;
 mod status;
 
 use crate::git::oid::Oid;
+pub(crate) use common::{Files, Look};
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,13 +15,13 @@ use std::{
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Snapshot {
+pub struct Snapshot<F = BTreeMap<String, FileVersion>> {
     pub root: String,
     pub common_dir: String,
     pub head: Option<String>,
     pub head_tree: Option<String>,
     pub branch: Option<String>,
-    pub files: BTreeMap<String, FileVersion>,
+    pub files: F,
     pub branches: Vec<BranchRecord>,
     /// What this scan listed but did not version, counted by reason.
     pub coverage: langspan_core::ScanCoverage,
@@ -169,12 +171,12 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true, &[])?;
-    Ok(std::sync::Arc::unwrap_or_clone(snapshot))
+    let look = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true, &[])?;
+    Ok(Look::clone(&look).with(|files| files.plain()))
 }
 
 struct Candidates {
-    paths: Vec<String>,
+    paths: BTreeSet<String>,
     folders: BTreeSet<String>,
     coverage: langspan_core::ScanCoverage,
     unobserved: BTreeSet<String>,
@@ -182,63 +184,57 @@ struct Candidates {
 
 impl Listing {
     /// What the index holds at `path`, where Git looked and found the same.
-    fn unchanged(&self, path: &str) -> Option<&Entry> {
+    fn unchanged(&self, path: &str) -> Option<Entry> {
         let indexed = self.index.get(path)?;
         let differs = indexed.conflicted || self.status.reported.contains_key(path);
-        (!indexed.assumed && !differs).then_some(&indexed.entry)
+        (!indexed.assumed && !indexed.skip_worktree && !differs).then_some(indexed.entry)
     }
 
-    fn candidates(&self) -> Candidates {
+    fn candidates(&self, marks: &[u64]) -> Candidates {
         let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
         let mut found = Candidates {
-            paths: Vec::with_capacity(self.index.len() + untracked.len()),
-            folders: [".".to_owned()].into(),
+            paths: BTreeSet::new(),
+            folders: BTreeSet::new(),
             coverage: langspan_core::ScanCoverage::default(),
             unobserved: BTreeSet::new(),
         };
-        let mut others: BTreeSet<&String> = untracked.iter().collect();
-        others.extend(head_files.keys());
-        let mut others = others.into_iter().peekable();
-        let mut indexed = self.index.keys().peekable();
-        while let Some(path) = match (indexed.peek(), others.peek()) {
-            (Some(a), Some(b)) => Some(*a.min(b)),
-            (a, b) => a.or(b).copied(),
-        } {
-            indexed.next_if_eq(&path);
-            others.next_if_eq(&path);
+        let own = self.index.own.iter();
+        let own = own.filter(|(_, indexed)| indexed.is_some());
+        let mut listed: BTreeSet<&str> = own.map(|(path, _)| path.as_str()).collect();
+        listed.extend(
+            untracked
+                .iter()
+                .chain(head_files.keys())
+                .map(String::as_str),
+        );
+        let lines = self.index.common.lines.iter().zip(marks);
+        let unmarked = lines.filter(|(line, mark)| **mark == 0 && self.index.has(&line.path));
+        listed.extend(unmarked.map(|(line, _)| &*line.path));
+        for path in listed {
             let entry = self.index.get(path);
             let head = head_files.get(path).and_then(Option::as_ref);
             let within = path.trim_end_matches('/');
             let named = langspan_core::validate_observed_file(within, &FileState::Missing).is_ok();
-            if within != path
-                || entry
-                    .map(|indexed| &indexed.entry)
-                    .into_iter()
-                    .chain(head)
-                    .any(|entry| entry.mode == Mode::Gitlink)
-            {
+            let entries = entry.as_ref().map(|indexed| &indexed.entry).into_iter();
+            if within != path || entries.chain(head).any(|entry| entry.mode == Mode::Gitlink) {
                 found.coverage.submodules += 1;
                 if named {
                     memo::name(&mut found.coverage.submodule_paths, within);
                 }
-                found.unobserved.insert(path.clone());
+                found.unobserved.insert(path.to_owned());
             } else if entry.is_some_and(|indexed| indexed.skip_worktree) {
                 found.coverage.skip_worktree += 1;
-                found.unobserved.insert(path.clone());
+                found.unobserved.insert(path.to_owned());
             } else if !named {
                 found.coverage.unreadable += 1;
-                found.unobserved.insert(path.clone());
+                found.unobserved.insert(path.to_owned());
             } else {
-                found.paths.push(path.clone());
+                found.paths.insert(path.to_owned());
             }
         }
-        for path in &found.paths {
-            for (end, _) in path.rmatch_indices('/') {
-                if !found.folders.insert(path[..end].to_owned()) {
-                    break;
-                }
-            }
-        }
+        let folders = common::folders_of(found.paths.iter().map(String::as_str)).into_iter();
+        let folders = folders.filter(|path| self.index.common.folder(path).is_none());
+        found.folders = folders.map(str::to_owned).collect();
         found
     }
 
@@ -247,11 +243,11 @@ impl Listing {
     }
 
     fn staged(&self, path: &str) -> bool {
-        self.status.head_files.contains_key(path) || !self.index.contains_key(path)
+        self.status.head_files.contains_key(path) || !self.index.has(path)
     }
 
     fn has(&self, path: &str) -> bool {
-        self.index.contains_key(path) || self.status.untracked.contains(path)
+        self.index.has(path) || self.status.untracked.contains(path)
     }
 
     fn lists(&self, other: &Self) -> bool {
@@ -305,11 +301,11 @@ impl Listing {
             digest: read.map(|read| crate::ids::sha256::hex(&read.digest)),
             kind: read.map_or(FileKind::Missing, |read| read.kind),
             dirty: !clean,
-            conflicted: indexed.is_some_and(|indexed| indexed.conflicted),
+            conflicted: indexed.as_ref().is_some_and(|indexed| indexed.conflicted),
         };
         let head = match self.status.head_files.get(path) {
             Some(head) => head.as_ref(),
-            None => indexed.map(|indexed| &indexed.entry),
+            None => indexed.as_ref().map(|indexed| &indexed.entry),
         };
         let object = head
             .filter(|head| {
@@ -332,22 +328,18 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     .map_err(|error| format!("cannot open physical workspace: {error}"))?)
 }
 
-/// So often a scan begins anew when a ref, the index or a listed file moved while
-/// it ran, so that a merge or a move is seen whole. Then what was read counts.
 const LOOKS: u32 = 3;
 
-/// `scan_with_limits`, reading only what changed since the scan that last
-/// used `memo`. Once every file has been read its answer is the one a scan
-/// without a memo gives; until then it names what is still unread. What a
-/// scan that fails has learnt is kept for the next. Unless `ask`, the files are
-/// those Git listed last. What the memos of `others` read is not read again.
+/// `scan_with_limits`, reading only what `memo` and `others` have not. Until
+/// every file has been read the answer names what is still unread. Unless
+/// `ask`, the files are those Git listed last.
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
     memo: &mut memo::Memo,
     mut ask: bool,
     others: &[&memo::Memo],
-) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
+) -> Result<std::sync::Arc<Look>, crate::git::GitError> {
     check_deadline(deadline)?;
     let mut looks = LOOKS;
     ask |= memo.held_moves;
@@ -357,12 +349,25 @@ pub(crate) fn scan_with_memo(
         if ask {
             memo.look(root, deadline, others)?;
         }
-        let read = memo.read(deadline, others)?;
+        let read = memo.read(None, deadline, others)?;
         (ask, looks) = (true, looks - 1);
         if looks == 0 || before == memo::stamps(&refs) && memo.settled() {
             return Ok(memo.publish(read));
         }
     }
+}
+
+/// None where `named` may not show all that changed: that takes a scan.
+pub(crate) fn look_at(
+    named: &[String],
+    deadline: Instant,
+    memo: &mut memo::Memo,
+    others: &[&memo::Memo],
+) -> Option<std::sync::Arc<Look>> {
+    let whole = memo.may_look_at(named);
+    let read = whole.then(|| memo.read(Some(named), deadline, others));
+    let read = read?.ok()?;
+    memo.may_look_at(named).then(|| memo.publish(read))
 }
 
 /// The files in `root` that Git neither tracks nor ignores.
@@ -439,10 +444,11 @@ fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, cra
 /// Content observations carry no author. A hook can be related evidence only;
 /// its presence must not change this diff into an authorship assertion.
 pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
-    diff_from(previous.as_ref(), current)
+    let look = |scan: &Snapshot| scan.clone().with(Files::from);
+    diff_from(previous.as_ref().map(look).as_ref(), &look(current))
 }
 
-pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<Change> {
+pub(crate) fn diff_from(previous: Option<&Look>, current: &Look) -> Vec<Change> {
     let Some(previous) = previous.filter(|previous| {
         previous.root == current.root && previous.common_dir == current.common_dir
     }) else {
@@ -451,9 +457,9 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
             .iter()
             .filter(|(_, version)| version.dirty || version.kind == FileKind::Missing)
             .map(|(path, version)| Change {
-                path: path.clone(),
+                path: path.to_owned(),
                 before: None,
-                after: Some(version.clone()),
+                after: Some(version),
                 before_unknown: true,
             })
             .collect();
@@ -462,38 +468,25 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
         let unobserved = &previous.unobserved;
         previous.coverage.is_partial() && (unobserved.is_empty() || left_out(unobserved, path))
     };
-    let (mut old, mut new) = (
-        previous.files.iter().peekable(),
-        current.files.iter().peekable(),
-    );
     let mut changes = Vec::new();
-    loop {
-        let path = match (old.peek(), new.peek()) {
-            (Some((a, _)), Some((b, _))) => *a.min(b),
-            (Some((path, _)), None) | (None, Some((path, _))) => *path,
-            (None, None) => return changes,
-        };
-        let before = old
-            .next_if(|(at, _)| *at == path)
-            .map(|(_, version)| version);
-        let after = new
-            .next_if(|(at, _)| *at == path)
-            .map(|(_, version)| version);
+    for (path, before, after) in previous.files.changes(&current.files) {
         let before_unknown = before.is_none() && unknown(path);
-        let changed = match after {
-            None => before.is_some() && !left_out(&current.unobserved, path),
+        let changed = match &after {
+            None => !left_out(&current.unobserved, path),
             Some(after) if before_unknown => after.dirty || after.kind == FileKind::Missing,
             Some(_) => true,
         };
-        if changed && (before_unknown || content_identity(before) != content_identity(after)) {
+        let same = content_identity(before.as_ref()) == content_identity(after.as_ref());
+        if changed && (before_unknown || !same) {
             changes.push(Change {
-                path: path.clone(),
-                before: before.cloned(),
-                after: after.cloned(),
+                path: path.to_owned(),
+                before,
+                after,
                 before_unknown,
             });
         }
     }
+    changes
 }
 
 /// Whether `path`, or a folder it is in, was listed and not versioned: what is
@@ -539,7 +532,7 @@ fn git_output(root: &Path, args: &[&str], within: (Instant, Limits)) -> Result<V
 struct Listing {
     head_tree: Option<String>,
     branches: Vec<BranchRecord>,
-    index: status::Index,
+    index: std::sync::Arc<common::Over<Indexed>>,
     status: status::Status,
 }
 
@@ -662,8 +655,6 @@ struct Entry {
     mode: Mode,
 }
 
-impl Mode {}
-
 impl Entry {
     fn new(mode: &str, object: &str) -> Result<Self, String> {
         validate_object(object)?;
@@ -692,7 +683,7 @@ impl Entry {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Indexed {
     entry: Entry,
     conflicted: bool,
@@ -786,7 +777,7 @@ enum Content {
     Read(ReadFile),
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct ReadFile {
     digest: [u8; 32],
     size: u64,

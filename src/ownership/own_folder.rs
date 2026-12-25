@@ -16,6 +16,7 @@ use std::{
 pub(crate) const ON: &str = "on";
 pub(crate) const OFF: &str = "off";
 pub(crate) const STARTING: &str = "starting";
+pub(crate) const LINE_LOCK: &str = "lock";
 pub(crate) const NOT_ON: &str = "not-on";
 const NOT_ON_TOLD: &str = "not-on-told";
 pub(crate) const YES: &str = "agreed";
@@ -114,13 +115,16 @@ fn checkout_of(place: &Path) -> Option<(PathBuf, bool)> {
 
 pub(crate) fn touched(state_dir: &Path, command: &str, cwd: &Path) -> Option<(PathBuf, Touch)> {
     let roots: Vec<_> = lines(state_dir).map(|(_, root)| root).collect();
-    if roots.is_empty() {
+    if roots.is_empty() && !has_agreed(state_dir) {
         return None;
     }
     let found = crate::shell::written::written(command, cwd);
+    let starts = |root: &Path| place_of(state_dir, root).is_some_and(|own| is_starting(&own));
     let of = |places: &[PathBuf], touch: Touch| {
         let mut all = places.iter().filter_map(|place| checkout_of(place));
-        all.find(|(root, own)| roots.contains(root) && (*own || touch == Touch::Stash))
+        let is_ours =
+            |root: &PathBuf| roots.contains(root) || touch == Touch::Write && starts(root);
+        all.find(|(root, own)| (*own || touch == Touch::Stash) && is_ours(root))
             .map(|(root, _)| (root, touch))
     };
     of(&found.stashes, Touch::Stash)
@@ -367,6 +371,27 @@ fn is_newer_than(file: &Path, age: Duration) -> bool {
     made.is_some_and(|made| made.elapsed().unwrap_or_default() < age)
 }
 
+pub(crate) fn says_it_starts(own: &Path) -> Result<Option<fs::File>, Error> {
+    crate::fs::local::private_directory(own)?;
+    let mut at_work = crate::fs::local::private_file(&own.join(STARTING), true)?;
+    if at_work.try_lock().is_err() {
+        return Ok(None);
+    }
+    at_work.write_all(b"\n")?;
+    Ok(Some(at_work))
+}
+
+pub(crate) fn a_start_is_at_work(own: &Path) -> bool {
+    fs::File::open(own.join(STARTING)).is_ok_and(|starting| {
+        let free = starting.try_lock_shared();
+        matches!(free, Err(fs::TryLockError::WouldBlock))
+    })
+}
+
+fn is_starting(own: &Path) -> bool {
+    is_newer_than(&own.join(STARTING), STARTS_IN) && a_start_is_at_work(own)
+}
+
 pub(crate) fn has_agreed(state_dir: &Path) -> bool {
     state_dir.join(AGREED).exists()
 }
@@ -407,12 +432,10 @@ pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'stat
     if is_newer_than(&not_on, TRIES_AGAIN) && !starting.exists() {
         return None;
     }
-    let started = crate::fs::local::private_directory(&own).and_then(|()| {
-        let at_work = crate::fs::local::private_file(&starting, true)?;
-        if at_work.try_lock().is_err() {
+    let started = says_it_starts(&own).and_then(|at_work| {
+        let Some(at_work) = at_work else {
             return Ok(());
-        }
-        (&at_work).write_all(b"\n")?;
+        };
         let _ = fs::remove_file(not_on);
         let form = ["start".as_ref()];
         drop(line_command(
@@ -433,8 +456,7 @@ pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'stat
 
 fn not_yet(own: &Path, folder: PathBuf) -> Option<Own> {
     let Ok(why) = fs::read_to_string(own.join(NOT_ON)) else {
-        let starts = is_newer_than(&own.join(STARTING), STARTS_IN);
-        return starts.then_some(Own::Soon(folder));
+        return is_starting(own).then_some(Own::Soon(folder));
     };
     let told = own.join(NOT_ON_TOLD);
     let is_told = fs::read_to_string(&told).is_ok_and(|told| told == why);

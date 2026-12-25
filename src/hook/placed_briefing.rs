@@ -59,8 +59,7 @@ fn paths(prefix: &str, count: usize, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// Every item `placed` holds is in `text`, and every key of `delivered`
-/// that `placed` lacks is one the hook forgets.
+/// Every item `placed` holds is in `text`.
 fn assert_placed_items_are_shown(text: &str, placed: &Briefing) {
     for peer in &placed.peers {
         let id = peer.session_id.trim_start_matches("codex.");
@@ -112,7 +111,7 @@ fn the_line_for_the_rest_of_a_crowd_has_room_or_is_not_placed() {
 }
 
 #[test]
-fn a_briefing_that_fits_places_everything_and_forgets_nothing() {
+fn a_briefing_that_fits_places_everything() {
     let delivered = briefing(vec![
         peer("bob", &paths("a", 2, 4)),
         peer("carol", &paths("b", 1, 4)),
@@ -120,11 +119,6 @@ fn a_briefing_that_fits_places_everything_and_forgets_nothing() {
     let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
     assert_placed_items_are_shown(&text, &placed);
     assert_eq!(placed, delivered);
-    assert!(unplaced_keys(&delivered, Some(&placed)).is_empty());
-    assert_eq!(
-        unplaced_keys(&delivered, None).len(),
-        langspan_core::briefing_keys(&delivered).len()
-    );
 }
 
 #[test]
@@ -138,7 +132,7 @@ fn a_peer_line_that_does_not_fit_is_not_placed() {
     assert!(text.contains("other session(s)"), "{text}");
     assert!(placed.peers.len() < delivered.peers.len(), "{text}");
     assert_placed_items_are_shown(&text, &placed);
-    let unplaced = unplaced_keys(&delivered, Some(&placed));
+    let kept = langspan_core::briefing_keys(&placed);
     let left_out = briefing(
         delivered
             .peers
@@ -149,7 +143,7 @@ fn a_peer_line_that_does_not_fit_is_not_placed() {
     );
     assert!(!left_out.peers.is_empty());
     for key in langspan_core::briefing_keys(&left_out) {
-        assert!(unplaced.contains(&key), "a left-out peer stays told");
+        assert!(!kept.contains(&key), "a left-out peer is told");
     }
 }
 
@@ -169,7 +163,6 @@ fn paths_past_a_cut_and_a_task_cut_short_are_not_placed() {
         !text.contains(&format!("{} (1s ago)", quoted(next))),
         "{text}"
     );
-    assert!(!unplaced_keys(&delivered, Some(&placed)).is_empty());
 }
 
 #[test]

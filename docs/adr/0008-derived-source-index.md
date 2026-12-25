@@ -161,6 +161,12 @@ on its own thread, removes files that are gone, and parses files whose digest
 differs from the indexed one: at most 1,000 per pass, within 2 s, only if the
 file on disk still has exactly the scanned digest. The next pass, which starts
 at once with the same scan unless a newer one waits, takes the rest.
+A pass reads the rows of the files that differ from the scan the workspace was
+last indexed at, of those the last pass had not finished and of those that differ
+from `HEAD`; what an edit costs does not grow with the checkout. It reads the
+rows of all files after a start, a rest, a failed pass and a new registration,
+until one pass finds nothing left to do, and when the scan did not read every
+file or left out others than the last (`src/graph/follow_tests.rs`).
 
 **Queries**, all read-only and bounded to 200 results, with index coverage in
 every answer:
@@ -200,7 +206,7 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v11.json`; test
+`fixtures/graph-symbol-detail-*-v12.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
 in `tests/awareness/graph.rs`).
 
@@ -279,7 +285,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v11.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v12.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -394,8 +400,8 @@ in `crates/langspan-graph/tests/languages/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v11.json` and
-`fixtures/graph-map-*-v11.json`. Not yet called on a host.
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v12.json` and
+`fixtures/graph-map-*-v12.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
@@ -552,7 +558,7 @@ are out of scope, and Git is not read. Tests: the history tests at the end
 of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v11.json`) in `tests/awareness/graph.rs`, with a real daemon,
+(`fixtures/history-request-v12.json`) in `tests/awareness/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and
@@ -729,7 +735,7 @@ in `tests/awareness/briefing.rs`, the in-flight tests in
 `a_partial_index_is_one_line_inside_the_cap` (`src/hook.rs`) and
 `a_version_4_reply_leaves_out_a_partial_index` (`tests/quick/protocol.rs`).
 
-A hook requesting `confirm_inflight` with `confirm_messages` receives a
+A hook requesting `confirm` receives a
 delivery key for each offered signature (issue #1015). The coordinator saves
 that offer with the brief's request receipt. The hook confirms only keys in
 groups its complete stdout reply contained, after the write succeeds. The

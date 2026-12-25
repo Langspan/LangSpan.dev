@@ -1,6 +1,6 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, PruneJob,
-    PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY, handle,
+    PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY, Want, handle,
     indexed_workspaces, next_workspace, panic_for_test, rest_after, retired, scan_due,
     scan_timing_of, stale_report, touched_workspaces,
 };
@@ -9,6 +9,7 @@ use crate::daemon::{
     first_picture,
     scan_worker::{MOST_PATIENCE, PATIENCE},
 };
+use crate::hosts::vendor::Vendor;
 use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome};
 use std::{
@@ -35,7 +36,6 @@ pub(super) struct Parts {
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
-    /// Every open connection has a clone.
     pub(super) clients: Weak<()>,
     pub(super) activity: Activity,
     pub(super) is_landing: Arc<AtomicBool>,
@@ -63,7 +63,6 @@ const LONGEST_REST: Duration = Duration::from_secs(30);
 pub(super) struct Owner {
     pub(super) parts: Parts,
     scan_pending: bool,
-    /// When the last scan began, and whether it was an urgent one.
     scan_began: Instant,
     was_urgent: bool,
     graph_reader: Option<crate::graph::Index>,
@@ -85,6 +84,10 @@ pub(super) struct Owner {
     scan_errors: BTreeMap<String, String>,
     last_maintenance_error: Option<String>,
     urgent: VecDeque<String>,
+    named: BTreeMap<String, BTreeSet<String>>,
+    /// Looked at whole since anything but a named edit was done there.
+    settled: BTreeSet<String>,
+    left_to_hooks: BTreeSet<String>,
     next_compaction: Instant,
     compaction: crate::daemon::upkeep::Compaction,
     next_watch: Instant,
@@ -167,6 +170,9 @@ impl Owner {
             scan_errors: BTreeMap::new(),
             last_maintenance_error: None,
             urgent: VecDeque::new(),
+            named: BTreeMap::new(),
+            settled: BTreeSet::new(),
+            left_to_hooks: BTreeSet::new(),
             next_compaction,
             compaction: Default::default(),
             next_watch,
@@ -260,6 +266,7 @@ impl Owner {
         }
         if watch_ticked {
             self.check_retired_workspaces(now);
+            self.look_where_agents_ended(clock.instant());
             self.leave_unlooked(clock.instant());
         }
         self.start_scan(clock);
@@ -288,7 +295,7 @@ impl Owner {
             let store = &mut parts.store;
             let graph_reader = self.graph_reader.as_ref();
             let owed = first_picture::owed(store.state(), &parts.directory, &job.request.command);
-            let (touched, acts) = touched_workspaces(store.state(), &job.request.command);
+            let (touched, want) = touched_workspaces(store.state(), &job.request.command);
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -310,13 +317,7 @@ impl Owner {
                 })
                 .flatten();
             for id in touched {
-                let looked = self.looked.get(&id);
-                if (acts || looked.is_none_or(|at| now >= *at + self.scan_every))
-                    && !self.urgent.contains(&id)
-                    && parts.store.state().workspaces().contains_key(&id)
-                {
-                    self.urgent.push_back(id);
-                }
+                self.ask(id, &want, now);
             }
             if let Err(unheard) = job.reply.send(response) {
                 self.end_refused_edit(&unheard);
@@ -330,6 +331,79 @@ impl Owner {
             if let Some(id) = activated {
                 self.note_workspace_active(&id);
             }
+        }
+    }
+
+    fn ask(&mut self, id: String, want: &Want, now: Instant) {
+        if !self.parts.store.state().workspaces().contains_key(&id) {
+            return;
+        }
+        let waits = self.urgent.contains(&id);
+        if let Want::Files(files) = want {
+            if !waits || self.named.contains_key(&id) {
+                let named = self.named.entry(id.clone()).or_default();
+                named.extend(files.iter().cloned());
+            }
+        } else {
+            self.settled.remove(&id);
+            let looked = self.looked.get(&id);
+            let old = looked.is_none_or(|at| now >= *at + self.scan_every);
+            if *want == Want::WholeInTurn || *want == Want::WholeIfOld && !old {
+                return;
+            }
+            self.named.remove(&id);
+        }
+        if !waits {
+            self.urgent.push_back(id);
+        }
+    }
+
+    /// Folders in which one agent works, no person, and hooks tell what it does.
+    fn agents_alone(&self) -> BTreeSet<String> {
+        let state = self.parts.store.state();
+        let folders = self.parts.directory.join("folders");
+        let hooked = |session: &str| {
+            let source = session.split_once('.').map(|(source, _)| source);
+            source.is_some_and(|source| Vendor::of_source(source).is_some())
+        };
+        let live = langspan_core::live_workspaces(state).into_iter();
+        live.filter(|(id, sessions)| {
+            let own = state.workspaces().get(*id);
+            let own = own.is_some_and(|own| Path::new(&own.root).starts_with(&folders));
+            own && matches!(sessions.as_slice(), [one] if hooked(one))
+        })
+        .map(|(id, _)| id.to_owned())
+        .collect()
+    }
+
+    fn in_turn(&self) -> BTreeMap<&str, Vec<&str>> {
+        let alone = self.agents_alone();
+        let mut live = langspan_core::live_workspaces(self.parts.store.state());
+        live.retain(|id, _| {
+            let left_out = self.settled.contains(*id) && alone.contains(*id);
+            !left_out && !self.retired_workspaces.contains(*id)
+        });
+        live
+    }
+
+    fn next_in_turn(&mut self) -> Option<Registration> {
+        let state = self.parts.store.state();
+        let after = self.previous_workspace.as_deref();
+        let (id, _) = next_workspace(state, &self.in_turn(), after)?;
+        let next = Registration::of(state, &id)?;
+        self.previous_workspace = Some(id);
+        Some(next)
+    }
+
+    fn look_where_agents_ended(&mut self, now: Instant) {
+        let alone = self.agents_alone();
+        let were = std::mem::replace(&mut self.left_to_hooks, alone);
+        let live = langspan_core::live_workspaces(self.parts.store.state());
+        let ended = were
+            .into_iter()
+            .filter(|id| !live.contains_key(id.as_str()));
+        for id in ended.collect::<Vec<_>>() {
+            self.ask(id, &Want::Whole, now);
         }
     }
 
@@ -399,7 +473,12 @@ impl Owner {
             self.stirred = self.scan_began;
         }
         let ended = self.scan_began + took;
-        self.looked.insert(workspace_id.clone(), ended);
+        if found.is_none_or(|found| found.whole) {
+            self.looked.insert(workspace_id.clone(), ended);
+        }
+        if found.is_none_or(|found| found.snapshot.coverage.omitted > 0) {
+            self.settled.remove(&workspace_id);
+        }
         if self.was_urgent {
             let unmapped = |id: &String| {
                 (self.unread.get(id)).map_or(!self.looked.contains_key(id), |left| *left > 0)
@@ -410,9 +489,7 @@ impl Owner {
             let first_maps = goes_on || self.urgent.iter().any(unmapped);
             self.next_urgent = ended + if first_maps { Duration::ZERO } else { rest };
         } else {
-            let live = langspan_core::live_workspaces(self.parts.store.state());
-            let there = |id: &&&str| !self.retired_workspaces.contains(**id);
-            let checkouts = live.iter().filter(there).count();
+            let checkouts = self.in_turn().len();
             let quiet = self.scan_began.duration_since(self.stirred);
             self.next_scan = ended + rest_of_turn(took, self.scan_every, quiet, checkouts);
         }
@@ -430,7 +507,7 @@ impl Owner {
                     store.record_verified_scan(&workspace_id, snapshot, scanned.checked, now)?;
                     let job = IndexJob {
                         of,
-                        scan: scanned.view,
+                        scan: scanned.snapshot.clone(),
                         live: indexed_workspaces(store.state()),
                     };
                     self.unindexed.insert(workspace_id.clone(), job);
@@ -506,17 +583,21 @@ impl Owner {
             })
             .flatten();
         self.was_urgent = urgent.is_some();
-        let workspace = urgent.or_else(|| {
-            let (id, _) = next_workspace(state, self.previous_workspace.as_deref())?;
-            let next = Registration::of(state, &id)?;
-            self.previous_workspace = Some(next.workspace_id.clone());
-            Some(next)
-        });
+        let workspace = match urgent {
+            Some(of) => Some(of),
+            None => self.next_in_turn(),
+        };
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
-            self.looked.insert(of.workspace_id.clone(), now);
+            let named = self.named.remove(&of.workspace_id);
+            let named = named.filter(|_| self.was_urgent).unwrap_or_default();
+            if named.is_empty() {
+                self.looked.insert(of.workspace_id.clone(), now);
+                self.settled.insert(of.workspace_id.clone());
+            }
             let previous = self.parts.store.previous_scan(&of.workspace_id);
-            match self.parts.scan_sender.try_send((of, previous)) {
+            let asked = (previous, named.into_iter().collect());
+            match self.parts.scan_sender.try_send((of, asked)) {
                 Ok(()) => {
                     self.scan_pending = true;
                 }
@@ -539,7 +620,8 @@ impl Owner {
         let live = langspan_core::live_workspaces(self.parts.store.state());
         let mut left = Vec::new();
         self.looked.retain(|id, at| {
-            let stays = live.contains(id.as_str())
+            let stays = live.contains_key(id.as_str())
+                || self.urgent.contains(id)
                 || now < *at + LONGEST_REST
                 || (self.parts.index_sender)
                     .try_send(IndexWork::Unlooked(id.clone()))
@@ -554,6 +636,8 @@ impl Owner {
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
         self.urgent.retain(|id| id != workspace_id);
+        self.named.remove(workspace_id);
+        self.settled.remove(workspace_id);
         self.looked.remove(workspace_id);
         self.unread.remove(workspace_id);
         self.unindexed.remove(workspace_id);

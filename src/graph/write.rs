@@ -1,7 +1,9 @@
 //! The write side of the index: opening it, interface notices and the scan
 //! the indexer reads.
 
+use super::compact::delete_workspaces;
 use super::*;
+use crate::git::observer::{FileKind, FileVersion};
 use langspan_core::InterfaceChange;
 use langspan_graph::{Change, FileGraph, Language, Symbol, SymbolKind};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, Transaction, params};
@@ -40,6 +42,64 @@ pub(super) fn delete_for_path(
             params![workspace_id, path],
         )?;
     }
+    Ok(())
+}
+
+const CARRIED: [(&str, &str); 3] = [
+    (
+        "files",
+        "path, scan_digest, digest, partial, oversize_digest, dirty, content, baseline",
+    ),
+    ("inflight_files", "path, digest, head_object"),
+    (
+        "inflight",
+        "path, name, kind, signature, fresh, renamed_from",
+    ),
+];
+
+/// A workspace ID has no blank, so nobody can ask for this one.
+pub(super) fn aside(workspace_id: &str) -> String {
+    format!("{workspace_id} gone")
+}
+
+fn carry(tx: &Transaction<'_>, from: &str, to: &str, paths: &str) -> Result<(), Failure> {
+    let those = "workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))";
+    for (table, row) in CARRIED {
+        tx.execute(
+            &format!(
+                "INSERT INTO {table}(workspace_id, {row}) SELECT ?3, {row} FROM {table} WHERE {those}"
+            ),
+            params![from, paths, to],
+        )?;
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE {those}"),
+            params![from, paths],
+        )?;
+    }
+    Ok(())
+}
+
+/// No scan digest: it had a twin, and after a restart nobody knows what came since.
+pub(super) fn put_aside(
+    tx: &Transaction<'_>,
+    workspace_id: &str,
+    removed: &[String],
+) -> Result<(), Failure> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    let paths = serde_json::to_string(removed)?;
+    carry(tx, workspace_id, &aside(workspace_id), &paths)?;
+    tx.execute(
+        "UPDATE files AS gone SET scan_digest = ''
+         WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2)) AND EXISTS
+             (SELECT 1 FROM files WHERE content = gone.content AND workspace_id = ?3)",
+        params![aside(workspace_id), paths, workspace_id],
+    )?;
+    tx.execute(
+        "DELETE FROM retries WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
+        params![workspace_id, paths],
+    )?;
     Ok(())
 }
 
@@ -115,6 +175,7 @@ CREATE TRIGGER file_removed AFTER DELETE ON files BEGIN
     WHERE workspace_id = old.workspace_id;
 END;
 CREATE INDEX files_by_content ON files(content, workspace_id);
+CREATE INDEX files_changed ON files(workspace_id, path) WHERE dirty;
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 CREATE TABLE contents (
     id INTEGER PRIMARY KEY, project INTEGER NOT NULL, key TEXT NOT NULL,
@@ -362,6 +423,9 @@ impl Index {
             log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
+            complete: false,
+            left: BTreeSet::new(),
+            came: HashMap::new(),
             watched: Default::default(),
             unfinished: false,
         }
@@ -553,44 +617,89 @@ impl Index {
         )
     }
 
-    /// Files moved whole in this scan (roadmap D7), old path to new: a removed
-    /// path whose indexed content parsed cleanly paired uniquely with a new
-    /// path of the exact same content and language.
-    pub(super) fn moves(
+    pub(super) fn bring_back(
         &self,
         workspace_id: &str,
-        indexed: &BTreeMap<String, (Option<String>, Option<String>)>,
-        removed: &[String],
         files: &BTreeMap<String, String>,
-    ) -> Result<BTreeMap<String, String>, Failure> {
-        let mut gone: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for path in removed {
-            let Some((Some(digest), _)) = indexed.get(path) else {
+    ) -> Result<bool, Failure> {
+        let aside = aside(workspace_id);
+        let any = "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1)";
+        let waited = self.connection.query_row(any, [&aside], |row| row.get(0))?;
+        if waited {
+            let there: Vec<_> = files.keys().collect();
+            let tx = self.connection.unchecked_transaction()?;
+            carry(&tx, &aside, workspace_id, &serde_json::to_string(&there)?)?;
+            tx.commit()?;
+        }
+        Ok(waited)
+    }
+
+    pub(super) fn new_is_unread(
+        &self,
+        workspace_id: &str,
+        scan: &ScanView,
+    ) -> Result<bool, Failure> {
+        if !scan.reads_on {
+            return Ok(false);
+        }
+        let source = |path: &&String| Language::for_path(path).is_some();
+        let unread: Vec<_> = scan.unobserved.iter().filter(source).collect();
+        let found = self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM json_each(?2) WHERE NOT EXISTS
+                 (SELECT 1 FROM files WHERE workspace_id = ?1 AND path = value))",
+            params![workspace_id, serde_json::to_string(&unread)?],
+            |row| row.get(0),
+        )?;
+        Ok(found)
+    }
+
+    /// It moved whole (roadmap D7) if no other file with its content is gone or came.
+    pub(super) fn tell_gone(
+        &self,
+        workspace_id: &str,
+        scan: &ScanView,
+        came: Option<&BTreeSet<String>>,
+    ) -> Result<Vec<Notice>, Failure> {
+        let aside = aside(workspace_id);
+        let gone: Vec<(String, Option<i64>, bool, bool)> = self.query_all(
+            "SELECT path, iif(content IS baseline, content, NULL), dirty, scan_digest = ''
+             FROM files WHERE workspace_id = ?1 ORDER BY path",
+            [&aside],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        let mut alike: BTreeMap<i64, usize> = BTreeMap::new();
+        for content in gone.iter().filter_map(|(_, content, ..)| *content) {
+            *alike.entry(content).or_default() += 1;
+        }
+        let mut notices = Vec::new();
+        for (path, content, dirty, had_twin) in &gone {
+            let Some(baseline) = self.baseline(&aside, path)? else {
                 continue;
             };
-            let clean: Option<bool> = self.query_opt(
-                "SELECT content IS NOT NULL AND content IS baseline FROM files WHERE workspace_id = ?1 AND path = ?2",
-                params![workspace_id, path],
-                |r| r.get(0),
-            )?;
-            if clean == Some(true) {
-                gone.entry(digest).or_default().push(path);
+            let mut to: Vec<String> = match content {
+                Some(content)
+                    if alike.get(content) == Some(&1) && (came.is_some() || !had_twin) =>
+                {
+                    self.query_all(
+                        "SELECT path FROM files WHERE content = ?1 AND workspace_id = ?2",
+                        params![content, workspace_id],
+                        |row| row.get(0),
+                    )?
+                }
+                _ => Vec::new(),
+            };
+            to.retain(|path| came.is_none_or(|came| came.contains(path)));
+            if let [to] = to.as_slice() {
+                notices.extend(self.moved_notice(&aside, path, to, baseline)?);
+            } else if *dirty || scan.missing.contains(path) {
+                let deleted = ("deleted".into(), &FileGraph::default());
+                notices.extend(self.notice(&aside, path, baseline, deleted)?);
             }
         }
-        let mut came: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (path, digest) in files.iter().filter(|(p, _)| !indexed.contains_key(*p)) {
-            came.entry(digest).or_default().push(path);
-        }
-        let mut moved = BTreeMap::new();
-        for (digest, from) in gone {
-            if let ([from], Some([to])) = (from.as_slice(), came.get(digest).map(Vec::as_slice))
-                && Language::for_path(from).is_some()
-                && Language::for_path(from) == Language::for_path(to)
-            {
-                moved.insert((*from).to_owned(), (*to).to_owned());
-            }
-        }
-        Ok(moved)
+        let tx = self.connection.unchecked_transaction()?;
+        delete_workspaces(&tx, &[aside])?;
+        tx.commit()?;
+        Ok(notices)
     }
 
     /// The notice for a file moved whole from `from` to `to`: exported
@@ -683,12 +792,7 @@ impl Index {
         {
             return Ok(());
         }
-        for table in WORKSPACE_TABLES {
-            tx.execute(
-                &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
-                [workspace_id],
-            )?;
-        }
+        delete_workspaces(&tx, &[workspace_id.to_owned(), aside(workspace_id)])?;
         tx.execute(
             "REPLACE INTO roots VALUES (?1, ?2, ?3, ?4)",
             params![workspace_id, root.to_string_lossy(), revision, project],
@@ -776,16 +880,11 @@ pub(super) fn read_exact_version(
         .then_some(bytes)
 }
 
-/// The indexable part of a complete scan: regular files in a supported
-/// language, with the digest the scan recorded.
-fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
-    snapshot
-        .files
-        .iter()
-        .filter(|(path, v)| {
-            v.kind == crate::git::observer::FileKind::Regular && Language::for_path(path).is_some()
-        })
-        .filter_map(|(path, v)| Some((path.clone(), v.digest.clone()?)))
+/// Regular files in a supported language, with the digest the scan recorded.
+fn indexable<'a>(files: impl Iterator<Item = (&'a str, FileVersion)>) -> BTreeMap<String, String> {
+    files
+        .filter(|(path, v)| v.kind == FileKind::Regular && Language::for_path(path).is_some())
+        .filter_map(|(path, v)| Some((path.to_owned(), v.digest?)))
         .collect()
 }
 
@@ -819,9 +918,21 @@ pub struct ScanView {
     pub reads_on: bool,
 }
 
+pub(super) fn same_view(a: &Arc<Look>, b: &Arc<Look>) -> bool {
+    Arc::ptr_eq(a, b)
+        || a.unobserved == b.unobserved
+            && a.unread == b.unread
+            && a.head_objects == b.head_objects
+            && (a.coverage.omitted > 0) == (b.coverage.omitted > 0)
+            && a.files == b.files
+}
+
 impl ScanView {
-    pub fn of(snapshot: &crate::git::observer::Snapshot) -> Self {
-        use crate::git::observer::FileKind;
+    pub fn of(snapshot: &Snapshot) -> Self {
+        Self::seen(&snapshot.clone().with(Files::from), None)
+    }
+
+    pub(super) fn seen(snapshot: &Look, among: Option<&BTreeSet<String>>) -> Self {
         let mut blind = ScanBlind::default();
         for path in snapshot.unread.keys() {
             if Language::for_path(path).is_none() {
@@ -832,18 +943,24 @@ impl ScanView {
                 blind.unread.insert(path.clone());
             }
         }
-        let files = indexable(snapshot);
+        let files = match among {
+            None => indexable(snapshot.files.iter()),
+            Some(among) => {
+                let held = |path| Some((path, snapshot.files.get(path)?));
+                indexable(among.iter().map(String::as_str).filter_map(held))
+            }
+        };
         let dirty = snapshot
             .files
-            .iter()
+            .apart()
             .filter(|(p, v)| v.dirty && files.contains_key(*p))
-            .map(|(p, _)| (p.clone(), snapshot.head_objects.get(p).cloned()))
+            .map(|(p, _)| (p.to_owned(), snapshot.head_objects.get(p).cloned()))
             .collect();
         let missing = snapshot
             .files
-            .iter()
+            .apart()
             .filter(|(_, v)| v.kind == FileKind::Missing)
-            .map(|(p, _)| p.clone())
+            .map(|(p, _)| p.to_owned())
             .collect();
         Self {
             common_dir: snapshot.common_dir.clone(),

@@ -241,7 +241,7 @@ fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     run("session", serde_json::from_value(session).unwrap());
     run("message", serde_json::from_value(message).unwrap());
     let brief = serde_json::json!({"op": "brief", "session_id": "s", "max_peers": 4,
-        "deliver": true, "confirm_messages": true});
+        "deliver": true, "confirm": true});
     run("offer", serde_json::from_value(brief).unwrap());
     let confirm = serde_json::json!({"op": "confirm_message_output", "session_id": "s",
         "brief_id": "offer", "message_ids": ["message"]});

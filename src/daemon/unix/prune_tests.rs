@@ -1,6 +1,6 @@
 use super::owner::{Flow, Owner, Parts};
 use super::*;
-use crate::git::observer::{FileKind, FileVersion, Snapshot};
+use crate::git::observer::{FileKind, FileVersion, Files, Snapshot};
 use crate::process::ProcessTable;
 use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
@@ -61,7 +61,7 @@ pub(super) struct Harness {
     pub(super) clock: ManualClock,
     pub(super) owner: Option<Owner>,
     owner_rx: mpsc::Receiver<Job>,
-    scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
+    pub(super) scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -156,12 +156,12 @@ impl Harness {
         )
     }
 
-    fn step(&mut self, job: Option<Job>) {
+    pub(super) fn step(&mut self, job: Option<Job>) {
         let owner = self.owner.as_mut().unwrap();
         assert_eq!(owner.step(&self.clock, job), Flow::Continue);
     }
 
-    fn request(&mut self, id: &str, command: Command) -> Outcome {
+    pub(super) fn request(&mut self, id: &str, command: Command) -> Outcome {
         let (reply, mut answer) = oneshot::channel();
         let job = Job::new(Request::new(id, command), reply);
         self.step(Some(job));
@@ -180,17 +180,18 @@ impl Harness {
         panic!("timed out waiting for request {id}");
     }
 
-    fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
+    pub(super) fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
         self.deliver_after(crate::store::Previous::None, of, snapshot);
     }
 
-    fn deliver_after(
+    pub(super) fn deliver_after(
         &mut self,
         previous: crate::store::Previous,
         of: Registration,
         snapshot: Snapshot,
     ) {
-        let scanned = scan_worker::Scanned::of(&of.root, previous, Arc::new(snapshot));
+        let scanned =
+            scan_worker::Scanned::of(&of.root, previous, Arc::new(snapshot.with(Files::from)));
         self.scan_results
             .send(ScanResult {
                 of,
@@ -244,7 +245,7 @@ impl Drop for Harness {
     }
 }
 
-fn snapshot_of(dir: &Path, body: &str) -> Snapshot {
+pub(super) fn snapshot_of(dir: &Path, body: &str) -> Snapshot {
     let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
     let mut files = BTreeMap::new();
     files.insert(
@@ -575,7 +576,11 @@ impl Harness {
         self.clock.advance(took);
         let snapshot = snapshot.map_err(Into::into);
         let snapshot = snapshot.and_then(|snapshot| {
-            scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot))
+            scan_worker::Scanned::of(
+                &of.root,
+                crate::store::Previous::None,
+                Arc::new(snapshot.with(Files::from)),
+            )
         });
         let took = Duration::from_millis(took);
         let result = ScanResult { of, snapshot, took };
@@ -708,7 +713,7 @@ fn turns_come_often_while_something_stirs_and_each_checkout_has_one_in_thirty_se
             h.clock.advance(50);
             let asked = h.owner_rx.try_recv().ok();
             h.step(asked);
-            if let Ok((of, previous)) = h.scan_jobs.try_recv() {
+            if let Ok((of, (previous, _))) = h.scan_jobs.try_recv() {
                 let id = of.workspace_id.clone();
                 let edit = format!("edit {step}");
                 let text = if edits && id == "busy" { &edit } else { body };

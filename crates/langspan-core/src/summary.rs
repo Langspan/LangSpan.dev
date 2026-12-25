@@ -1,4 +1,6 @@
-use crate::{LivenessStatus, RefusalKind, Session, State, live_lease};
+use crate::{
+    CoreError, Decision, LivenessStatus, Outcome, RefusalKind, Session, State, error, live_lease,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,10 +79,24 @@ fn paused(state: &State, now_ms: u64) -> BTreeSet<&str> {
     refused.map(|(id, _)| id.as_str()).collect()
 }
 
+pub(crate) fn decide_state_summary(
+    state: &State,
+    root: Option<&str>,
+    from_ms: u64,
+    now_ms: u64,
+) -> Result<Decision, CoreError> {
+    if root.is_some_and(|dir| crate::status_line::workspace_at(state, dir).is_none()) {
+        return Err(error("unknown_workspace", "No workspace holds this folder"));
+    }
+    Ok(Decision::answer(Outcome::StateSummary {
+        summary: state_summary(state, root, from_ms, now_ms),
+    }))
+}
+
 pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u64) -> StateSummary {
     let group = root.map(|dir| {
         crate::status_line::workspace_at(state, dir)
-            .map(|id| crate::status_line::repository_of(state, id))
+            .map(|at| crate::status_line::repository_of(state, &at.workspace_id))
             .unwrap_or_default()
     });
     let ours = |id: &str| group.as_ref().is_none_or(|g| g.contains(id));

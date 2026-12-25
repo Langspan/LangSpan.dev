@@ -1,23 +1,18 @@
 //! What `git status` says of a checkout. Git compares the bytes on the disk
 //! as they are: no attribute, filter or line-ending setting is applied.
 
-use super::{Entry, Indexed, Limits, git_output, listed_name, optional_line, raw, validate_object};
+use super::{Entry, Limits, git_output, listed_name, optional_line, raw, validate_object};
 use crate::git::{GitError, Identity};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 
 const STATUS: &str = "status --porcelain=v2 --branch -z --untracked-files=all \
     --ignore-submodules=dirty --no-renames --no-ahead-behind";
-
-pub(super) type Index = Arc<BTreeMap<String, Indexed>>;
 
 pub(super) struct Place {
     pub(super) identity: Identity,

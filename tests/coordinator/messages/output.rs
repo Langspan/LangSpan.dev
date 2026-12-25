@@ -103,7 +103,7 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
     let marker = "broadcast after lost socket";
     f.send(&["message", "work", marker, "--request-id", "restart-msg"]);
     let command =
-        json!({"op":"brief","session_id":bob,"max_peers":4,"deliver":true,"confirm_messages":true});
+        json!({"op":"brief","session_id":bob,"max_peers":4,"deliver":true,"confirm":true});
     let offer = langspan::protocol::Request::new(
         "dropped-socket",
         serde_json::from_value(command.clone()).unwrap(),
@@ -211,7 +211,7 @@ fn a_confirmation_names_only_placed_messages_and_replays_its_first_result() {
     let offered = wire(
         &f,
         "offer-both",
-        json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true,"confirm_messages":true}),
+        json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true,"confirm":true}),
     );
     let langspan_core::Outcome::Briefing { briefing } = offered.outcome else {
         panic!("{offered:?}")
@@ -262,7 +262,8 @@ fn a_hook_stores_one_event_for_all_it_placed_and_nothing_when_it_placed_none() {
             .unwrap()
     };
     let brief = |id| {
-        let command = json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true,"confirm_messages":true});
+        let command =
+            json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true,"confirm":true});
         match wire(&f, id, command).outcome {
             langspan_core::Outcome::Briefing { briefing } => briefing.messages.len(),
             other => panic!("{other:?}"),

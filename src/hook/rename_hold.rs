@@ -561,6 +561,7 @@ mod tests {
             headless: false,
             unreachable: Default::default(),
             reached: Default::default(),
+            look_owed: Default::default(),
             registered: Default::default(),
             unchecked: Default::default(),
         };

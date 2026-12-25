@@ -219,8 +219,8 @@ pub enum Event {
         turn: bool,
         generation: u64,
     },
-    /// These told items were not placed in the session's context: they are
-    /// told again (review comment 4711375989). At most `MAX_TOLD` keys.
+    /// These told items no longer hold, or a hook is about to show them
+    /// again: told once it confirms that it did. At most `MAX_TOLD` keys.
     ToldForgotten {
         session_id: String,
         keys: Vec<u64>,

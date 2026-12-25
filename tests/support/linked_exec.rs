@@ -1,7 +1,7 @@
 //! Stand-ins that macOS need not check at their first run, which takes from
-//! 0.2 s to over 12 s: each is a hard link to one launcher, already checked,
-//! which sources the text beside it in the same process. A stand-in copied,
-//! moved or symlinked away from its text fails when it runs.
+//! 0.2 s to over 20 s: each is a symlink to one launcher, already checked,
+//! which sources the text beside it in the same process. No hard link: macOS
+//! checks a file with two names again whenever it dropped it from memory.
 
 use std::{
     fs,
@@ -40,7 +40,8 @@ pub(crate) fn link_script(path: &Path, body: &str) -> bool {
     let part = text.with_extension("part");
     fs::write(&part, body).unwrap();
     fs::rename(&part, &text).unwrap();
-    if !link(&launcher, path) {
+    clear(path);
+    if std::os::unix::fs::symlink(&launcher, path).is_err() {
         fs::remove_file(&text).unwrap();
         return false;
     }
@@ -63,21 +64,20 @@ pub(crate) fn write_script(path: &Path, body: &str) {
 }
 
 #[track_caller]
-pub(crate) fn link(from: &Path, to: &Path) -> bool {
-    match fs::remove_file(to) {
+pub(crate) fn clear(path: &Path) {
+    match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            panic!("replace {}: {error}", to.display())
+            panic!("replace {}: {error}", path.display())
         }
         _ => {}
     }
-    fs::hard_link(from, to).is_ok()
 }
 
 fn launcher(shebang: &str) -> PathBuf {
     let text = format!("{shebang}\n{LAUNCH}");
     let name = shebang.rsplit(['/', ' ']).next().unwrap();
     let version = BuildHasherDefault::<DefaultHasher>::default().hash_one(&text);
-    prepared(&format!("{name}-{version:x}"), |fresh| {
+    prepared(&format!("one-name-{name}-{version:x}"), |fresh| {
         fs::write(fresh, &text).unwrap();
         fs::set_permissions(fresh, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(text_of(fresh), "exit 0\n").unwrap();

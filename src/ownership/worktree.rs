@@ -10,12 +10,12 @@ pub(crate) use super::head_files::unchanged as unchanged_since;
 pub(crate) use super::own_folder::{
     Own, Touch, folder_for, follow_after_shell, settle as settle_folder, touched, wake,
 };
-pub(crate) use super::shell_credit::{Candidate, reformat_authors};
+pub(crate) use super::shell_credit::{Candidate, record_shell, reformat_authors};
 use super::{liveness::live_in, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
-    Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
-    record_with_edits, rewrites_others,
+    Origin, before_edit, before_shell, head_state, read_file, record_partial, record_with_edits,
+    rewrites_others,
 };
 use crate::{
     fs::file_state::{file_content, version_of},

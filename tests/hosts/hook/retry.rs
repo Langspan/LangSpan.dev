@@ -403,7 +403,8 @@ fn a_lost_admission_reply_replays_the_committed_admission() {
         }
         Some(reply)
     });
-    assert_eq!(granted(&f.events()), 1);
+    let answer = (&run.coverage, &run.detail, admits.len());
+    assert_eq!(granted(&f.events()), 1, "{answer:?}");
     assert_eq!(run.coverage, "admitted", "{}", run.detail);
     assert_eq!(admits.len(), 2);
     let (first, replay) = (&admits[0], &admits[1]);

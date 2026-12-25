@@ -346,6 +346,89 @@ fn a_command_that_writes_two_hundred_files_has_each_recorded() {
 }
 
 #[test]
+fn the_agent_hears_when_one_command_changed_too_many_files_to_record_their_lines() {
+    for (count, coverage, what) in [
+        (64, "shell_observed", None),
+        (65, "shell_observed", Some("any of the 65 files")),
+        (
+            1100,
+            "shell_unobserved",
+            Some("any file this command changed. Name"),
+        ),
+    ] {
+        let f = Fixture::new();
+        let command = format!("for n in $(seq {count}); do echo $n > new-$n.txt; done");
+        let (_, post) = f.bash_call(ALICE, "alice-1", &command);
+        let post = post.unwrap();
+        assert_eq!(post.coverage, coverage, "{post:?}");
+        let told = post.told();
+        assert_eq!(
+            told.contains("which lines are yours"),
+            what.is_some(),
+            "{told}"
+        );
+        assert!(told.contains(what.unwrap_or_default()), "{told}");
+    }
+}
+
+#[test]
+fn commands_that_stay_unseen_are_told_once_until_one_is_seen_again() {
+    let f = Fixture::new();
+    let many = f.work().join("many");
+    let mut call = 0;
+    let mut told = |f: &Fixture| {
+        call += 1;
+        let (_, post) = f.bash_call(ALICE, &format!("alice-{call}"), "true");
+        post.unwrap()
+            .told()
+            .contains("could not see what your last 5")
+    };
+    for _ in 0..2 {
+        fs::create_dir(&many).unwrap();
+        for n in 0..1025 {
+            fs::write(many.join(n.to_string()), "").unwrap();
+        }
+        let row: Vec<bool> = (0..7).map(|_| told(&f)).collect();
+        assert_eq!(row, [false, false, false, false, true, false, false]);
+        fs::remove_dir_all(&many).unwrap();
+        assert!(!told(&f));
+    }
+}
+
+#[test]
+fn the_lines_of_many_changed_files_are_read_with_few_git_processes() {
+    let names: Vec<String> = (0..60).map(|n| format!("f{n}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a\n")).collect();
+    let mut world = World::files("ls-one-read", &files).committed();
+    let (bin, log) = (world.base.join("bin"), world.base.join("git.log"));
+    fs::create_dir(&bin).unwrap();
+    let logs = format!(
+        "#!/bin/sh\necho x >> '{}'\nPATH=${{PATH#*:}}\nexec git \"$@\"\n",
+        log.display()
+    );
+    support::write_executable(bin.join("git"), logs);
+    let path = support::launch_path(&bin);
+    world.start(&[]);
+    let (state, work) = (world.state_dir(), world.work());
+    let hook = |phase: &str| {
+        let input = json!({"command": "make thing", "description": "test command"});
+        let mut event = world.tool_event(ALICE, phase, "one", "Bash", input);
+        event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+        let mut hook = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        HookRun::of(hook.env("PATH", &path), &event)
+    };
+    assert_eq!(hook("PreToolUse").coverage, "shell_observing");
+    for name in &names {
+        fs::write(work.join(name), "b\n").unwrap();
+    }
+    fs::write(&log, "").unwrap();
+    let after = hook("PostToolUse");
+    assert_eq!(after.coverage, "shell_observed", "{after:?}");
+    let started = fs::read_to_string(&log).unwrap().lines().count();
+    assert!(started < 20, "{started} Git processes for 60 files");
+}
+
+#[test]
 fn a_command_that_writes_a_hundred_files_does_not_take_over_a_peers_uncommitted_lines() {
     let f = Fixture::new();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");

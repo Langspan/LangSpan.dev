@@ -142,20 +142,17 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         turn: bool,
     },
-    /// The hook could not place these briefing items in the session's
-    /// context (its text budget was full): they are no longer told, so the
-    /// next briefing of changes only tells them (review comment 4711375989).
-    /// At most `MAX_TOLD` keys, from `briefing_keys`.
-    ForgetTold {
-        session_id: String,
-        keys: Vec<u64>,
-    },
     /// The hook placed these items of a `Brief` with `confirm` in the
     /// session's context and is returning it (issue #531): they are told.
     /// At most `MAX_TOLD` keys, from `briefing_keys`.
     ConfirmTold {
         session_id: String,
         keys: Vec<u64>,
+        /// `Briefing::interface_notice_ids` shown, so no hold tells them again.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notice_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        names: BTreeSet<String>,
     },
     IntentSet {
         session_id: String,
@@ -396,11 +393,9 @@ pub enum Command {
         root: Option<String>,
         from_ms: u64,
     },
-    /// Read-only: the person's status line for the directory `root`, with
-    /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
-    StatusLine {
+    /// Read-only: the registered workspace whose checkout holds `root`.
+    WorkspaceAt {
         root: String,
-        from_ms: u64,
     },
     /// A refusal the hook decided itself (a held commit), recorded as a
     /// `WriteRefused` event. Other kinds are recorded by the admission
@@ -488,16 +483,6 @@ pub enum Command {
     /// The session was alerted to these interface notices at a write; it
     /// is not alerted to them again.
     AcknowledgeInterface {
-        session_id: String,
-        notice_ids: Vec<String>,
-        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-        names: BTreeSet<String>,
-    },
-    /// The session's hook placed these interface notices of a briefing in
-    /// its context (`Briefing::interface_notice_ids`), so no hold tells
-    /// them again (issue #214). A hook reports only the ones its rendered
-    /// text showed.
-    InterfaceShown {
         session_id: String,
         notice_ids: Vec<String>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -616,15 +601,13 @@ pub enum Command {
         /// With `deliver`, a hook's briefing (issue #531): what it shows for
         /// the first time is told only once the hook sends `ConfirmTold`,
         /// so a hook that times out before it returns the text leaves it
-        /// untold.
+        /// untold. Its messages and in-flight signatures are told once it
+        /// has written them (`ConfirmMessageOutput`).
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
-        /// The hook confirms the messages in this brief after writing its complete reply.
+        /// Asks the coordinator to look at what the shell command changed.
         #[serde(default, skip_serializing_if = "is_false")]
-        confirm_messages: bool,
-        /// Confirm the in-flight signatures that reached hook stdout (issue #1015).
-        #[serde(default, skip_serializing_if = "is_false")]
-        confirm_inflight: bool,
+        after_shell: bool,
     },
     /// Take over an ended session's journaled, uncommitted lines in the
     /// same workspace (issue #161). Refused for a live session and for one
@@ -657,10 +640,6 @@ pub enum Command {
         confirm: bool,
         #[serde(default)]
         defer_messages: bool,
-        #[serde(default)]
-        confirm_messages: bool,
-        #[serde(default)]
-        confirm_inflight: bool,
         inflight: Vec<InflightSymbol>,
         /// Which of the session's files mention an anchored note's name or
         /// one another session changed, as the index found them.

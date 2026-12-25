@@ -199,7 +199,7 @@ impl Coordinator {
 }
 
 pub fn request(id: &str, command: Value) -> Value {
-    json!({"version":11,"request_id":id,"command":command})
+    json!({"version":12,"request_id":id,"command":command})
 }
 
 /// A client holding one connection open.

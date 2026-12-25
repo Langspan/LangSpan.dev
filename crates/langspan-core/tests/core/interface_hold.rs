@@ -287,8 +287,9 @@ fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
     );
     let told = |event: &Event| matches!(event, Event::InterfaceNoticesTold { .. });
     assert!(!events.iter().any(told), "{events:?}");
-    let shown = Command::InterfaceShown {
+    let shown = Command::ConfirmTold {
         session_id: "s1".into(),
+        keys: Vec::new(),
         notice_ids: vec!["n1".into()],
         names: ["save".into()].into(),
     };
@@ -353,6 +354,27 @@ fn a_write_using_two_hundred_changed_names_of_a_file_is_refused_once() {
     assert!(
         matches!(outcome, Outcome::InterfaceHeld { .. }),
         "nobody told it of step299: {outcome:?}"
+    );
+}
+
+#[test]
+fn a_change_that_a_briefing_had_no_room_for_is_still_owed() {
+    let mut state = ready();
+    many(&mut state, "p0", "src/a.rs", 0..20, 10);
+    let shown = Command::ConfirmTold {
+        session_id: "s1".into(),
+        keys: Vec::new(),
+        notice_ids: vec!["p0".into()],
+        names: (0..5).map(|n| format!("step{n}")).collect(),
+    };
+    decided(&mut state, "shown", shown, 11);
+    let paths = ["src/c.rs".to_owned()];
+    let (outcome, _) = write(&mut state, "w0", ("s1", &paths, &["step2".into()]), 12);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+    let (outcome, _) = write(&mut state, "w1", ("s1", &paths, &["step19".into()]), 13);
+    assert!(
+        matches!(outcome, Outcome::InterfaceHeld { .. }),
+        "the briefing only counted step19: {outcome:?}"
     );
 }
 

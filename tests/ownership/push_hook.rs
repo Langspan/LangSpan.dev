@@ -694,7 +694,7 @@ fn a_check_whose_list_was_read_by_another_refuses_an_agent() {
         env!("CARGO_BIN_EXE_langspan"),
         f.base.join("state").display()
     );
-    support::write_prewarmed_executable(&own, format!("#!/bin/sh\ncat >/dev/null\n{call}\n"));
+    support::write_new_executable(&own, format!("#!/bin/sh\ncat >/dev/null\n{call}\n"));
     let push = |by, refs| f.push(by, &["-n", "origin", refs]);
     let text = said(&push(By::Agent, "feat:main"));
     assert!(text.contains(REFUSED) && text.contains("before"), "{text}");

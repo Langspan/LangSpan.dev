@@ -292,8 +292,9 @@ impl Node {
                 let Some((_, notice)) = self.newest() else {
                     return Ok(());
                 };
-                Command::InterfaceShown {
+                Command::ConfirmTold {
                     session_id: SESSIONS[by].into(),
+                    keys: Vec::new(),
                     notice_ids: vec![notice],
                     names: BTreeSet::new(),
                 }

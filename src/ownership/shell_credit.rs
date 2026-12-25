@@ -25,6 +25,29 @@ pub(crate) struct Candidate {
     pub(crate) overlapped: bool,
 }
 
+pub(crate) fn record_shell(
+    (state_dir, root): (&Path, &Path),
+    run: &crate::shell::Record,
+    before: &crate::shell::Snapshot,
+    paths: &[String],
+    deadline: Instant,
+) -> Result<usize, crate::Error> {
+    if paths.len() > MAX_PATHS_PER_WRITE {
+        return Ok(paths.len());
+    }
+    let clean = |path: &&String| !before.files.contains_key(*path);
+    let clean: Vec<&str> = paths.iter().filter(clean).map(String::as_str).collect();
+    let head = before.head.as_deref();
+    let committed = head.map(|head| super::head_files::contents(root, &clean, head, deadline));
+    let origin = super::journal::Origin::Shell {
+        snapshot: before,
+        committed: &committed.unwrap_or_default(),
+        deadline,
+        started_ms: run.started_ms,
+    };
+    super::journal::record_with_edits(state_dir, root, &run.session_id, paths, origin, &[])
+}
+
 /// Of `candidates`, files `session_id`'s shell command changed that are not
 /// simply its own (another session's overlapping command could also have
 /// written them, or the command rewrote another session's uncommitted

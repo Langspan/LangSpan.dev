@@ -30,69 +30,67 @@ macro_rules! vectors {
 
 vectors! {
     on_wire {
-        WorkspaceRegister => "workspace-register-command-v11.json",
-        WorkspaceList => "workspace-list-command-v11.json",
-        WorkspaceMove => "workspace-move-command-v11.json",
-        WorkspaceRemove => "workspace-remove-command-v11.json",
-        SessionRegister => "session-register-command-v11.json",
-        ObserveSessionLiveness => "observe-session-liveness-command-v11.json",
-        SessionResume => "session-resume-command-v11.json",
-        SessionSeen => "session-seen-command-v11.json",
-        RecordContext => "record-context-command-v11.json",
-        ForgetTold => "forget-told-command-v11.json",
-        ConfirmTold => "confirm-told-command-v11.json",
-        IntentSet => "intent-set-command-v11.json",
-        IntentEnd => "intent-end-command-v11.json",
-        Admit => "admit-command-v11.json",
-        AdmitExpected => "admit-expected-command-v11.json",
-        AdmitTool => "admit-tool-command-v11.json",
-        ObserveSource => "observe-source-command-v11.json",
-        ObserveInterface => "observe-interface-command-v11.json",
-        Remember => "remember-command-v11.json",
-        ObserveNoteAnchors => "observe-note-anchors-command-v11.json",
-        Forget => "forget-command-v11.json",
-        Decide => "decide-command-v11.json",
-        Decisions => "decisions-command-v11.json",
-        SendMessage => "send-message-command-v11.json",
-        ConfirmMessageOutput => "confirm-message-output-command-v11.json",
-        ShowMessage => "show-message-command-v11.json",
-        Handoff => "handoff-command-v11.json",
-        ObserveScan => "observe-scan-command-v11.json",
-        ObserveCheckout => "observe-checkout-command-v11.json",
-        ObserveCheckoutRun => "observe-checkout-run-command-v11.json",
-        ObserveUncoordinated => "observe-uncoordinated-command-v11.json",
-        ObserveHosts => "observe-hosts-command-v11.json",
-        Recall => "recall-command-v11.json",
-        StateSummary => "state-summary-command-v11.json",
-        StatusLine => "status-line-command-v11.json",
-        RecordRefusal => "record-refusal-command-v11.json",
-        Policy => "policy-command-v11.json",
-        SetPolicy => "set-policy-command-v11.json",
-        Holders => "holders-command-v11.json",
-        RecordWait => "record-wait-command-v11.json",
-        GraphReferences => "graph-references-command-v11.json",
-        GraphContext => "graph-context-command-v11.json",
-        CheckCalls => "check-calls-command-v11.json",
-        AcknowledgeInterface => "acknowledge-interface-command-v11.json",
-        InterfaceShown => "interface-shown-command-v11.json",
-        Complete => "complete-command-v11.json",
-        Observe => "observe-command-v11.json",
-        ObserveTool => "observe-tool-command-v11.json",
-        ObserveDisk => "observe-disk-command-v11.json",
-        ObserveBranch => "observe-branch-command-v11.json",
-        ObserveWorkspaceGit => "observe-workspace-git-command-v11.json",
-        SessionPrompt => "session-prompt-command-v11.json",
-        SetPromptTargets => "set-prompt-targets-command-v11.json",
-        SessionEnd => "session-end-command-v11.json",
-        EndDeadSession => "end-dead-session-command-v11.json",
-        SessionStop => "session-stop-command-v11.json",
-        ObserveToolBatch => "observe-tool-batch-command-v11.json",
-        Brief => "brief-command-v11.json",
-        Adopt => "adopt-command-v11.json",
-        Status => "status-command-v11.json",
-        StatusRecords => "status-records-command-v11.json",
-        Version => "version-command-v11.json",
-        Events => "events-command-v11.json",
+        WorkspaceRegister => "workspace-register-command-v12.json",
+        WorkspaceList => "workspace-list-command-v12.json",
+        WorkspaceMove => "workspace-move-command-v12.json",
+        WorkspaceRemove => "workspace-remove-command-v12.json",
+        SessionRegister => "session-register-command-v12.json",
+        ObserveSessionLiveness => "observe-session-liveness-command-v12.json",
+        SessionResume => "session-resume-command-v12.json",
+        SessionSeen => "session-seen-command-v12.json",
+        RecordContext => "record-context-command-v12.json",
+        ConfirmTold => "confirm-told-command-v12.json",
+        IntentSet => "intent-set-command-v12.json",
+        IntentEnd => "intent-end-command-v12.json",
+        Admit => "admit-command-v12.json",
+        AdmitExpected => "admit-expected-command-v12.json",
+        AdmitTool => "admit-tool-command-v12.json",
+        ObserveSource => "observe-source-command-v12.json",
+        ObserveInterface => "observe-interface-command-v12.json",
+        Remember => "remember-command-v12.json",
+        ObserveNoteAnchors => "observe-note-anchors-command-v12.json",
+        Forget => "forget-command-v12.json",
+        Decide => "decide-command-v12.json",
+        Decisions => "decisions-command-v12.json",
+        SendMessage => "send-message-command-v12.json",
+        ConfirmMessageOutput => "confirm-message-output-command-v12.json",
+        ShowMessage => "show-message-command-v12.json",
+        Handoff => "handoff-command-v12.json",
+        ObserveScan => "observe-scan-command-v12.json",
+        ObserveCheckout => "observe-checkout-command-v12.json",
+        ObserveCheckoutRun => "observe-checkout-run-command-v12.json",
+        ObserveUncoordinated => "observe-uncoordinated-command-v12.json",
+        ObserveHosts => "observe-hosts-command-v12.json",
+        Recall => "recall-command-v12.json",
+        StateSummary => "state-summary-command-v12.json",
+        WorkspaceAt => "workspace-at-command-v12.json",
+        RecordRefusal => "record-refusal-command-v12.json",
+        Policy => "policy-command-v12.json",
+        SetPolicy => "set-policy-command-v12.json",
+        Holders => "holders-command-v12.json",
+        RecordWait => "record-wait-command-v12.json",
+        GraphReferences => "graph-references-command-v12.json",
+        GraphContext => "graph-context-command-v12.json",
+        CheckCalls => "check-calls-command-v12.json",
+        AcknowledgeInterface => "acknowledge-interface-command-v12.json",
+        Complete => "complete-command-v12.json",
+        Observe => "observe-command-v12.json",
+        ObserveTool => "observe-tool-command-v12.json",
+        ObserveDisk => "observe-disk-command-v12.json",
+        ObserveBranch => "observe-branch-command-v12.json",
+        ObserveWorkspaceGit => "observe-workspace-git-command-v12.json",
+        SessionPrompt => "session-prompt-command-v12.json",
+        SetPromptTargets => "set-prompt-targets-command-v12.json",
+        SessionEnd => "session-end-command-v12.json",
+        EndDeadSession => "end-dead-session-command-v12.json",
+        SessionStop => "session-stop-command-v12.json",
+        ObserveToolBatch => "observe-tool-batch-command-v12.json",
+        Brief => "brief-command-v12.json",
+        Adopt => "adopt-command-v12.json",
+        Status => "status-command-v12.json",
+        StatusRecords => "status-records-command-v12.json",
+        Version => "version-command-v12.json",
+        Events => "events-command-v12.json",
     }
     not_on_wire {
         WorkspaceRegisterVerified => "workspace_register_verified",
@@ -128,7 +126,7 @@ fn every_command_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
     let on_disk: BTreeSet<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with("-command-v11.json"))
+        .filter(|name| name.ends_with("-command-v12.json"))
         .collect();
     assert_eq!(on_disk, named, "a vector on disk that no variant names");
 }
@@ -142,10 +140,9 @@ fn recorded_route(op: &str) -> Route {
         "version" => Route::Internal,
         "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
-        "state_summary" => Route::Store,
         "events" | "status_records" | "show_message" | "confirm_message_output" => Route::Store,
-        "status" | "status_line" | "workspace_list" | "policy" | "holders" | "recall"
-        | "decisions" => Route::Read,
+        "status" | "state_summary" | "workspace_at" | "workspace_list" | "policy" | "holders"
+        | "recall" | "decisions" => Route::Read,
         "workspace_remove" => Route::Read,
         _ => Route::Decide,
     }
@@ -234,11 +231,11 @@ fn prepared_adapter_inputs_are_refused_on_the_wire() {
     }
 }
 
-/// `same_task` (issue #729) beside `adopt-command-v11.json`, which stays
+/// `same_task` (issue #729) beside `adopt-command-v12.json`, which stays
 /// the shape older clients send.
 #[test]
 fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
-    let wire = include_bytes!("../../fixtures/adopt-same-task-request-v11.json");
+    let wire = include_bytes!("../../fixtures/adopt-same-task-request-v12.json");
     let request: Request = serde_json::from_slice(wire).unwrap();
     assert!(matches!(
         request.command,
@@ -254,7 +251,7 @@ fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
 fn the_state_summary_request_reads() {
     let wire = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/fixtures/state-summary-request-v11.json"
+        "/fixtures/state-summary-request-v12.json"
     ))
     .unwrap();
     let request: Request = serde_json::from_slice(&wire).unwrap();

@@ -432,7 +432,7 @@ impl World {
         let command = Brief {
             max_peers: 4,
             deliver: true,
-            confirm_messages: true,
+            confirm: true,
             ..Brief::default()
         };
         let Outcome::Briefing { briefing } = self.run(&command.of(&name)) else {

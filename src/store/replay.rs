@@ -111,7 +111,7 @@ impl Store {
         if let (
             Command::Brief {
                 session_id,
-                confirm_messages: true,
+                confirm: true,
                 ..
             },
             Outcome::Briefing { briefing },

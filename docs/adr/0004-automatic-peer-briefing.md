@@ -173,18 +173,14 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   given once per notice per session as before; neither changed. A read or edit
   in the same millisecond as the briefing that last told the session counts as
   told with it, since the clock cannot order the two.
-- *What the text did not place (review comment 4711375989).* The core records
-  the keys when it delivers, before the hook renders the text within its
-  limits. The renderer also returns what it placed in full: a peer line or
-  notice left out ("more sessions not shown", "more notices not shown"), a
+- *What the text did not place (review comment 4711375989).* The renderer
+  also returns what it placed in full: a peer line or notice left out, a
   notice line cut short, and a path or a task past a peer line's cut are not
-  placed. The hook then sends `ForgetTold` with the keys
-  of the items it did not place (from `briefing_keys`), at most 256, and the
-  core records `ToldForgotten` and drops them from the told keys, so the next
-  briefing of changes only names them. A retry, or keys the session was not
-  told, records nothing. When the forget does not reach the daemon within the
-  hook's deadline, the items stay told, as a missed deadline already leaves
-  them; it never hides an item.
+  placed. Only what was placed is confirmed (next item). An item told before
+  that a hook's briefing shows again, in a full view after a compaction or
+  because the session touched its file, is recorded as `ToldForgotten` when
+  the core decides, so it too is told only by the confirmation. Until 24
+  December 2026 the hook sent `ForgetTold` for what it had not placed.
 - *Told once the hook returns it (amended 27 November 2026, issue #531).* A
   hook's briefing is asked with `confirm`: the core records the delivery when
   it decides, but its told keys keep only the items told before. Right before
@@ -223,7 +219,7 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   again. The full view at any session start, including a compacted or resumed
   context, replaces the told keys, so the place is said again there. The
   field is additive and defaulted on the wire (golden vector
-  `place-told-briefing-response-v11.json`); it comes only in a briefing of
+  `place-told-briefing-response-v12.json`); it comes only in a briefing of
   changes only, which the `briefing_memory` capability already gates, so an
   older coordinator's briefing reads as untold and says the place in full.
   This and the shorter pointer cut the context added per trial. The evidence
@@ -391,8 +387,8 @@ core does with an eight-hour gap.
   Claude Code, after each completed tool call when it changed. A Codex
   session learns of mid-turn work at its next prompt.
 - A briefing placed in context records the interface notices it showed
-  (`interface_notices_told`, `via: briefing`): a hook reports the ones its
-  capped text holds (`interface_shown`), so a notice the cap left out still
+  (`interface_notices_told`, `via: briefing`): a hook confirms the ones its
+  capped text holds (`confirm_told`), so a notice the cap left out still
   holds a write, and `langspan_brief` records all it returns. A notice a
   briefing told can still appear in a later briefing that is delivered
   because something else in it changed (issue #214).

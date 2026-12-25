@@ -996,7 +996,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 9);
+        assert_eq!(user_version, 10);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1029,7 +1029,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
     let events_before = event_count(&bad_db);
     let bad_versions = [i32::MIN, -2, -1, 1, 4, 5, 6, 7, 8]
         .into_iter()
-        .chain(10..=20_i32)
+        .chain(11..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1039,7 +1039,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
-        let writer = if bad_version > 9 {
+        let writer = if bad_version > 10 {
             "a newer"
         } else {
             "an older"
@@ -1878,8 +1878,7 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             left: Vec::new(),
             changes_only: false,
             confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
+            after_shell: false,
         };
         let exec = store
             .execute(&format!("brief-{turn}"), &brief, &brief, 2)

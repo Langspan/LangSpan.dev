@@ -18,7 +18,7 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 11 with the addition below (ADR 0043,
+Protocol 1 is wire version 12 with the addition below (ADR 0043,
 "Versioning"). The reference coordinator has it:
 
 | Addition | Status | What it adds | Slice |
@@ -78,7 +78,7 @@ A request frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer, REQUIRED | The wire version the client speaks: 10. |
+| `version` | integer, REQUIRED | The wire version the client speaks: 12. |
 | `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
 | `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
 | `chained` | boolean, OPTIONAL | Give each event of a page its [link in the chain](#the-chain). |
@@ -87,11 +87,11 @@ The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
 `invalid_request`. It MUST answer `unsupported_version` to any other
 `version`. These two refusals of an earlier version MUST carry that version, so
-that the program that asked takes them; every other answer carries version 11.
+that the program that asked takes them; every other answer carries version 12.
 
-**Versioning.** Protocol 1 adds no wire version: it is wire version 11 with the
+**Versioning.** Protocol 1 adds no wire version: it is wire version 12 with the
 additions of [Status](#status) (ADR 0043, "Versioning"). A breaking change becomes protocol
-2 and wire version 12.
+2 and the next wire version.
 
 **Retries.** A request ID identifies one operation. A client that retries an
 operation MUST send the same command under the same request ID. The
@@ -108,7 +108,7 @@ A response frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer | 10. |
+| `version` | integer | 12. |
 | `request_id` | string | The request's ID, or `""` when the request could not be read. |
 | `replayed` | boolean | `true` when the outcome is a recorded one, answered again for an identical retry. |
 | `generation` | integer | The coordinator's current generation. `0` when the request was refused before the coordinator's state was read. |

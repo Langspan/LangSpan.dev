@@ -359,3 +359,18 @@ pub(crate) fn interface_hold(
         outcome: Outcome::InterfaceHeld { changes },
     })
 }
+
+pub(crate) fn told_by_briefing(
+    state: &State,
+    session_id: &str,
+    ids: &[String],
+    names: &BTreeSet<String>,
+) -> Option<Event> {
+    let newly_told = untold(state, session_id, ids, names);
+    (!newly_told.is_empty()).then(|| Event::InterfaceNoticesTold {
+        session_id: session_id.to_owned(),
+        notice_ids: newly_told,
+        names: names.clone(),
+        via: NoticeVia::Briefing,
+    })
+}

@@ -373,7 +373,7 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
         f.send_line(&line, "");
     };
     send("m-old");
-    let read = json!({"version":11,"request_id":"read-old","command":
+    let read = json!({"version":12,"request_id":"read-old","command":
         {"op":"brief","session_id":alice,"max_peers":4,"deliver":true}});
     f.send(&["request", &read.to_string()]);
     send("m-new");

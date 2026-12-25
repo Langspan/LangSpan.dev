@@ -317,3 +317,136 @@ fn the_line_starts_though_its_commit_hook_cannot_be_started() {
         std::io::ErrorKind::PermissionDenied
     );
 }
+
+#[test]
+fn a_commit_waits_only_while_a_start_is_at_work() {
+    let world = World::new();
+    let person = world.person();
+    let agent = world.agent(ONE);
+    fs::write(world.base.join("state/landing-agreed"), "").unwrap();
+    let starting = world.own_place().join("starting");
+    let start = fs::File::create(&starting).unwrap();
+    let only_ours = fs::Permissions::from_mode(0o600);
+    start.set_permissions(only_ours).unwrap();
+    start.lock().unwrap();
+    fs::write(person.join("one.txt"), "1\n").unwrap();
+    let commit = "git add one.txt && git commit -m one.txt";
+    let told = agent.runs(commit).unwrap_err();
+    let same = agent.write(&person.join("two.txt"), "2\n").unwrap_err();
+    for told in [told, same] {
+        assert!(told.contains("Your own folder is being made"), "{told}");
+    }
+    agent.runs("git status && git log -1").unwrap();
+    assert_eq!(fs::read_to_string(person.join("one.txt")).unwrap(), "1\n");
+    drop(start);
+    assert!(starting.exists());
+    agent.commits(&person, "one.txt");
+    assert_eq!(
+        git(&person, &["log", "-1", "--format=%s"]).trim(),
+        "one.txt"
+    );
+}
+
+impl World {
+    fn on_while(&self, meanwhile: impl FnOnce()) -> (bool, String) {
+        let program = self.base.join("slow-upload-pack");
+        let waits = "#!/bin/sh\ntouch \"$HOME/fetches\"\nwhile [ ! -e \"$HOME/goes-on\" ]; do sleep 0.05; done\nexec git-upload-pack \"$@\"\n";
+        support::write_executable(&program, waits);
+        let person = self.person();
+        let program = program.to_str().unwrap();
+        git(&person, &["config", "remote.origin.uploadpack", program]);
+        std::thread::scope(|scope| {
+            let on = scope.spawn(|| self.line(&person, &["on"]));
+            let fetches = self.base.join("fetches");
+            support::wait_until("the fetch", LIMIT, || fetches.exists());
+            meanwhile();
+            fs::write(self.base.join("goes-on"), "").unwrap();
+            on.join().unwrap()
+        })
+    }
+}
+
+#[test]
+fn off_said_while_it_is_being_switched_on_is_the_last_word() {
+    for was_off in [false, true] {
+        let world = World::after_setup();
+        let person = world.person();
+        if was_off {
+            assert!(world.line(&person, &["off"]).0);
+        }
+        let mut told = String::new();
+        let (on, text) = world.on_while(|| told = world.line(&person, &["off"]).1);
+        assert!(told.contains("just being switched on"), "{told}");
+        assert!(!on && text.contains("switched off meanwhile"), "{text}");
+        let place = world.place();
+        assert!(!world.is_on() && place.join("off").exists());
+        let left = ["starting", "off-before"].map(|left| place.join(left).exists());
+        assert_eq!(left, [false; 2]);
+        let commit = world.made("one.txt", "1\n");
+        world.session_starts();
+        assert!(!world.is_on() && !world.has("one.txt"), "{commit}");
+        assert_eq!(world.on_main(), ["base"]);
+    }
+}
+
+#[test]
+fn on_said_after_off_is_the_last_word() {
+    let world = World::after_setup();
+    let person = world.person();
+    let (off, told) = world.line(&person, &["off"]);
+    assert!(off && !told.contains("just being switched on"), "{told}");
+    let (on, text) = world.on_while(|| ());
+    assert!(on && world.is_on(), "{text}");
+    let place = world.place();
+    let left = ["off", "off-before", "starting"].map(|left| place.join(left).exists());
+    assert_eq!(left, [false; 3]);
+}
+
+#[test]
+fn the_line_starts_though_a_git_left_behind_still_works_on_it() {
+    let world = World::after_setup();
+    let place = world.own_place();
+    fs::create_dir_all(place.join("writer")).unwrap();
+    let left_behind = fs::File::create(place.join("writer/turn")).unwrap();
+    left_behind.lock().unwrap();
+    let trace = world.base.join("trace");
+    let mut start = world.command(support::langspan_executable(), &world.person());
+    start.args(["line", "start"]).env("GIT_TRACE", &trace);
+    let start = Owned::spawn(&mut start);
+    support::wait_until("the start to try again or to give up", LIMIT, || {
+        let trace = fs::read_to_string(&trace).unwrap_or_default();
+        let fetches = trace.matches("built-in: git fetch").count();
+        fetches > 1 || place.join("not-on").exists()
+    });
+    let why = fs::read_to_string(place.join("not-on"));
+    assert!(why.is_err(), "{why:?}");
+    let (landed, told) = world.land(&[&world.made("one.txt", "1\n")]);
+    assert!(!landed && told.contains("ends by itself"), "{told}");
+    drop(left_behind);
+    world.goes_on_after(start);
+}
+
+#[test]
+fn an_uninstall_while_it_is_being_switched_on_leaves_nothing_on() {
+    for purge in [false, true] {
+        let world = World::after_setup();
+        drop(world.coordinator());
+        let person = world.person();
+        let settings = person.join(".git/config");
+        let mut gone = (false, String::new());
+        let mut before = String::new();
+        let (on, text) = world.on_while(|| {
+            before = fs::read_to_string(&settings).unwrap();
+            gone = world.uninstall(purge);
+        });
+        assert!(gone.0, "{}", gone.1);
+        assert!(!on && text.contains("not set up on this machine"), "{text}");
+        assert!(!person.join(".git/hooks/post-commit").exists());
+        assert_eq!(fs::read_to_string(&settings).unwrap(), before);
+        let state = world.base.join("state");
+        assert!(!state.join("landing-agreed").exists());
+        assert!(!world.own_place().join("on").exists());
+        assert!(!state.join("folders").exists());
+        assert!(!purge || !state.exists(), "it came back after the purge");
+    }
+}

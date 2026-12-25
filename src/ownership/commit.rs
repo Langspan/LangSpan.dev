@@ -281,15 +281,14 @@ pub(super) fn workspace_at(
     top: &Path,
     deadline: Instant,
 ) -> Result<Option<String>, crate::Error> {
-    let request = Command::StatusLine {
+    let request = Command::WorkspaceAt {
         root: top.to_string_lossy().into_owned(),
-        from_ms: 0,
     };
     let request = crate::protocol::Request::new("read", request);
     let response = crate::ipc::client::call_until(state_dir, &request, deadline)
         .map_err(|error| format!("coordinator: {error}"))?;
     match response.outcome {
-        Outcome::StatusLine { line } => Ok(line.workspace_id),
+        Outcome::WorkspaceAt { workspace } => Ok(workspace.map(|at| at.workspace_id)),
         _ => Ok(None),
     }
 }

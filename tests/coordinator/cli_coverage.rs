@@ -60,22 +60,29 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
 
 #[test]
 fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
-    let base = Base::new();
+    let Registered { base, _daemon } = Registered::start();
     let home = base.home();
     fs::create_dir_all(home.join(".claude")).unwrap();
     fs::write(home.join(".claude/settings.json"), "{}").unwrap();
     fs::write(home.join(".claude.json"), "{}").unwrap();
     let home_text = home.to_str().unwrap();
     base.stdout(&["install", "--apply", "--home", home_text]);
+    let doctor = || {
+        let output = base.langspan(&["doctor", "--home", home_text]);
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.success(), text)
+    };
+    let (healthy, text) = doctor();
+    assert!(healthy, "{text}");
     fs::write(home.join(".claude/settings.json"), "{}").unwrap();
-    let output = base.langspan(&["doctor", "--home", home_text]);
-    let text = String::from_utf8(output.stdout).unwrap();
+    let (healthy, text) = doctor();
     let line = line_with(
         &text,
         "the MCP server is registered but the user-level hooks are not installed",
     );
+    assert!(line.starts_with("FIX "), "{line}");
     assert!(line.contains("langspan install --hosts"), "{line}");
-    assert!(!output.status.success(), "{text}");
+    assert!(!healthy, "{text}");
 }
 
 #[test]

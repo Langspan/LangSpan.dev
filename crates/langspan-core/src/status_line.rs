@@ -1,5 +1,5 @@
-//! The person's status line (roadmap H2): how many sessions are working in
-//! this repository now, and how many writes LangSpan refused today.
+//! For the person's status line (roadmap H2): how many writes LangSpan
+//! refused today, and which workspace holds a directory.
 //!
 //! Refusals are `WriteRefused` events. Their times are on the daemon's
 //! monotonic clock, so each daemon start records a `ClockAnchored` event
@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BRIEF_HORIZON_MS, LivenessStatus, State};
+use crate::{State, Workspace};
 
 /// Refusals are counted per quarter of an hour: every day anywhere starts on one.
 pub(crate) const REFUSAL_QUARTER_MS: u64 = 15 * 60 * 1000;
@@ -84,30 +84,6 @@ pub struct RecentRefusal {
     pub more: u32,
 }
 
-/// What the status line shows. Counts only, never a path.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct StatusLine {
-    /// The registered workspace holding the asked directory, if any.
-    pub workspace_id: Option<String>,
-    /// Current sessions of that workspace's repository, any worktree.
-    pub sessions_here: u32,
-    /// Refusals in that repository since the asked wall time.
-    pub refusals_today: u32,
-}
-
-impl StatusLine {
-    /// The one line a person sees.
-    pub fn text(&self) -> String {
-        let plural =
-            |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        format!(
-            "langspan · {} here · {} today",
-            plural(self.sessions_here, "session", "sessions"),
-            plural(self.refusals_today, "refusal", "refusals")
-        )
-    }
-}
-
 /// Record a refusal when its generation is anchored: newest first, those
 /// older than `REFUSAL_RETENTION_MS` before it dropped.
 pub(crate) fn remember(state: &mut State, workspace_id: &str, at_ms: u64, generation: u64) {
@@ -139,7 +115,7 @@ pub(crate) fn remember(state: &mut State, workspace_id: &str, at_ms: u64, genera
 
 /// The registered workspace holding `root`: the one with the longest root
 /// that is `root` or one of its ancestors.
-pub(crate) fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a str> {
+pub(crate) fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a Workspace> {
     state
         .workspaces
         .values()
@@ -151,7 +127,6 @@ pub(crate) fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a str> 
                     .is_some_and(|rest| rest.starts_with('/'))
         })
         .max_by_key(|workspace| workspace.root.len())
-        .map(|workspace| workspace.workspace_id.as_str())
 }
 
 /// The workspaces of the same repository as `workspace_id` (its linked
@@ -178,45 +153,4 @@ pub(crate) fn refusals_since(state: &State, from_ms: u64, ours: impl Fn(&str) ->
         .filter(|refusal| refusal.wall_ms >= from_ms && ours(&refusal.workspace_id))
         .map(|refusal| 1 + refusal.more)
         .sum()
-}
-
-/// The status line for the directory `root`, counting refusals at or after
-/// `from_ms` (wall clock). A session counts when it is of this daemon run,
-/// a conversation rather than a host subagent, not ended or known to have
-/// exited, and active within `BRIEF_HORIZON_MS`.
-pub fn status_line(state: &State, root: &str, from_ms: u64, now_ms: u64) -> StatusLine {
-    let Some(workspace_id) = workspace_at(state, root) else {
-        return StatusLine {
-            workspace_id: None,
-            sessions_here: 0,
-            refusals_today: 0,
-        };
-    };
-    let here = repository_of(state, workspace_id);
-    let sessions = state
-        .sessions
-        .values()
-        .filter(|session| {
-            here.contains(session.workspace_id.as_str())
-                && session.generation == state.generation
-                && session.parent.is_none()
-                && state
-                    .session_liveness
-                    .get(&session.session_id)
-                    .is_none_or(|liveness| liveness.status != LivenessStatus::Exited)
-                && state
-                    .activity
-                    .get(&session.session_id)
-                    .is_some_and(|activity| {
-                        activity.generation == state.generation
-                            && !activity.ended
-                            && now_ms.saturating_sub(activity.last_seen_ms()) <= BRIEF_HORIZON_MS
-                    })
-        })
-        .count();
-    StatusLine {
-        workspace_id: Some(workspace_id.to_owned()),
-        sessions_here: u32::try_from(sessions).unwrap_or(u32::MAX),
-        refusals_today: refusals_since(state, from_ms, |id| here.contains(id)),
-    }
 }

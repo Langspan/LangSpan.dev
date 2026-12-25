@@ -34,7 +34,7 @@ messages per workspace are held; when a 65th arrives the oldest is dropped.
 
 **Hook output and acknowledgement** (issue #1005). A briefing carries up to
 four messages owed to the session, newest first. With `output_receipts`, the
-hook requests `confirm_messages`. The coordinator saves the offer. The hook
+hook requests `confirm`. The coordinator saves the offer. The hook
 writes the reply to stdout, then sends `confirm_message_output` with its
 session, the original briefing request ID and the IDs it placed. The
 coordinator checks those IDs against the saved offer and records the

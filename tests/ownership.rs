@@ -22,6 +22,8 @@ mod line_ownership;
 mod main_moved;
 #[path = "ownership/network_git.rs"]
 mod network_git;
+#[path = "ownership/own_folder_looks.rs"]
+mod own_folder_looks;
 #[path = "ownership/push_hook.rs"]
 mod push_hook;
 #[path = "ownership/regions.rs"]

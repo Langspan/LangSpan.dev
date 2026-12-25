@@ -7,7 +7,7 @@
   "required": ["version", "request_id", "replayed", "generation", "lease_valid", "outcome"],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": 11},
+    "version": {"const": 12},
     "request_id": {"type": "string"},
     "replayed": {"type": "boolean"},
     "generation": {"$ref": "common.schema.json#/$defs/count"},

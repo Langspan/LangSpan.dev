@@ -56,7 +56,7 @@ private one:
 - The daemon listens on an owner-only Unix socket. Each connection carries
   one newline-terminated JSON request of at most 64 KiB and one answer
   (`src/protocol.rs`, `MAX_FRAME_BYTES`).
-- Wire version 11 is the only one, and a new field needs no other (ADR 0037). Golden vectors in `fixtures/*-v11.json` pin the
+- Wire version 12 is the only one, and a new field needs no other (ADR 0037). Golden vectors in `fixtures/*-v12.json` pin the
   shapes.
 - The pure core decides and replays. `langspan_core::decide(state, command,
   request_id, now_ms)` returns the events and the outcome without changing

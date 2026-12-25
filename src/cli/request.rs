@@ -240,8 +240,7 @@ pub(crate) fn request(
                 mcp: false,
                 changes_only: false,
                 confirm: false,
-                confirm_messages: false,
-                confirm_inflight: false,
+                after_shell: false,
             },
             ["graph", "references", workspace, subject] => {
                 let workspace_id: String = (*workspace).into();
@@ -253,16 +252,13 @@ pub(crate) fn request(
                     limit,
                 }
             }
-            ["recall", workspace, query @ ..] if !query.is_empty() => {
-                let path = options.remove("--path");
-                Command::Recall {
-                    workspace_id: (*workspace).into(),
-                    query: query.join(" "),
-                    path,
-                    limit: u32::try_from(number(&mut options, "--limit", 10)?)
-                        .map_err(|_| "--limit is too large")?,
-                }
-            }
+            ["recall", workspace, query @ ..] if !query.is_empty() => Command::Recall {
+                workspace_id: (*workspace).into(),
+                query: query.join(" "),
+                path: options.remove("--path"),
+                limit: u32::try_from(number(&mut options, "--limit", 10)?)
+                    .map_err(|_| "--limit is too large")?,
+            },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
             },

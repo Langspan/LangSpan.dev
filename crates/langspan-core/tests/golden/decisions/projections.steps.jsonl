@@ -2,8 +2,8 @@
 {"name":"session-alice","now_ms":1100,"command":{"op":"session_register","session_id":"claude-code.alice","workspace_id":"app"}}
 {"name":"admit-alice","now_ms":1200,"command":{"op":"admit","session_id":"claude-code.alice","paths":["src/api.rs"],"ttl_ms":60000}}
 {"name":"status","now_ms":2000,"command":{"op":"status"}}
-{"name":"status-line","now_ms":2200,"command":{"op":"status_line","root":"/work/app","from_ms":0}}
-{"name":"status-line-unregistered-root","now_ms":2300,"command":{"op":"status_line","root":"/work/elsewhere","from_ms":0}}
+{"name":"workspace-at","now_ms":2200,"command":{"op":"workspace_at","root":"/work/app"}}
+{"name":"workspace-at-unregistered-root","now_ms":2300,"command":{"op":"workspace_at","root":"/work/elsewhere"}}
 {"name":"status-records","now_ms":3000,"command":{"op":"status_records"}}
 {"name":"version","now_ms":3010,"command":{"op":"version"}}
 {"name":"events","now_ms":3020,"command":{"op":"events","after":0,"limit":10}}

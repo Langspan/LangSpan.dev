@@ -2,7 +2,7 @@
 
 use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
 use langspan::cli::options::switch;
-use langspan::cli::setup::start_on_demand;
+use langspan::cli::setup::start_for_a_hook;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
@@ -92,7 +92,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         };
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
-        start_on_demand();
+        start_for_a_hook();
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
         }

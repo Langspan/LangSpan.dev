@@ -292,13 +292,13 @@ were taken at their smallest:
   refusals.
 - **Protocol.** It stays at version 3, which is unreleased. `admit_tool`
   gains an optional `overwrites`, and there is one new outcome,
-  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v11.json`
-  and `fixtures/unread-lines-response-v11.json`. Adoption adds the `adopt`
+  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v12.json`
+  and `fixtures/unread-lines-response-v12.json`. Adoption adds the `adopt`
   request, the `adopted` outcome, the `session_adopted` event, an optional
   `left` on `brief` and an optional `left_work` on the briefing, all at
-  version 3 (`fixtures/adopt-request-v11.json`,
-  `fixtures/adopted-response-v11.json`,
-  `fixtures/left-work-brief-request-v11.json`).
+  version 3 (`fixtures/adopt-request-v12.json`,
+  `fixtures/adopted-response-v12.json`,
+  `fixtures/left-work-brief-request-v12.json`).
 - **The start hook reads the whole workspace journal** to find ended
   sessions' work, as the commit guard does for a commit: at most the
   journal's 4,096 entries, then at most 32 files compared with `HEAD` within

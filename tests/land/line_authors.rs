@@ -1,8 +1,12 @@
 #![cfg(unix)]
 
 use super::line_by_itself::{Agent, LIMIT};
+use super::line_rests::HOLDS;
 use super::own_folders::{World, said};
-use crate::support::{self, git};
+use crate::support::{
+    self, git,
+    older::{self, DAEMON, Older},
+};
 use serde_json::json;
 use std::{
     fs,
@@ -18,10 +22,11 @@ impl World {
         said(&mut self.lander())
     }
 
-    fn a_bad_piece_of(&self, agent: &Agent, folder: &Path) {
+    fn a_bad_piece_of(&self, agent: &Agent, folder: &Path) -> String {
         agent.write(&folder.join("bad.txt"), "BROKEN\n").unwrap();
         let said = agent.commits(folder, "bad.txt");
         assert!(said.contains("is on the line."), "{said}");
+        said
     }
 }
 
@@ -197,6 +202,70 @@ fn a_killed_landing_of_a_named_commit_is_finished_and_its_author_hears() {
     assert!(!landed && text.contains("fails the check"), "{text}");
     support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
     agent.hears_no_more_of(&person, OFF_THE_LINE);
+}
+
+impl World {
+    fn is_upgraded_while(&self, holds: impl Fn(&World)) {
+        self.on();
+        let mut daemon = self.coordinator();
+        let agent = self.agent(ONE);
+        let folder = agent.sent_away();
+        support::wait_until("the lander to rest", LIMIT, || !self.mark().exists());
+        holds(self);
+        let mut told = self.a_bad_piece_of(&agent, &folder);
+        told += &agent.write(&folder.join("good.txt"), "good\n").unwrap();
+        told += &agent.commits(&folder, "good.txt");
+        support::wait_until("the landing to be held", LIMIT, || {
+            self.base.join("at").exists()
+        });
+        daemon.stop();
+
+        let state = self.base.join("state");
+        let older = Older::answers_at(&state, Some("0.71.0"), DAEMON);
+        let mut hook = self.command(support::langspan_executable(), &folder);
+        let hook = hook.env_remove("LANGSPAN_AUTOSTART");
+        let hook = hook.args(["hook", "claude-code", "--budget-ms", "4000"]);
+        let event = json!({
+            "session_id": ONE, "cwd": folder, "hook_event_name": "UserPromptSubmit", "prompt": "go on",
+        });
+        told += &String::from_utf8_lossy(&support::hook_output(hook, &event).stdout);
+        let _next = Replacement(older::replaced(&state).1);
+        assert_eq!(older.ended_by(), Some(15));
+        assert_eq!(self.on_main(), ["base"], "it is still held");
+
+        self.check_goes_on();
+        self.lands("the good piece", "good.txt");
+        agent.hears_after(told, &folder, OFF_THE_LINE);
+        support::wait_until("the lander to rest", LIMIT, || !self.mark().exists());
+        agent.hears_no_more_of(&folder, OFF_THE_LINE);
+        assert_eq!(self.on_main(), ["good.txt", "base"]);
+        assert!(!self.has("bad.txt"));
+    }
+}
+
+struct Replacement(u32);
+
+impl Drop for Replacement {
+    fn drop(&mut self) {
+        let pid = i32::try_from(self.0).unwrap();
+        let pid = rustix::process::Pid::from_raw(pid).unwrap();
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+    }
+}
+
+#[test]
+fn a_hook_that_replaces_the_coordinator_during_the_check_lands_every_piece_once() {
+    World::new().is_upgraded_while(World::holds_the_check);
+}
+
+#[test]
+fn a_hook_that_replaces_the_coordinator_before_main_moves_lands_every_piece_once() {
+    World::new().is_upgraded_while(|world| {
+        support::write_executable(
+            world.base.join("hub/hooks/pre-receive"),
+            format!("#!/bin/sh\nHOME='{}'\n{HOLDS}", world.base.display()),
+        );
+    });
 }
 
 #[test]

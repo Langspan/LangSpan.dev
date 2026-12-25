@@ -15,8 +15,9 @@ use crate::{
         line_writer::{LineWriter, Remade},
     },
     ownership::own_folder::{
-        CALLED, HELD, LANDS, NOT_ON, OFF, ON, STARTING, folders_of, has_agreed, is_off,
-        is_off_everywhere, made_for, own_place, retention_days, switch_everywhere, unfinished,
+        CALLED, HELD, LANDS, LINE_LOCK, NOT_ON, OFF, ON, STARTING, a_start_is_at_work, folders_of,
+        has_agreed, is_off, is_off_everywhere, made_for, own_place, retention_days, says_it_starts,
+        switch_everywhere, unfinished,
     },
     ownership::{line_authors::tidy, worktree::push_hook},
     process::{
@@ -27,6 +28,7 @@ use crate::{
 use std::{
     cell::{Cell, RefCell},
     fs::File,
+    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -257,7 +259,7 @@ impl Place {
     }
 
     pub(super) fn lock(&self) -> Result<File, Error> {
-        let lock = local::private_file(&self.own.join("lock"), true)?;
+        let lock = local::private_file(&self.own.join(LINE_LOCK), true)?;
         let free = || Ok(lock.try_lock().is_ok().then_some(()));
         poll_until(Instant::now() + TURN, POLL, free)?
             .ok_or_else(|| busy("others are using the line"))?;
@@ -538,9 +540,11 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
 }
 
 fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
-    if !has_agreed(state_dir) {
-        return Err("landing is not set up on this machine: run `langspan setup` first".into());
-    }
+    let is_set_up = || match has_agreed(state_dir) {
+        true => Ok(()),
+        false => Err("landing is not set up on this machine: run `langspan setup` first"),
+    };
+    is_set_up()?;
     if is_off_everywhere(state_dir) {
         return Err(
             "landing is off on this whole machine: run `langspan line on everywhere` first".into(),
@@ -552,6 +556,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     }
     place.has_its_line()?;
     let main = place.fetch()?;
+    is_set_up()?;
     if found_check::has(&place.root, &main, ".gitmodules") {
         return Err(format!("{} has submodules. They stay empty in the folders of agents and of the check, so the line cannot be on here.", place.onto).into());
     }
@@ -567,13 +572,14 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     };
     place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
+    let lock = place.lock()?;
+    is_set_up()?;
     set_hook(state_dir, &place.root, &place.own)?;
     let left_out = commit_checks_left_out(&place.root)?.unwrap_or_default();
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
     local::private_directory(&folders)?;
     let folders = folders.display();
-    let lock = place.lock()?;
     place.is_whole()?;
     std::fs::write(
         place.own.join(LANDS),
@@ -595,11 +601,32 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
 }
 
 fn on_again(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
-    let said = on(state_dir, cwd, unsigned)?;
     let common = git::identity(cwd, soon())?.common_dir;
-    let off = own_place(&std::path::absolute(state_dir)?, &common).join(OFF);
-    if off.exists() {
-        std::fs::remove_file(off)?;
+    let own = own_place(&std::path::absolute(state_dir)?, &common);
+    let (off, aside) = (own.join(OFF), own.join("off-before"));
+    let found = std::fs::read(&off).unwrap_or_default();
+    let is_as_found = |at: &Path| std::fs::read(at).unwrap_or_default() == found;
+    let at_work = match has_agreed(state_dir) {
+        true => says_it_starts(&own)?,
+        false => None,
+    };
+    let said = on(state_dir, cwd, unsigned);
+    if at_work.is_some() {
+        let _ = std::fs::remove_file(own.join(STARTING));
+    }
+    let said = said?;
+    let mut goes_on = is_as_found(&off);
+    if goes_on && std::fs::rename(&off, &aside).is_ok() {
+        goes_on = is_as_found(&aside);
+        if goes_on {
+            std::fs::remove_file(aside)?;
+        } else {
+            std::fs::rename(aside, off)?;
+        }
+    }
+    if !goes_on {
+        let _ = std::fs::remove_file(own.join(ON));
+        return Err("landing was switched off meanwhile, and it stays off".into());
     }
     Ok(said)
 }
@@ -609,16 +636,22 @@ fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
         let target = saved(own).or_else(|| from_head(root).ok());
         Ok(target.unwrap_or_default())
     })?;
-    std::fs::write(place.own.join(OFF), "")?;
+    let mut each_time = File::options();
+    let mut off = each_time
+        .create(true)
+        .append(true)
+        .open(place.own.join(OFF))?;
+    off.write_all(b"\n")?;
     let on = place.own.join(ON);
     let root = std::fs::read_to_string(&on).map_or(place.root.clone(), PathBuf::from);
-    if on.exists() {
-        std::fs::remove_file(on)?;
-    }
+    let _ = std::fs::remove_file(on);
     let mut said = format!(
         "Off for {} until you run `langspan line on`. What agents commit from now on stays where they commit it.",
         root.display()
     );
+    if a_start_is_at_work(&place.own) {
+        said += "\nLanding was just being switched on here; that stops too.";
+    }
     let waits = place.waits_for(&place.main).unwrap_or_default();
     if !waits.is_empty() {
         said += &format!(

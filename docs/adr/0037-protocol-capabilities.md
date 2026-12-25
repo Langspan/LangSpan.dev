@@ -23,9 +23,11 @@ so a field the other side does not know fails the whole message.
 
 ## Decision
 
-**One version, one shape.** The wire version is 11 and the daemon answers no
-other. A client and the daemon are of the same build: a new wire field needs
-no version and no name. The daemon sends every client the whole answer.
+**One version, one shape.** The wire version is 12 and the daemon answers no
+other. A client and the daemon are of the same build, except for a moment after
+an upgrade. From 0.71.0 (wire version 11) on, every change to a command or its
+fields takes a new version, so that the other build is told `unsupported_version`
+and never has a single command refused. The daemon sends every client the whole answer.
 
 **A request asks for what costs something**, with a field of its own:
 
@@ -36,14 +38,19 @@ no version and no name. The daemon sends every client the whole answer.
 **A daemon of another build is named, not worked with.** After an upgrade the
 old process may still run. It answers a request it cannot read with
 `invalid_request` and no request ID, or in its own version. Nothing took effect
-then; the client says that `langspan setup` replaces the daemon and does not ask
-again. Setup, uninstall and doctor ask that daemon only for its version and
+then. Only a hook and `langspan setup` replace an older daemon. A newer hook starts its own in the
+background and answers at once that this step was not coordinated. The new daemon ends the
+older one, waits up to 25 seconds for `daemon.lock` and takes its place, so the next step is
+coordinated; it asks again while the older one gives no answer, and if that one does not end, a later hook tries again. A landing goes on
+meanwhile: the lander is a process of its own, and what it could not tell an author the next
+one tells. An older program changes nothing: only an MCP server that started before the
+upgrade says to restart the session. Every other command, also a typed `langspan daemon`, says that `langspan setup` replaces the daemon. A debug build runs no daemon in the state directory under a person's home. Setup, uninstall and doctor ask that daemon only for its version and
 process, in the version its refusal names; setup and uninstall end it by that
 process ID, if it is a `langspan daemon` of the same user. The client
 takes an error without a request ID as the answer, and still refuses any other
 answer whose ID differs.
 
-**Golden vectors.** `fixtures/*-v11.json` hold the wire's shape. Each request
+**Golden vectors.** `fixtures/*-v12.json` hold the wire's shape. Each request
 and response vector must encode to its own bytes.
 
 ## Consequences

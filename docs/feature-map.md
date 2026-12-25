@@ -81,7 +81,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** released
 - **Where you meet it:** `langspan status --json`
-- **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
+- **Code:** `crates/langspan-core/src/summary.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#read-it-from-a-script](usage/the-live-dashboard.md#read-it-from-a-script)
 - **Tests:** `crates/langspan-core/tests/core/state_summary.rs`, `tests/hosts/status_line.rs`
 - **Verify:** cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'

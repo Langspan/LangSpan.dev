@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert_eq!(walked, 49, "vectors");
+    assert_eq!(walked, 47, "vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -95,13 +95,13 @@ fn with_unknown_fields(table: &str) -> Vec<(String, String)> {
 fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
     let rows = with_unknown_fields(
         r#"
-adopt-request-v11.json               "op":"adopt"            ,"paths":["a.txt"]
-version-request-v11.json             "op":"version"          ,"check":true
-prompt-targets-request-v11.json      "paths":["src/http.rs"] ,"prompt":"x"
-show-message-request-v11.json        "message_id":"msg-1"    ,"session_id":"x"
-admit-regions-request-v11.json       "end_line":13           ,"allow":true
-unread-lines-response-v11.json       "age_ms":2000           ,"allow":true
-message-briefing-response-v11.json   "kind":"next_session"   ,"all":true
+adopt-request-v12.json               "op":"adopt"            ,"paths":["a.txt"]
+version-request-v12.json             "op":"version"          ,"check":true
+prompt-targets-request-v12.json      "paths":["src/http.rs"] ,"prompt":"x"
+show-message-request-v12.json        "message_id":"msg-1"    ,"session_id":"x"
+admit-regions-request-v12.json       "end_line":13           ,"allow":true
+unread-lines-response-v12.json       "age_ms":2000           ,"allow":true
+message-briefing-response-v12.json   "kind":"next_session"   ,"all":true
 "#,
     );
     for (row, text) in rows {
@@ -120,10 +120,10 @@ message-briefing-response-v11.json   "kind":"next_session"   ,"all":true
 fn an_unknown_field_in_an_answer_is_ignored() {
     let rows = with_unknown_fields(
         r#"
-briefing-response-v11.json            "changed":true       ,"allow":true
-recent-briefing-response-v11.json     "age_ms":2400000 ,"summary":"x"
-graph-context-response-v11.json       "truncated":false    ,"prompt":"x"
-status-line-response-v11.json         "refusals_today":2   ,"paths":["src/api.rs"]
+briefing-response-v12.json            "changed":true       ,"allow":true
+recent-briefing-response-v12.json     "age_ms":2400000 ,"summary":"x"
+graph-context-response-v12.json       "truncated":false    ,"prompt":"x"
+state-summary-outcome-v12.json        "refusals_today":5   ,"paths":["src/api.rs"]
 "#,
     );
     for (row, text) in rows {
@@ -136,11 +136,11 @@ status-line-response-v11.json         "refusals_today":2   ,"paths":["src/api.rs
 #[test]
 fn the_answers_to_reads_and_refusals_hold_no_lease() {
     for name in [
-        "stale-base-response-v11.json",
-        "unread-lines-response-v11.json",
-        "graph-context-response-v11.json",
-        "version-response-v11.json",
-        "status-line-response-v11.json",
+        "stale-base-response-v12.json",
+        "unread-lines-response-v12.json",
+        "graph-context-response-v12.json",
+        "version-response-v12.json",
+        "state-summary-outcome-v12.json",
     ] {
         assert_eq!(read::<Response>(&wire(name)).lease_valid, None, "{name}");
     }
@@ -151,19 +151,19 @@ fn the_answers_to_reads_and_refusals_hold_no_lease() {
 #[test]
 fn the_oldest_vectors_keep_their_meaning() {
     assert_eq!(
-        command("admit-request-v11.json"),
+        command("admit-request-v12.json"),
         Command::Admit {
             session_id: "alice".into(),
             paths: vec!["src/api.rs".into()],
             ttl_ms: 5000
         }
     );
-    let replayed: Response = read(&wire("admitted-response-v11.json"));
+    let replayed: Response = read(&wire("admitted-response-v12.json"));
     assert!(replayed.replayed);
     assert_eq!(replayed.lease_valid, Some(false));
     assert!(matches!(replayed.outcome, Outcome::Admitted { .. }));
     assert!(matches!(
-        command("observe-request-v11.json"),
+        command("observe-request-v12.json"),
         Command::Observe {
             result: langspan_core::ToolResult::Succeeded,
             lease_id: Some(_),
@@ -171,11 +171,11 @@ fn the_oldest_vectors_keep_their_meaning() {
         }
     ));
     assert!(matches!(
-        command("admit-tool-request-v11.json"),
+        command("admit-tool-request-v12.json"),
         Command::AdmitTool { .. }
     ));
     assert!(matches!(
-        command("disk-request-v11.json"),
+        command("disk-request-v12.json"),
         Command::ObserveDisk { .. }
     ));
 }
@@ -184,25 +184,25 @@ fn the_oldest_vectors_keep_their_meaning() {
 #[test]
 fn the_admission_vectors_keep_their_meaning() {
     assert!(
-        matches!(command("admit-base-request-v11.json"), Command::AdmitTool { base, overwrites, .. }
+        matches!(command("admit-base-request-v12.json"), Command::AdmitTool { base, overwrites, .. }
             if base.len() == 1 && overwrites.is_empty())
     );
     assert!(
-        matches!(command("admit-tool-request-v11.json"), Command::AdmitTool { base, .. } if base.is_empty())
+        matches!(command("admit-tool-request-v12.json"), Command::AdmitTool { base, .. } if base.is_empty())
     );
     assert!(
-        matches!(command("admit-overwrites-request-v11.json"), Command::AdmitTool { overwrites, .. }
+        matches!(command("admit-overwrites-request-v12.json"), Command::AdmitTool { overwrites, .. }
             if overwrites[0].session_id == "claude-code.alice")
     );
     assert!(
-        matches!(command("admit-whole-file-request-v11.json"), Command::AdmitTool { whole_file, .. }
+        matches!(command("admit-whole-file-request-v12.json"), Command::AdmitTool { whole_file, .. }
             if whole_file == ["src/api.rs"])
     );
     assert!(
-        matches!(command("admit-tool-command-v11.json"), Command::AdmitTool { whole_file, .. }
+        matches!(command("admit-tool-command-v12.json"), Command::AdmitTool { whole_file, .. }
             if whole_file.is_empty())
     );
-    let Command::AdmitTool { regions, .. } = command("admit-regions-request-v11.json") else {
+    let Command::AdmitTool { regions, .. } = command("admit-regions-request-v12.json") else {
         panic!("an admission");
     };
     assert_eq!(regions.len(), 2);
@@ -211,11 +211,11 @@ fn the_admission_vectors_keep_their_meaning() {
         langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
     ));
     assert!(
-        matches!(outcome("stale-base-response-v11.json"), Outcome::StaleBase { stale, .. }
+        matches!(outcome("stale-base-response-v12.json"), Outcome::StaleBase { stale, .. }
         if stale[0].changed_by.as_deref() == Some("codex.bob"))
     );
     assert!(
-        matches!(outcome("unread-lines-response-v11.json"), Outcome::UnreadLines { lines }
+        matches!(outcome("unread-lines-response-v12.json"), Outcome::UnreadLines { lines }
         if lines[0].lines[0].start_line == 3)
     );
 }
@@ -224,7 +224,7 @@ fn the_admission_vectors_keep_their_meaning() {
 fn the_adoption_vectors_keep_their_meaning() {
     use langspan_core::{AdoptReason, Adoption};
     assert_eq!(
-        command("adopt-request-v11.json"),
+        command("adopt-request-v12.json"),
         Command::Adopt {
             session_id: "claude-code.bob".into(),
             from: "claude-code.alice".into(),
@@ -232,7 +232,7 @@ fn the_adoption_vectors_keep_their_meaning() {
         }
     );
     assert_eq!(
-        outcome("adopted-response-v11.json"),
+        outcome("adopted-response-v12.json"),
         Outcome::Adopted {
             adoption: Adoption {
                 from: "claude-code.alice".into(),
@@ -256,7 +256,7 @@ fn the_adoption_vectors_keep_their_meaning() {
 #[test]
 fn the_briefing_request_vectors_keep_their_meaning() {
     assert!(matches!(
-        command("brief-request-v11.json"),
+        command("brief-request-v12.json"),
         Command::Brief {
             max_peers: 6,
             recent: false,
@@ -265,11 +265,15 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         } if left.is_empty()
     ));
     assert!(matches!(
-        command("brief-command-v11.json"),
-        Command::Brief { confirm: false, .. }
+        command("brief-command-v12.json"),
+        Command::Brief {
+            confirm: false,
+            after_shell: false,
+            ..
+        }
     ));
     assert!(matches!(
-        command("brief-recent-request-v11.json"),
+        command("brief-recent-request-v12.json"),
         Command::Brief {
             recent: true,
             mid_turn: false,
@@ -277,39 +281,43 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         }
     ));
     assert!(matches!(
-        command("left-work-brief-request-v11.json"),
+        command("left-work-brief-request-v12.json"),
         Command::Brief { left, .. } if left == ["claude-code.alice"]
     ));
     assert!(matches!(
-        command("brief-mid-turn-request-v11.json"),
-        Command::Brief { mid_turn: true, .. }
+        command("brief-mid-turn-request-v12.json"),
+        Command::Brief {
+            mid_turn: true,
+            after_shell: true,
+            ..
+        }
     ));
 }
 
 #[test]
 fn the_briefing_vectors_keep_their_meaning() {
     use langspan_core::Recipient;
-    let plain = briefing("briefing-response-v11.json");
+    let plain = briefing("briefing-response-v12.json");
     assert!(plain.changed);
     assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
     assert!(!plain.peers[0].same_workspace);
 
-    let recent = briefing("recent-briefing-response-v11.json")
+    let recent = briefing("recent-briefing-response-v12.json")
         .recent
         .unwrap();
     assert_eq!(recent.paths[0].path, "src/api.rs");
     assert_eq!(recent.others, 3);
 
-    let messages = briefing("message-briefing-response-v11.json").messages;
+    let messages = briefing("message-briefing-response-v12.json").messages;
     assert_eq!(messages.len(), 2);
     assert_eq!(
         messages[1].to,
         Recipient::NextSession { reserved_for: None }
     );
 
-    let targeted = &briefing("target-briefing-response-v11.json").peers[0];
+    let targeted = &briefing("target-briefing-response-v12.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
-    assert!(briefing("place-told-briefing-response-v11.json").peers[0].place_told);
+    assert!(briefing("place-told-briefing-response-v12.json").peers[0].place_told);
 }
 
 /// Issue #624: what a briefing says of a peer is additive. From a
@@ -322,23 +330,23 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
         other => panic!("{name}: {other:?}"),
     };
     let targets = r#","target_overlap":["src/http.rs"]"#;
-    let targeted = peer("target-briefing-response-v11.json", targets);
+    let targeted = peer("target-briefing-response-v12.json", targets);
     assert!(targeted.target_overlap.is_empty());
     let place_told = r#","place_told":true"#;
-    assert!(!peer("place-told-briefing-response-v11.json", place_told).place_told);
+    assert!(!peer("place-told-briefing-response-v12.json", place_told).place_told);
 }
 
 #[test]
 fn the_session_request_vectors_keep_their_meaning() {
     assert_eq!(
-        command("prompt-targets-request-v11.json"),
+        command("prompt-targets-request-v12.json"),
         Command::SetPromptTargets {
             session_id: "codex.bob".into(),
             paths: vec!["src/http.rs".into()],
         }
     );
     assert_eq!(
-        command("record-refusal-request-v11.json"),
+        command("record-refusal-request-v12.json"),
         Command::RecordRefusal {
             session_id: "claude-code.alice".into(),
             kind: langspan_core::RefusalKind::CommitHeld,
@@ -352,11 +360,11 @@ fn the_session_request_vectors_keep_their_meaning() {
 #[test]
 fn the_message_request_vectors_keep_their_meaning() {
     assert!(matches!(
-        command("send-message-request-v11.json"),
+        command("send-message-request-v12.json"),
         Command::SendMessage { to: Some(to), from: Some(_), .. } if to == "claude-code.alice"
     ));
     assert!(matches!(
-        command("broadcast-request-v11.json"),
+        command("broadcast-request-v12.json"),
         Command::SendMessage {
             to: None,
             from: None,
@@ -364,11 +372,11 @@ fn the_message_request_vectors_keep_their_meaning() {
         }
     ));
     assert!(matches!(
-        command("handoff-request-v11.json"),
+        command("handoff-request-v12.json"),
         Command::Handoff { paths, .. } if paths.len() == 1
     ));
     assert!(matches!(
-        command("show-message-request-v11.json"),
+        command("show-message-request-v12.json"),
         Command::ShowMessage { workspace_id, message_id }
             if workspace_id == "app" && message_id == "msg-1"
     ));
@@ -377,42 +385,30 @@ fn the_message_request_vectors_keep_their_meaning() {
 #[test]
 fn the_message_answer_vectors_keep_their_meaning() {
     assert!(matches!(
-        outcome("show-message-response-v11.json"),
+        outcome("show-message-response-v12.json"),
         Outcome::MessageShown { message } if message.paths == ["src/api.rs"]
     ));
 }
 
 #[test]
 fn the_daemon_and_store_vectors_keep_their_meaning() {
-    assert_eq!(command("version-request-v11.json"), Command::Version);
+    assert_eq!(command("version-request-v12.json"), Command::Version);
     assert_eq!(
-        outcome("version-response-v11.json"),
+        outcome("version-response-v12.json"),
         Outcome::Version {
             version: "0.4.0".into(),
             pid: 4242
         }
     );
-    assert_eq!(
-        command("status-line-request-v11.json"),
-        Command::StatusLine {
-            root: "/repos/app".into(),
-            from_ms: 1_795_564_800_000,
-        }
-    );
-    assert!(matches!(
-        outcome("status-line-response-v11.json"),
-        Outcome::StatusLine { line }
-            if line.text() == "langspan · 3 sessions here · 2 refusals today"
-    ));
 }
 
 #[test]
 fn the_index_read_vectors_keep_their_meaning() {
     assert!(matches!(
-        command("graph-context-request-v11.json"),
+        command("graph-context-request-v12.json"),
         Command::GraphContext { names, limit: 3, .. } if names == ["upload", "gate"]
     ));
-    let Outcome::GraphContext { matches, coverage } = outcome("graph-context-response-v11.json")
+    let Outcome::GraphContext { matches, coverage } = outcome("graph-context-response-v12.json")
     else {
         panic!("a code context");
     };
@@ -433,7 +429,7 @@ fn the_refusal_event_vectors_keep_their_meaning() {
         event
     };
     assert!(matches!(
-        event("write-refused-plain-v11.json"),
+        event("write-refused-plain-v12.json"),
         Event::WriteRefused {
             kind: RefusalKind::Conflict,
             at_ms: 5000,
@@ -441,9 +437,9 @@ fn the_refusal_event_vectors_keep_their_meaning() {
         }
     ));
     let peer = r#""peer_session_id":"codex.bob","#;
-    read::<Event>(&edited("write-refused-plain-v11.json", peer, ""));
+    read::<Event>(&edited("write-refused-plain-v12.json", peer, ""));
     assert!(matches!(
-        event("write-refused-digest-v11.json"),
+        event("write-refused-digest-v12.json"),
         Event::WriteRefused {
             kind: RefusalKind::StaleBase,
             input_digest: Some(digest),
@@ -454,7 +450,7 @@ fn the_refusal_event_vectors_keep_their_meaning() {
         kind: RefusalKind::RenameHeld,
         renamed,
         ..
-    } = event("write-refused-rename-held-v11.json")
+    } = event("write-refused-rename-held-v12.json")
     else {
         panic!("a held rename");
     };
@@ -479,25 +475,25 @@ fn frames_are_bounded_and_require_newline() {
 fn typed_contract_rejects_unknown_fields() {
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":11,"request_id":"r","extra":true,"command":{"op":"status"}}"#
+            r#"{"version":12,"request_id":"r","extra":true,"command":{"op":"status"}}"#
         )
         .is_err()
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":11,"request_id":"r","command":{"op":"status","allow":true}}"#
+            r#"{"version":12,"request_id":"r","command":{"op":"status","allow":true}}"#
         )
         .is_err()
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":11,"request_id":"r","command":{"op":"status","all":true}}"#
+            r#"{"version":12,"request_id":"r","command":{"op":"status","all":true}}"#
         )
         .is_err()
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":11,"request_id":"r","command":{"op":"status"}}"#
+            r#"{"version":12,"request_id":"r","command":{"op":"status"}}"#
         )
         .is_ok()
     );
@@ -518,7 +514,7 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
             ..
         }
     ));
-    let brief = r#"{"version":11,"request_id":"b","command":{"op":"brief","session_id":"s","max_peers":4,"deliver":true,"mcp":true}}"#;
+    let brief = r#"{"version":12,"request_id":"b","command":{"op":"brief","session_id":"s","max_peers":4,"deliver":true,"mcp":true}}"#;
     let request: Request = serde_json::from_str(brief).unwrap();
     assert!(matches!(request.command, Command::Brief { mcp: true, .. }));
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
@@ -529,15 +525,16 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
 #[test]
 fn a_shown_report_and_a_stop_keep_their_meaning() {
     let asked = |command: &str| {
-        let text = format!(r#"{{"version":11,"request_id":"w","command":{command}}}"#);
+        let text = format!(r#"{{"version":12,"request_id":"w","command":{command}}}"#);
         read::<Request>(&text)
     };
-    let shown = r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"],"names":["save"]}"#;
+    let shown = r#"{"op":"confirm_told","session_id":"claude-code.alice","keys":[],"notice_ids":["n1","n2"],"names":["save"]}"#;
     let request = asked(shown);
     assert_eq!(
         request.command,
-        Command::InterfaceShown {
+        Command::ConfirmTold {
             session_id: "claude-code.alice".into(),
+            keys: Vec::new(),
             notice_ids: vec!["n1".into(), "n2".into()],
             names: ["save".into()].into(),
         }
@@ -586,20 +583,20 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     assert!(read > 75, "{read} response vectors");
 
     let mut briefing: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/briefing-outcome-v11.json")).unwrap();
+        serde_json::from_slice(include_bytes!("../../fixtures/briefing-outcome-v12.json")).unwrap();
     briefing["outcome"]["briefing"]["later"] = json!(1);
     briefing["outcome"]["briefing"]["peers"][0]["later"] = json!(1);
     briefing["outcome"]["briefing"]["peers"][0]["recent"][0]["later"] = json!(1);
     serde_json::from_value::<Response>(briefing).unwrap();
 
     let mut request: Value = serde_json::from_slice(include_bytes!(
-        "../../fixtures/confirm-message-output-command-v11.json"
+        "../../fixtures/confirm-message-output-command-v12.json"
     ))
     .unwrap();
     request["command"]["later"] = json!(1);
     assert!(serde_json::from_value::<Request>(request).is_err());
     let event: Value = serde_json::from_slice(include_bytes!(
-        "../../fixtures/workspace-registered-event-v11.json"
+        "../../fixtures/workspace-registered-event-v12.json"
     ))
     .unwrap();
     for at in ["/later", "/workspace/later"] {
@@ -617,7 +614,7 @@ fn the_client_ignores_response_fields_it_does_not_know() {
 /// says when the command finished on the clock.
 #[test]
 fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
-    let name = "observe-checkout-run-command-v11.json";
+    let name = "observe-checkout-run-command-v12.json";
     let plain = command(name);
     let report = |finish| {
         let mut request: serde_json::Value = read(&wire(name));
@@ -634,7 +631,7 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
 #[test]
 fn the_recall_vector_keeps_its_meaning() {
     use langspan_core::AnchorState;
-    let Outcome::Recall { recall } = outcome("recall-response-v11.json") else {
+    let Outcome::Recall { recall } = outcome("recall-response-v12.json") else {
         panic!("a recall");
     };
     let states: Vec<_> = recall.notes.iter().map(|note| note.anchor_state).collect();
@@ -643,12 +640,12 @@ fn the_recall_vector_keeps_its_meaning() {
         [None, Some(AnchorState::Current), Some(AnchorState::Changed)]
     );
     assert!(matches!(
-        command("remember-request-v11.json"),
+        command("remember-request-v12.json"),
         Command::Remember { symbol: Some(name), tags, .. }
             if name == "parse_upload" && tags == ["api"]
     ));
     assert!(matches!(
-        command("brief-changes-only-request-v11.json"),
+        command("brief-changes-only-request-v12.json"),
         Command::Brief {
             changes_only: true,
             ..

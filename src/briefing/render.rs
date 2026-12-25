@@ -133,22 +133,15 @@ pub(crate) fn interface_impact_within(
     }
 }
 
-/// The IDs of the briefing's interface notices whose line `text` shows, and
-/// the names those lines tell. A briefing's byte cap can leave a notice out,
-/// and one left out is still owed to the session (issue #214).
-pub(crate) fn shown_notices(
-    briefing: &langspan_core::Briefing,
-    text: &str,
-) -> (Vec<String>, BTreeSet<String>) {
-    let (mut ids, mut names) = (Vec::new(), BTreeSet::new());
-    for (impact, id) in (briefing.interface_changes.iter()).zip(&briefing.interface_notice_ids) {
-        let (line, shown) = interface_impact_within(impact, PEER_LINE_LIMIT);
-        if text.contains(&line) {
-            ids.push(id.clone());
-            names.extend(impact.changes.iter().take(shown).map(|c| c.name.clone()));
-        }
-    }
-    (ids, names)
+/// The names that the lines of a placed briefing's interface changes tell: a
+/// line too long for all of them counts the others only (issue #214).
+pub(crate) fn names_shown(placed: &langspan_core::Briefing) -> BTreeSet<String> {
+    let shown = |impact: &langspan_core::InterfaceImpact| {
+        let (_, shown) = interface_impact_within(impact, PEER_LINE_LIMIT);
+        let changes = impact.changes.iter().take(shown);
+        changes.map(|c| c.name.clone()).collect::<Vec<_>>()
+    };
+    placed.interface_changes.iter().flat_map(shown).collect()
 }
 
 /// A change in how many definitions share a name and kind, said as an
@@ -375,6 +368,21 @@ fn place(text: &mut String, skipped: &mut usize, room: usize, full: &str) -> usi
     kept_bytes(full, PEER_LINE_LIMIT)
 }
 
+fn place_interfaces(
+    text: &mut String,
+    skipped: &mut usize,
+    room: usize,
+    placed: &mut langspan_core::Briefing,
+) {
+    let mut shown = Vec::new();
+    for impact in &placed.interface_changes {
+        let line = interface_impact_line(impact);
+        shown.push(place(text, skipped, room, &line) == line.len());
+    }
+    keep_placed(&mut placed.interface_changes, &shown);
+    keep_placed(&mut placed.interface_notice_ids, &shown);
+}
+
 fn peer_header(peer: &langspan_core::PeerWork, own_root: Option<&str>) -> String {
     let short = |id: &str| id.chars().take(8).collect::<String>();
     let mut line = match PeerSession::parse(&peer.session_id) {
@@ -529,12 +537,7 @@ pub(crate) fn render_peers_placed(
         shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
     }
     keep_placed(&mut placed.notes, &shown);
-    let mut shown = Vec::new();
-    for impact in &briefing.interface_changes {
-        let full = interface_impact_line(impact);
-        shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
-    }
-    keep_placed(&mut placed.interface_changes, &shown);
+    place_interfaces(&mut text, &mut skipped, room, &mut placed);
     let mut omitted = briefing.omitted_peers as usize;
     let sharing = (briefing.sharing.as_ref()).map_or_else(String::new, sharing_line);
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
@@ -898,28 +901,6 @@ pub(crate) fn reply_context_bytes(stdout: &str) -> usize {
                 .map(str::len)
         })
         .unwrap_or(0)
-}
-
-/// The keys of the items in `delivered`, a briefing recorded as told, that
-/// `placed` (what the hook's text showed in full) does not hold, at most
-/// `MAX_TOLD`: the core forgets them, so they are told again.
-pub(crate) fn unplaced_keys(
-    delivered: &langspan_core::Briefing,
-    placed: Option<&langspan_core::Briefing>,
-) -> Vec<u64> {
-    let placed: std::collections::BTreeSet<u64> = placed
-        .map(langspan_core::briefing_keys)
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-    let mut keys: Vec<u64> = langspan_core::briefing_keys(delivered)
-        .into_iter()
-        .filter(|key| !placed.contains(key))
-        .collect();
-    keys.sort_unstable();
-    keys.dedup();
-    keys.truncate(langspan_core::MAX_TOLD);
-    keys
 }
 
 pub(crate) const CODE_SKIPPED: &str =

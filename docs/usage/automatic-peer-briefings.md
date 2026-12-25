@@ -311,7 +311,7 @@ LangSpan runs no process that waits beside a session.
 
 | Topic | Behavior |
 | --- | --- |
-| Recording | The coordinator records the notices a session was told as `interface_notices_told`, with `via` `briefing` or `admission` (a refused write). A hook reports the ones its rendered text showed (`interface_shown`), since the briefing's byte cap can leave some out, and `langspan_brief` records all it returns. |
+| Recording | The coordinator records the notices a session was told as `interface_notices_told`, with `via` `briefing` or `admission` (a refused write). A hook confirms the ones its rendered text showed (`confirm_told`), since the briefing's byte cap can leave some out, and `langspan_brief` records all it returns. |
 
 [Native-host evidence](../evidence/m4-briefing/README.md) demonstrates Claude
 Code receiving a SessionStart briefing before its first model turn. Codex

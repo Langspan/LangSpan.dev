@@ -10,11 +10,6 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -599,37 +594,17 @@ fn a_cut_made_without_knowing_who_is_live_is_told() {
 }
 
 fn fail_questions_by_name(state: &Path) {
-    let socket = state.join("daemon.sock");
-    let real = state.join("real.sock");
-    fs::rename(&socket, &real).unwrap();
-    let proxy = UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-    let frame = |stream: &UnixStream| {
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
-        line
-    };
-    std::thread::spawn(move || {
-        for stream in proxy.incoming() {
-            let mut stream = stream.unwrap();
-            let asked = frame(&stream);
-            if asked.is_empty() {
-                continue;
-            }
-            let mut daemon = UnixStream::connect(&real).unwrap();
-            daemon.write_all(asked.as_bytes()).unwrap();
-            let mut reply = frame(&daemon);
-            if asked.contains(":0+0+0:") {
-                let mut failed: Value = serde_json::from_str(&reply).unwrap();
-                failed["outcome"] = serde_json::to_value(langspan_core::Outcome::Error {
-                    code: "storage".into(),
-                    message: "planted".into(),
-                })
-                .unwrap();
-                reply = format!("{failed}\n");
-            }
-            stream.write_all(reply.as_bytes()).unwrap();
+    support::relayed(state, |asked, reply| {
+        if !asked.contains(":0+0+0:") {
+            return reply;
         }
+        let mut failed: Value = serde_json::from_str(&reply).unwrap();
+        failed["outcome"] = serde_json::to_value(langspan_core::Outcome::Error {
+            code: "storage".into(),
+            message: "planted".into(),
+        })
+        .unwrap();
+        format!("{failed}\n")
     });
 }
 

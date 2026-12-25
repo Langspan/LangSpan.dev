@@ -162,8 +162,6 @@ impl From<AdapterInput> for Command {
                 left,
                 changes_only,
                 confirm,
-                confirm_messages: false,
-                confirm_inflight: false,
                 defer_messages: false,
                 inflight,
                 mentioned,
@@ -386,15 +384,15 @@ cases! {
         Decide, Decisions,
     ],
     "graph" => [
-        ObserveInterface, InterfaceShown,
+        ObserveInterface,
         AcknowledgeInterface, GraphReferences,
         GraphContext,
         CheckCalls,
     ],
-    "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
+    "briefing" => [Brief, BriefPrepared, ConfirmTold],
     "hosts" => [ObserveHosts],
     "projections" => [
-    Events, Status, StatusLine, StatusRecords, Version,
+    Events, Status, WorkspaceAt, StatusRecords, Version,
     ],
 }
 

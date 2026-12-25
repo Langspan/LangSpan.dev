@@ -440,8 +440,8 @@ fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
         ("mine.env", "not ignored\n"),
         (".husky/_/.gitignore", "*\n"),
     ]);
-    world.script(
-        "person/.husky/_/pre-commit",
+    support::write_new_executable(
+        world.person().join(".husky/_/pre-commit"),
         "#!/bin/sh\nexec sh .husky/pre-commit\n",
     );
     std::os::unix::fs::symlink("/etc/hosts", world.person().join("link")).unwrap();

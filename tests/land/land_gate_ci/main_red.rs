@@ -45,15 +45,6 @@ exec /usr/bin/git "$@"
         );
         fs::write(root.join("docs/a.md"), "a\n").unwrap();
         support::git(&root, &["init", "-q"]);
-        let stand_ins_are_links_whose_ctime_every_other_test_changes = "core.trustctime";
-        support::git(
-            &root,
-            &[
-                "config",
-                stand_ins_are_links_whose_ctime_every_other_test_changes,
-                "false",
-            ],
-        );
         support::git(&root, &["remote", "add", "origin", remote]);
         support::git(&root, &["add", "."]);
         support::git(&root, &["commit", "-qm", "base"]);

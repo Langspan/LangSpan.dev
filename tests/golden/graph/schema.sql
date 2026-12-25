@@ -1,10 +1,13 @@
-user_version = 14
+user_version = 15
 
 -- index files_by_baseline on files
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 
 -- index files_by_content on files
 CREATE INDEX files_by_content ON files(content, workspace_id);
+
+-- index files_changed on files
+CREATE INDEX files_changed ON files(workspace_id, path) WHERE dirty;
 
 -- index inflight_by_path on inflight
 CREATE INDEX inflight_by_path ON inflight(workspace_id, path);

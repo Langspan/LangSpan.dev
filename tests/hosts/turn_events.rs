@@ -732,6 +732,23 @@ fn a_stop_from_a_session_the_coordinator_never_saw_prints_nothing() {
 }
 
 #[test]
+fn a_stop_in_a_second_repository_the_session_did_nothing_in_registers_nothing() {
+    let f = Fixture::in_a_plain_directory();
+    f.hook("claude-code", f.captured("stop", ALICE));
+    let second = f.base.join("second");
+    fs::create_dir(&second).unwrap();
+    support::git(&second, &["init", "-q"]);
+    let mut event = f.captured("stop", ALICE);
+    event["cwd"] = json!(second);
+    let stop = f.hook("claude-code", event);
+    assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
+    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
+    let state = f.state();
+    let sessions: Vec<&str> = state.sessions().keys().map(|id| id.as_str()).collect();
+    assert_eq!(sessions, [claude(ALICE)]);
+}
+
+#[test]
 fn a_tool_batch_is_recorded_and_carries_news_that_arrived_during_it() {
     let f = Fixture::in_a_plain_directory();
     let start = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "SessionStart",

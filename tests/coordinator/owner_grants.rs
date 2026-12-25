@@ -75,7 +75,7 @@ fn owner_grant_vectors() -> Vec<(String, Vec<u8>)> {
     let mut vectors: Vec<(String, Vec<u8>)> = fs::read_dir(&fixtures)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_string_lossy().ends_with("-command-v11.json"))
+        .filter(|path| path.to_string_lossy().ends_with("-command-v12.json"))
         .filter_map(|path| {
             let frame = fs::read(&path).unwrap();
             let request: Request = serde_json::from_slice(&frame)
@@ -137,7 +137,7 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
         "{log}"
     );
     let status =
-        c.send(b"{\"version\":11,\"request_id\":\"read\",\"command\":{\"op\":\"status\"}}\n");
+        c.send(b"{\"version\":12,\"request_id\":\"read\",\"command\":{\"op\":\"status\"}}\n");
     assert_eq!(status["outcome"]["type"], "status", "{status}");
 
     support::owner_grants(&c.state(), true);
@@ -181,7 +181,7 @@ fn a_config_json_that_cannot_be_read_refuses_and_says_why() {
 fn the_refusal_frame_is_pinned() {
     let c = Coordinator::start("frame");
     let frame = fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/workspace-remove-command-v11.json"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/workspace-remove-command-v12.json"),
     )
     .unwrap();
     let mut reply = c.send(&frame);
@@ -306,7 +306,7 @@ fn write_confirmation(state: &Path, request_id: &str, command: &Value) -> PathBu
 }
 
 fn remove_frame(request_id: &str, workspace: &str) -> Vec<u8> {
-    format!("{{\"version\":11,\"request_id\":\"{request_id}\",\"command\":{{\"op\":\"workspace_remove\",\"workspace_id\":\"{workspace}\"}}}}\n").into_bytes()
+    format!("{{\"version\":12,\"request_id\":\"{request_id}\",\"command\":{{\"op\":\"workspace_remove\",\"workspace_id\":\"{workspace}\"}}}}\n").into_bytes()
 }
 
 fn remove_command(workspace: &str) -> Value {

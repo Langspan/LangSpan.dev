@@ -6,8 +6,8 @@
 {"name":"git-app-worktree","now_ms":1500,"command":{"op":"observe_workspace_git","workspace_id":"app-wt","repository_id":"repository-1","branch_ref":"refs/heads/login"}}
 {"name":"interface-changed","now_ms":2000,"command":{"op":"observe_interface","workspace_id":"app","path":"src/api.rs","changes":[{"name":"refresh","kind":"function","change":"signature_changed","before":"fn refresh(session: &Session)","after":"fn refresh(session: &mut Session) -> Result<()>"}]}}
 {"name":"interface-unknown-workspace","now_ms":2100,"command":{"op":"observe_interface","workspace_id":"nowhere","path":"src/api.rs","changes":[]}}
-{"name":"interface-shown-bob","now_ms":2400,"command":{"op":"interface_shown","session_id":"codex.bob","notice_ids":["interface-changed"]}}
-{"name":"interface-shown-unknown-session","now_ms":2500,"command":{"op":"interface_shown","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
+{"name":"interface-shown-bob","now_ms":2400,"command":{"op":"confirm_told","session_id":"codex.bob","keys":[],"notice_ids":["interface-changed"]}}
+{"name":"interface-shown-unknown-session","now_ms":2500,"command":{"op":"confirm_told","session_id":"codex.nobody","keys":[],"notice_ids":["interface-changed"]}}
 {"name":"acknowledge-bob","now_ms":2800,"command":{"op":"acknowledge_interface","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"acknowledge-unknown-session","now_ms":2900,"command":{"op":"acknowledge_interface","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
 {"name":"graph-references","now_ms":3010,"command":{"op":"graph_references","workspace_id":"app","name":"refresh","limit":5}}

@@ -245,22 +245,45 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## forget-told-alice
+## brief-alice-confirm
 {
-  "events": [],
+  "events": [
+    {
+      "type": "told_forgotten",
+      "session_id": "claude-code.alice",
+      "keys": [
+        3551154489461026735,
+        8317026664975851887,
+        10108658614164078468,
+        16337514213649577196
+      ]
+    }
+  ],
   "outcome": {
-    "type": "told_forgotten",
-    "session_id": "claude-code.alice",
-    "forgotten": 0
-  }
-}
-## forget-told-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
+    "type": "briefing",
+    "briefing": {
+      "session_id": "claude-code.alice",
+      "changed": false,
+      "peers": [
+        {
+          "session_id": "codex.bob",
+          "workspace_id": "app",
+          "workspace_root": "/work/app",
+          "same_workspace": true,
+          "branch_ref": null,
+          "liveness": null,
+          "ended": false,
+          "summary": null,
+          "intent": "Rework the session handler",
+          "editing": [
+            "src/api.rs"
+          ],
+          "recent": [],
+          "overlap": []
+        }
+      ],
+      "omitted_peers": 0
+    }
   }
 }
 ## session-carol

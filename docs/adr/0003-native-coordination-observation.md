@@ -226,6 +226,30 @@ is due. No global freshness guarantee is implied: an edit made
 outside any hook in a checkout with a session at rest is seen by its next turn, about 30 s
 later at most, or ten times what a look takes there. A write waits for none: the hook reads the file itself.
 
+#### An edit costs a look at its files, not at the checkout
+
+Amended 24 December 2026. Before and after an edit the hook names its files, and
+the worker looks at these alone: what it reads does not grow with the checkout.
+It says nothing new about any other file. It looks at all of the checkout instead
+where the named files do not show everything: one is new, gone or a `.gitignore`,
+the index, `HEAD` or a branch moved, or the first map is not whole yet. What else
+a hook tells about the same edit asks for no look. After a shell call, which can
+change any file, before a references answer and before a check of a renamed name
+all of the checkout is looked at, as before.
+
+#### An agent's own folder has no turns while its hooks tell what happens there
+
+Amended 24 December 2026. A folder that LangSpan made for an agent, with one live
+session of a tool with hooks, is looked at when a hook tells of something other
+than an edit it names, and once more when the session ends, however it ends. In
+between the clock leaves it out. After every shell call the hook's own requests
+say so, the one for news too (`after_shell`); only a hook that sends nothing else
+sends a request for it, and none waits for the look. A second session there, or a look that failed or
+left files unread, brings its turns back. The person's own checkout always has
+its turns: they work there with their editor. What changes in an agent's folder
+past every hook, such as a file that a command left running in the background
+writes, is seen at the next shell call, prompt or end of a turn.
+
 The scanner uses fixed read-only Git operations with optional locks disabled.
 `GIT_NO_LAZY_FETCH=1` prevents missing promisor objects from triggering a fetch;
 missing required local data fails the scan instead.
@@ -275,7 +299,23 @@ scan need not ask again. However long looking at the files took, a scan that got
 there reads for half a second. A file that changes while it is
 read is left for the next scan.
 
-The last scan stays in memory for the comparison with the next. A scan of more
+The checkouts of a repository share one listing in memory: the path, blob, digest
+and size of each file as it is where nobody changed it, and the names of the
+folders. A checkout holds for each of these eight bytes, a hash of all `lstat`
+says, and by itself only what is not as listed: files changed, added, gone, or
+changed less than three seconds before they were read. A hash is compared, never
+judged: whether a stamp is old enough is decided from the stamp itself. Scans are
+held and compared the same way. A checkout with more than 1,024 files and a
+sixteenth of the listing by itself takes the listing of another that is closer,
+or writes one if that halves what it holds.
+
+Ten minutes after its last look nothing is kept in memory of a checkout, except
+of the last one in each repository, which lends to new ones. The next look, as the
+first of a new coordinator, starts from the stored scan: what was read then counts
+where Git names the same blob now, and the rest is read.
+
+The last scan stays in memory for the comparison with the next, while a session
+is in the checkout. A scan of more
 than 4,096 files is stored in `git_snapshots` as its own row and up to 256 rows
 beside it, named after the workspace, a slash and a number, each with the files
 whose paths fall in it, so that a change rewrites one or two of them. An older

@@ -109,28 +109,23 @@
     "summary": {}
   }
 }
-## status-line
+## workspace-at
 {
   "events": [],
   "outcome": {
-    "type": "status_line",
-    "line": {
+    "type": "workspace_at",
+    "workspace": {
       "workspace_id": "app",
-      "sessions_here": 0,
-      "refusals_today": 0
+      "root": "/work/app"
     }
   }
 }
-## status-line-unregistered-root
+## workspace-at-unregistered-root
 {
   "events": [],
   "outcome": {
-    "type": "status_line",
-    "line": {
-      "workspace_id": null,
-      "sessions_here": 0,
-      "refusals_today": 0
-    }
+    "type": "workspace_at",
+    "workspace": null
   }
 }
 ## status-records

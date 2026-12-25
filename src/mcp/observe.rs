@@ -38,8 +38,7 @@ impl BriefArgs {
             mcp: true,
             changes_only: false,
             confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
+            after_shell: false,
         }
     }
 }

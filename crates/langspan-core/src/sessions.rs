@@ -19,10 +19,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
     State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
-    known_session, normalized_workspace_links, prompt_target_paths, validate_canonical_paths,
-    validate_failure, validate_id, validate_prompt_summary, validate_request_id,
-    validate_session_registration, validate_summary, validate_workspace,
-    validate_workspace_link_targets, workspaces,
+    known_session, normalized_workspace_links, prompt_target_paths, told_by_briefing,
+    validate_canonical_paths, validate_failure, validate_id, validate_prompt_summary,
+    validate_request_id, validate_session_registration, validate_summary, validate_told,
+    validate_workspace, validate_workspace_link_targets, workspaces,
 };
 use crate::{SessionId, TouchedPath};
 
@@ -801,60 +801,25 @@ pub(crate) fn decide_record_context(
     })
 }
 
-pub(crate) fn decide_forget_told(
-    state: &State,
-    session_id: &String,
-    keys: &Vec<u64>,
-) -> Result<Decision, CoreError> {
-    current_session(state, session_id)?;
-    if keys.len() > MAX_TOLD {
-        return Err(error(
-            "invalid_request",
-            "Forget at most 256 briefing item keys at once",
-        ));
-    }
-    let named: BTreeSet<u64> = keys.iter().copied().collect();
-    let told: Vec<u64> = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation)
-        .map(|activity| {
-            activity
-                .told
-                .iter()
-                .copied()
-                .filter(|key| named.contains(key))
-                .collect()
-        })
-        .unwrap_or_default();
-    let forgotten = u32::try_from(told.len()).unwrap_or(u32::MAX);
-    Ok(Decision {
-        events: if told.is_empty() {
-            Vec::new()
-        } else {
-            vec![Event::ToldForgotten {
-                session_id: session_id.clone(),
-                keys: told,
-            }]
-        },
-        outcome: Outcome::ToldForgotten {
-            session_id: session_id.clone(),
-            forgotten,
-        },
-    })
-}
-
-pub(crate) fn decide_confirm_told(
-    state: &State,
-    session_id: &String,
-    keys: &Vec<u64>,
-) -> Result<Decision, CoreError> {
+pub(crate) fn decide_confirm_told(state: &State, command: &Command) -> Result<Decision, CoreError> {
+    let Command::ConfirmTold {
+        session_id,
+        keys,
+        notice_ids,
+        names,
+    } = command
+    else {
+        return Err(error("invalid_command", "Not a report of what was told"));
+    };
     current_session(state, session_id)?;
     if keys.len() > MAX_TOLD {
         return Err(error(
             "invalid_request",
             "Confirm at most 256 briefing item keys at once",
         ));
+    }
+    if !notice_ids.is_empty() {
+        validate_told(notice_ids, names, crate::NoticeVia::Briefing)?;
     }
     let activity = (state.activity.get(session_id))
         .filter(|a| a.generation == state.generation && a.told_at_ms > 0);
@@ -865,15 +830,14 @@ pub(crate) fn decide_confirm_told(
         .filter(|key| activity.is_some() && seen.insert(*key))
         .collect();
     let confirmed = told.len();
-    let events = if told.is_empty() {
-        Vec::new()
-    } else {
-        vec![Event::BriefingDelivered {
+    let mut events = Vec::from_iter(told_by_briefing(state, session_id, notice_ids, names));
+    if !told.is_empty() {
+        events.push(Event::BriefingDelivered {
             session_id: session_id.clone(),
             told,
             told_at_ms: None,
-        }]
-    };
+        });
+    }
     Ok(Decision {
         events,
         outcome: Outcome::ToldConfirmed {

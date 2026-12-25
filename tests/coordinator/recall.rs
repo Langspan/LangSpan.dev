@@ -245,8 +245,8 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
 #[test]
 fn recall_requests_match_the_committed_golden_vectors() {
     let vectors: &[&[u8]] = &[
-        include_bytes!("../../fixtures/recall-request-v11.json"),
-        include_bytes!("../../fixtures/recall-whole-workspace-request-v11.json"),
+        include_bytes!("../../fixtures/recall-request-v12.json"),
+        include_bytes!("../../fixtures/recall-whole-workspace-request-v12.json"),
     ];
     for wire in vectors {
         let request: Request = serde_json::from_slice(wire).unwrap();

@@ -1,0 +1,1 @@
+{"version":12,"request_id":"end-dead-1","command":{"op":"end_dead_session","session_id":"claude-code.alice","ended_by":"operator"}}

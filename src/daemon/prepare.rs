@@ -357,8 +357,10 @@ pub(super) fn prepare(
                 from_ms: *from_ms,
             });
         }
-        Command::StatusLine { root, from_ms } => {
-            return Ok(crate::person::status_line::resolved(root, *from_ms));
+        Command::WorkspaceAt { root } => {
+            return Ok(Command::WorkspaceAt {
+                root: crate::person::status_line::resolved_root(root),
+            });
         }
         _ => {}
     }

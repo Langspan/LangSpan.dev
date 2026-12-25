@@ -182,8 +182,7 @@ fn hook_brief(session: &str) -> Command {
         left: Vec::new(),
         changes_only: false,
         confirm: true,
-        confirm_messages: true,
-        confirm_inflight: true,
+        after_shell: false,
     }
 }
 
@@ -482,8 +481,6 @@ proptest! {
             changes_only: false,
             confirm: true,
             defer_messages: false,
-            confirm_messages: true,
-            confirm_inflight: true,
             inflight: symbols.clone(),
             mentioned: Default::default(),
         };

@@ -473,7 +473,8 @@ command's own gate run passed. Tests: `tests/coordinator/adopt.rs`
 - Clean filters and `core.autocrlf` change what `git diff` shows from the
   bytes the journal hashed: such files' lines do not match and are nobody's.
 - A write of more than 64 files at once (a checkout, generated files) is not
-  journaled. Entries are capped per workspace, not per session.
+  journaled, and the agent is told. Entries are capped per workspace, not per
+  session.
 - Line ownership is by content. Two sessions adding the same line to one file
   make it each one's; a hunk made only of such lines is not known and is
   refused. Inside a hunk that holds one session's lines and another's, such

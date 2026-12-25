@@ -1,28 +1,28 @@
 # COUNTER, WHERE, N: what is left of each counted pattern. tools/gate-checks/src/ratchets.rs reads it.
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	8
-comment	rs	272
-comment	rs-doc	10672
+comment	rs	270
+comment	rs-doc	10636
 comment	sh	185
-fn	crates/langspan-core/src/briefing.rs decide_brief	208
+fn	crates/langspan-core/src/briefing.rs decide_brief	196
 fn	crates/langspan-core/src/lib.rs apply	195
-fn	crates/langspan-core/src/lib.rs decide_checked	355
-fn	src/briefing/render.rs render_peers_placed	223
+fn	crates/langspan-core/src/lib.rs decide_checked	351
+fn	src/briefing/render.rs render_peers_placed	218
 fn	src/cli/doctor.rs user_level_findings	160
-fn	src/cli/render.rs print_human	327
-fn	src/cli/request.rs request	206
+fn	src/cli/render.rs print_human	323
+fn	src/cli/request.rs request	202
 fn	src/cli/setup.rs user_install	255
 fn	src/hook/admit.rs pre	162
-fn	src/hook/lifecycle.rs lifecycle	226
-fn	src/hook/shell_hooks.rs shell_post	165
-fn	src/hook/tool_call.rs execute	206
+fn	src/hook/lifecycle.rs lifecycle	208
+fn	src/hook/shell_hooks.rs shell_post	162
+fn	src/hook/tool_call.rs execute	205
 index	langspan	78
 index	langspan-core	3
 index	langspan-graph	2
 process	langspan	1
 program-time	tests	19
 pub	langspan	443
-pub	langspan-core	303
+pub	langspan-core	300
 pub	langspan-graph	25
 sleep	langspan	2
 slice	langspan	71

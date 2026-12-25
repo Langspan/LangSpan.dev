@@ -1,6 +1,6 @@
 //! Read queries over the index: definitions, mentions and what depends on them.
 
-use super::*;
+use super::{write::aside, *};
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,23 +58,37 @@ impl Index {
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
             return Ok((Vec::new(), false));
         }
-        let scanned = self.query_one(
-            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1)",
-            [&of.workspace_id],
+        let snapshot = self.connection.unchecked_transaction()?;
+        let all_read = self.query_one(
+            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1)
+             AND NOT EXISTS(SELECT 1 FROM files f INDEXED BY files_changed
+                 WHERE f.workspace_id = ?1 AND f.dirty
+                 AND f.behind AND f.oversize_digest IS NOT f.scan_digest
+                 AND NOT EXISTS(SELECT 1 FROM retries r WHERE r.workspace_id = ?1
+                     AND r.path = f.path AND r.stage = ?2 AND r.version = f.scan_digest
+                     AND r.failures >= ?3))
+             AND NOT EXISTS(SELECT 1 FROM files WHERE workspace_id = ?4)",
+            params![
+                of.workspace_id,
+                Retries::INDEX,
+                Retries::ATTEMPTS,
+                aside(&of.workspace_id)
+            ],
             |row| row.get(0),
         )?;
-        self.query_all(
+        let callers = self.query_all(
             &format!(
-                "SELECT n.value, f.path FROM inflight_files i
-                 CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
-                 WHERE i.workspace_id = ?1
+                "SELECT n.value, f.path FROM files f INDEXED BY files_changed
+                 CROSS JOIN json_each(?2) n
+                 WHERE f.workspace_id = ?1 AND f.dirty
                  AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value AND {OWN}
                  AND m.content = f.content) ORDER BY f.path"
             ),
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map(|callers| (callers, scanned))
+        )?;
+        snapshot.commit()?;
+        Ok((callers, all_read))
     }
 
     /// Of the files `among`, those that mention `name`, each with its digest,

@@ -99,8 +99,7 @@ fn brief(session: String) -> Command {
         mcp: false,
         changes_only: false,
         confirm: false,
-        confirm_messages: false,
-        confirm_inflight: false,
+        after_shell: false,
     }
 }
 

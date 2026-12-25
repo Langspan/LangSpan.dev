@@ -214,7 +214,7 @@ fn peers_in(context: &str) -> Vec<String> {
 fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
     let w = Fixture::new();
     let ask = |names: Value, limit: u32| {
-        let request = json!({"version": 11, "request_id": "read", "command":
+        let request = json!({"version": 12, "request_id": "read", "command":
             {"op": "graph_context", "workspace_id": "work", "names": names, "limit": limit,
                 "session_id": "claude-code.alice"}});
         let (_, text, _) = w.cli(&["request", &request.to_string(), "--json"]);
@@ -404,7 +404,7 @@ const THREE_UPLOADS: [(&str, &str); 3] = [
 impl Fixture {
     /// The answer to one raw protocol request.
     fn request(&self, command: Value) -> Value {
-        let request = json!({"version": 11, "request_id": "read", "command": command});
+        let request = json!({"version": 12, "request_id": "read", "command": command});
         let (_, text, _) = self.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()
     }

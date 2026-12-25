@@ -762,21 +762,42 @@ fn show_grok_import(home: &UserHome) {
     }
 }
 
-/// A call that finds no coordinator starts one.
-pub fn start_on_demand() {
-    let _ = crate::ipc::client::START.set(|state_dir, until| {
-        before_the_next_start();
-        start_coordinator(state_dir, until)
+/// A hook that finds no coordinator starts one; so it does beside an older one.
+pub fn start_for_a_hook() {
+    start_on_demand(Some(one_beside_an_older_build));
+}
+
+fn start_on_demand(one_beside_an_older_build: Option<fn(&std::path::Path) -> bool>) {
+    let _ = crate::ipc::client::START.set(crate::ipc::client::Starts {
+        one: |state_dir, until| {
+            before_the_next_start();
+            start_coordinator(state_dir, until)
+        },
+        one_beside_an_older_build,
     });
 }
 
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
-    start_on_demand();
+    start_on_demand(None);
     let outcome = start_for(None, state_dir, until);
     if let Some(line) = outcome.log_line(state_dir) {
         crate::text::log_line::log_json(&line);
     }
     outcome.is_ready()
+}
+
+fn one_beside_an_older_build(state_dir: &std::path::Path) -> bool {
+    use crate::ipc::autostart::{Outcome, replace_an_older_build};
+    let started = std::env::current_exe()
+        .and_then(|own| crate::install::installed_executable(&own))
+        .map_err(crate::Error::from)
+        .and_then(|executable| replace_an_older_build(state_dir, &executable));
+    started.unwrap_or_else(|error| {
+        if let Some(line) = Outcome::Failed(error.to_string()).log_line(state_dir) {
+            crate::text::log_line::log_json(&line);
+        }
+        false
+    })
 }
 
 fn before_the_next_start() {
@@ -785,9 +806,12 @@ fn before_the_next_start() {
 }
 
 pub fn start_for_a_command(state_dir: &std::path::Path) {
-    let _ = crate::ipc::client::START.set(|state_dir, until| {
-        before_the_next_start();
-        start_for(None, state_dir, until).is_ready()
+    let _ = crate::ipc::client::START.set(crate::ipc::client::Starts {
+        one: |state_dir, until| {
+            before_the_next_start();
+            start_for(None, state_dir, until).is_ready()
+        },
+        one_beside_an_older_build: None,
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     start_for(None, state_dir, until);
@@ -1023,6 +1047,9 @@ fn this_version_answers(state_dir: &std::path::Path, none_is_fine: bool) -> bool
 }
 
 fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
+    if crate::ipc::autostart::is_a_debug_build_in_the_persons_own(state_dir) {
+        return None;
+    }
     let until = std::time::Instant::now() + crate::ipc::client::call_timeout();
     let (version, _) = crate::ipc::client::who_runs(state_dir, until).ok()?;
     let order = crate::install::binary_version::order(&version, VERSION);
@@ -1092,9 +1119,10 @@ fn push_hook(
         let file = explicit.map(|home| home.join(".gitconfig"));
         Vec::from_iter(hook::set_push_entry(file.as_deref(), program, apply)?)
     } else {
-        let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
+        let mut removed = own_folders::landing_ends(program.1, apply)?;
+        let settings = hook::settings_files(explicit);
+        removed.extend(hook::remove_push_entry(&settings, apply)?);
         removed.extend(hook::remove_push_files(program.1, apply)?);
-        removed.extend(own_folders::landing_ends(program.1, apply)?);
         removed
     };
     for change in &changes {

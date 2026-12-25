@@ -43,6 +43,7 @@ mod unix {
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
     use serde::Deserialize;
     use std::{
+        collections::BTreeMap,
         fs,
         io::{self, Read},
         path::{Path, PathBuf},
@@ -413,8 +414,7 @@ mod unix {
         let activity = Activity::new();
         let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
-        crate::ipc::autostart::take(&lock, Instant::now() + Duration::from_millis(100))
-            .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
+        crate::ipc::autostart::take_or_replace(&directory, &lock)?;
         super::endpoint::remove(&directory);
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
@@ -605,9 +605,7 @@ mod unix {
             Route::Decide => false,
             Route::Store => matches!(
                 command,
-                Command::Events { .. }
-                    | Command::StateSummary { .. }
-                    | Command::StatusRecords { .. }
+                Command::Events { .. } | Command::StatusRecords { .. }
             ),
         }
     }
@@ -657,25 +655,65 @@ mod unix {
         crate::time::clock::now_ms()
     }
 
-    /// The checkouts a request is about, and whether a session acts there: a
-    /// registration, an edit, a prompt. A renamed name is about every worktree
-    /// of the repository, and being alive about none.
-    fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, bool) {
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Want {
+        Whole,
+        WholeIfOld,
+        WholeInTurn,
+        Files(Vec<String>),
+    }
+
+    fn of_edit(operation: &langspan_core::ToolIdentity, paths: &[String]) -> Want {
+        if operation.tool == langspan_core::SHELL_TOOL || paths.is_empty() {
+            Want::Whole
+        } else {
+            Want::Files(paths.to_vec())
+        }
+    }
+
+    /// What a hook tells of an edit after the edit itself asks for no look.
+    fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, Want) {
         let of_session = |id: &str| {
             let session = state.sessions().get(id);
             session.map(|session| session.workspace_id.clone())
         };
+        let there = |id: &str| of_session(id).into_iter().collect();
         match command {
             Command::WorkspaceRegister { workspace_id, .. }
-            | Command::WorkspaceMove { workspace_id, .. } => (vec![workspace_id.clone()], true),
+            | Command::WorkspaceMove { workspace_id, .. } => {
+                (vec![workspace_id.clone()], Want::Whole)
+            }
+            Command::SessionRegister {
+                session_id,
+                workspace_id,
+                ..
+            } if langspan_core::live_sessions(state, workspace_id).contains(session_id) => {
+                (Vec::new(), Want::WholeIfOld)
+            }
             Command::SessionRegister { workspace_id, .. }
             | Command::GraphReferences { workspace_id, .. }
-            | Command::GraphContext { workspace_id, .. } => (vec![workspace_id.clone()], false),
-            Command::AdmitTool { session_id, .. }
-            | Command::ObserveTool { session_id, .. }
-            | Command::SessionPrompt { session_id, .. } => {
-                (of_session(session_id).into_iter().collect(), true)
+            | Command::GraphContext { workspace_id, .. } => {
+                (vec![workspace_id.clone()], Want::WholeIfOld)
             }
+            Command::AdmitTool {
+                session_id,
+                operation,
+                paths,
+                ..
+            }
+            | Command::ObserveTool {
+                session_id,
+                operation,
+                paths,
+                ..
+            } => (there(session_id), of_edit(operation, paths)),
+            Command::SessionPrompt { session_id, .. } => (there(session_id), Want::Whole),
+            Command::SessionSeen { session_id }
+            | Command::Brief {
+                session_id,
+                after_shell: true,
+                ..
+            } => (there(session_id), Want::WholeInTurn),
             Command::CheckCalls {
                 session_id,
                 renamed,
@@ -683,23 +721,46 @@ mod unix {
             } if !renamed.is_empty() => {
                 let own = of_session(session_id).unwrap_or_default();
                 let others = inflight_worktrees(state, &own).into_iter();
-                (others.map(|(other, _)| other.clone()).collect(), false)
+                (
+                    others.map(|(other, _)| other.clone()).collect(),
+                    Want::WholeIfOld,
+                )
             }
-            Command::ObserveSessionLiveness { .. } => (Vec::new(), false),
+            Command::Complete { lease_id, .. }
+                if (state.leases().get(lease_id))
+                    .and_then(|lease| lease.operation.as_ref())
+                    .is_some_and(|operation| operation.tool != langspan_core::SHELL_TOOL) =>
+            {
+                (Vec::new(), Want::WholeIfOld)
+            }
+            Command::ObserveSource { origin, .. }
+                if *origin != langspan_core::SourceOrigin::Read =>
+            {
+                (Vec::new(), Want::WholeIfOld)
+            }
+            Command::ObserveSessionLiveness { .. }
+            | Command::CheckCalls { .. }
+            | Command::Brief { .. }
+            | Command::ConfirmMessageOutput { .. }
+            | Command::RecordRefusal { .. }
+            | Command::RecordWait { .. }
+            | Command::ObserveToolBatch { .. } => (Vec::new(), Want::WholeIfOld),
             _ => {
                 let acting = langspan_core::acting_session(command);
-                (acting.and_then(of_session).into_iter().collect(), false)
+                (acting.map(there).unwrap_or_default(), Want::WholeIfOld)
             }
         }
     }
 
-    /// The next workspace after `after`, in ID order and wrapping around,
-    /// that has a live session and whose root is a directory now. One whose root is missing, such as a
+    /// In ID order and wrapping around. One whose root is missing, such as a
     /// removed worktree or one on an unmounted volume, is not scanned until
     /// it is back.
-    pub(super) fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
+    pub(super) fn next_workspace(
+        state: &State,
+        live: &BTreeMap<&str, Vec<&str>>,
+        after: Option<&str>,
+    ) -> Option<(String, PathBuf)> {
         use std::ops::Bound::{Excluded, Unbounded};
-        let live = langspan_core::live_workspaces(state);
         let later = after.into_iter().flat_map(|cursor| {
             state
                 .workspaces()
@@ -708,7 +769,7 @@ mod unix {
         later
             .chain(state.workspaces())
             .find(|(id, workspace)| {
-                live.contains(id.as_str()) && Path::new(&workspace.root).is_dir()
+                live.contains_key(id.as_str()) && Path::new(&workspace.root).is_dir()
             })
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
@@ -915,6 +976,8 @@ mod unix {
     mod idle_tests;
     #[cfg(test)]
     mod liveness_tests;
+    #[cfg(test)]
+    mod look_tests;
     #[cfg(test)]
     mod owner_sim_tests;
     #[cfg(test)]

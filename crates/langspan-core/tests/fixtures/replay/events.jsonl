@@ -57,7 +57,7 @@
 {"type":"uncoordinated_changed","change":{"change_id":"unreported","workspace_id":"work","sessions":["codex.0198c0de-0000-7000-8000-000000000001"],"files":[{"path":"src/upload.rs","state":{"type":"present","digest":"4444444444444444444444444444444444444444444444444444444444444444"}}],"at_ms":10204,"generation":1}}
 {"type":"briefing_delivered","session_id":"codex.0198c0de-0000-7000-8000-000000000001","told":[7669026786054045521,1607817576259546831,4740437054453460583,9637209271403916208,11118726503870403764,8433694078030019342,2398305748137872996],"told_at_ms":10205}
 {"type":"uncoordinated_delivered","workspace_id":"work","change_id":"unreported","session_id":"codex.0198c0de-0000-7000-8000-000000000001"}
-{"type":"told_forgotten","session_id":"bob","keys":[2398305748137872996]}
+{"type":"told_forgotten","session_id":"codex.0198c0de-0000-7000-8000-000000000001","keys":[1607817576259546831,2398305748137872996,4740437054453460583,7669026786054045521,8433694078030019342,9637209271403916208,11118726503870403764]}
 {"type":"intent_ended","session_id":"alice"}
 {"type":"session_ended","session_id":"alice"}
 {"type":"session_adopted","adoption":{"from":"alice","session_id":"bob","workspace_id":"work","reason":{"kind":"handoff","message_id":"msg-1"},"at_ms":10303,"generation":1}}

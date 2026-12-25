@@ -102,7 +102,7 @@ impl World {
         clone
     }
 
-    fn own_place(&self) -> PathBuf {
+    pub(crate) fn own_place(&self) -> PathBuf {
         support::line_place(&self.base.join("state"), &self.person())
     }
 

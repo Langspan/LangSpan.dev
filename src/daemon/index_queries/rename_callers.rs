@@ -273,15 +273,9 @@ mod tests {
         }
     }
 
-    /// Index `files` of one worktree as a complete scan would, each listed
-    /// in `dirty` as differing from `HEAD` (new there, so Git is not read).
-    fn scan(
-        index: &mut crate::graph::Index,
-        workspace_id: &str,
-        root: &Path,
-        files: &[(&str, &str)],
-        dirty: &[&str],
-    ) {
+    /// `files` of one worktree as a complete scan sees them, each listed in
+    /// `dirty` as differing from `HEAD` (new there, so Git is not read).
+    fn seen(root: &Path, files: &[(&str, &str)], dirty: &[&str]) -> crate::graph::ScanView {
         let mut scan = crate::graph::ScanView::default();
         for (path, text) in files {
             let file = root.join(path);
@@ -293,6 +287,17 @@ mod tests {
         for path in dirty {
             scan.dirty.insert((*path).to_owned(), None);
         }
+        scan
+    }
+
+    fn scan(
+        index: &mut crate::graph::Index,
+        workspace_id: &str,
+        root: &Path,
+        files: &[(&str, &str)],
+        dirty: &[&str],
+    ) {
+        let scan = seen(root, files, dirty);
         let deadline = Instant::now() + Duration::from_secs(10);
         for _ in 0..2 {
             index
@@ -534,6 +539,47 @@ mod tests {
         assert!(!known.callers[0].unconfirmed);
         let uncalled = found(&index, "unused", Duration::ZERO);
         assert_eq!(uncalled, RenameCallers::default());
+    }
+
+    #[test]
+    fn a_changed_file_whose_content_is_not_stored_yet_is_to_come_and_not_no_caller() {
+        let scratch = Scratch::new("rename-callers-between");
+        let (main, tree) = scratch.linked();
+        let mut index = crate::graph::Index::open(&scratch.0.join("graph.sqlite3")).unwrap();
+        let state = state(&[("main", &main), ("tree", &tree)]);
+        let found = |index: &crate::graph::Index| {
+            let renamed = ["parse_config".to_owned()];
+            peer_callers(&state, index, "main", &renamed, Instant::now() + ENOUGH).unwrap()
+        };
+        let caller = "src/caller.rs";
+        let mut scan = seen(&tree, &[(caller, CALLER)], &[caller]);
+        let mut pass = |scan: &crate::graph::ScanView, time| {
+            let by = Instant::now() + time;
+            index.update("tree", &tree, 0, scan, by).unwrap();
+            found(&index)
+        };
+        let to_come = RenameCallers {
+            callers: Vec::new(),
+            unchecked: 1,
+            to_come: true,
+        };
+        assert_eq!(pass(&scan, Duration::ZERO), to_come);
+
+        let no_such_object = Some("1".repeat(40));
+        scan.dirty.insert(caller.to_owned(), no_such_object);
+        let stored = pass(&scan, ENOUGH);
+        assert_eq!((stored.callers.len(), stored.to_come), (1, false));
+
+        let large = format!("//{}", "x".repeat(langspan_graph::MAX_SOURCE_BYTES));
+        let scan = seen(&tree, &[("src/large.rs", &large)], &["src/large.rs"]);
+        assert_eq!(pass(&scan, Duration::ZERO), to_come);
+        assert_eq!(pass(&scan, ENOUGH), RenameCallers::default());
+
+        let scan = seen(&tree, &[(caller, CALLER)], &[caller]);
+        fs::remove_file(tree.join(caller)).unwrap();
+        assert_eq!(pass(&scan, ENOUGH), to_come);
+        let given_up = (0..400).any(|_| !pass(&scan, ENOUGH).to_come);
+        assert!(given_up, "a file nobody can read holds every rename up");
     }
 
     #[test]

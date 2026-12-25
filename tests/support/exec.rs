@@ -221,6 +221,13 @@ pub fn spawn_started(command: &mut std::process::Command) -> std::process::Child
     child
 }
 
+#[cfg(unix)]
+#[track_caller]
+fn link(from: &std::path::Path, to: &std::path::Path) -> bool {
+    linked_exec::clear(to);
+    std::fs::hard_link(from, to).is_ok()
+}
+
 /// A hard link to a read-only copy that every test shares.
 #[cfg(unix)]
 #[track_caller]
@@ -228,7 +235,7 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
     use std::os::unix::fs::MetadataExt;
     let name = from.file_name().unwrap().to_str().unwrap();
     let built = std::fs::metadata(from).unwrap();
-    if built.permissions().readonly() && linked_exec::link(from, to) {
+    if built.permissions().readonly() && link(from, to) {
         return;
     }
     let version = format!("{name}@{}.{}", built.mtime(), built.mtime_nsec());
@@ -248,12 +255,12 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
         drop(copied);
         examined(fresh);
         let first_link = fresh.with_extension("link");
-        if linked_exec::link(fresh, &first_link) {
+        if link(fresh, &first_link) {
             examined(&first_link);
             std::fs::remove_file(first_link).unwrap();
         }
     });
-    if !linked_exec::link(&shared, to) {
+    if !link(&shared, to) {
         std::fs::copy(from, to).unwrap();
     }
 }
@@ -327,6 +334,9 @@ pub fn run_step(
 ) -> std::process::Output {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
+    let mut settings = command.get_envs();
+    let home = settings.find_map(|(name, value)| value.filter(|_| name == "HOME"));
+    let home = std::path::PathBuf::from(home.unwrap_or_default());
     let child = command
         .process_group(0)
         .stdin(Stdio::null())
@@ -337,12 +347,16 @@ pub fn run_step(
     let mut running = StepChild(child);
     let stdout = hear(running.0.stdout.take());
     let stderr = hear(running.0.stderr.take());
+    let deadline = std::time::Instant::now() + limit;
     let status = super::wait_for(&format!("{step} to end"), limit, || {
         let status = running.0.try_wait().unwrap();
+        let is_late = std::time::Instant::now() >= deadline;
+        let stuck = is_late.then(|| super::stuck::report(running.0.id(), &home));
         let (out, err) = (stdout.lock().unwrap(), stderr.lock().unwrap());
         status.filter(|_| out.1 && err.1).ok_or_else(|| {
             let [out, err] = [&out.0, &err.0].map(|said| String::from_utf8_lossy(said));
-            format!("exit {status:?}, stdout:\n{out}\nstderr:\n{err}")
+            let stuck = stuck.unwrap_or_default();
+            format!("exit {status:?}, stdout:\n{out}\nstderr:\n{err}\n{stuck}")
         })
     });
     let [stdout, stderr] =
