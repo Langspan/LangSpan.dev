@@ -1952,30 +1952,27 @@ fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
 #[test]
 fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_with() {
     let text = workflow("check.yml");
-    for (id, name, build, lint, tests) in [
+    let linux = "${{ needs.linux-lint.result }} ${{ needs.linux-gate-checks.result }}";
+    let macos = "${{ needs.macos-lint.result == 'skipped' && needs.macos.outputs.fast == 'true' && 'success' || needs.macos-lint.result }}";
+    for (id, name, build, lint, needs, tests) in [
         (
             "linux-result",
             "Linux",
             "linux",
-            Some("linux-lint"),
+            linux,
+            "linux, linux-lint, linux-gate-checks, linux-tests",
             "linux-tests",
         ),
-        ("macos-result", "macOS", "macos", None, "macos-tests"),
+        (
+            "macos-result",
+            "macOS",
+            "macos",
+            macos,
+            "macos, macos-lint, macos-tests",
+            "macos-tests",
+        ),
     ] {
         let result = job(&text, id);
-        let needs = match lint {
-            Some(lint) => {
-                let line = format!(
-                    "          LINT: ${{{{ needs.{lint}.result }}}} ${{{{ needs.linux-gate-checks.result }}}}\n"
-                );
-                assert!(result.contains(&line), "{id} lacks {line}");
-                format!("{build}, {lint}, linux-gate-checks, {tests}")
-            }
-            None => {
-                assert!(!result.contains("LINT:"), "{result}");
-                format!("{build}, {tests}")
-            }
-        };
         for line in [
             format!("\n    name: {name}\n"),
             format!("\n    needs: [{needs}]\n"),
@@ -1984,6 +1981,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
                 "macos-result" => "\n    if: always() && github.event_name != 'push'\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
+            format!("          LINT: {lint}\n"),
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
             format!("          TESTS: ${{{{ needs.{tests}.result }}}}\n"),
             format!("          CODE: ${{{{ needs.{build}.outputs.code }}}}\n"),
@@ -2749,7 +2747,7 @@ fn the_lint_lane_runs_both_clippy_passes_and_nothing_else_and_lint_off_skips_the
 }
 
 #[test]
-fn linux_lints_beside_its_build_and_macos_in_its_build() {
+fn each_platform_lints_beside_its_build_and_never_in_it() {
     let text = workflow("check.yml");
     let lint = job(&text, "linux-lint");
     for line in [
@@ -2762,10 +2760,21 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
     assert!(!lint.contains("env.FAST_LANE != 'true'"), "{lint}");
-    assert!(job(&text, "linux").contains(
-        "\n          LANGSPAN_CHECK_LINT: \"false\"\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
-    ));
-    assert!(!job(&text, "macos").contains("LANGSPAN_CHECK_LINT"));
+    for id in ["linux", "macos"] {
+        assert!(job(&text, id).contains(
+            "\n          LANGSPAN_CHECK_LINT: \"false\"\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
+        ), "{id}");
+    }
+    let macos = job(&text, "macos-lint");
+    for line in [
+        "\n    if: github.event_name != 'push' && needs.lane.outputs.fast != 'true'\n",
+        "\n    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}\n",
+        "\n    permissions:\n      contents: read\n    steps:\n",
+        "        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: |\n          sh scripts/check.sh\n",
+    ] {
+        assert!(macos.contains(line), "macos-lint lacks {line}");
+    }
+    assert!(!macos.contains("actions/cache/save@"), "{macos}");
 }
 
 const GATE_CHECKS_CACHE_KEY: &str = "key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}";
@@ -2957,9 +2966,61 @@ fn the_gate_checks_build_that_is_saved_is_one_the_same_job_built() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn run_step(job: &str, part: &str, home: &Path, runner: &Path) -> std::process::Output {
+    let all = steps(job);
+    let step = all.iter().find(|step| step.contains(part)).unwrap();
+    let script = step.split_once("\n        run: |\n").unwrap().1;
+    Command::new("bash")
+        .args(["-e", "-c", script])
+        .current_dir(runner)
+        .env("HOME", home)
+        .env("RUNNER_TEMP", runner)
+        .env("GITHUB_PATH", runner.join("path"))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn every_macos_shard_gets_the_gate_checks_its_lint_job_built() {
+    for name in ["check.yml", "macos-postmerge.yml"] {
+        let text = workflow(name);
+        let dir = temp_dir("macos-gate-checks");
+        let (lint_home, shard_home) = (dir.join("lint"), dir.join("shard"));
+        let built = "Library/Caches/langspan/gate-checks/key/gate-checks";
+        fs::create_dir_all(lint_home.join(built).parent().unwrap()).unwrap();
+        fs::create_dir_all(dir.join("scripts")).unwrap();
+        fs::create_dir_all(&shard_home).unwrap();
+        fs::write(lint_home.join(built), "built by lint").unwrap();
+        fs::write(dir.join("cargo-nextest"), "").unwrap();
+        for script in ["check.sh", "gate-checks.sh"] {
+            fs::write(dir.join("scripts").join(script), "").unwrap();
+        }
+        let lint = run_step(&job(&text, "macos-lint"), "LANE: lint", &lint_home, &dir);
+        assert!(lint.status.success(), "{name}: {lint:?}");
+        let shards = job(&text, "macos-tests");
+        assert!(shards.contains("macos, macos-lint]\n"), "{name}");
+        let step = "- name: Put the test runner on PATH";
+        let shard = run_step(&shards, step, &shard_home, &dir);
+        assert!(shard.status.success(), "{name}: {shard:?}");
+        let handed = fs::read_to_string(shard_home.join(built)).unwrap();
+        assert_eq!(handed, "built by lint", "{name}");
+        for download in shards.split("uses: actions/download-artifact@").skip(1) {
+            assert!(
+                download.contains("pattern: \"*-macos\"\n          merge-multiple: true\n"),
+                "{name}: {download}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn a_result_job_installs_the_toolchain_unless_this_commits_gate_checks_is_there() {
-    for (name, platform) in [("check.yml", "linux")] {
+    for (name, platform) in [
+        ("check.yml", "linux"),
+        ("check.yml", "macos"),
+        ("macos-postmerge.yml", "macos"),
+    ] {
         let text = job(&workflow(name), &format!("{platform}-result"));
         assert!(text.contains("\n    runs-on: ubuntu-24.04\n"));
         let all = steps(&text);

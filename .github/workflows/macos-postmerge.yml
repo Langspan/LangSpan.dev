@@ -312,12 +312,15 @@ jobs:
         with:
           pattern: junit-macos-*
           path: ${{ runner.temp }}/junit
-      - name: Install the toolchain from rust-toolchain.toml
+      - name: Restore the gate-checks build
         if: needs.macos-tests.result != 'skipped'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
+      - name: Install the toolchain unless this commit's gate-checks is there
+        if: needs.macos-tests.result != 'skipped'
+        run: bash scripts/gate-checks.sh --binary || rustup toolchain install
       - name: Pass only when the build and every shard passed
         id: result
         env:
