@@ -252,8 +252,13 @@ fn takes_turn(own: &Path, root: &Path, session: &str, retry: Option<&Path>) -> R
 }
 
 pub(crate) fn last_writer(own: &Path) -> Option<String> {
+    writer_and_turn(own).map(|(writer, _)| writer)
+}
+
+pub(crate) fn writer_and_turn(own: &Path) -> Option<(String, bool)> {
     let noted = fs::read_to_string(own.join(WRITER)).ok()?;
-    Some(noted.split_once(' ')?.0.to_owned())
+    let (writer, then) = noted.split_once(' ')?;
+    Some((writer.to_owned(), !then.starts_with(OVER)))
 }
 
 pub(crate) fn end_turns(state_dir: &Path, session: &str) {

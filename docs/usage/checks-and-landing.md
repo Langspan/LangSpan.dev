@@ -52,8 +52,11 @@ changed.
 
 When LangSpan can't make a folder after setup, agents take turns writing in
 your checkout. The next agent hears who is writing and can go ahead when
-that agent commits, finishes its answer or ends its session. The same holds
-on a branch other than the one that lands. Commits on that branch stay there.
+that agent commits, finishes its answer or ends its session. LangSpan also
+passes the turn on when the writer and its subagents have sent no hooks for
+five minutes and have no open tool calls that LangSpan can see. The same
+holds on a branch other than the one that lands. Commits on that branch stay
+there.
 
 A folder goes after its session ends, once everything in it is on the main
 branch. Otherwise it stays for `retention_days`; what was committed there is

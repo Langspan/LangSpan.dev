@@ -140,9 +140,9 @@ pub(super) fn before(
         ),
         Own::Taken(writer, why) => (
             "denied_not_your_turn",
-            "Wait for your turn: your own folder cannot be made, so one agent at a time writes here, now",
+            "Wait for your turn. A folder cannot be made.",
             format!(
-                "{writer:.24}, until it has committed or ended. Why: {}",
+                "{writer:.24} writes here until it has committed or ended its turn, or been idle 5 minutes with no open tools. Why: {}",
                 crate::text::clean(&why, 80)
             ),
         ),

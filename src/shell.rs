@@ -192,16 +192,33 @@ impl Record {
     }
 }
 
-/// Open shell records for sender-taking commands running now in `workspace`.
-pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
+fn open_runs(state_dir: &Path) -> impl Iterator<Item = Record> {
     let now = now_ms();
     listing(state_dir)
         .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(move |(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
-        .filter(|record| {
-            record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
+        .filter(|record| record.finished_ms.is_none())
+}
+
+pub(crate) fn open_tools(state_dir: &Path) -> BTreeSet<String> {
+    let now = now_ms();
+    let edits = loose_marks(state_dir)
+        .filter_map(|path| read_json::<EditMark>(&path))
+        .filter(|mark| {
+            mark.finished_ms.is_none() && now.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS
         })
+        .map(|mark| mark.session_id);
+    open_runs(state_dir)
+        .map(|run| run.session_id)
+        .chain(edits)
+        .collect()
+}
+
+/// Open shell records for sender-taking commands running now in `workspace`.
+pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
+    open_runs(state_dir)
+        .filter(|record| record.names_sender && record.workspace == workspace)
         .collect()
 }
 
@@ -209,19 +226,13 @@ pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record>
 /// the physical workspace `workspace`: a commit the Bash pre-tool guard
 /// has already decided, which the Git `pre-commit` hook lets through.
 pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
-    let now = now_ms();
-    listing(state_dir)
-        .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_json::<Record>(&path))
-        .any(|record| {
-            record.finished_ms.is_none()
-                && record.workspace == workspace
-                && record
-                    .command
-                    .as_deref()
-                    .is_some_and(|command| command.contains("git") && command.contains("commit"))
-        })
+    open_runs(state_dir).any(|record| {
+        record.workspace == workspace
+            && record
+                .command
+                .as_deref()
+                .is_some_and(|command| command.contains("git") && command.contains("commit"))
+    })
 }
 
 /// Close the runs of `session_id` whose result never arrived, when the
