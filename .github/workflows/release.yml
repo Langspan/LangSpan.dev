@@ -166,8 +166,8 @@ jobs:
 
   # The packed release itself, before anyone can install it. Each target, on
   # the build job's runner, packs the npm package from the archives as
-  # npm-publish.yml stages it, installs it and runs it end to end, then
-  # checks the time limits.
+  # npm-publish.yml stages it, installs it, also over the version npm has as
+  # latest, and runs it end to end, then checks the time limits.
   smoke:
     name: Smoke ${{ matrix.target }}
     needs: [release-please, build]
@@ -220,7 +220,7 @@ jobs:
       # Each suite runs even when an earlier one failed, so the log shows
       # every fault; any failure fails the job and so stops publish.
       - name: Packaged-binary smoke
-        run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz"
+        run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz" --upgrade-from latest
 
   # @latest publishes only when the commit its tag names passed Rust checks
   # (Linux) and macOS post-merge on main (scripts/green-sha.sh).
