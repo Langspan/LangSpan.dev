@@ -578,17 +578,16 @@ jobs:
           previous=$(npm view langspan versions --json |
             jq -r --arg v "$version" '[.[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | map(select(. != $v)) | last // empty')
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          for _ in $(seq 20); do
-            latest=$(npm view langspan dist-tags.latest --prefer-online)
-            [ "$latest" != "$version" ] || break
-            sleep 15
-          done
-          [ "$latest" = "$version" ] || { echo "npm's latest is $latest, not $version" >&2; exit 1; }
           home="$RUNNER_TEMP/home"
           mkdir -p "$home"
           export HOME="$home" PATH="$home/.npm-global/bin:$PATH"
-          npm install "langspan@latest" --global --prefix "$home/.npm-global" --no-audit --no-fund
-          said=$(langspan --version)
+          # npm's caches can name the previous version for a while after a publish.
+          for _ in $(seq 20); do
+            npm install "langspan@latest" --prefer-online --global --prefix "$home/.npm-global" --no-audit --no-fund
+            said=$(langspan --version)
+            [ "$said" != "langspan $version" ] || break
+            sleep 15
+          done
           [ "$said" = "langspan $version" ] || { echo "installed langspan says '$said', not 'langspan $version'" >&2; exit 1; }
           langspan status
 
