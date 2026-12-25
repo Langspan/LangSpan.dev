@@ -52,7 +52,7 @@ match, content and input digests included.
 | A first patch of an unread file records a `snapshot` version, and the hook diagnostic says so | **Yes for the snapshot** (19, the digest of `alpha\nbeta\n`). The capture keeps hook input only, not the hook's diagnostic; replaying the same event through the hook prints "not compared for 1 file(s)" and "recorded as seen" (`a_codex_patch_that_failed_still_makes_its_next_attempt_compared`) |
 | A patch after a peer's change to a snapshotted file is refused once with the peer named, and the identical retry is admitted | **Yes.** `write_refused` `stale_base` with `peer_session_id` the peer (37), then the same input admitted (39). The refusal text Codex's model saw is not in the capture; its next actions (reread, then the same patch) are what that text asks for |
 | A Codex subagent's tool event is refused and does not end the parent's reply | **No.** The run started no subagent. Still tested with a constructed event only |
-| The capture script exits non-zero with a message, and writes nothing, when Codex is not signed in | Not part of this run; tested with a stand-in `codex` (`tests/hosts/capture_codex.rs`) |
+| The capture script exits non-zero with a message, and writes nothing, when Codex is not signed in | Not part of this run; tested with a stand-in `codex`, until the script and its test were removed on 24 December 2026 |
 | The captured events extend `fixtures/codex-<version>/`, and the two named tests run against them | **Yes,** as `fixtures/codex-2026-11-26/`, since the version was not recorded. The script now saves `codex --version` for the next capture |
 
 ## Observed, not changed here

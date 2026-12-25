@@ -40,8 +40,6 @@ pub(super) struct ScanResult {
     pub(super) took: Duration,
 }
 
-/// What the last scan of each checkout read. A checkout not scanned for
-/// `MEMO_FOR` was removed or retired.
 struct Memos {
     kept: std::collections::HashMap<PathBuf, Kept>,
     aside: PathBuf,
@@ -49,13 +47,14 @@ struct Memos {
 }
 
 struct Kept {
-    used: Instant,
     memo: observer::memo::Memo,
     patience: Duration,
+    /// Whether all was read once. Until then a look that runs out of time
+    /// would only begin again.
+    whole: bool,
     glance: Option<u64>,
 }
 
-const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
 /// How often Git is asked about a checkout for what no glance shows, such as a
 /// setting, or later: all of them share half a percent of a core for it.
 const ASK_EVERY: Duration = Duration::from_secs(60);
@@ -81,7 +80,8 @@ impl Asked {
 
     fn next(&self) -> Option<(Instant, PathBuf)> {
         let all = self.all();
-        let due = all.iter().map(|(root, answer)| (answer.due, root));
+        let waits = all.iter().filter(|(_, answer)| answer.told.is_none());
+        let due = waits.map(|(root, answer)| (answer.due, root));
         due.min().map(|(due, root)| (due, root.clone()))
     }
 
@@ -135,7 +135,7 @@ impl Memos {
     }
 
     fn scan(&mut self, root: &Path) -> StoreResult<Arc<Snapshot>> {
-        self.kept.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
+        self.kept.retain(|root, _| root.exists());
         let told = {
             let mut all = self.asked.all();
             all.retain(|root, _| self.kept.contains_key(root));
@@ -145,9 +145,13 @@ impl Memos {
             });
             answer.told.take()
         };
-        let kept = self.kept.entry(root.to_path_buf());
-        kept.or_insert_with(|| Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE)))
-            .scan(root, told)
+        let kept = self.kept.remove(root);
+        let new = || Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE));
+        let mut kept = kept.unwrap_or_else(new);
+        let others: Vec<_> = self.kept.values().map(|other| &other.memo).collect();
+        let scanned = kept.scan(root, told, &others);
+        self.kept.insert(root.to_path_buf(), kept);
+        scanned
     }
 
     fn start_asking(&self) -> std::io::Result<mpsc::Sender<()>> {
@@ -161,27 +165,38 @@ impl Memos {
 impl Kept {
     fn new(memo: observer::memo::Memo) -> Self {
         Self {
-            used: Instant::now(),
             memo,
             patience: PATIENCE,
+            whole: false,
             glance: None,
         }
     }
 
     /// `told`: the untracked files, where Git was asked since the last scan.
-    fn scan(&mut self, root: &Path, told: Option<BTreeSet<String>>) -> StoreResult<Arc<Snapshot>> {
-        self.used = Instant::now();
+    fn scan(
+        &mut self,
+        root: &Path,
+        told: Option<BTreeSet<String>>,
+        others: &[&observer::memo::Memo],
+    ) -> StoreResult<Arc<Snapshot>> {
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
-        let deadline = Instant::now() + self.patience;
+        let patience = if self.whole {
+            self.patience
+        } else {
+            MOST_PATIENCE
+        };
+        let deadline = Instant::now() + patience;
         let glance = self.memo.glance();
-        let others = told.is_some_and(|told| !self.memo.knows(&told));
-        let ask = others || glance.is_none() || glance != self.glance;
-        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask);
-        self.glance = glance.filter(|_| scanned.is_ok());
+        let moved = told.is_some_and(|told| !self.memo.knows(&told));
+        let ask = moved || glance.is_none() || glance != self.glance;
+        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask, others);
+        self.glance = glance.filter(|_| scanned.is_ok() && !self.memo.borrowed_young);
         if scanned.is_err() && Instant::now() >= deadline {
             self.patience = (self.patience * 2).min(MOST_PATIENCE);
         }
-        Ok(scanned?)
+        let snapshot = scanned?;
+        self.whole |= snapshot.coverage.omitted == 0;
+        Ok(snapshot)
     }
 }
 

@@ -125,43 +125,6 @@
     "message": "Workspace is not registered; register it first"
   }
 }
-## ack-alice
-{
-  "events": [
-    {
-      "type": "message_acknowledged",
-      "workspace_id": "app",
-      "message_id": "send-bob-to-alice",
-      "session_id": "claude-code.alice",
-      "via": "ack",
-      "at_ms": 3000,
-      "generation": 1
-    }
-  ],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "send-bob-to-alice",
-    "acknowledged": true
-  }
-}
-## ack-unknown-message
-{
-  "events": [],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "no-such-message",
-    "acknowledged": false
-  }
-}
-## ack-not-the-recipient
-{
-  "events": [],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "send-bob-to-alice",
-    "acknowledged": false
-  }
-}
 ## handoff-alice
 {
   "events": [
@@ -208,78 +171,7 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## send-to-retract
-{
-  "events": [
-    {
-      "type": "message_sent",
-      "message": {
-        "message_id": "send-to-retract",
-        "workspace_id": "app",
-        "from": "codex.bob",
-        "to": {
-          "kind": "session",
-          "session_id": "claude-code.alice"
-        },
-        "text": "Ignore the earlier note",
-        "paths": []
-      },
-      "at_ms": 4200,
-      "generation": 1
-    }
-  ],
-  "outcome": {
-    "type": "message_sent",
-    "message": {
-      "message_id": "send-to-retract",
-      "workspace_id": "app",
-      "from": "codex.bob",
-      "to": {
-        "kind": "session",
-        "session_id": "claude-code.alice"
-      },
-      "text": "Ignore the earlier note",
-      "paths": []
-    }
-  }
-}
-## retract-bob
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## retract-not-the-sender
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## retract-unknown-message
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
 ## show-message
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## message-status
 {
   "events": [],
   "outcome": {

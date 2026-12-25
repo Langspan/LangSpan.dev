@@ -13,16 +13,20 @@
 //! day old are removed at a later mark.
 
 use super::{
-    BREAK_FILES, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
+    Failure, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
     quoted, session_label, truncate, wire_id,
 };
 use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
 #[cfg(test)]
 use std::path::PathBuf;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 mod continuation;
 mod visibility;
@@ -31,6 +35,33 @@ use visibility::PrivateScope;
 impl Session<'_> {
     pub(super) fn replayed_rename(&self, ids: &Identities, input: &str) -> Option<Reply> {
         continuation::replay(&self.config.state_dir, &self.rename_receipt_id(ids, input))
+    }
+
+    /// Asks again while a scan runs that may still find callers.
+    fn settled_check(
+        &self,
+        ids: &Identities,
+        page: usize,
+        names: &[String],
+        start_by: Instant,
+    ) -> Result<Outcome, Failure> {
+        let mut asked = 0;
+        loop {
+            let id = [self.source, &ids.operation_id, &format!("{page}.{asked}")];
+            let command = Command::CheckCalls {
+                session_id: ids.session_id.clone(),
+                calls: Vec::new(),
+                renamed: names.to_vec(),
+            };
+            let outcome = (self.call_by(wire_id("rename-check", &id), command, start_by))?.outcome;
+            let next = Instant::now() + LOOK_AGAIN;
+            let to_come = matches!(&outcome, Outcome::CallBreaks { coverage, ready: true, .. } if coverage.scan_running);
+            if !to_come || next + LOOK_AGAIN >= start_by {
+                return Ok(outcome);
+            }
+            crate::process::bounded::wait_for_deadline(next);
+            asked += 1;
+        }
     }
 
     fn rename_receipt_id(&self, ids: &Identities, input: &str) -> String {
@@ -65,12 +96,13 @@ impl Session<'_> {
         let late = || start_by.is_none_or(|start_by| Instant::now() >= start_by);
         let mut renamed: Vec<Renamed> = Vec::new();
         let mut binding_base = Some(base);
-        for key in keys.iter().take(BREAK_FILES) {
+        for key in keys {
             if langspan_graph::Language::for_path(key).is_none() {
                 continue;
             }
             if late() {
-                return Some(Err(LATE.into()));
+                self.not_checked([key]);
+                continue;
             }
             let Some(Some(before)) = file_content(self.root, key) else {
                 continue;
@@ -95,42 +127,37 @@ impl Session<'_> {
         renamed.retain(|r| unheld(state_dir, &ids.session_id, &ids.operation_id, r));
         let mut names: Vec<String> = Vec::new();
         for r in &renamed {
-            if !names.contains(&r.name) && names.len() < langspan_core::MAX_RENAMED {
+            if !names.contains(&r.name) {
                 names.push(r.name.clone());
             }
         }
         if names.is_empty() {
             return Some(Err("rename check: held once before".into()));
         }
-        let Some(start_by) = start_by.filter(|_| !late()) else {
-            return Some(Err(LATE.into()));
-        };
-        let checked = self.call_by(
-            wire_id("rename-check", &[self.source, &ids.operation_id]),
-            Command::CheckCalls {
-                session_id: ids.session_id.clone(),
-                calls: Vec::new(),
-                renamed: names,
-            },
-            start_by,
-        );
-        let (callers, unchecked) = match checked.map(|response| response.outcome) {
-            Ok(Outcome::CallBreaks { ready: false, .. }) => {
-                return Some(Err(
-                    "rename check skipped: the source index is not ready".into()
-                ));
+        let mut callers = Vec::new();
+        let mut unchecked = 0;
+        let mut why = None;
+        for (page, names) in names.chunks(langspan_core::MAX_RENAMED).enumerate() {
+            let checked = match start_by.filter(|_| !late()) {
+                Some(start_by) => self.renamed_callers(ids, page, names, start_by),
+                None => Err(LATE.into()),
+            };
+            match checked {
+                Ok(Some((found, missed))) => {
+                    callers.extend(found);
+                    unchecked = unchecked.max(missed);
+                }
+                Ok(None) => {
+                    why = Some("rename check skipped: the source index is not ready".into())
+                }
+                Err(failed) => {
+                    let missed = renamed.iter().filter(|r| names.contains(&r.name));
+                    self.not_checked(missed.map(|r| &r.path));
+                    why = Some(failed.to_string());
+                }
             }
-            Ok(Outcome::CallBreaks {
-                callers, unchecked, ..
-            }) => (callers, unchecked),
-            Ok(other) => return Some(Err(format!("rename check: unexpected outcome {other:?}"))),
-            Err(failure) => {
-                return Some(Err(format!(
-                    "rename check unavailable: {}",
-                    failure_reply(failure).detail
-                )));
-            }
-        };
+        }
+        let start_by = start_by.unwrap_or_else(Instant::now);
         let mut held = Vec::new();
         let mut affected = Vec::new();
         for change in &renamed {
@@ -148,7 +175,9 @@ impl Session<'_> {
             }
         }
         if held.is_empty() {
-            return Some(Err(if unchecked > 0 {
+            return Some(Err(if let Some(why) = why {
+                why
+            } else if unchecked > 0 {
                 format!("rename check incomplete: {unchecked} other worktree(s) not checked")
             } else {
                 "rename check: no callers in other worktrees".into()
@@ -197,6 +226,29 @@ impl Session<'_> {
                 .push_str(&format!("; could not save rename continuation: {error}"));
         }
         Some(Ok(reply))
+    }
+
+    /// Who else uses one page of names, and how many worktrees could not
+    /// say; `None` while there is no index.
+    fn renamed_callers(
+        &self,
+        ids: &Identities,
+        page: usize,
+        names: &[String],
+        start_by: Instant,
+    ) -> Result<Option<(Vec<PeerCallers>, u32)>, crate::Error> {
+        match self.settled_check(ids, page, names, start_by) {
+            Ok(Outcome::CallBreaks { ready: false, .. }) => Ok(None),
+            Ok(Outcome::CallBreaks {
+                callers, unchecked, ..
+            }) => Ok(Some((callers, unchecked))),
+            Ok(other) => Err(format!("rename check: unexpected outcome {other:?}").into()),
+            Err(failure) => Err(format!(
+                "rename check unavailable: {}",
+                failure_reply(failure).detail
+            )
+            .into()),
+        }
     }
 
     /// Record the hold as a `rename_held` refusal of this session, naming
@@ -513,6 +565,7 @@ mod tests {
             unreachable: Default::default(),
             reached: Default::default(),
             registered: Default::default(),
+            unchecked: Default::default(),
         };
         let ids = super::super::identities_for("claude-code", "alice", "a1");
         let key = "src/config.rs".to_owned();
@@ -526,6 +579,14 @@ mod tests {
         assert!(
             matches!(&note, Some(Err(note)) if note.starts_with("rename check unavailable")),
             "{note:?}"
+        );
+        assert!(session.unchecked.borrow().contains("src/config.rs"));
+        let mut reply = Reply::none("admitted", "");
+        super::super::admit::say_unchecked(&mut reply, &session.unchecked.borrow());
+        let told = crate::hosts::port::context(&reply).unwrap();
+        assert!(
+            told.contains("no time to compare") && told.contains("src/config.rs"),
+            "{told}"
         );
         assert!(!left.is_zero(), "the rename check took the whole budget");
     }

@@ -131,7 +131,6 @@
     {
       "type": "briefing_delivered",
       "session_id": "claude-code.alice",
-      "signature": "4c6e8a3de1be8b2c",
       "told": [
         16337514213649577196,
         10108658614164078468,
@@ -291,7 +290,6 @@
     {
       "type": "briefing_delivered",
       "session_id": "codex.carol",
-      "signature": "4c6e8a3de1be8b2c",
       "told_at_ms": 5000
     }
   ],
@@ -328,12 +326,7 @@
     {
       "type": "briefing_delivered",
       "session_id": "claude-code.alice",
-      "signature": "4c6e8a3de1be8b2c",
       "told": [
-        16337514213649577196,
-        10108658614164078468,
-        8317026664975851887,
-        3551154489461026735,
         1
       ]
     }

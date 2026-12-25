@@ -42,10 +42,6 @@ Bot pull requests and release pull requests both target `main`. There is no merg
 
 An agent takes its own change through, with no owner click: run `sh scripts/land-gate.sh tier1`, then `cargo nextest run --locked --workspace --no-fail-fast`; publish the branch only after both exit 0, as a step of its own and never in the same batch as them; then, once every check on the pull request has passed, merge it with `gh pr merge N --squash`. Never ask the owner to merge a TWO-WAY change ([gates](engineering.md#gates)). A change to a ONE-WAY door, or a `Test integrity` finding that needs a human, is the exception: say what needs the owner and keep working on the rest.
 
-### Repository settings
-
-[`.github/desired-settings.json`](../.github/desired-settings.json) records the GitHub settings the owner chose, and `bash scripts/gate-checks.sh github-drift` reports any drift. Change a setting on GitHub and in the file in the same pull request.
-
 ## Releases
 
 release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
@@ -53,7 +49,7 @@ release-please keeps a release pull request open on `main` ([`release.yml`](../.
 `release.yml` publishes the draft Release only when three jobs passed; otherwise the Release stays a draft and nothing reaches npm:
 - `platforms-green`: the commit the release's tag names passed Linux and macOS post-merge, and no issue titled `@latest paused` is open;
 - `policy-review`: no [hosted policy](security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner) path changed since the last release, or the owner reviewed the change. The run then waits in the environment `next-policy-review`, and its `policy` job lists the paths;
-- `smoke`: on Linux and macOS, the release's own archives install and run, upgrade an older store and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
+- `smoke`: on Linux and macOS, the release's own archives install and run and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
 
 After npm publishes, `verify-latest` installs `langspan@latest` from npm into an empty home and runs it. A failure opens the `@latest paused` issue, the kill switch, which names the rollback, `npm dist-tag add langspan@<previous> latest`. No release is published until that issue is closed.
 

@@ -4,10 +4,8 @@ pub mod report;
 #[cfg(unix)]
 pub mod packaged;
 #[cfg(unix)]
-pub mod perf;
-#[cfg(unix)]
 pub mod proc;
 #[cfg(unix)]
 pub mod sandbox;
 #[cfg(unix)]
-pub mod upgrade;
+pub mod two_sessions;

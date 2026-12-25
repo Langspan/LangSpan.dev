@@ -163,7 +163,7 @@ cover the declared steps, their critical path and the hosted full lane.
 
 ## Consequences on 1 December
 
-- A warm gate with a shared `LANGSPAN_GATE_TARGET_DIR` aims for wall time near
+- A warm gate with a shared target directory aims for wall time near
   CI's sharded full lane (target **1–2 minutes** on a warm dogfood machine),
   not an hour-long serial `full` run.
 - Skipping dry runs matches CI's required path. A dry-run regression shows

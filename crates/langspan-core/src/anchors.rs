@@ -258,7 +258,7 @@ pub(crate) fn note_reaches(
     note: &Note,
     concerned: &BTreeSet<String>,
     written: &BTreeSet<String>,
-    mentioned: &BTreeSet<String>,
+    mentioned: &crate::Mentioned,
 ) -> bool {
     let mut paths = note
         .paths
@@ -269,7 +269,9 @@ pub(crate) fn note_reaches(
     }
     match &note.anchor {
         None => note.paths.is_empty() || paths.any(|p| concerned.contains(p)),
-        Some(anchor) => paths.any(|p| concerned.contains(p)) || mentioned.contains(&anchor.name),
+        Some(anchor) => {
+            paths.any(|p| concerned.contains(p)) || mentioned.contains_key(&anchor.name)
+        }
     }
 }
 
@@ -278,7 +280,7 @@ pub(crate) fn notes_for(
     state: &State,
     me: &Session,
     concerned: &BTreeSet<String>,
-    mentioned: &BTreeSet<String>,
+    mentioned: &crate::Mentioned,
     now_ms: u64,
 ) -> Vec<Note> {
     let own = own_paths(state, me, now_ms);

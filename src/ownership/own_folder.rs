@@ -7,12 +7,24 @@ use std::{
     ffi::OsStr,
     fs,
     io::Write,
+    os::unix::{fs::PermissionsExt, net::UnixDatagram},
     path::{Path, PathBuf},
     process::Stdio,
     time::{Duration, Instant},
 };
 
 pub(crate) const ON: &str = "on";
+pub(crate) const OFF: &str = "off";
+pub(crate) const STARTING: &str = "starting";
+pub(crate) const NOT_ON: &str = "not-on";
+const NOT_ON_TOLD: &str = "not-on-told";
+pub(crate) const YES: &str = "agreed";
+const AGREED: &str = "landing-agreed";
+const OFF_EVERYWHERE: &str = "landing-off";
+const NEWS_TOLD: &str = "landing-news-told";
+const STARTS_IN: Duration = Duration::from_secs(60);
+const TRIES_AGAIN: Duration = Duration::from_secs(60 * 60);
+const NEWS: &str = "Landing is off until the person agrees to it: agents work in folders of their own, and what they commit goes into one line, is checked together and is pushed to main. Tell the person once: `langspan setup`, in a terminal of their own, shows it and asks.";
 pub(crate) const LANDS: &str = "lands";
 pub(crate) const ENDED: &str = "langspan-ended";
 const CACHE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
@@ -87,7 +99,7 @@ pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
         sent.lines()
             .any(|line| line.split(' ').any(|one| one == piece))
     })?;
-    Some((folder.canonicalize().ok()?, session))
+    Some((folder.canonicalize().unwrap_or(folder), session))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -283,17 +295,154 @@ fn is_ready(folder: &Path) -> bool {
     git_dir(folder).is_some_and(|git| git.join(GIVEN).exists())
 }
 
-fn switched_on(state_dir: &Path, root: &Path) -> Option<PathBuf> {
-    let git = root.join(".git");
-    let own = git.is_dir().then(|| git.canonicalize().ok())??;
-    let own = own_place(&std::path::absolute(state_dir).ok()?, &own);
-    own.join(ON).exists().then_some(own)
+fn bell(state_dir: &Path) -> PathBuf {
+    state_dir.join("land.sock")
 }
 
-pub(crate) fn freshen(state_dir: &Path, root: &Path) {
-    if let Some(own) = switched_on(state_dir, root) {
-        let _ = fs::write(own.join(CALLED), "");
+pub(crate) fn call(state_dir: &Path, own: &Path) -> std::io::Result<()> {
+    fs::write(own.join(CALLED), "")?;
+    if let Ok(rings) = UnixDatagram::unbound() {
+        let _ = rings.set_nonblocking(true);
+        let _ = rings.send_to(b"", bell(state_dir));
     }
+    Ok(())
+}
+
+pub(crate) struct Bell(Option<UnixDatagram>);
+
+impl Bell {
+    pub(crate) fn hang(state_dir: &Path) -> Self {
+        let bell = bell(state_dir);
+        let _ = fs::remove_file(&bell);
+        let bound = UnixDatagram::bind(&bell).and_then(|bound| {
+            fs::set_permissions(bell, fs::Permissions::from_mode(0o600)).map(|()| bound)
+        });
+        if let Err(why) = &bound {
+            warn("no_bell_for_landing", state_dir, &why.to_string().into());
+        }
+        Self(bound.ok())
+    }
+
+    pub(crate) fn wait(&self, at_most: Duration) {
+        let until = Instant::now() + at_most;
+        let rang = self.0.as_ref().is_some_and(|bell| {
+            bell.set_read_timeout(Some(at_most)).is_ok() && bell.recv(&mut [0]).is_ok()
+        });
+        if !rang {
+            crate::process::bounded::wait_for_deadline(until);
+        }
+    }
+}
+
+fn place_of(state_dir: &Path, root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    let git = git.is_dir().then(|| git.canonicalize().ok())??;
+    Some(own_place(&std::path::absolute(state_dir).ok()?, &git))
+}
+
+fn switched_on(state_dir: &Path, root: &Path) -> Option<PathBuf> {
+    let own = place_of(state_dir, root)?;
+    (own.join(ON).exists() && !is_off(state_dir, &own)).then_some(own)
+}
+
+pub(crate) fn is_off(state_dir: &Path, own: &Path) -> bool {
+    own.join(OFF).exists() || is_off_everywhere(state_dir)
+}
+
+pub(crate) fn is_off_everywhere(state_dir: &Path) -> bool {
+    state_dir.join(OFF_EVERYWHERE).exists()
+}
+
+pub(crate) fn switch_everywhere(state_dir: &Path, on: bool) -> Result<&'static str, Error> {
+    let off = state_dir.join(OFF_EVERYWHERE);
+    if on {
+        if off.exists() {
+            fs::remove_file(off)?;
+        }
+        return Ok(
+            "On again on this machine, except in the repositories where you ran `langspan line off`.",
+        );
+    }
+    crate::fs::local::private_directory(state_dir)?;
+    crate::fs::local::private_file(&off, true)?;
+    Ok(
+        "Off on this whole machine until you run `langspan line on everywhere`. What agents commit from now on stays where they commit it.",
+    )
+}
+
+fn is_newer_than(file: &Path, age: Duration) -> bool {
+    let made = file.metadata().and_then(|file| file.modified()).ok();
+    made.is_some_and(|made| made.elapsed().unwrap_or_default() < age)
+}
+
+pub(crate) fn has_agreed(state_dir: &Path) -> bool {
+    state_dir.join(AGREED).exists()
+}
+
+pub(crate) fn agree(state_dir: &Path) -> Result<(), Error> {
+    crate::fs::local::private_file(&state_dir.join(AGREED), true)?;
+    Ok(())
+}
+
+pub(crate) fn agrees_no_more(state_dir: &Path, apply: bool) -> Result<Option<PathBuf>, Error> {
+    let agreed = state_dir.join(AGREED);
+    if !agreed.exists() {
+        return Ok(None);
+    }
+    if apply {
+        fs::remove_file(&agreed)?;
+    }
+    Ok(Some(agreed))
+}
+
+/// Wakes the line here, or starts it if the person agreed. The answer is news for them.
+pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'static str> {
+    let own = place_of(state_dir, root).filter(|own| !is_off(state_dir, own))?;
+    if own.join(ON).exists() {
+        let _ = call(state_dir, &own);
+        return None;
+    }
+    if !starts {
+        return None;
+    }
+    if !has_agreed(state_dir) {
+        let told = state_dir.join(NEWS_TOLD);
+        let new = crate::ipc::autostart::was_set_up(state_dir) && !told.exists();
+        return (new && fs::write(told, "").is_ok()).then_some(NEWS);
+    }
+    let starting = own.join(STARTING);
+    if is_newer_than(&own.join(NOT_ON), TRIES_AGAIN) || is_newer_than(&starting, STARTS_IN) {
+        return None;
+    }
+    let started = crate::fs::local::private_directory(&own).and_then(|()| {
+        fs::write(&starting, "")?;
+        drop(line_command(
+            state_dir,
+            root,
+            &["start".as_ref()],
+            Stdio::null,
+        )?);
+        Ok(())
+    });
+    if let Err(why) = started {
+        warn("line_not_started", root, &why);
+        let _ = fs::remove_file(starting);
+    }
+    None
+}
+
+fn not_yet(own: &Path, folder: PathBuf) -> Option<Own> {
+    if is_newer_than(&own.join(STARTING), STARTS_IN) {
+        return Some(Own::Soon(folder));
+    }
+    let why = fs::read_to_string(own.join(NOT_ON)).ok()?;
+    let told = own.join(NOT_ON_TOLD);
+    let is_told = fs::read_to_string(&told).is_ok_and(|told| told == why);
+    if why.is_empty() || is_told {
+        return None;
+    }
+    fs::write(told, &why).ok()?;
+    Some(Own::Never(why))
 }
 
 pub(crate) fn folder_for(
@@ -303,11 +452,14 @@ pub(crate) fn folder_for(
     known: bool,
     until: Instant,
 ) -> Option<Own> {
-    let own = switched_on(state_dir, root)?;
+    let own = place_of(state_dir, root).filter(|own| !is_off(state_dir, own))?;
     let state_dir = std::path::absolute(state_dir).ok()?;
     let tool = session.split('.').next()?;
     let name = format!("{tool}-{}", short(session));
     let folder = folders_of(&state_dir, root, &own).join(&name);
+    if !own.join(ON).exists() {
+        return not_yet(&own, folder);
+    }
     let told_in = own.join(format!("{name}.told"));
     let earlier = fs::read_to_string(&told_in).unwrap_or_default();
     let told = |mark: &str| {
@@ -388,12 +540,12 @@ fn make(
     }
 }
 
-fn line(
+fn line_command(
     state_dir: &Path,
     root: &Path,
     form: &[&OsStr],
-    until: Instant,
-) -> Result<Option<(bool, String)>, Error> {
+    says: fn() -> Stdio,
+) -> Result<std::process::Child, Error> {
     let program = std::env::current_exe()?;
     let command = GroupCommand::configured(&program, |command| {
         command
@@ -403,10 +555,19 @@ fn line(
             .args(form)
             .current_dir(root)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stdout(says())
+            .stderr(says());
     });
-    let mut command = command.spawn_detached()?;
+    Ok(command.spawn_detached()?)
+}
+
+fn line(
+    state_dir: &Path,
+    root: &Path,
+    form: &[&OsStr],
+    until: Instant,
+) -> Result<Option<(bool, String)>, Error> {
+    let mut command = line_command(state_dir, root, form, Stdio::piped)?;
     let ended = poll_until(until, Duration::from_millis(10), || command.try_wait())?;
     if ended.is_none() {
         return Ok(None);
@@ -433,4 +594,23 @@ pub(crate) fn warn(event: &str, root: &Path, why: &crate::Error) {
     crate::text::log_line::log_json(&serde_json::json!({
         "level": "warn", "event": event, "root": root, "detail": why.to_string(),
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_ends_the_wait_at_once_and_is_not_needed() {
+        let state = std::env::temp_dir().join(format!("ls-bell-{}", std::process::id()));
+        fs::create_dir_all(&state).unwrap();
+        call(&state, &state).unwrap();
+        let bell = Bell::hang(&state);
+        call(&state, &state).unwrap();
+        let started = Instant::now();
+        bell.wait(Duration::from_secs(60));
+        assert!(started.elapsed() < Duration::from_secs(30));
+        bell.wait(Duration::from_millis(1));
+        fs::remove_dir_all(state).unwrap();
+    }
 }

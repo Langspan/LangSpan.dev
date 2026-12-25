@@ -549,7 +549,7 @@ fn a_briefing_reports_files_read_before_a_peer_edited_them() {
     );
     let briefing = brief(&mut state, "b2", 2_100);
     assert!(briefing.stale_reads.is_empty());
-    assert!(briefing.changed);
+    assert!(!briefing.changed, "reading it again is no news");
 }
 
 #[test]
@@ -593,7 +593,6 @@ fn invalid_source_observations_and_bases_are_rejected_without_events() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
     ];
     for command in bad {

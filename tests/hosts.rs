@@ -6,8 +6,6 @@ mod support;
 
 #[path = "hosts/antigravity.rs"]
 mod antigravity;
-#[path = "hosts/capture_codex.rs"]
-mod capture_codex;
 #[path = "hosts/codex.rs"]
 mod codex;
 #[path = "hosts/formatter_notice.rs"]
@@ -22,8 +20,6 @@ mod hook_liveness;
 mod hook_replies;
 #[path = "hosts/mcp.rs"]
 mod mcp;
-#[path = "hosts/mcp_hooked.rs"]
-mod mcp_hooked;
 #[path = "hosts/shell_cd_workspace.rs"]
 mod shell_cd_workspace;
 #[path = "hosts/shell_concurrent_edits.rs"]

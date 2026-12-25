@@ -1,7 +1,5 @@
 #![cfg(unix)]
 
-#[path = "support/claude_pty.rs"]
-mod claude_pty;
 mod support;
 
 #[path = "live/antigravity_whole_file_write.rs"]
@@ -14,14 +12,10 @@ mod claude_headless;
 mod claude_heredoc;
 #[path = "live/claude_interface_calls.rs"]
 mod claude_interface_calls;
-#[path = "live/claude_land_skill.rs"]
-mod claude_land_skill;
 #[path = "live/claude_languages.rs"]
 mod claude_languages;
 #[path = "live/claude_message_paths.rs"]
 mod claude_message_paths;
-#[path = "live/claude_push.rs"]
-mod claude_push;
 #[path = "live/claude_revert_hold.rs"]
 mod claude_revert_hold;
 #[path = "live/claude_sender.rs"]

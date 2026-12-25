@@ -68,7 +68,7 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
     let langspan_core::Outcome::Briefing { briefing: older } = legacy.outcome else {
         panic!("{legacy:?}")
     };
-    let before_drain = f.status("overlap");
+    let before_drain = f.held("overlap");
     let mut actual = Vec::new();
     reader.read_to_end(&mut actual).unwrap();
     let first = hook.wait_with_output().unwrap();
@@ -83,8 +83,8 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
         older.messages.is_empty(),
         "an older client took messages in an active hook reply"
     );
-    assert_eq!(before_drain["state"], "pending");
-    assert_eq!(f.status("overlap")["state"], "done");
+    assert!(before_drain);
+    assert!(!f.held("overlap"));
     assert!(!mentions(&f.prompt("codex", BOB), marker));
 }
 
@@ -138,7 +138,7 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
     // Drop the processed reply without reading a byte. Closing before the
     // receipt exists would also permit the server to abandon the request.
     drop(stream);
-    assert_eq!(f.status("restart-msg")["state"], "pending");
+    assert!(f.held("restart-msg"));
     let rejected = wire(
         &f,
         "wrong-reader",
@@ -163,7 +163,7 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
     assert!(mentions(&f.prompt("codex", BOB), marker));
     assert!(!mentions(&f.prompt("codex", BOB), marker));
     assert!(mentions(&f.prompt("codex", ALICE), marker));
-    assert_eq!(f.status("restart-msg")["state"], "done");
+    assert!(!f.held("restart-msg"));
     let mut q = db
         .prepare(
             "SELECT json_extract(event_json,'$.session_id'),json_extract(event_json,'$.via')
@@ -196,7 +196,7 @@ fn replaying_the_same_numbered_prompt_omits_an_already_written_message() {
     let mut prompt = lifecycle("UserPromptSubmit", BOB, &f.work());
     prompt["turn_id"] = json!("same-turn");
     assert!(mentions(&f.hook("codex", &prompt), marker));
-    assert_eq!(f.status("numbered-message")["state"], "done");
+    assert!(!f.held("numbered-message"));
     assert!(!mentions(&f.hook("codex", &prompt), marker));
 }
 
@@ -243,8 +243,8 @@ fn a_confirmation_names_only_placed_messages_and_replays_its_first_result() {
     assert!(
         matches!(conflicting.outcome, langspan_core::Outcome::Error { ref code, .. } if code == "request_id_conflict")
     );
-    assert_eq!(f.status("second")["state"], "done");
-    assert_eq!(f.status("first")["state"], "pending");
+    assert!(!f.held("second"));
+    assert!(f.held("first"));
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn a_hook_stores_one_event_for_all_it_placed_and_nothing_when_it_placed_none() {
     assert_eq!(brief("nothing-new"), 0);
     assert_eq!(rows(), (events + 1, receipts + 1));
     for id in ["one", "two", "three"] {
-        assert_eq!(f.status(id)["recipients"][0]["via"], "briefing");
+        assert_eq!(f.given(id)[0].1, "briefing");
     }
 }
 
@@ -338,21 +338,16 @@ fn a_message_stays_pending_when_the_hook_cannot_write_its_reply() {
     send("control", "control message");
     let received = f.hook_with("codex", &options, &prompt);
     assert!(received.context().unwrap().contains("control message"));
-    assert_eq!(f.status("control")["state"], "done");
+    assert!(!f.held("control"));
 
     send("undelivered", "keep the owner message");
-    assert_eq!(f.status("undelivered")["state"], "pending");
+    assert!(f.held("undelivered"));
     fail_output(&f, &prompt);
-    let after = f.status("undelivered");
+    let after = f.held("undelivered");
     let retry = f.hook_with("codex", &options, &prompt);
-    assert_eq!(
-        after["state"],
-        "pending",
-        "{after}; retry: {:?}",
-        retry.context()
-    );
+    assert!(after, "retry: {:?}", retry.context());
     assert!(retry.context().unwrap().contains("keep the owner message"));
-    assert_eq!(f.status("undelivered")["state"], "done");
+    assert!(!f.held("undelivered"));
 }
 
 #[test]
@@ -365,17 +360,13 @@ fn a_failed_handoff_stays_with_its_first_reader_after_restart() {
     let marker = "resume the pending handoff";
     f.send(&["handoff", &sender, marker, "--request-id", "reserved"]);
     fail_output(&f, &lifecycle("UserPromptSubmit", BOB, &f.work()));
-    assert_eq!(f.status("reserved")["state"], "pending");
+    assert!(f.held("reserved"));
     f.world.start(&[]);
     assert!(!mentions(&f.prompt("codex", CAROL), marker));
-    assert_eq!(f.status("reserved")["state"], "pending");
+    assert!(f.held("reserved"));
     assert!(mentions(&f.prompt("codex", BOB), marker));
-    let done = f.status("reserved");
-    assert_eq!(done["state"], "done");
-    assert_eq!(
-        recipient_statuses(&done),
-        [(format!("codex.{BOB}"), "delivered".into())]
-    );
+    assert!(!f.held("reserved"));
+    assert_eq!(f.given("reserved")[0].0, format!("codex.{BOB}"));
 }
 
 #[test]
@@ -410,13 +401,9 @@ fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository
         "m1",
     ]);
     f.world.restart();
-    assert_eq!(f.status("m1")["state"], "pending");
+    assert!(f.held("m1"));
     assert!(there(&f, "UserPromptSubmit").contains("main has moved"));
     assert!(!there(&f, "UserPromptSubmit").contains("main has moved"));
-    let status = f.status("m1");
-    assert_eq!(status["state"], "done", "{status}");
-    assert_eq!(
-        status["recipients"][0]["session_id"],
-        format!("codex.{BOB}")
-    );
+    assert!(!f.held("m1"));
+    assert_eq!(f.given("m1")[0].0, format!("codex.{BOB}"));
 }

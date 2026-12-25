@@ -164,16 +164,14 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 21] = [
+const HOSTED_GATE: [&str; 18] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
-    "scripts/ratchets/file-ceilings.tsv",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
-    ".langspan/decision-approvals/swarm.golden",
     ".claude/settings.json",
     ".claude/hooks",
     "scripts/check.sh",
@@ -184,7 +182,6 @@ const HOSTED_GATE: [&str; 21] = [
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
-    "scripts/verify-promotion.sh",
     "scripts/land-gate.sh",
 ];
 
@@ -600,9 +597,6 @@ fn the_release_is_smoked_from_its_own_archives() {
         "target: aarch64-apple-darwin",
         "ref: ${{ env.TAG }}",
         "$SMOKE packaged --release-dir",
-        "$SMOKE upgrade --binary \"$CANDIDATE\"\n",
-        "$SMOKE upgrade --binary \"$CANDIDATE\" --from-npm-latest",
-        "$SMOKE perf --binary \"$CANDIDATE\"",
     ] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
@@ -1201,16 +1195,6 @@ fn lane_repo(policy: &str) -> Repo {
 }
 
 #[test]
-fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
-    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
-        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_pr_lane(&repo, "feature", true, false);
-    }
-}
-
-#[test]
 fn pr_lane_covers_every_static_one_way_path_in_content() {
     let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
     let (_, paths) = guard.split_once("one_way=(\n").unwrap();
@@ -1267,19 +1251,6 @@ fn pr_lane_docs_only_stays_fast() {
     repo.commit("README.md");
     repo.commit("docs/change.md");
     assert_pr_lane(&repo, "feature", false, true);
-}
-
-#[test]
-fn docs_only_pr_still_selects_the_critical_flows() {
-    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
-    let base = repo.commit("README.md");
-    let head = repo.commit("docs/change.md");
-    assert_eq!(repo.decide("pull_request", &base, &head), "false");
-    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-    assert_eq!(
-        changes_value(&output, "critical_flows"),
-        "tests/critical_flows/run.sh"
-    );
 }
 
 #[test]
@@ -1384,8 +1355,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/engineering_knowledge.rs,
-/// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+/// Markdown that tests read (tests/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [
@@ -1404,14 +1374,6 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
 }
 
 #[test]
-fn an_event_without_a_known_change_runs_everything() {
-    let repo = Repo::new();
-    repo.commit("src/lib.rs");
-    let head = repo.commit("docs/a.md");
-    assert_eq!(repo.decide("merge_group", "", &head), "true");
-}
-
-#[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
@@ -1419,6 +1381,11 @@ fn a_pull_request_still_decides_from_head_parent() {
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
     assert_eq!(repo.decide("pull_request", "", &head), "false");
+    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+    assert_eq!(
+        changes_value(&output, "critical_flows"),
+        "tests/critical_flows/run.sh"
+    );
 }
 
 #[test]
@@ -1569,7 +1536,7 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 #[test]
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
-    let path = "tests/live/claude_push.rs";
+    let path = "tests/live/claude_headless.rs";
     repo.commit("tests/live.rs");
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
@@ -1657,41 +1624,6 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn a_changed_test_runs_even_outside_the_fast_profile() {
-    let repo = Repo::new();
-    repo.commit("tests/swarm_control.rs");
-    fs::write(
-        repo.0.join("tests/swarm_control.rs"),
-        "#[test] fn added_on_this_branch() {}\n",
-    )
-    .unwrap();
-    support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("swarm_control"));
-    let output = pull_request_output(&repo);
-    let value = |key| changes_value(&output, key);
-    let args = check_sh_fast_args(
-        "check-fast-changed-test",
-        &[("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries"))],
-    );
-    assert!(
-        args.windows(2)
-            .any(|pair| pair == ["--test", "swarm_control"])
-    );
-    assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
-    let filters: Vec<_> = args
-        .windows(2)
-        .filter(|p| p[0] == "-E")
-        .map(|p| p[1].as_str())
-        .collect();
-    assert!(filters.contains(&"default()"));
-    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
-    assert!(
-        workflow("check.yml")
-            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
-    );
-}
-
-#[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
     let base = repo.commit("tests/swarm_control.rs");
@@ -1720,21 +1652,11 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
     }
-}
-
-#[test]
-fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
-    let slow = "- test(/(^|::)slow_/)";
-    assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::swarm_control";
-    let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
-    for id in ids.split(' ') {
-        let expected = format!("binary_id(={id}) {slow}");
-        assert!(
-            args.windows(2).any(|p| p[0] == "-E" && p[1] == expected),
-            "{expected} not in {args:?}"
-        );
-    }
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
+    assert!(
+        workflow("check.yml")
+            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
+    );
 }
 
 #[test]
@@ -1833,7 +1755,7 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
-    for event in ["push", "promotion"] {
+    for event in ["push", "promotion", "merge_group"] {
         assert_eq!(repo.decide(event, &base, &head), "true");
     }
     let ci = workflow("check.yml");
@@ -1866,50 +1788,106 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
     }
 }
 
+const CARGO_THAT_BUILDS_NOTHING: &str = r#"#!/bin/sh
+set -eu
+archive= all=root
+previous=
+for word; do
+  [ "$previous" != --archive-file ] || archive=$word
+  [ "$word" != --workspace ] || all=workspace
+  previous=$word
+done
+case " $* " in
+" nextest archive "*) cp "$LISTS/$all.json" "$archive" ;;
+*" --extract-to . "*" --no-run ")
+  mkdir -p target/nextest
+  cp "$archive" target/nextest/binaries-metadata.json
+  cp "$LISTS/cargo.json" target/nextest/cargo-metadata.json ;;
+" test --doc "*) ;;
+*) exec "$REAL_CARGO" "$@" ;;
+esac
+"#;
+
 fn write_test_workspace(dir: &Path) -> Vec<String> {
     let package = |name: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
     };
-    let tests = |file: &str, count: usize| {
-        let names: Vec<String> = (0..count).map(|n| format!("{file}_{n}")).collect();
-        let bodies = names.iter().map(|name| {
-            format!(
-                "#[test]\nfn {name}() {{\n    use std::io::Write;\n    let ran = std::env::var(\"RAN\").unwrap();\n    let mut ran = std::fs::OpenOptions::new().append(true).open(ran).unwrap();\n    ran.write_all(b\"{name}\\n\").unwrap();\n}}\n"
-            )
-        });
-        (bodies.collect::<String>(), names)
-    };
-    let mut all = Vec::new();
-    for (path, name, count) in [
-        ("src/lib.rs", "lib", 1),
-        ("tests/many.rs", "many", 5),
-        ("crates/inner/src/lib.rs", "inner", 3),
+    let members = "[workspace]\nmembers = [\"crates/inner\"]\n";
+    for (file, text) in [
+        ("Cargo.toml", package("langspan") + members),
+        ("crates/inner/Cargo.toml", package("inner")),
+        ("src/lib.rs", String::new()),
+        ("tests/many.rs", String::new()),
+        ("crates/inner/src/lib.rs", String::new()),
     ] {
-        let (text, names) = tests(name, count);
-        let path = dir.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let listed = Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--offline"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    let lists = dir.join("lists");
+    fs::create_dir(&lists).unwrap();
+    fs::write(lists.join("cargo.json"), &listed.stdout).unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let id = |package: &str| {
+        let mut all = listed["packages"].as_array().unwrap().iter();
+        all.find(|one| one["name"] == package).unwrap()["id"].clone()
+    };
+    let (mut all, mut programs) = (Vec::new(), serde_json::Map::new());
+    for (binary, package, kind, name, count) in [
+        ("langspan", "langspan", "lib", "lib", 1),
+        ("langspan::many", "langspan", "test", "many", 5),
+        ("inner", "inner", "lib", "inner", 3),
+    ] {
+        let names: Vec<_> = (0..count).map(|n| format!("{name}_{n}")).collect();
+        let shown = names.join(": test\\n");
+        let program = lists.join(name);
+        let text = format!(
+            "#!/bin/sh\ncase \" $* \" in\n*\" --ignored \"*) ;;\n*\" --list \"*) printf '{shown}: test\\n' ;;\n*) echo \"$2\" >> \"$RAN\" ;;\nesac\n"
+        );
+        support::write_executable(&program, text);
+        programs.insert(
+            binary.into(),
+            serde_json::json!({
+                "binary-id": binary, "binary-name": name, "package-id": id(package),
+                "kind": kind, "binary-path": program, "build-platform": "target",
+            }),
+        );
+        if package == "langspan" {
+            let root = serde_json::Value::from(programs.clone());
+            write_program_list(dir, "root", &root);
+        }
         all.extend(names);
     }
-    let root = format!(
-        "{}[workspace]\nmembers = [\"crates/inner\"]\n",
-        package("langspan")
-    );
-    fs::write(dir.join("Cargo.toml"), root).unwrap();
-    fs::write(dir.join("crates/inner/Cargo.toml"), package("inner")).unwrap();
-    let lock = "version = 4\n\n[[package]]\nname = \"inner\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"langspan\"\nversion = \"0.0.0\"\n";
-    fs::write(dir.join("Cargo.lock"), lock).unwrap();
-    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    write_program_list(dir, "workspace", &programs.into());
     all.sort();
     all
 }
 
+fn write_program_list(dir: &Path, name: &str, programs: &serde_json::Value) {
+    let list = serde_json::json!({
+        "rust-build-meta": {
+            "target-directory": dir.join("target"), "base-output-directories": ["debug"],
+            "non-test-binaries": {}, "linked-paths": [],
+        },
+        "rust-binaries": programs,
+    });
+    fs::write(dir.join(format!("lists/{name}.json")), list.to_string()).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
-fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
+fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
     let dir = temp_dir("shards-cover");
     let every_test = write_test_workspace(&dir);
-    fs::create_dir_all(dir.join("scripts")).unwrap();
+    for made in ["scripts", "bin", "target/debug"] {
+        fs::create_dir_all(dir.join(made)).unwrap();
+    }
     for script in ["check.sh", "test-foreign-home.sh"] {
         fs::copy(
             root().join("scripts").join(script),
@@ -1922,6 +1900,10 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
         "echo /cache/key/gate-checks\n",
     )
     .unwrap();
+    support::write_executable(dir.join("bin/cargo"), CARGO_THAT_BUILDS_NOTHING);
+    support::write_executable(dir.join("target/debug/langspan"), "#!/bin/sh\n");
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", dir.join("bin").display());
     let ran = dir.join("ran");
     let run = |script: &str, archive: &Path, env: &[(&str, &str)]| {
         let mut command = Command::new("sh");
@@ -1934,6 +1916,9 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
         let out = command
             .arg(format!("scripts/{script}"))
             .current_dir(&dir)
+            .env("PATH", &path)
+            .env("REAL_CARGO", env!("CARGO"))
+            .env("LISTS", dir.join("lists"))
             .env("CARGO_TARGET_DIR", dir.join("target"))
             .env("LANGSPAN_TEST_ARCHIVE", archive)
             .env("RAN", &ran)
@@ -1942,28 +1927,25 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
             .unwrap();
         assert!(out.status.success(), "{script} {env:?}: {out:?}");
     };
-    let built_in_place = dir.join("archive");
-    fs::create_dir_all(&built_in_place).unwrap();
-    for archive in [built_in_place, dir.join("tests.tar.zst")] {
-        let archive_stage = [
-            ("LANGSPAN_TEST_STAGE", "archive"),
-            ("LANGSPAN_GATE_ONLY", "1"),
+    let archive = dir.join("tests.tar.zst");
+    let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
+    run("test-foreign-home.sh", &archive, &archive_stage);
+    assert!(!ran.exists(), "the build lane ran a test");
+    let mut parts = Vec::new();
+    for shard in 1..=2 {
+        let partition = format!("slice:{shard}/2");
+        let lane = [
+            ("LANGSPAN_CHECK_LANE", "shard"),
+            ("LANGSPAN_TEST_PARTITION", partition.as_str()),
         ];
-        run("test-foreign-home.sh", &archive, &archive_stage);
-        fs::write(&ran, "").unwrap();
-        for shard in 1..=2 {
-            let partition = format!("slice:{shard}/2");
-            let lane = [
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_PARTITION", partition.as_str()),
-            ];
-            run("check.sh", &archive, &lane);
-        }
-        let ran = fs::read_to_string(&ran).unwrap();
-        let mut ran: Vec<&str> = ran.lines().collect();
-        ran.sort();
-        assert_eq!(ran, every_test, "{}", archive.display());
+        run("check.sh", &archive, &lane);
+        parts.push(fs::read_to_string(&ran).unwrap().lines().count());
     }
+    let ran = fs::read_to_string(&ran).unwrap();
+    let mut ran: Vec<&str> = ran.lines().collect();
+    ran.sort();
+    assert_eq!(ran, every_test);
+    assert!(0 < parts[0] && parts[0] < parts[1], "{parts:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2324,8 +2306,6 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     }
 }
 
-const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
-
 /// The fast lane builds only what the `ci-fast` filter can select: every
 /// library and binary, every test target of the two pure crates and each
 /// langspan test the filter names. The targets come from `cargo metadata`,
@@ -2399,11 +2379,6 @@ fn assert_fast_targets_built(printed: &[String]) {
             let test = target["name"].as_str().unwrap();
             if name == "langspan" {
                 langspan_tests.push(test.to_owned());
-            } else if NOT_IN_FAST_LANE.contains(&name) {
-                assert!(
-                    !fast.contains(name),
-                    "the ci-fast filter names {name}: build its tests in the fast lane and remove it from NOT_IN_FAST_LANE"
-                );
             } else {
                 assert!(
                     built.contains(&test),
@@ -2431,130 +2406,71 @@ fn assert_fast_targets_built(printed: &[String]) {
     }
 }
 
+/// Each refusal must come before any check, which would fail outside the
+/// repository with another exit code.
 #[test]
-fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
-    let dir = temp_dir("check-lane");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_LANE", "quick")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains(
-            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
+fn the_check_scripts_refuse_a_wrong_setting_before_they_run_anything() {
+    const LANE: &str = "LANGSPAN_CHECK_LANE";
+    const ARCHIVE: (&str, &str) = ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst");
+    let refuses = |script: &str, env: &[(&str, &str)], expected: &str| {
+        let dir = temp_dir("check-refusal");
+        let out = Command::new("sh")
+            .arg(root().join("scripts").join(script))
+            .current_dir(&dir)
+            .env_remove("LANGSPAN_TEST_ARCHIVE")
+            .env_remove("LANGSPAN_TEST_PARTITION")
+            .env_remove("LANGSPAN_TEST_SHARD")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.status.code(), Some(2), "{env:?}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(expected), "{env:?}: {stderr}");
+    };
+    for (env, expected) in [
+        (
+            &[(LANE, "quick")][..],
+            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard or lint",
         ),
-        "{stderr}"
-    );
-}
-
-/// The landing gate's join of its parallel shards, run as written against
-/// children that exit with the given codes. Returns what the block leaves in
-/// `status` and `named_only`.
-fn gate_join(codes: &[i32]) -> String {
-    let gate = read("scripts/land-gate.sh");
-    let start = gate
-        .find("\n  status=0\n")
-        .expect("the gate's join starts with status=0");
-    let end = gate[start..]
-        .find("\n  if [ \"$status\" != 0 ] || [ -n \"$named_only\" ]; then")
-        .expect("the gate prints the shard logs after its join")
-        + start;
-    let dir = temp_dir("gate-join");
-    let mut script = format!(
-        "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
-        dir.display()
-    );
-    script.push_str("pids=\n");
-    for code in codes {
-        script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
-    }
-    script.push_str(&gate[start..end]);
-    script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
-    let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    stdout.lines().last().unwrap_or_default().to_owned()
-}
-
-#[test]
-fn the_landing_gate_fails_when_any_shard_fails() {
-    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
-    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
-    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
-    assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
-}
-
-/// Runs check.sh outside the repository with `env`; returns (exit code,
-/// stderr). A refusal must come before any check, which would fail there.
-fn check_sh_refusal(name: &str, env: &[(&str, &str)]) -> (Option<i32>, String) {
-    let dir = temp_dir(name);
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env_remove("LANGSPAN_TEST_ARCHIVE")
-        .env_remove("LANGSPAN_TEST_PARTITION")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into(),
-    )
-}
-
-#[test]
-fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
-    for lane in ["build", "shard"] {
-        let (code, stderr) = check_sh_refusal("check-archive", &[("LANGSPAN_CHECK_LANE", lane)]);
-        assert_eq!(code, Some(2), "{stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "the {lane} lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path"
-            )),
-            "{stderr}"
-        );
+        (
+            &[("LANGSPAN_CHECK_PORTABLE", "no")],
+            "LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false",
+        ),
+        (
+            &[("LANGSPAN_CHECK_LINT", "no")],
+            "LANGSPAN_CHECK_LINT is 'no'; set it to true or false",
+        ),
+        (
+            &[(LANE, "lint"), ("LANGSPAN_CHECK_LINT", "false")],
+            "the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips",
+        ),
+        (
+            &[(LANE, "build")],
+            "the build lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+        (
+            &[(LANE, "shard")],
+            "the shard lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+    ] {
+        refuses("check.sh", env, expected);
     }
     for partition in ["", "1/4", "count:1/4", "hash:1/4", "slice:0/4", "slice:1"] {
-        let (code, stderr) = check_sh_refusal(
-            "check-partition",
+        refuses(
+            "check.sh",
             &[
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst"),
+                (LANE, "shard"),
+                ARCHIVE,
                 ("LANGSPAN_TEST_PARTITION", partition),
             ],
-        );
-        assert_eq!(code, Some(2), "{partition}: {stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"
-            )),
-            "{stderr}"
+            &format!("LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"),
         );
     }
-}
-
-#[test]
-fn the_shard_stage_refuses_to_run_without_its_shard() {
-    let dir = temp_dir("foreign-home-shard");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/test-foreign-home.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_TEST_STAGE", "shard")
-        .env("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst")
-        .env_remove("LANGSPAN_TEST_SHARD")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
-        "{out:?}"
+    refuses(
+        "test-foreign-home.sh",
+        &[("LANGSPAN_TEST_STAGE", "shard"), ARCHIVE],
+        "the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N",
     );
 }
 
@@ -2775,46 +2691,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     }
 }
 
-#[test]
-fn check_sh_refuses_an_unknown_portable_setting_before_it_runs_anything() {
-    let dir = temp_dir("check-portable");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_PORTABLE", "no")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
-    let (code, stderr) = check_sh_refusal("check-lint", &[("LANGSPAN_CHECK_LINT", "no")]);
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_LINT is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-    let (code, stderr) = check_sh_refusal(
-        "check-lint",
-        &[
-            ("LANGSPAN_CHECK_LANE", "lint"),
-            ("LANGSPAN_CHECK_LINT", "false"),
-        ],
-    );
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips"),
-        "{stderr}"
-    );
-}
-
 /// Runs check.sh outside the repository with a `cargo` on PATH that only
 /// records its arguments; returns (success, one line per cargo call).
 fn check_sh_cargo_calls(name: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
@@ -2881,7 +2757,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
         "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
-        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n        run: sh scripts/check.sh\n",
+        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
@@ -2984,11 +2860,7 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in [
-        "tests/ci_workflows.rs",
-        "tests/support/exec.rs",
-        "src/cli/task_skills/size_tests.rs",
-    ] {
+    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
@@ -3047,13 +2919,6 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
         (
             "scripts/check.sh",
             vec![format!("gate_checks content --committed {blocklist}")],
-        ),
-        (
-            "scripts/land-gate.sh",
-            vec![
-                format!("step \"content check\" gate_checks content --committed {blocklist}"),
-                "run_step \"ratchets\" gate_checks ratchets --check .".to_owned(),
-            ],
         ),
         (
             ".github/workflows/content.yml",
@@ -3445,64 +3310,6 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     );
 }
 
-/// The advisory dry run (issue #312): a manual run of check.yml with
-/// `advisory_dry_run` audits a lockfile holding a known advisory after the
-/// real one, so the `Linux` job fails on it and nightly-report files under
-/// a title of its own. Read from the files: what it verifies is the
-/// workflow's and check.sh's text; the dispatched run is the evidence
-/// (docs/evidence/ci/advisories.md).
-#[test]
-fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
-    let text = workflow("check.yml");
-    assert!(
-        text.contains(concat!(
-            "      advisory_dry_run:\n",
-            "        description: Audit a lockfile with a known advisory, so Linux fails and nightly-report runs\n",
-            "        type: boolean\n",
-            "        default: false\n",
-        )),
-        "check.yml lacks the advisory_dry_run input"
-    );
-    let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
-    assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
-    assert!(job(&text, "linux-lint").contains(&format!("          {setting}")));
-
-    let check = read("scripts/check.sh");
-    let real = "  cargo audit --deny warnings $audit_flags\n";
-    let dry = concat!(
-        "  if [ \"${LANGSPAN_ADVISORY_DRY_RUN:-}\" = 1 ]; then\n",
-        "    # shellcheck disable=SC2086 # each flag and id is one word\n",
-        "    cargo audit --deny warnings $audit_flags --file tests/fixtures/advisory-dry-run/known-advisory.lock\n",
-        "  fi\n",
-    );
-    let (at_real, at_dry) = (check.find(real), check.find(dry));
-    assert!(
-        matches!((at_real, at_dry), (Some(r), Some(d)) if r < d),
-        "check.sh audits the fixture after the real lockfile"
-    );
-
-    // Not named Cargo.lock, so no tool reads it as this repository's.
-    let fixture = read("tests/fixtures/advisory-dry-run/known-advisory.lock");
-    assert!(
-        fixture.contains("name = \"smallvec\"\nversion = \"1.6.0\"\n"),
-        "{fixture}"
-    );
-    assert!(!read("deny.toml").contains("RUSTSEC-2021-0003"));
-
-    let report = job(&text, "nightly-report");
-    for line in [
-        "    if: (github.event_name == 'schedule' || inputs.advisory_dry_run) && failure()\n",
-        "          TITLE: Nightly Rust checks on main failed\n",
-        "          DRY_RUN: ${{ inputs.advisory_dry_run == true }}\n",
-        "          DRY_RUN_TITLE: Advisory dry run of the nightly report\n",
-        "            TITLE=$DRY_RUN_TITLE\n",
-        "export TITLE\n",
-    ] {
-        assert!(report.contains(line), "nightly-report lacks {line}");
-    }
-    assert!(!report.contains("actions/checkout"));
-}
-
 #[test]
 fn an_advisory_ignore_needs_a_reason_and_a_review_date_still_ahead() {
     let good = concat!(
@@ -3589,7 +3396,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     );
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  leftovers\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }
@@ -3704,12 +3511,12 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
         workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
-        "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
+        "check.yml lets a test of a real tool skip when the tool is missing"
     );
 }
 
 #[test]
-fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
+fn nightly_dst_shards_every_simulation_and_kills_the_writer_of_the_line() {
     let text = workflow("dst-nightly.yml");
     let on = text
         .split("\non:\n")
@@ -3725,11 +3532,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
         .split("  pull_request:\n    paths:\n")
         .nth(1)
         .expect("the pull request trigger is path-filtered");
-    for path in [
-        "crates/langspan-models/**",
-        "src/checks/landing/**",
-        "src/checks/landing.rs",
-    ] {
+    for path in ["src/checks/landing/**", "tests/land/line_writer.rs"] {
         assert!(paths.contains(&format!("      - {path}\n")), "{paths}");
     }
     assert!(
@@ -3772,21 +3575,18 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
         "a failing seed must not retry"
     );
 
-    let models = job(&text, "models");
+    let killed = job(&text, "killed-writer");
     assert!(
-        models.contains("cargo nextest run --locked -p langspan-models"),
-        "{models}"
-    );
-    assert!(
-        models.contains(
-            "LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}\n"
+        killed.contains(
+            "--run-ignored only --no-capture a_writer_killed_at_every_step_loses_nothing"
         ),
-        "{models}"
+        "{killed}"
     );
+    assert!(!killed.contains("if: github.event_name"), "{killed}");
 
     let report = job(&text, "nightly-report");
     assert!(
-        report.contains("needs: [build, sims, models]\n"),
+        report.contains("needs: [build, sims, killed-writer]\n"),
         "{report}"
     );
     assert!(
@@ -3806,7 +3606,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     for (path, test) in [
         (
             "src/store/sim_tests.rs",
-            "fn the_store_refuses_a_pre_floor_writer_without_writing()",
+            "fn the_store_refuses_an_older_format_without_writing()",
         ),
         (
             "src/store/sim_tests.rs",
@@ -3855,73 +3655,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
     ] {
         assert!(report.contains(line), "nightly-report lacks {line}");
     }
-}
-
-/// Runs `gate-checks github-drift` against a saved observed state; returns
-/// (exit code, stdout).
-fn github_drift(observed: &Path) -> (i32, String) {
-    let out = support::gate_checks_command("github-drift")
-        .arg("--settings")
-        .arg(root().join(".github/desired-settings.json"))
-        .arg("--observed")
-        .arg(observed)
-        .output()
-        .expect("run gate-checks github-drift");
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8(out.stdout).unwrap(),
-    )
-}
-
-#[test]
-fn the_settings_drift_audit_names_each_changed_setting() {
-    let desired = read(".github/desired-settings.json");
-    for word in ["ghp_", "github_pat_", "ghs_", "\"token\"", "\"key\""] {
-        assert!(
-            !desired.contains(word),
-            "desired-settings.json holds {word}"
-        );
-    }
-    let dir = temp_dir("github-drift");
-    let same = dir.join("same.json");
-    fs::write(&same, &desired).unwrap();
-    let (code, stdout) = github_drift(&same);
-    assert_eq!(code, 0, "{stdout}");
-
-    let drifted = desired
-        .replacen(
-            "\"delete_branch_on_merge\": true",
-            "\"delete_branch_on_merge\": false",
-            1,
-        )
-        .replacen(
-            "\"required_approving_review_count\": 0",
-            "\"required_approving_review_count\": 1",
-            1,
-        )
-        .replacen("\"sha_pinning_required\": true,", "", 1);
-    assert!(!drifted.contains("sha_pinning_required"));
-    assert_ne!(drifted, desired);
-    let changed = dir.join("changed.json");
-    fs::write(&changed, drifted).unwrap();
-    let (code, stdout) = github_drift(&changed);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(code, 1, "{stdout}");
-    assert!(
-        stdout.contains("repo.delete_branch_on_merge: want true, GitHub has false"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains(
-            "rulesets.main.rules.pull_request.required_approving_review_count: want 0, GitHub has 1"
-        ),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
-        "{stdout}"
-    );
-    assert_eq!(stdout.lines().count(), 3, "{stdout}");
 }
 
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
@@ -4086,6 +3819,96 @@ fn no_workflow_starts_on_every_comment_in_the_repository() {
     }
 }
 
+fn has_tests(path: &Path) -> bool {
+    if !path.is_dir() {
+        let rust = path.extension().is_some_and(|end| end == "rs");
+        return rust && fs::read_to_string(path).unwrap().contains("#[test]");
+    }
+    let mut entries = fs::read_dir(path).unwrap();
+    entries.any(|entry| has_tests(&entry.unwrap().path()))
+}
+
+fn named_but_gone(text: &str) -> Vec<String> {
+    let mut gone = Vec::new();
+    let mut check = |kind: &str, name: &str, there: bool| {
+        if !there {
+            gone.push(format!("{kind} {name}"));
+        }
+    };
+    let package = |name: &str| match name {
+        "langspan" => has_tests(&root().join("tests")),
+        _ => has_tests(&root().join("crates").join(name)),
+    };
+    let program = |name: &str| root().join(format!("tests/{name}.rs")).is_file();
+    let code = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+    for line in code {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for pair in words.windows(2).filter(|_| words.contains(&"cargo")) {
+            match pair {
+                ["-p" | "--package", name] => check("package", name, package(name)),
+                ["--test", name] => check("test program", name, program(name)),
+                ["--manifest-path", path] => check("file", path, root().join(path).is_file()),
+                _ => {}
+            }
+        }
+        if let ["-", path] = words[..]
+            && path.contains('/')
+            && !path.contains('(')
+        {
+            let folder = path.split("/*").next().unwrap();
+            check("path", path, root().join(folder).exists());
+        }
+        for (term, kind) in [
+            ("package(", "package"),
+            ("binary(=", "test program"),
+            ("binary_id(langspan::", "test program"),
+        ] {
+            for rest in line.split(term).skip(1) {
+                let name = rest.split(')').next().unwrap().trim_start_matches('=');
+                let there = if kind == "package" {
+                    package(name)
+                } else {
+                    program(name)
+                };
+                check(kind, name, there);
+            }
+        }
+    }
+    gone
+}
+
+#[test]
+fn no_workflow_or_test_profile_names_what_is_gone() {
+    let planted = r#"
+      - crates/langspan-gone/**
+        run: cargo nextest run --locked -p langspan-gone --test gone_too
+        run: cargo check --manifest-path gone/Cargo.toml
+default-filter = "package(=langspan-gone) | binary_id(langspan::gone_too) | binary(=gone_too)"
+"#;
+    let found = [
+        "path crates/langspan-gone/**",
+        "package langspan-gone",
+        "test program gone_too",
+        "file gone/Cargo.toml",
+        "package langspan-gone",
+        "test program gone_too",
+        "test program gone_too",
+    ];
+    assert_eq!(named_but_gone(planted).len(), found.len());
+    for name in found {
+        assert!(
+            named_but_gone(planted).iter().any(|gone| gone == name),
+            "{name}"
+        );
+    }
+    let nothing: [&str; 0] = [];
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        assert_eq!(named_but_gone(&workflow(&name)), nothing, "{name}");
+    }
+    assert_eq!(named_but_gone(&read(".config/nextest.toml")), nothing);
+}
+
 #[test]
 fn no_workflow_merges_pull_requests() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
@@ -4117,30 +3940,6 @@ fn no_workflow_merges_pull_requests() {
         );
     }
     assert!(!workflow("release.yml").contains("  release-pr-auto-merge:"));
-}
-
-#[test]
-fn main_squashes_each_pull_request_under_its_title() {
-    let desired: serde_json::Value =
-        serde_json::from_str(&read(".github/desired-settings.json")).unwrap();
-    assert_eq!(desired["repo"]["squash_merge_commit_title"], "PR_TITLE");
-    assert_eq!(
-        desired["repo"]["squash_merge_commit_message"],
-        "COMMIT_MESSAGES"
-    );
-    let main = &desired["rulesets"]["main"]["rules"];
-    assert!(main["merge_queue"].is_null(), "main has no merge queue");
-    assert_eq!(
-        main["pull_request"]["allowed_merge_methods"],
-        serde_json::json!(["squash"])
-    );
-    let drift = read("tools/gate-checks/src/cmd/github_drift.rs");
-    for field in [
-        "\"squash_merge_commit_title\"",
-        "\"squash_merge_commit_message\"",
-    ] {
-        assert!(drift.contains(field), "github-drift does not read {field}");
-    }
 }
 
 const HARNESS: &str = "crates/langspan-core/tests/decision_golden.rs";

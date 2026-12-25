@@ -61,7 +61,10 @@ The user-level marker differs from the project marker, so `hooks remove` and
 never mistakes one for the other.
 
 **Ownership of the MCP entry.** Claude Code's tolerance of an extra key is not
-documented, so the JSON entry carries no marker. It is LangSpan's only in the
+documented, so the JSON entry carries no marker. (Amended 24 December 2026:
+keys a person added, such as `disabled` or `env`, no longer make the entry
+theirs; an install rewrites only LangSpan's keys, in TOML too, and a refused
+file stops no other.) It is LangSpan's only in the
 exact generated shape: `type` stdio or absent, an absolute executable named
 `langspan`, exactly the arguments `mcp --state-dir DIR`, and at most an empty
 `env`. In TOML the marker comments delimit the table. The TOML edit is

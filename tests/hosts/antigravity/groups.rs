@@ -2,54 +2,7 @@ use super::*;
 use langspan::protocol::Request;
 use langspan_core::{Command, Outcome};
 
-fn call(state: &Path, key: &str, op: Value) -> Outcome {
-    let request = Request::new(key, serde_json::from_value(op).unwrap());
-    let result = langspan::ipc::client::call(state, &request)
-        .unwrap()
-        .outcome;
-    assert!(!matches!(result, Outcome::Error { .. }), "{result:?}");
-    result
-}
-
-pub(super) fn reserve(state: &Path, root: &Path) {
-    reserve_with(
-        state,
-        root,
-        json!([{"name":"agy-1","host":"antigravity","session_id":"antigravity.reserved","lead":true}]),
-    );
-}
-
-fn reserve_worker(state: &Path, root: &Path) {
-    reserve_with(
-        state,
-        root,
-        json!([
-            {"name":"claude-1","host":"claude-code","session_id":"claude-code.lead","lead":true},
-            {"name":"agy-1","host":"antigravity","session_id":"antigravity.reserved","lead":false},
-        ]),
-    );
-}
-
-fn reserve_with(state: &Path, root: &Path, members: Value) {
-    call(
-        state,
-        "workspace",
-        json!({"op":"workspace_register","workspace_id":"work","root":root}),
-    );
-    call(
-        state,
-        "start",
-        json!({"op":"swarm_start","workspace_id":"work","swarm_id":"s1","members":members}),
-    );
-    call(
-        state,
-        "pane",
-        json!({"op":"observe_swarm","swarm_id":"s1","step":{
-        "step":"started","member":"agy-1","pane_id":"%1","pid":1}}),
-    );
-}
-
-pub(super) fn recorded_events(state: &Path) -> Vec<Value> {
+fn recorded_events(state: &Path) -> Vec<Value> {
     let request = Request::new(
         "events",
         Command::Events {
@@ -69,7 +22,7 @@ pub(super) fn recorded_events(state: &Path) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn deliver(group: &Value, name: &str, body: &Value, root: &Path) -> (Value, String) {
+fn deliver(group: &Value, name: &str, body: &Value, root: &Path) -> (Value, String) {
     let entry = &group[name][0];
     let command = entry.get("hooks").map_or(entry, |hooks| &hooks[0])["command"]
         .as_str()
@@ -79,10 +32,7 @@ pub(super) fn deliver(group: &Value, name: &str, body: &Value, root: &Path) -> (
         .arg("-c")
         .arg(command)
         .current_dir(root.join(".agents"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_SWARM", "s1")
-        .env("LANGSPAN_SWARM_MEMBER", "agy-1")
-        .env("TMUX_PANE", "%1");
+        .env("LANGSPAN_AUTOSTART", "off");
     let out = support::hook_output(&mut shell, body);
     assert!(out.status.success(), "{out:?}");
     (
@@ -120,7 +70,6 @@ fn both_groups(separate: bool) {
     let user = read(home.join(".gemini/config/hooks.json"));
     let mut loaded = project.as_object().unwrap().clone();
     loaded.extend(user.as_object().unwrap().clone());
-    reserve_worker(&state, &f.root());
     let start = captured_event("session-start.json", &f.root());
     let mut post = captured_event("post-edit-file.json", &f.root());
     post["conversationId"] = start["conversationId"].clone();
@@ -151,7 +100,7 @@ fn both_groups(separate: bool) {
                     }
                 );
             }
-            briefs += usize::from(reply.to_string().contains("agy-1"));
+            briefs += usize::from(reply.to_string().contains("Your LangSpan session"));
             if let Some(context) = reply
                 .pointer("/injectSteps/0/systemMessage/systemMessage")
                 .and_then(Value::as_str)
@@ -163,7 +112,6 @@ fn both_groups(separate: bool) {
     let events = recorded_events(&state);
     for kind in [
         "session_registered",
-        "swarm_join_observed",
         "operation_observed",
         "lease_granted",
         "lease_completed",
@@ -174,7 +122,7 @@ fn both_groups(separate: bool) {
             "{kind}: {events:?}"
         );
     }
-    assert_eq!(briefs, 1, "one swarm brief");
+    assert_eq!(briefs, 1, "one session ID");
     assert!(placed_bytes > 0);
     let context: Vec<_> = events
         .iter()
@@ -188,11 +136,7 @@ fn both_groups(separate: bool) {
             !events.iter().any(|e| matches!(
                 e["type"].as_str(),
                 Some(
-                    "operation_observed"
-                        | "session_registered"
-                        | "swarm_join_observed"
-                        | "lease_granted"
-                        | "context_added"
+                    "operation_observed" | "session_registered" | "lease_granted" | "context_added"
                 )
             )),
             "{events:?}"

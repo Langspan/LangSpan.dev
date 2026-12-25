@@ -1,13 +1,13 @@
-use super::common::{Outcome, tighten_two_col};
 use crate::lex::{PLAIN, strip};
 use crate::py::{self, read_text};
-use crate::tables::load_crate_rows;
+use crate::ratchets::Counts;
 use crate::ws::walk;
 use crate::{re, re_at};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const TEST_WAITS: &str = "scripts/ratchets/test-deadlines.tsv";
+pub const FIX: &str = "Wait on the real signal with support::wait_for(...) for 5 s or more, or mark a deliberate short wait with `// INVARIANT: why`";
+pub const PROGRAM_FIX: &str = "A busy machine holds up any program's start for 10 s and more, so such a test fails with nothing wrong. Check the time the product records, or step a clock; to see that a program ends at all, use `wait_with_output`: nextest ends a test that hangs";
 const NEXTEST: &str = ".config/nextest.toml";
 const DIRS: [&str; 3] = [
     "tests",
@@ -16,12 +16,14 @@ const DIRS: [&str; 3] = [
 ];
 const FIXED_SLEEP_NS: u128 = 200_000_000;
 const SHORT_NS: u128 = 5_000_000_000;
+const PROGRAM_NS: u128 = 30_000_000_000;
 
 #[derive(Default)]
 struct Found {
     fixed: BTreeSet<usize>,
     short: BTreeSet<usize>,
     long: BTreeSet<usize>,
+    program: BTreeSet<usize>,
 }
 
 fn nanos(unit: &str, digits: &str) -> u128 {
@@ -135,6 +137,9 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
             continue;
         }
         let args = call_args(&code, whole.end() - 1);
+        let ends = args
+            .iter()
+            .any(|&(start, end)| code[start..end].contains("try_wait("));
         for (index, (start, end)) in args.into_iter().enumerate() {
             let arg = &code[start..end];
             if (&call[2] == "settles" && index != 2)
@@ -144,6 +149,9 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
             }
             for (at, _, ns) in durations(arg) {
                 let line = line_at(start + at);
+                if ends && ns < PROGRAM_NS {
+                    found.program.insert(line);
+                }
                 if ns < SHORT_NS && !explained(line) && !explained(line_at(whole.end())) {
                     found.short.insert(line);
                 }
@@ -154,6 +162,10 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
     for (start, _, ns) in durations(&code) {
         let from = code[..start].rfind([';', '{', '}']).map_or(0, |at| at + 1);
         let (before, line) = (&code[from..start], line_at(start));
+        let timed = re!(r"\bassert!\([\s\S]*(?:\belapsed(?:\(\))?|\btook)\s*<=?\s*(?:\w+::)*\z");
+        if ns < PROGRAM_NS && timed.is_match(before) {
+            found.program.insert(line);
+        }
         if explained(line_at(from + before.len() - before.trim_start().len())) || explained(line) {
             continue;
         }
@@ -176,9 +188,6 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
 
 fn shortest_kill(root: &str) -> Result<u128, String> {
     let path = py::join(root, NEXTEST);
-    if !path.is_file() {
-        return Ok(u128::MAX);
-    }
     let text = read_text(&path)?;
     let mut shortest = None;
     for (number, line) in text.lines().enumerate() {
@@ -216,48 +225,27 @@ fn scan_all(root: &str) -> Result<BTreeMap<String, Found>, String> {
     Ok(out)
 }
 
-pub fn check(root: &str) -> Outcome {
-    let mut rows = load_crate_rows(root, TEST_WAITS)?;
-    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
+pub fn count(root: &str, counts: &mut Counts) -> Result<Vec<String>, String> {
+    let mut refused = Vec::new();
     for (path, found) in scan_all(root)? {
-        let sites = |lines: &BTreeSet<usize>| {
-            let sites: Vec<String> = lines.iter().map(|line| format!("{path}:{line}")).collect();
-            sites.join(", ")
-        };
-        if !found.fixed.is_empty() {
-            failures.push(format!(
-                "{}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs",
-                sites(&found.fixed)
-            ));
-        }
-        if !found.long.is_empty() {
-            failures.push(format!(
-                "{}: a limit no shorter than the time after which nextest kills the test; lower it, or say in an `// INVARIANT:` note why it is never reached",
-                sites(&found.long)
-            ));
-        }
-        let (count, allowed) = (found.short.len() as i64, rows.remove(&path).unwrap_or(0));
-        if count > allowed {
-            failures.push(format!(
-                "{}: {count} raw sleeps or waits shorter than 5 s, {allowed} allowed in {TEST_WAITS}; wait on the real signal with support::wait_for(...) for 5 s or more, or mark a deliberate short wait with `// INVARIANT: why`",
-                sites(&found.short)
-            ));
-        } else if count < allowed {
-            rows.insert(path, allowed);
-        }
+        counts.add(
+            "wait",
+            "tests",
+            &path,
+            &found.short.into_iter().collect::<Vec<_>>(),
+        );
+        counts.add(
+            "program-time",
+            "tests",
+            &path,
+            &found.program.into_iter().collect::<Vec<_>>(),
+        );
+        refused.extend(found.fixed.iter().map(|line| format!(
+            "{path}:{line}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs"
+        )));
+        refused.extend(found.long.iter().map(|line| format!(
+            "{path}:{line}: a limit no shorter than the time after which nextest kills the test; lower it, or say in an `// INVARIANT:` note why it is never reached"
+        )));
     }
-    for (path, allowed) in rows {
-        improvements.push(format!(
-            "{TEST_WAITS}: {path} has fewer short waits than its row, {allowed}; run `bash scripts/gate-checks.sh ratchets --tighten {TEST_WAITS}`"
-        ));
-    }
-    Ok((failures, improvements))
-}
-
-pub fn tighten(root: &str) -> Result<(), String> {
-    let counts = scan_all(root)?
-        .into_iter()
-        .map(|(path, found)| (path, found.short.len()))
-        .collect();
-    tighten_two_col(root, TEST_WAITS, &counts)
+    Ok(refused)
 }

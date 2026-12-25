@@ -20,3 +20,9 @@ pub use process::*;
 pub use scratch::*;
 pub use waits::*;
 pub use world::*;
+
+/// A briefing that gives the session its messages.
+pub fn reads_messages(session: &str) -> langspan_core::Command {
+    let brief = serde_json::json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true});
+    serde_json::from_value(brief).unwrap()
+}

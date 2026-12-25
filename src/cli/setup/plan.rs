@@ -1,11 +1,11 @@
-//! Presentation of the changes planned by `setup`.
-use super::brand::literal;
 use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
+use crate::ownership::own_folder::is_off_everywhere;
+use crate::text::literal;
 use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
-    (path, holds): (PathBuf, &'static str),
+    (path, tool): (PathBuf, &'static str),
     remove: super::RemovePolicy,
     plan: impl Fn(
         Option<serde_json::Value>,
@@ -32,7 +32,8 @@ pub(super) fn hook_file<'a>(
     Ok((
         FilePlan {
             path,
-            holds,
+            tool,
+            holds: super::HOOKS,
             planned: Planned::Json(existing, planned, None),
             original,
             replan: Box::new(replan),
@@ -44,11 +45,47 @@ pub(super) fn hook_file<'a>(
 
 impl Mode {
     pub(super) fn applies(self) -> bool {
-        matches!(self, Self::Apply | Self::ApplyInSetup)
+        matches!(self, Self::Apply | Self::ApplyInSetup { .. })
+    }
+
+    /// Only `setup` asks for landing, and only a person's typed answer agrees to it.
+    pub(super) fn lands(self) -> bool {
+        matches!(
+            self,
+            Self::InSetup { lands: true, .. } | Self::ApplyInSetup { lands: true }
+        )
     }
 
     fn brief(self) -> bool {
-        self == Self::Brief
+        matches!(self, Self::InSetup { verbose: false, .. })
+    }
+}
+
+pub(super) fn show_landing(state_dir: &Path, claude: bool, on: bool) {
+    println!("Landing:");
+    if !on {
+        println!(
+            "  Not switched on: only you can agree to it. Run `langspan setup` in a terminal of your own, without --yes, and answer there."
+        );
+        return;
+    }
+    if is_off_everywhere(state_dir) {
+        println!(
+            "  Off on this whole machine, as you chose. `langspan line on everywhere` turns it on."
+        );
+        return;
+    }
+    println!(
+        "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
+    );
+    println!(
+        "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
+    );
+    if claude {
+        println!(
+            "  So that Claude Code may write in those folders, its settings.json gets {} under permissions.additionalDirectories.",
+            literal(state_dir.join("folders").display())
+        );
     }
 }
 
@@ -93,11 +130,13 @@ impl FileOutput {
         &self,
         plans: &[FilePlan<'_>],
         install: bool,
+        missing: &mut super::Missing,
     ) -> Result<Vec<PathBuf>, crate::Error> {
         let mut changed = Vec::new();
         for entry in plans {
             let FilePlan {
                 path,
+                tool,
                 holds,
                 planned: plan,
                 original,
@@ -129,15 +168,16 @@ impl FileOutput {
                 self.unchanged(path);
                 continue;
             }
-            changed.push(path.clone());
             if self.mode.applies() {
                 let empty = |bytes: &[u8]| remove.removes(bytes);
-                let result =
-                    hooks::write_or_remove_planned(path, original.as_deref(), &**replan, &empty)?;
-                match result {
-                    hooks::Applied::Written => self.applied(path, false),
-                    hooks::Applied::Removed => self.applied(path, true),
-                    hooks::Applied::Unchanged => self.unchanged(path),
+                match hooks::write_or_remove_planned(path, original.as_deref(), &**replan, &empty) {
+                    Ok(hooks::Applied::Written) => self.applied(path, false),
+                    Ok(hooks::Applied::Removed) => self.applied(path, true),
+                    Ok(hooks::Applied::Unchanged) => self.unchanged(path),
+                    Err(error) => {
+                        missing.file(tool, holds, &error);
+                        continue;
+                    }
                 }
             } else if removed || self.mode.brief() {
                 self.file(path, original.is_some(), removed, holds);
@@ -145,6 +185,7 @@ impl FileOutput {
                 println!("{} would become:", path.display());
                 println!("{text}");
             }
+            changed.push(path.clone());
         }
         Ok(changed)
     }
@@ -153,7 +194,8 @@ impl FileOutput {
         &self,
         skills: &[crate::cli::skill::FilePlan],
         install: bool,
-    ) -> Result<usize, crate::Error> {
+        missing: &mut super::Missing,
+    ) -> usize {
         let mut changed = 0;
         let mut shown: Option<&std::path::Path> = None;
         for plan in skills {
@@ -181,16 +223,14 @@ impl FileOutput {
                         }
                     }
                 }
-            } else if plan.apply()? {
+            } else if missing.skill(&plan.path, plan.apply()) {
                 self.applied(&plan.path, plan.planned.is_none());
                 if plan.planned.is_none() && plan.vendor == Vendor::ClaudeCode {
                     let _ = plan.path.ancestors().nth(2).map(std::fs::remove_dir);
                 }
-            } else {
-                self.unchanged(&plan.path);
             }
         }
-        Ok(changed)
+        changed
     }
 
     /// The task skills, beside the general skill: one line each (path
@@ -200,7 +240,8 @@ impl FileOutput {
         &self,
         plans: &[crate::cli::task_skills::Plan],
         install: bool,
-    ) -> Result<usize, crate::Error> {
+        missing: &mut super::Missing,
+    ) -> usize {
         let mut changed = 0;
         for plan in plans {
             if plan.unchanged() {
@@ -214,12 +255,15 @@ impl FileOutput {
                 let removed = plan.planned.is_none();
                 self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
-                println!("{}", plan.shown(self.mode == Mode::Plan));
-            } else if plan.apply()? {
+                println!(
+                    "{}",
+                    plan.shown(matches!(self.mode, Mode::InSetup { verbose: true, .. }))
+                );
+            } else if missing.skill(&plan.path, plan.apply()) {
                 self.applied(&plan.path, plan.planned.is_none());
             }
         }
-        Ok(changed)
+        changed
     }
 }
 

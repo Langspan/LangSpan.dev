@@ -14,7 +14,7 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("i.e.", "that is", 0),
     ("etc.", "including, or name the items", 0),
     ("utilize", "use", 0),
-    ("leverage", "use", 5),
+    ("leverage", "use", 4),
     ("sanity check", "final check", 0),
     ("click here", "link text that says where the link goes", 0),
     ("simply", "nothing: cut the filler", 4),
@@ -24,8 +24,8 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("seamless", "the fact the word stands for", 0),
     ("let's", "you, or we for the project", 0),
     ("dummy", "placeholder", 0),
-    ("colour", "color (American English)", 3),
     ("behaviour", "behavior (American English)", 0),
+    ("colour", "color (American English)", 0),
     ("click on", "select", 0),
     ("and so on", "including, or name the items", 1),
     ("commence", "start", 0),
@@ -42,7 +42,7 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("analyse", "analyze (American English)", 0),
     ("licence", "license (American English)", 0),
     ("cancelled", "canceled (American English)", 0),
-    ("labelled", "labeled (American English)", 2),
+    ("labelled", "labeled (American English)", 1),
     ("modelled", "modeled (American English)", 0),
     ("artefact", "artifact (American English)", 0),
     ("very", "nothing: cut the intensifier or give the number", 3),
@@ -121,7 +121,6 @@ const CLAIMS: &[(&str, &[&str])] = &[
 
 /// Decisions that name what LangSpan leaves out, by the words they use.
 const DECISIONS: &[(&str, &str)] = &[
-    ("docs/adr/0063-start-a-crew-from-langspan.md", "hive mind"),
     (
         "docs/adr/0016-hosted-service-features-out-of-scope.md",
         "hosted service",

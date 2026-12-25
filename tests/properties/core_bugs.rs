@@ -4,12 +4,11 @@
 use crate::generators as g;
 use langspan::hook::PromptLines;
 use langspan_core::{
-    BRIEF_HORIZON_MS, BuildError, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, MAX_BUILD_ERRORS, MAX_TOUCHED, MAX_WRITERS_NAMED, ObservedFile, Outcome,
-    SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys, decide,
+    BRIEF_HORIZON_MS, Command, Event, FileKind, FileState, ObservedFile, Outcome, SourceOrigin,
+    State, ToolResult, apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 fn config() -> ProptestConfig {
     g::config(
@@ -116,7 +115,6 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
         deliver,
         mid_turn: false,
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         left: Vec::new(),
         changes_only,
@@ -484,80 +482,6 @@ proptest! {
         }
     }
 
-    /// Issue #262: `BriefPrepared::inflight_partial` rides with the briefing
-    /// without changing `changed`, any other briefing field, or any emitted
-    /// event or briefing signature.
-    #[test]
-    fn inflight_partial_never_changes_what_counts_as_news(
-        has_peer_edit in any::<bool>(),
-        has_inflight in any::<bool>(),
-        already_briefed in any::<bool>(),
-        changes_only in any::<bool>(),
-        mid_turn in any::<bool>(),
-        deliver in any::<bool>(),
-    ) {
-        let mut h = CoreHarness::new();
-        h.register("me", "work", None);
-        h.register("peer", "work", None);
-        if has_peer_edit {
-            h.touch("peer", "src/lib.rs", 100);
-        }
-        let inflight = if has_inflight {
-            vec![InflightSymbol {
-                workspace_id: "other-wt".into(),
-                path: "src/api.rs".into(),
-                name: "parse".into(),
-                kind: "fn".into(),
-                signature: "pub fn parse() -> i32".into(),
-                mentioned_in: vec!["src/main.rs".into()],
-                renamed_from: None,
-            }]
-        } else {
-            Vec::new()
-        };
-        let make_cmd = |inflight_partial: bool| Command::BriefPrepared {
-            session_id: "me".into(),
-            max_peers: 16,
-            deliver,
-            mid_turn,
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            left: Vec::new(),
-            changes_only,
-            confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
-            defer_messages: false,
-            inflight: inflight.clone(),
-            inflight_partial,
-            mentioned: BTreeSet::new(),
-        };
-        if already_briefed {
-            let mut setup_cmd = make_cmd(false);
-            if let Command::BriefPrepared { deliver, .. } = &mut setup_cmd {
-                *deliver = true;
-            }
-            h.ok(setup_cmd, 200);
-        }
-
-        let d_false = decide(&h.state, &make_cmd(false), "r-false", 300);
-        let d_true = decide(&h.state, &make_cmd(true), "r-true", 300);
-
-        prop_assert_eq!(&d_false.events, &d_true.events);
-        let (Outcome::Briefing { briefing: mut b_false }, Outcome::Briefing { briefing: mut b_true }) =
-            (d_false.outcome, d_true.outcome)
-        else {
-            return Err(TestCaseError::fail("expected Briefing outcomes"));
-        };
-        prop_assert!(!b_false.inflight_partial);
-        prop_assert!(b_true.inflight_partial);
-        prop_assert_eq!(b_false.changed, b_true.changed);
-        b_true.inflight_partial = false;
-        b_false.inflight_partial = false;
-        prop_assert_eq!(b_false, b_true);
-    }
-
     /// Issue #531: with `Brief { confirm: true }`, newly shown briefing items
     /// remain untold until `ConfirmTold` confirms them, and a repeat briefing
     /// before confirmation still reports them.
@@ -647,7 +571,7 @@ proptest! {
     }
 
     /// Issue #686: every file a session wrote in the current daemon generation
-    /// (up to the newest `MAX_TOUCHED`) stays in its own `briefing_concern`
+    /// stays in its own `briefing_concern`
     /// set even long after `BRIEF_HORIZON_MS`, while peers only see touches
     /// within the horizon.
     #[test]
@@ -666,7 +590,6 @@ proptest! {
             newest.retain(|p| p != &path);
             newest.insert(0, path);
         }
-        newest.truncate(MAX_TOUCHED);
         let expected_own: BTreeSet<String> = newest.into_iter().collect();
 
         let now = 1_000 + 20 * 10 + BRIEF_HORIZON_MS + extra_age_ms;
@@ -693,118 +616,4 @@ proptest! {
         );
     }
 
-    /// Issue #703: when a failing `RecordCheck` names build errors, every
-    /// running session in the workspace that edited any named file is told
-    /// (even if it did not trigger the check), with accurate `yours` and `by`
-    /// blame fields.
-    #[test]
-    fn a_session_whose_file_a_build_error_names_is_told(
-        session_edits in prop::collection::vec(
-            (prop::collection::btree_set(0_usize..5, 0..=3), any::<bool>()),
-            2..=5,
-        ),
-        error_files in prop::collection::btree_set(0_usize..5, 1..=MAX_BUILD_ERRORS),
-    ) {
-        let mut h = CoreHarness::new();
-        let mut editors_by_path: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut running_sessions = BTreeSet::new();
-
-        for (i, (files, ended)) in session_edits.into_iter().enumerate() {
-            let sid = format!("s-{i}");
-            h.register(&sid, "work", None);
-            for f in files {
-                let path = format!("src/b{f}.rs");
-                h.touch(&sid, &path, 100 + (i as u64) * 10);
-                editors_by_path.entry(path).or_default().insert(sid.clone());
-            }
-            if i == 0 || !ended {
-                running_sessions.insert(sid);
-            } else {
-                h.end(&sid, 200 + i as u64);
-            }
-        }
-
-        let errors: Vec<BuildError> = error_files
-            .iter()
-            .enumerate()
-            .map(|(i, f)| BuildError {
-                path: format!("src/b{f}.rs"),
-                line: (i as u32) + 1,
-                message: format!("type mismatch in b{f}"),
-            })
-            .collect();
-
-        let (events, _) = h.run(
-            Command::RecordCheck {
-                workspace_id: "work".into(),
-                name: "build".into(),
-                command: "cargo check".into(),
-                tree_oid: "a".repeat(40),
-                head_oid: None,
-                inputs: Vec::new(),
-                result: CheckResult::Failed { exit_code: 1 },
-                duration_ms: 50,
-                report: Some(Box::new(CheckReport {
-                    session_ids: vec!["s-0".into()],
-                    tail: "error: build failed".into(),
-                    timed_out_s: None,
-                    interface: None,
-                    index_incomplete: false,
-                    dependent_paths: Vec::new(),
-                    errors: errors.clone(),
-                })),
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
-                symbol_findings: None,
-            },
-            500,
-        );
-
-        let mut expected_told = BTreeSet::from(["s-0".to_owned()]);
-        for err in &errors {
-            if let Some(editors) = editors_by_path.get(&err.path) {
-                for editor in editors {
-                    if running_sessions.contains(editor) {
-                        expected_told.insert(editor.clone());
-                    }
-                }
-            }
-        }
-
-        let mut told_notices: BTreeMap<String, Vec<langspan_core::ErrorBlame>> = BTreeMap::new();
-        for event in &events {
-            if let Event::CheckReported {
-                session_ids,
-                notice,
-            } = event
-            {
-                for sid in session_ids {
-                    told_notices.insert(sid.clone(), notice.errors.clone());
-                }
-            }
-        }
-
-        let actual_told: BTreeSet<String> = told_notices.keys().cloned().collect();
-        prop_assert_eq!(&actual_told, &expected_told);
-
-        for (sid, blames) in &told_notices {
-            prop_assert_eq!(blames.len(), errors.len());
-            for blame in blames {
-                let editors = editors_by_path
-                    .get(&blame.error.path)
-                    .cloned()
-                    .unwrap_or_default();
-                prop_assert_eq!(blame.yours, editors.contains(sid));
-                prop_assert!(!blame.by.contains(sid));
-                let expected_by: Vec<String> = editors
-                    .into_iter()
-                    .filter(|editor| editor != sid)
-                    .take(MAX_WRITERS_NAMED)
-                    .collect();
-                prop_assert_eq!(&blame.by, &expected_by);
-            }
-        }
-    }
 }

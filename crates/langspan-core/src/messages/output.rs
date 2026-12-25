@@ -109,15 +109,6 @@ pub(crate) fn apply_message_output(state: &mut State, event: &Event) -> Result<(
             }
             Ok(())
         }
-        Event::MessageAcknowledged {
-            workspace_id,
-            message_id,
-            session_id,
-            ..
-        } => {
-            known_session(state, session_id)?;
-            state.messages.give(workspace_id, message_id, session_id)
-        }
         _ => Err(error(
             "invalid_event",
             "Expected a message offer or acknowledgement",

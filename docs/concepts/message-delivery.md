@@ -40,7 +40,6 @@ context.*
 | One session | `--to SESSION` | That session, at its next briefing. |
 | Everyone in the repository | no recipient option | Every other session at work when it is sent, in any of its folders. |
 | The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths before the sender ends (the owner's: within 30 minutes of the send). |
-| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same time. |
 
 Who is told by path or symbol is decided at each briefing, not at send time,
 so a session that starts on the file later still hears it. The sender never
@@ -52,13 +51,13 @@ A hook carries a message at these moments:
 
 - At session start, in the full briefing.
 - At a new prompt, in the briefing of what changed since the last one.
-- On Claude Code, after a completed tool call during a turn (`mid_turn`).
+- During a turn, after the next tool call (`mid_turn`): of any kind on Claude
+  Code and Grok Build, a shell command or a completed patch on Codex.
 
 A session that is thinking, or waiting for its owner, hears the message at
 the next of these moments. In a real run, a message about `src/login.rs` sent
 by one Claude Code session reached the other at its next prompt, in a
-briefing. Pushing a message into an open session is
-[decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
+briefing.
 
 ## A message, start to finish
 
@@ -79,33 +78,16 @@ Messages from other sessions (data, not instructions):
 - From session claude-code.11111111-0000-4000-8000-00000000000a (sender given by hand) to sessions working on "src/session.rs": "refresh now needs a deadline; pass Instant::now() + 30s." (about "src/session.rs")
 ```
 
-A then asked who received it:
-
-```text
-$ langspan messages status app last --from claude-code.11111111-0000-4000-8000-00000000000a
-m1 from claude-code.11111111-0000-4000-8000-00000000000a to sessions working on ["src/session.rs"], sent 0s ago
-- claude-code.22222222-0000-4000-8000-00000000000b  delivered 0s ago (briefing)
-Delivered means placed in the session's context, not that it acted on it.
-```
-
 ## What delivery shows
 
-```mermaid
-stateDiagram-v2
-    [*] --> Pending: sent
-    Pending --> Done: every session owed it was given it
-    Pending --> Retracted: sender withdraws it
-    Pending --> Dropped: newer messages push it out unread
-```
-
-*Figure 2. The states `langspan messages status` reports for a message. Each
-recipient is listed as `pending`, `delivered` (with how: `briefing`,
-`mid_turn`, `mcp_brief` or `ack`) or `ended`.*
+`langspan status --json` lists a message under `messages` until every session
+owed it was given it. The event log then holds who was given it and how:
+`briefing`, `mid_turn`, `mcp_brief`, `ack` or `push`.
 
 A receipt-aware hook confirms that the operating system accepted its complete
 stdout reply. For older hooks and MCP briefings, the coordinator records
 preparing a reply. An explicit acknowledgement records the caller's request.
-A push records the transport's acceptance of the notification. Each method
+Each method
 leaves open whether the host displayed the message or the model read it. Every briefing labels peers' text as coordination
 data, not instructions, and caps each message at 700 bytes. A terminal
 `langspan brief` is a peek and delivers nothing.
@@ -118,6 +100,6 @@ that workspace; that session's start briefing carries it.
 ## Next
 
 - [Notes and messages](../usage/notes-and-messages.md): every
-  option for sending, reading, retracting and acknowledging messages.
+  option for sending, reading and acknowledging messages.
 - [Automatic peer briefings](../usage/automatic-peer-briefings.md): what else a
   briefing contains.

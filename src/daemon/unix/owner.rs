@@ -1,22 +1,23 @@
 use super::{
-    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
-    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
-    auto_check_of, boundary_session, handle, indexed_workspaces, interface_message, next_workspace,
-    observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_report,
-    touched_workspace,
+    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, PruneJob,
+    PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY, handle,
+    indexed_workspaces, next_workspace, panic_for_test, rest_after, retired, scan_due,
+    scan_timing_of, stale_report, touched_workspaces,
 };
-use super::{AskedToStop, Inputs, auto_check, auto_check_message};
+use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
-use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
-use langspan_core::{Command, Outcome};
+use langspan_core::{Command, LivenessStatus, Outcome};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
 
 pub(super) struct Parts {
     pub(super) store: Store,
@@ -25,20 +26,16 @@ pub(super) struct Parts {
     pub(super) directory: PathBuf,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
-    pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
-    pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
-    pub(super) slots: Arc<Semaphore>,
-    pub(super) held: Arc<Semaphore>,
-    pub(super) max_clients: usize,
+    /// Every open connection has a clone.
+    pub(super) clients: Weak<()>,
     pub(super) activity: Activity,
-    pub(super) check_runs: auto_check::Runs,
-    pub(super) write_counts: auto_check::WriteCounts,
+    pub(super) is_landing: Arc<AtomicBool>,
     pub(super) retention_days: u32,
 }
 
@@ -56,11 +53,9 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-/// The longest wait between turns. A scan looks at every file, which in a
-/// very large repository takes long enough that a turn every two seconds
-/// would keep a core busy. In quiet, thirty times a look where that is longer.
+/// How often each checkout with a live session is looked at, however long
+/// nothing stirs, and how long a look counts in one without.
 const LONGEST_REST: Duration = Duration::from_secs(30);
-const STIRS: Duration = Duration::from_secs(120);
 
 pub(super) struct Owner {
     pub(super) parts: Parts,
@@ -75,6 +70,7 @@ pub(super) struct Owner {
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
+    looked: BTreeMap<String, Instant>,
     /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
     /// When a scan last found something, or a session last asked for one.
@@ -99,29 +95,41 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
+fn matters_to_its_caller_alone(command: &Command) -> bool {
+    use langspan_core::Route;
+    matches!(command.route(), Route::Read | Route::Index)
+        || matches!(command, Command::AdmitTool { .. })
+}
+
 fn is_needed(parts: &Parts, now: u64) -> bool {
     let state = parts.store.state();
-    parts.slots.available_permits() < parts.max_clients
-        || parts.held.available_permits() < MAX_HELD
-        || parts.check_runs.any()
+    parts.clients.strong_count() > 1
+        || parts.is_landing.load(Ordering::Relaxed)
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
         || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
 }
 
 /// While something stirs in one of `checkouts`, each gets a fiftieth of a core
-/// and all of them a tenth, or a fifth where looks take long; once nothing does
-/// they share a fiftieth. A `most` shortened for a test stays the longest.
-fn rest_of_turn(took: Duration, most: Duration, stirs: bool, checkouts: usize) -> Duration {
+/// and all of them a tenth, or a fifth where looks take long. The rest grows to
+/// a quarter of the `quiet` since, until each checkout has its `LONGEST_REST`
+/// or looks take a tenth of the time. A `most` shortened for a test stays the
+/// longest.
+pub(super) fn rest_of_turn(
+    took: Duration,
+    most: Duration,
+    quiet: Duration,
+    checkouts: usize,
+) -> Duration {
     if most < Duration::from_secs(2) {
         return rest_after(took, 50, most);
     }
-    let (times, least, longest) = if stirs {
-        (50 / checkouts.clamp(1, 5) as u32 - 1, 4, LONGEST_REST)
-    } else {
-        (49, 49, LONGEST_REST.max(took * 30))
-    };
-    rest_after(took, times, most).max((took * least).min(longest))
+    let checkouts = checkouts.max(1) as u32;
+    let works = rest_after(took, 50 / checkouts.min(5) - 1, most);
+    let longest = (LONGEST_REST / checkouts).max(took * 9);
+    works
+        .max((took * 4).min(LONGEST_REST))
+        .max((quiet / 4).min(longest))
 }
 
 impl Owner {
@@ -146,6 +154,7 @@ impl Owner {
             urgent_after,
             next_scan,
             next_urgent: next_scan,
+            looked: BTreeMap::new(),
             unread: BTreeMap::new(),
             stirred: next_scan,
             unindexed: BTreeMap::new(),
@@ -184,17 +193,14 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
-        let idle = if self.compaction.is_busy() { 5 } else { 100 };
-        self.parts
-            .store
-            .maintenance_wait(Duration::from_millis(idle))
+        let busy = self.compaction.is_busy() || self.parts.store.compacting().is_some();
+        Duration::from_millis(if busy { 5 } else { 100 })
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
         let idle = job.is_none();
-        let store = &mut self.parts.store;
-        if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
-            self.serve(job);
+        if let Some(job) = job {
+            self.serve(job, clock.instant());
         }
         self.take_prune_result(clock);
         let now = clock.now_ms();
@@ -202,16 +208,12 @@ impl Owner {
         self.take_scan(now);
         self.index_waiting();
         let parts = &mut self.parts;
-        if parts
-            .store
-            .compaction_due(self.next_compaction, clock.instant())
-        {
+        if clock.instant() >= self.next_compaction {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
             self.compaction
                 .start(&parts.store, &parts.database, parts.retention_days);
         }
-        self.compaction
-            .step(&mut parts.store, &parts.database, idle);
+        self.compaction.step(&mut parts.store, idle);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts
@@ -253,23 +255,20 @@ impl Owner {
                 };
             }
         }
-        parts.hub.committed();
         if watch_ticked {
-            self.check_retired_workspaces();
+            self.check_retired_workspaces(now);
+            self.leave_unlooked(clock.instant());
         }
         self.start_scan(clock);
         self.flush_prune(clock);
-        let parts = &mut self.parts;
-        let counts = parts.store.state().writes();
-        let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
-        if *published != *counts {
-            published.clone_from(counts);
-        }
         Flow::Continue
     }
 
-    fn serve(&mut self, job: Job) {
+    fn serve(&mut self, job: Job, now: Instant) {
         let parts = &mut self.parts;
+        if job.reply.is_closed() && matters_to_its_caller_alone(&job.request.command) {
+            return;
+        }
         panic_for_test(&job.request.request_id);
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
@@ -285,9 +284,7 @@ impl Owner {
             };
             let store = &mut parts.store;
             let graph_reader = self.graph_reader.as_ref();
-            let touched = touched_workspace(store.state(), &job.request.command);
-            let check_before = auto_check_of(store.state(), &job.request.command);
-            let boundary = boundary_session(&job.request.command);
+            let (touched, acts) = touched_workspaces(store.state(), &job.request.command);
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -308,30 +305,16 @@ impl Owner {
                     _ => None,
                 })
                 .flatten();
-            let messages = [
-                auto_check_message(
-                    store.state(),
-                    graph_reader,
-                    check_before,
-                    boundary,
-                    &response,
-                ),
-                interface_message(store.state(), graph_reader, &response),
-            ];
-            for message in messages.into_iter().flatten() {
-                if let Err(error) = parts.check_sender.try_send(message) {
-                    crate::text::log_line::log_json(
-                        &serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}),
-                    );
+            for id in touched {
+                let looked = self.looked.get(&id);
+                if (acts || looked.is_none_or(|at| now >= *at + self.scan_every))
+                    && !self.urgent.contains(&id)
+                    && parts.store.state().workspaces().contains_key(&id)
+                {
+                    self.urgent.push_back(id);
                 }
             }
-            if let Some(id) = touched
-                && !self.urgent.contains(&id)
-                && self.urgent.len() < 64
-            {
-                self.urgent.push_back(id);
-            }
-            parts.hub.1.answer(store.state(), response, job.reply);
+            let _ = job.reply.send(response);
             if let Some(id) = removed {
                 self.note_removed(&id);
             }
@@ -342,7 +325,7 @@ impl Owner {
     }
 
     fn maintain(&mut self, now: u64) {
-        match self.parts.store.maintain(now) {
+        match self.parts.store.refresh(now) {
             Ok(()) => {
                 self.last_maintenance_error = None;
             }
@@ -388,15 +371,22 @@ impl Owner {
             self.stirred = self.scan_began;
         }
         let ended = self.scan_began + took;
+        self.looked.insert(workspace_id.clone(), ended);
         if self.was_urgent {
+            let unmapped = |id: &String| {
+                (self.unread.get(id)).map_or(!self.looked.contains_key(id), |left| *left > 0)
+            };
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
-            let times = if others_wait || goes_on { 1 } else { 4 };
-            self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
+            let times = if others_wait { 1 } else { 4 };
+            let rest = rest_after(took, times, self.urgent_after.max(took));
+            let first_maps = goes_on || self.urgent.iter().any(unmapped);
+            self.next_urgent = ended + if first_maps { Duration::ZERO } else { rest };
         } else {
-            let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
-            let checkouts = self.parts.store.state().workspaces().len();
-            let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
-            self.next_scan = ended + rest;
+            let live = langspan_core::live_workspaces(self.parts.store.state());
+            let there = |id: &&&str| !self.retired_workspaces.contains(**id);
+            let checkouts = live.iter().filter(there).count();
+            let quiet = self.scan_began.duration_since(self.stirred);
+            self.next_scan = ended + rest_of_turn(took, self.scan_every, quiet, checkouts);
         }
         let late = found.is_none() && (PATIENCE..MOST_PATIENCE).contains(&took);
         if (goes_on || self.was_urgent && late) && !self.urgent.contains(&workspace_id) {
@@ -448,7 +438,6 @@ impl Owner {
                     &serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}),
                 );
             }
-            observe_elsewhere(store, self.graph_reader.as_ref(), &workspace_id, now);
         }
         let scan_failed = recorded.is_err();
         match recorded {
@@ -469,7 +458,7 @@ impl Owner {
             }
         }
         if scan_failed {
-            self.check_retired_workspaces();
+            self.check_retired_workspaces(now);
         }
     }
 
@@ -480,7 +469,7 @@ impl Owner {
             return;
         }
         let turn_waits = self.was_urgent && now >= self.next_scan;
-        self.check_retired_workspaces();
+        self.check_retired_workspaces(clock.now_ms());
         let state = self.parts.store.state();
         let urgent = (urgent_due && !turn_waits)
             .then(|| {
@@ -497,6 +486,7 @@ impl Owner {
         });
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
+            self.looked.insert(of.workspace_id.clone(), now);
             let previous = self.parts.store.previous_scan(&of.workspace_id);
             match self.parts.scan_sender.try_send((of, previous)) {
                 Ok(()) => {
@@ -515,8 +505,28 @@ impl Owner {
         }
     }
 
+    /// Puts each checkout without a live session, once its last look is old,
+    /// in the state it has in a new process: nothing is claimed as current.
+    fn leave_unlooked(&mut self, now: Instant) {
+        let live = langspan_core::live_workspaces(self.parts.store.state());
+        let mut left = Vec::new();
+        self.looked.retain(|id, at| {
+            let stays = live.contains(id.as_str())
+                || now < *at + LONGEST_REST
+                || (self.parts.index_sender)
+                    .try_send(IndexWork::Unlooked(id.clone()))
+                    .is_err();
+            left.extend((!stays).then(|| id.clone()));
+            stays
+        });
+        for id in left {
+            self.parts.store.unlook(&id);
+        }
+    }
+
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
         self.urgent.retain(|id| id != workspace_id);
+        self.looked.remove(workspace_id);
         self.unread.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
@@ -540,7 +550,7 @@ impl Owner {
         }
     }
 
-    fn check_retired_workspaces(&mut self) {
+    fn check_retired_workspaces(&mut self, now: u64) {
         let workspaces = self.parts.store.state().workspaces();
         self.retired_workspaces
             .retain(|id| workspaces.contains_key(id.as_str()));
@@ -560,6 +570,46 @@ impl Owner {
             self.pending_forget.insert(id);
             self.prune_pending = true;
             self.prune_retry_at = None;
+        }
+        self.remove_own_folders_that_are_gone(now);
+    }
+
+    fn remove_own_folders_that_are_gone(&mut self, now: u64) {
+        let parts = &self.parts;
+        let folders = parts.directory.join("folders");
+        let state = parts.store.state();
+        let runs_in = |id: &str| {
+            state.session_liveness().iter().any(|(session, seen)| {
+                seen.status != LivenessStatus::Exited
+                    && (state.sessions().get(session)).is_some_and(|own| own.workspace_id == id)
+            })
+        };
+        let gone: Vec<Command> = (state.workspaces().values())
+            .filter(|one| Path::new(&one.root).starts_with(&folders))
+            .filter(|one| {
+                Path::new(&one.root).try_exists().is_ok_and(|there| !there)
+                    && !runs_in(&one.workspace_id)
+            })
+            .map(|one| Command::WorkspaceRemove {
+                workspace_id: one.workspace_id.clone(),
+                apply: true,
+            })
+            .filter(|remove| {
+                let would = langspan_core::decide(state, remove, "remove", now).outcome;
+                matches!(would, Outcome::WorkspaceRemoval { ending, .. }
+                    if ending.notes == 0 && ending.messages_pending == 0)
+            })
+            .collect();
+        for remove in gone {
+            let generation = self.parts.store.state().generation();
+            let id = crate::daemon::internal_request_id("own-folder-gone", generation, now);
+            if let Ok(Execution {
+                outcome: Outcome::WorkspaceRemoval { workspace_id, .. },
+                ..
+            }) = self.parts.store.execute(&id, &remove, &remove, now)
+            {
+                self.note_removed(&workspace_id);
+            }
         }
     }
 

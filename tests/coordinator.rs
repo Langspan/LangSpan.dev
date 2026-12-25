@@ -57,8 +57,6 @@ mod status_history;
 mod storage_faults;
 #[path = "coordinator/store_scan_integration.rs"]
 mod store_scan_integration;
-#[path = "coordinator/subscriptions.rs"]
-mod subscriptions;
 #[path = "coordinator/transport_conformance.rs"]
 mod transport_conformance;
 #[path = "coordinator/workspace_lifecycle.rs"]

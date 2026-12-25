@@ -9,7 +9,7 @@
 //! prints reaches the model, and it shows counts, never paths.
 
 use crate::protocol::{Request, Response};
-use langspan_core::{Command, Outcome, StateSummary, StatusLine};
+use langspan_core::{Command, Outcome, StateSummary};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::IsTerminal;
@@ -29,18 +29,16 @@ const BUSY: &str = "◆ langspan  starting or busy · wait a moment";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
-    Summary(StateSummary, Option<StatusLine>),
+    Summary(StateSummary),
     NoCounts(&'static str),
     Busy,
     Unavailable,
 }
 
 pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
-    let attention = match (summary.needs_human, summary.waiting) {
-        (0, 0) => "all clear".into(),
-        (0, n) => format!("{n} waiting"),
-        (1, _) => "1 needs you".into(),
-        (n, _) => format!("{n} need you"),
+    let attention = match summary.waiting {
+        0 => "all clear".into(),
+        n => format!("{n} waiting"),
     };
     let base = format!("◆ langspan  {} working · {attention}", summary.active);
     let full = match summary.refusals_today {
@@ -62,7 +60,7 @@ impl Answer {
 
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
-            Self::Summary(summary, _) => summary_text(summary, width),
+            Self::Summary(summary) => summary_text(summary, width),
             Self::NoCounts(message) => (*message).into(),
             Self::Busy => BUSY.into(),
             Self::Unavailable => UNAVAILABLE.into(),
@@ -70,14 +68,11 @@ impl Answer {
     }
 
     pub fn json(&self) -> Value {
-        let (line, summary) = match self {
-            Self::Summary(summary, line) => (line.as_ref(), Some(summary)),
-            Self::NoCounts(_) | Self::Busy | Self::Unavailable => (None, None),
+        let summary = match self {
+            Self::Summary(summary) => Some(summary),
+            Self::NoCounts(_) | Self::Busy | Self::Unavailable => None,
         };
         json!({
-            "workspace_id": line.and_then(|l|l.workspace_id.as_ref()),
-            "sessions_here": line.map(|l|l.sessions_here),
-            "refusals_today": line.map(|l|l.refusals_today),
             "coordinator": match self {
                 Self::Unavailable => "unavailable",
                 Self::Busy => "busy",
@@ -122,45 +117,26 @@ pub fn input_directory(bytes: &[u8]) -> Option<PathBuf> {
 /// Ask the coordinator for the line of `dir`, counting refusals from
 /// `from_ms` (wall clock).
 pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Answer {
-    ask_for_output(state_dir, dir, from_ms, deadline, true)
-}
-
-pub(crate) fn ask_for_output(
-    state_dir: &Path,
-    dir: &Path,
-    from_ms: u64,
-    deadline: Instant,
-    legacy_counts: bool,
-) -> Answer {
-    let root = resolved_root(&dir.to_string_lossy());
-    let call = |command| {
-        crate::ipc::client::call_until(state_dir, &Request::new("read", command), deadline)
-            .map(|r| r.outcome)
+    let command = Command::StateSummary {
+        root: Some(resolved_root(&dir.to_string_lossy())),
+        from_ms,
     };
+    let request = Request::new("read", command);
+    let answer = crate::ipc::client::call_until(state_dir, &request, deadline);
     let without_counts = |outcome| match outcome {
         Outcome::Error { code, .. } if code == "unknown_workspace" => {
             Answer::NoCounts("langspan · not set up here")
         }
         _ => Answer::NoCounts("langspan · status unavailable"),
     };
-    let summary = match call(Command::StateSummary {
-        root: Some(root.clone()),
-        from_ms,
-    }) {
-        Ok(Outcome::StateSummary { summary, .. }) => summary,
-        Ok(other) => return without_counts(other),
+    match answer.map(|response| response.outcome) {
+        Ok(Outcome::StateSummary { summary, .. }) => Answer::Summary(summary),
+        Ok(other) => without_counts(other),
         Err(crate::ipc::client::ClientError::Refused(_)) => {
-            return Answer::NoCounts("langspan · status unavailable");
+            Answer::NoCounts("langspan · status unavailable")
         }
-        Err(_) if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
-            return Answer::Busy;
-        }
-        Err(_) => return Answer::Unavailable,
-    };
-    let line = legacy_counts.then(|| call(Command::StatusLine { root, from_ms }));
-    match line {
-        Some(Ok(Outcome::StatusLine { line })) => Answer::Summary(summary, Some(line)),
-        _ => Answer::Summary(summary, None),
+        Err(_) if matches!(crate::ipc::client::running(state_dir), Ok(true)) => Answer::Busy,
+        Err(_) => Answer::Unavailable,
     }
 }
 
@@ -205,23 +181,13 @@ pub(crate) fn resolved_root(root: &str) -> String {
 
 /// The whole command: the answer within `budget` of `started`.
 pub fn run(state_dir: &Path, root: Option<PathBuf>, budget: Duration, started: Instant) -> Answer {
-    run_for_output(state_dir, root, budget, started, true)
-}
-
-pub fn run_for_output(
-    state_dir: &Path,
-    root: Option<PathBuf>,
-    budget: Duration,
-    started: Instant,
-    legacy_counts: bool,
-) -> Answer {
     let deadline = started + budget;
     let Some(dir) = directory(root, deadline) else {
         return Answer::Unavailable;
     };
     let now = crate::store::wall_now_ms();
     let from_ms = crate::store::midnight_now_ms(now);
-    ask_for_output(state_dir, &dir, from_ms, deadline, legacy_counts)
+    ask(state_dir, &dir, from_ms, deadline)
 }
 
 #[cfg(test)]
@@ -246,6 +212,6 @@ mod tests {
         let answer = Answer::Unavailable;
         assert_eq!(answer.text(), UNAVAILABLE);
         assert_eq!(answer.json()["coordinator"], "unavailable");
-        assert!(answer.json()["sessions_here"].is_null());
+        assert!(answer.json()["summary"].is_null());
     }
 }

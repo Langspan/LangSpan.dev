@@ -7,8 +7,8 @@ use crate::{
 use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
-    fs, io,
     path::Path,
+    slice,
     time::{Duration, Instant},
 };
 mod admit;
@@ -30,13 +30,10 @@ mod own_folder;
 mod prompt;
 mod push_history;
 mod push_route;
-mod reads;
 mod rename_hold;
-mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
 mod spool;
-pub(crate) mod swarm;
 mod tool_call;
 pub mod unknown_tool;
 mod wait;
@@ -56,35 +53,30 @@ use crate::ownership::worktree::{fitted, located_files};
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
-use admit::{BREAK_FILES, add_alert};
+use admit::add_alert;
 #[cfg(test)]
 use context::interface_change_text;
-pub use context::{
-    BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
-};
+pub use context::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing};
 #[cfg(test)]
 use context::{
-    CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, compose_context_within,
-    definitions_text, has_peer_content, inflight_line, render_checks, render_comparison,
-    render_peers_placed,
+    CODE_SHARE, CODE_SKIPPED, PEER_LINE_LIMIT, compose_context_within, definitions_text,
+    has_peer_content, inflight_line, render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
 pub(crate) use context::{
-    interface_impact_line, render_briefing_placed, session_label, shown_notice_ids,
+    interface_impact_line, messages_of, render_briefing_placed, session_label, shown_notice_ids,
 };
 pub(crate) use deny::*;
 pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]
 use prompt::PROMPT_SCAN_BYTES;
-pub use prompt::{PromptLines, prompt_identifiers, prompt_qualifiers, prompt_target_paths};
+pub use prompt::PromptLines;
+pub(crate) use prompt::{prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
-pub use reads::*;
 pub use shell_hooks::SHELL_TOOL;
-use shell_hooks::shell_looked_at;
 pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
@@ -118,6 +110,13 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
 /// What a write states about each file: its edits, and whole contents.
 type Writes<'a> = (&'a [(String, crate::regions::Edit)], &'a [(String, String)]);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnNews {
+    Nothing,
+    Messages,
+    All,
+}
+
 pub struct Operation {
     pub source: String,
     pub host_session: String,
@@ -129,9 +128,7 @@ pub struct Operation {
     /// file with no entry is held whole.
     pub edits: Vec<(String, crate::regions::Edit)>,
     pub phase: Phase,
-    /// The host accepts context on a completed tool call, so news that
-    /// arrived since the last prompt can reach the model mid-turn.
-    pub mid_turn_context: bool,
+    pub(crate) turn_news: TurnNews,
     /// For a host subagent, the LangSpan session ID of the conversation that
     /// started it. `host_session` is then the subagent's own identity.
     pub parent: Option<String>,
@@ -175,6 +172,8 @@ struct Session<'a> {
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
     registered: std::cell::Cell<Option<Command>>,
+    /// Files a check of this write had no time for.
+    unchecked: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 enum Failure {
@@ -201,6 +200,7 @@ impl<'a> Session<'a> {
             unreachable: Default::default(),
             reached: Default::default(),
             registered: Default::default(),
+            unchecked: Default::default(),
         }
     }
 
@@ -269,60 +269,13 @@ impl<'a> Session<'a> {
             (&ids.session_id, &ids.operation_id),
             self.deadline,
         );
-        // A setting other than the default is sent before anything the
-        // session looked at, so that nothing is shown while it is off. A
-        // failure fails the attachment: what follows is not recorded.
-        if !self.default_presence() {
-            self.set_presence(ids)?;
-        }
         Ok(recording)
     }
 
-    fn default_presence(&self) -> bool {
-        self.config.presence && self.config.presence_window_ms == langspan_core::PRESENCE_WINDOW_MS
-    }
-
-    /// This session's presence setting, from its hook's options. The request
-    /// ID is the call's own: a setting changed back is recorded again.
-    fn set_presence(&self, ids: &Identities) -> Result<(), Failure> {
-        self.call(
-            wire_id("presence", &[self.source, &ids.operation_id]),
-            Command::SetPresence {
-                session_id: ids.session_id.clone(),
-                shown: self.config.presence,
-                window_ms: self.config.presence_window_ms,
-            },
-        )?;
-        Ok(())
-    }
-
-    /// Paths a search or a shell command looked at, as presence. Nothing is
-    /// sent with presence off.
-    fn look(
-        &self,
-        ids: &Identities,
-        kind: langspan_core::PresenceKind,
-        paths: Vec<String>,
-    ) -> Result<usize, Failure> {
-        if !self.config.presence || paths.is_empty() {
-            return Ok(0);
-        }
-        let count = paths.len();
-        self.call(
-            wire_id("look", &[self.source, &ids.session_id, &ids.operation_id]),
-            Command::ObservePresence {
-                session_id: ids.session_id.clone(),
-                kind,
-                paths,
-            },
-        )?;
-        Ok(count)
-    }
-
-    /// The coordinator has this session bound to a process it sees running,
-    /// and probes that process itself: a hook has nothing to add. Asked for
-    /// as a status page that starts at this session's own record.
-    fn host_is_watched(&self, ids: &Identities) -> bool {
+    /// `Some(true)`: the coordinator sees this session's process running and
+    /// probes it itself, so a hook has nothing to add. `None`: it never had
+    /// one. Asked for as a status page that starts at the session's record.
+    fn host_is_watched(&self, ids: &Identities) -> Option<bool> {
         let page = Command::StatusRecords {
             after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
             page_bytes: Some(1024),
@@ -334,19 +287,24 @@ impl<'a> Session<'a> {
             ..
         }) = self.call(id, page)
         else {
-            return false;
+            return Some(false);
         };
-        records.iter().any(|record| {
-            matches!(record, langspan_core::StatusRecord::SessionLiveness { key, liveness }
-                if *key == ids.session_id
-                    && liveness.generation == generation
-                    && liveness.status == langspan_core::LivenessStatus::Alive)
+        records.iter().find_map(|record| match record {
+            langspan_core::StatusRecord::SessionLiveness { key, liveness }
+                if *key == ids.session_id =>
+            {
+                Some(
+                    liveness.generation == generation
+                        && liveness.status == langspan_core::LivenessStatus::Alive,
+                )
+            }
+            _ => None,
         })
     }
 
     /// Bind the session to its host's process: at a resume, and whenever the
     /// coordinator has no running process for it. The process table is read
-    /// only then.
+    /// only then, and once until its next start for one with no host.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
@@ -354,13 +312,27 @@ impl<'a> Session<'a> {
         let resumed =
             Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
         let reached = self.reached.get();
-        let watched = !resumed && self.host_is_watched(ids);
-        if watched && reached {
+        let hostless = self.config.state_dir.join("no-host");
+        let mark = held_once::mark_path(&hostless, &ids.session_id);
+        let watched = (!resumed).then(|| self.host_is_watched(ids));
+        let never_had_one = watched == Some(None);
+        let known_hostless =
+            never_had_one && start_source.is_none() && std::fs::symlink_metadata(&mark).is_ok();
+        let settled = known_hostless || watched == Some(Some(true));
+        if settled && reached {
             return;
         }
-        let host = (!watched)
+        let looked = (!settled)
             .then(|| crate::process::host_parent(self.source))
             .flatten();
+        let _ = match &looked {
+            Some(None) if never_had_one => {
+                held_once::mark(&hostless, slice::from_ref(&ids.session_id), "")
+            }
+            Some(Some(_)) => std::fs::remove_file(&mark).map_err(|error| error.to_string()),
+            _ => Ok(()),
+        };
+        let host = looked.flatten();
         let reported = match host {
             Some(process) if resumed => self.call(
                 wire_id("resume", &[self.source, &ids.operation_id]),
@@ -432,10 +404,10 @@ mod code_briefing_text;
 
 /// Review comment 4711375989: the items a briefing's text placed in full,
 /// for each way the renderer leaves one out: a peer line that does not
-/// fit, a path past a line's cut, a task cut short, presence without room,
-/// a notice without room, a stale-read list cut short, and peer lines left
-/// out for a check result. Each placed item is in the text; each other one
-/// is among the keys the hook has forgotten.
+/// fit, a path past a line's cut, a task cut short, a notice without room,
+/// a stale-read list cut short, and peer lines left out for a check result.
+/// Each placed item is in the text; each other one is among the keys the
+/// hook has forgotten.
 #[cfg(test)]
 mod placed_briefing;
 

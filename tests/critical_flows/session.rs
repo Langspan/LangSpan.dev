@@ -20,7 +20,7 @@ fn a_first_session_after_setup_lands_its_commit() {
     support::git(&work, &["push", "-qu", "origin", "main"]);
     fs::create_dir_all(base.home().join(".local/state")).unwrap();
     let _daemon = support::coordinator(&base.home().join(".local/state/langspan"));
-    set_up(&base);
+    set_up_at(&base, &work);
     let settings = fs::read(base.home().join(".claude/settings.json")).unwrap();
     let settings: serde_json::Value = serde_json::from_slice(&settings).unwrap();
     let start = &settings["hooks"]["SessionStart"][0]["hooks"][0]["command"];
@@ -33,7 +33,7 @@ printf '%s' "$EVENT" | sh -c "$START"
 printf 'first change\n' > first.txt
 git add first.txt
 git -c user.name=Agent -c user.email=agent@example.invalid commit -qm first
-"$LANGSPAN" land "$(git rev-parse HEAD)" --session "$SESSION" --request-id first-land
+"$LANGSPAN" land "$(git rev-parse HEAD)"
 "#;
     let mut agent = Process::new("/bin/sh");
     support::in_home(&mut agent, &base.home())
@@ -47,7 +47,7 @@ git -c user.name=Agent -c user.email=agent@example.invalid commit -qm first
     let out = support::run_step("first session and land", Duration::from_secs(30), agent);
     let shown = text(&out);
     assert!(out.status.success(), "{shown}");
-    assert!(shown.contains(id) && shown.contains("LANDED"), "{shown}");
+    assert!(shown.contains(id) && shown.contains("is on main"), "{shown}");
     let landed = support::git(&hub, &["show", "main:first.txt"]);
     assert_eq!(landed, "first change\n");
 }

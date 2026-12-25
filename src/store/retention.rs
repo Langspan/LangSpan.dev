@@ -18,8 +18,7 @@
 
 use super::{Store, StoreResult, redact_event};
 use langspan_core::{
-    Command, CompactionReport, ErrorCode, Event, LeaseStatus, MAX_RETENTION_DAYS,
-    MIN_RETENTION_DAYS, Outcome, SnapshotRecord, State, apply,
+    Command, CompactionReport, Event, LeaseStatus, Outcome, SnapshotRecord, State, apply,
 };
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
@@ -32,10 +31,6 @@ use std::{
 };
 
 const DAY_MS: u64 = 86_400_000;
-
-pub(crate) fn can_keep(days: u32) -> bool {
-    (MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&days)
-}
 
 /// How many events the coordinator commits between two snapshots that
 /// delete nothing: a start replays at most this many plus its own. Measured
@@ -90,41 +85,6 @@ pub(super) fn snapshot_at(connection: &Connection, at: u64) -> StoreResult<Optio
     ))
 }
 
-const UPDATE_BASE: i64 = -1;
-
-/// The first start on a store of an earlier build. Its newest snapshot, when no
-/// compaction wrote it, followed that build's rules for messages, and the log
-/// before it replayed by this build's rules gives another state: it becomes
-/// the base no compaction cuts below. No event is replayed for it.
-pub(super) fn update(connection: &mut Connection, schema: i64) -> StoreResult<()> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (mut state, seq) = snapshot(&transaction)?;
-    if seq > compacted_seq(&transaction)? {
-        transaction.execute(
-            "UPDATE snapshots SET state_json = ?1, cutoff_ms = ?2 WHERE seq = ?3",
-            params![restored(&mut state)?, UPDATE_BASE, i64::try_from(seq)?],
-        )?;
-    }
-    transaction.pragma_update(None, "user_version", schema)?;
-    transaction.commit()?;
-    Ok(())
-}
-
-fn update_base(connection: &Connection, keep_days: u32) -> StoreResult<Option<(u64, String)>> {
-    let base: Option<(i64, i64)> = connection
-        .query_row(
-            "SELECT seq, created_at_ms FROM snapshots WHERE cutoff_ms = ?1",
-            [UPDATE_BASE],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((seq, created)) = base else {
-        return Ok(None);
-    };
-    let from = u64::try_from(created)?.saturating_add(u64::from(keep_days) * DAY_MS);
-    Ok(Some((u64::try_from(seq)?, crate::time::clock::utc(from))))
-}
-
 /// Apply the events after `from`, up to `to` when given, to `state` in
 /// order, calling `before` with each event's sequence and the state just
 /// before that event is applied.
@@ -135,7 +95,6 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    // INVARIANT: an event or snapshot may lack a field added since 0.53.0: an upgrade keeps the events older releases wrote as they are.
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
@@ -182,18 +141,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             );
         }
     }
-    for turn in state.turns().values() {
-        open.insert(
-            ("turn", turn.turn_id.clone()),
-            format!("the push turn {} onto {}", turn.turn_id, turn.onto),
-        );
-    }
-    for waiter in state.turn_queues().values().flatten() {
-        open.insert(
-            ("waiter", waiter.ticket.clone()),
-            format!("the landing {} waiting for {}", waiter.ticket, waiter.onto),
-        );
-    }
     open
 }
 
@@ -201,8 +148,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
 fn opening(event: &Event) -> Option<(&'static str, String)> {
     match event {
         Event::LeaseGranted { lease } => Some(("lease", lease.lease_id.clone())),
-        Event::TurnTaken { turn } => Some(("turn", turn.turn_id.clone())),
-        Event::TurnQueueJoined { waiter } => Some(("waiter", waiter.ticket.clone())),
         _ => None,
     }
 }
@@ -315,11 +260,8 @@ impl Plan {
         self.snapshot.is_none() && self.report.events == 0 && self.report.receipts == 0
     }
 
-    pub(crate) fn report(&self, applied: bool) -> CompactionReport {
-        CompactionReport {
-            applied,
-            ..self.report.clone()
-        }
+    pub(crate) fn report(&self) -> CompactionReport {
+        self.report.clone()
     }
 
     /// Write the snapshot, or what the one already there now covers.
@@ -424,12 +366,15 @@ impl Deleting {
     }
 }
 
-/// How many receipts at `path` this build cannot read. Each page is a read of
-/// its own, so none holds back the coordinator's checkpoints.
 pub(crate) fn unreadable_receipts(path: &Path) -> StoreResult<u64> {
-    let connection = read_only(path)?;
+    unread(&read_only(path)?)
+}
+
+/// How many receipts this build cannot read. Each page is a read of its own, so
+/// none holds back the coordinator's checkpoints.
+pub(super) fn unread(connection: &Connection) -> StoreResult<u64> {
     let mut statement = connection.prepare(
-        "SELECT rowid, command_json, outcome_json FROM receipts
+        "SELECT rowid, command_json, outcome_json, prepared_json FROM receipts
          WHERE rowid > ?1 ORDER BY rowid LIMIT 4096",
     )?;
     let (mut unreadable, mut after) = (0, i64::MIN);
@@ -439,7 +384,10 @@ pub(crate) fn unreadable_receipts(path: &Path) -> StoreResult<u64> {
         while let Some(row) = rows.next()? {
             after = row.get(0)?;
             let (command, outcome) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
-            if serde_json::from_str::<Command>(command).is_err()
+            let prepared = row.get_ref(3)?.as_str_or_null()?.unwrap_or(command);
+            if [command, prepared]
+                .iter()
+                .any(|json| serde_json::from_str::<Command>(json).is_err())
                 || serde_json::from_str::<Outcome>(outcome).is_err()
             {
                 unreadable += 1;
@@ -465,14 +413,14 @@ fn read_only(path: &Path) -> StoreResult<Connection> {
 impl Basis {
     /// Work out the compaction on a connection of its own to the store at
     /// `path`, while the coordinator goes on answering.
-    pub(crate) fn plan_beside(&self, path: &Path) -> StoreResult<Result<Plan, Outcome>> {
+    pub(crate) fn plan_beside(&self, path: &Path) -> StoreResult<Plan> {
         self.plan(&read_only(path)?)
     }
 
     /// What the compaction would delete, with its snapshot checked, or why it
     /// is refused. Takes as long as replaying the events after the previous
     /// snapshot.
-    fn plan(&self, connection: &Connection) -> StoreResult<Result<Plan, Outcome>> {
+    fn plan(&self, connection: &Connection) -> StoreResult<Plan> {
         let previous = self.previous;
         let cutoff_sql = i64::try_from(self.cutoff).unwrap_or(i64::MAX);
         let candidate: Option<i64> = connection.query_row(
@@ -487,8 +435,7 @@ impl Basis {
             let mut statement = connection.prepare(
                 "SELECT seq, event_json FROM events
                  WHERE seq > ?1 AND seq <= ?2
-                   AND json_extract(event_json, '$.type')
-                       IN ('lease_granted', 'turn_taken', 'turn_queue_joined')
+                   AND json_extract(event_json, '$.type') = 'lease_granted'
                  ORDER BY seq",
             )?;
             let mut rows =
@@ -502,15 +449,6 @@ impl Basis {
                     break;
                 }
             }
-        }
-        if let Some((base, from)) = update_base(connection, self.keep_days)?
-            && previous < target
-            && target < base
-        {
-            target = previous;
-            held_by.get_or_insert_with(|| {
-                format!("the update of this store at event {base}: a compaction can remove what is older from {from} on, once the {} days kept have passed it", self.keep_days)
-            });
         }
         let target = target.max(previous);
         let snapshot = if target > previous {
@@ -528,13 +466,11 @@ impl Basis {
                         "differs": fields,
                         "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
                     }));
-                    return Ok(Err(Outcome::Error {
-                        code: ErrorCode::SnapshotMismatch.into(),
-                        message: format!(
-                            "the snapshot at event {target} and the events after it do not give the state the daemon holds (it differs in {}); nothing was deleted",
-                            fields.join(", ")
-                        ),
-                    }));
+                    return Err(format!(
+                        "snapshot_mismatch: the snapshot at event {target} and the events after it do not give the state the daemon holds (it differs in {}); nothing was deleted",
+                        fields.join(", ")
+                    )
+                    .into());
                 }
             }
         } else {
@@ -563,7 +499,6 @@ impl Basis {
             receipt_bytes += u64::try_from(row.get::<_, i64>(1)?)?;
         }
         let report = CompactionReport {
-            applied: true,
             keep_days: self.keep_days,
             cutoff_ms: self.cutoff,
             snapshot_seq: (target > 0).then_some(target),
@@ -574,7 +509,7 @@ impl Basis {
             bytes: u64::try_from(event_bytes)?.saturating_add(receipt_bytes),
             held_by,
         };
-        Ok(Ok(Plan {
+        Ok(Plan {
             report,
             previous,
             target: target_sql,
@@ -583,7 +518,7 @@ impl Basis {
             anchor: anchor_sql,
             snapshot,
             receipts,
-        }))
+        })
     }
 
     /// The state at `target` as snapshot JSON, if that snapshot read back
@@ -622,30 +557,16 @@ impl Basis {
 }
 
 impl Store {
-    /// Compact the log to the last `keep_days` days, slice after slice; with
-    /// `apply` false, report what would go and delete nothing.
-    pub fn compact(&mut self, keep_days: u32, apply: bool) -> StoreResult<Outcome> {
-        if !can_keep(keep_days) {
-            return Ok(Outcome::Error {
-                code: ErrorCode::InvalidRetention.into(),
-                message: format!(
-                    "keep_days must be between {MIN_RETENTION_DAYS} and {MAX_RETENTION_DAYS}: a retry whose receipt was removed is answered as a new request"
-                ),
-            });
-        }
-        if apply {
-            self.chain_all()?;
-        }
-        let plan = match self.compaction_basis(keep_days)?.plan(&self.connection)? {
-            Ok(plan) => plan,
-            Err(refused) => return Ok(refused),
-        };
-        let report = plan.report(apply);
-        if apply && !plan.is_empty() {
+    /// Compact the log to the last `keep_days` days, slice after slice. The
+    /// coordinator does the same a step at a time.
+    pub fn compact(&mut self, keep_days: u32) -> StoreResult<CompactionReport> {
+        let plan = self.compaction_basis(keep_days)?.plan(&self.connection)?;
+        let report = plan.report();
+        if !plan.is_empty() {
             self.begin_compaction(plan)?;
             while self.compaction_step()?.is_none() {}
         }
-        Ok(Outcome::Compaction { report })
+        Ok(report)
     }
 
     /// The log and state as they are now, to work out a compaction from.
@@ -666,10 +587,9 @@ impl Store {
     }
 
     /// Start applying `plan` a slice at a time, by [`Self::compaction_step`].
-    /// Refused when the log was compacted, or left with rows to chain, since
-    /// the plan was worked out.
+    /// Refused when the log was compacted since the plan was worked out.
     pub(crate) fn begin_compaction(&mut self, plan: Plan) -> StoreResult<()> {
-        if self.compacted_seq != plan.previous || self.chain_pending() || self.deleting.is_some() {
+        if self.compacted_seq != plan.previous || self.deleting.is_some() {
             return Err("the log changed while its compaction was worked out".into());
         }
         let created = (self.wall_ms)();

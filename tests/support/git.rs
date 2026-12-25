@@ -35,6 +35,7 @@ fn git_command(root: &std::path::Path, args: &[&str]) -> std::process::Command {
         .arg("-C")
         .arg(root)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");

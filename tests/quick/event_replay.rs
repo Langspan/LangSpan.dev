@@ -167,9 +167,7 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
                 text: "refresh now returns a new token".into(),
                 paths: vec!["src/api.rs".into()],
                 to_paths: Vec::new(),
-                to_symbol: None,
                 sender_source: None,
-                now: false,
             },
         ),
     ];
@@ -305,9 +303,7 @@ fn replay_names_the_range_it_can_rebuild() {
     );
     wall.store(START_MS + 30 * DAY_MS, Ordering::Relaxed);
     let mut store = open(&path, &wall);
-    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("expected a compaction report");
-    };
+    let report = store.compact(7).unwrap();
     let snapshot = report.snapshot_seq.unwrap();
     assert!(report.events > 0 && snapshot > 2, "{report:?}");
     drop(store);
@@ -360,9 +356,7 @@ fn replay_of_a_log_compacted_to_its_snapshot_rebuilds_the_snapshot() {
     run.execute(&path, &mut store, "a", session("claude-code.alice"));
     run.execute(&path, &mut store, "i", intent("claude-code.alice"));
     wall.store(START_MS + 30 * DAY_MS, Ordering::Relaxed);
-    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("expected a compaction report");
-    };
+    let report = store.compact(7).unwrap();
     drop(store);
     let (&last, state) = run.0.last_key_value().unwrap();
     assert_eq!(report.snapshot_seq, Some(last), "{report:?}");

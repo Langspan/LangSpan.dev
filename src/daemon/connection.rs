@@ -1,96 +1,69 @@
 //! One client connection, on the owner-only Unix socket (`endpoint`; ADR 0043,
 //! "Transport"). A connection carries one request and its answer, as every
-//! hook sends. One whose request is `subscribe` is held: it carries requests,
-//! their answers and the frames pushed to its subscriptions until the client
-//! closes it.
+//! hook sends.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
-use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
-use crate::protocol::{
-    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
-    SubscribeCommand, SubscribeRequest,
-};
-use crate::store::EventReader;
-use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
+use super::unix::{Activity, Config, Job, error, is_question, too_busy};
+use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response};
+use crate::store::chain::read_links;
+use langspan_core::{Command, ErrorCode, Outcome};
+use rustix::process::{Resource, getrlimit};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc as queue, oneshot},
+    sync::oneshot,
     time::timeout,
 };
-
-/// Held connections. Each holds one of these instead
-/// of a request slot, so subscribers never crowd out the hooks; `held` in
-/// `Context` starts with this many.
-pub(super) const MAX_HELD: usize = 64;
-/// Subscriptions on one held connection.
-pub(super) const PER_CONNECTION: usize = 64;
 
 /// What every connection needs, cloned into each.
 #[derive(Clone)]
 pub(super) struct Context {
-    pub(super) sender: mpsc::SyncSender<Job>,
+    pub(super) sender: mpsc::Sender<Job>,
     pub(super) config: Config,
     pub(super) directory: PathBuf,
-    pub(super) hub: Hub,
-    pub(super) slots: Arc<Semaphore>,
-    pub(super) held: Arc<Semaphore>,
     pub(super) activity: Activity,
-}
-
-impl Context {
-    pub(super) fn new(
-        sender: mpsc::SyncSender<Job>,
-        config: Config,
-        directory: PathBuf,
-        hub: Hub,
-        (slots, held): (Arc<Semaphore>, Arc<Semaphore>),
-        activity: Activity,
-    ) -> Self {
-        Self {
-            sender,
-            config,
-            directory,
-            hub,
-            slots,
-            held,
-            activity,
-        }
-    }
 }
 
 /// Accepts the owner's connections on the local endpoint for ever.
 pub(super) async fn accept_socket(
     mut listener: Listener,
     context: Context,
+    connected: Arc<()>,
 ) -> Result<(), crate::Error> {
     crate::ipc::autostart::became_ready(&context.directory);
+    let mut served = tokio::task::JoinSet::new();
+    let descriptors = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
     loop {
-        let accepted = listener.accept().await?;
+        let accepted = tokio::select! {
+            accepted = listener.accept(), if (served.len() as u64) < descriptors / 2 => accepted,
+            Some(_) = served.join_next() => continue,
+        };
         context.activity.touch();
-        let Some(stream) = accepted else {
-            continue;
+        let stream = match accepted {
+            Ok(Some(stream)) => stream,
+            Ok(None) => continue,
+            Err(error) => {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"accept_failed","detail":error.to_string()}),
+                );
+                if served.join_next().await.is_none() {
+                    return Err(error.into());
+                }
+                continue;
+            }
         };
-        let Ok(permit) = context.slots.clone().try_acquire_owned() else {
-            drop(stream);
-            continue;
-        };
-        let context = context.clone();
-        tokio::spawn(async move {
-            serve_socket(stream, permit, &context).await;
+        let (context, connected) = (context.clone(), connected.clone());
+        served.spawn(async move {
+            serve_socket(stream, &context).await;
             context.activity.touch();
+            drop(connected);
         });
     }
 }
@@ -123,9 +96,8 @@ pub(super) async fn read_line(
     Ok(Some(bytes))
 }
 
-async fn serve_socket(
+pub(super) async fn serve_socket(
     (reader, mut writer): (EndpointReader, EndpointWriter),
-    permit: OwnedSemaphorePermit,
     context: &Context,
 ) {
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
@@ -139,60 +111,44 @@ async fn serve_socket(
         Ok(Err(e)) => Err(ReadFailure::Frame(e)),
         Err(_) => Err(ReadFailure::Timeout),
     };
-    if let Ok(bytes) = &read
-        && is_subscribe(bytes)
-    {
-        drop(permit);
-        let first = bytes.clone();
-        let Ok(held) = context.held.clone().try_acquire_owned() else {
-            let full = refusal(&first, ErrorCode::SubscriptionsFull, full_message());
-            let _ = timeout(io_timeout, writer.write_all(&full)).await;
-            return;
-        };
-        hold((reader, writer), held, first, context).await;
-        return;
-    }
-    if let Ok(bytes) = &read
-        && super::subscriptions::relay::is_listen(bytes)
-    {
-        drop(permit);
-        let Ok(held) = context.held.clone().try_acquire_owned() else {
-            let full = refusal(bytes, ErrorCode::SubscriptionsFull, full_message());
-            let _ = timeout(io_timeout, writer.write_all(&full)).await;
-            return;
-        };
-        let relay = (bytes.as_slice(), &context.hub.1, io_timeout);
-        super::subscriptions::relay::listen(reader, writer, held, relay).await;
-        return;
-    }
-    let bytes = answer(read, context).await;
+    let bytes = tokio::select! {
+        biased;
+        bytes = answer(read, context) => bytes,
+        () = caller_closed(&mut reader, &writer) => return,
+    };
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
 
-fn full_message() -> String {
-    format!(
-        "the coordinator holds {MAX_HELD} open connections already; close one, or read events with `events --after` instead"
-    )
-}
-
-/// Whether a frame asks to subscribe. Only its `op` is read here.
-fn is_subscribe(bytes: &[u8]) -> bool {
-    #[derive(Deserialize)]
-    struct Op {
-        op: String,
+async fn caller_closed(reader: &mut BufReader<EndpointReader>, writer: &EndpointWriter) {
+    while matches!(reader.fill_buf().await, Ok(more) if !more.is_empty()) {
+        let sent = reader.buffer().len();
+        reader.consume(sent);
     }
-    #[derive(Deserialize)]
-    struct Envelope {
-        command: Op,
+    let closed = writer.ready(tokio::io::Interest::WRITABLE).await;
+    if !closed.is_ok_and(|ready| ready.is_write_closed()) {
+        std::future::pending::<()>().await;
     }
-    serde_json::from_slice::<Envelope>(bytes).is_ok_and(|frame| frame.command.op == "subscribe")
 }
 
 /// Why a request that does not parse as a typed request is refused.
 fn invalid_request() -> String {
     format!(
-        "expected a typed request of protocol version {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines"
+        "This session started before LangSpan was updated. Restart the session. (The coordinator reads only requests of protocol version {PROTOCOL_VERSION} without unknown fields.)"
     )
+}
+
+fn asked_in(request: &[u8]) -> u16 {
+    #[derive(Deserialize)]
+    struct Asked {
+        version: u16,
+    }
+    serde_json::from_slice(request).map_or(PROTOCOL_VERSION, |asked: Asked| asked.version)
+}
+
+fn is_of_another_build(reply: &Response) -> bool {
+    matches!(&reply.outcome, Outcome::Error { code, .. }
+        if code == ErrorCode::UnsupportedVersion.as_str()
+            || code == ErrorCode::InvalidRequest.as_str() && reply.request_id.is_empty())
 }
 
 const OWNER_CONFIRM_MAX_AGE_MS: u64 = 30_000;
@@ -311,13 +267,14 @@ pub(super) fn owner_grant_refusal(
 /// The answer frame to one request frame, from the state owner.
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
-    // Read of a request that does not parse too, so that its client learns
-    // which this build lacks (ADR 0037).
-    let mut named: Option<Vec<String>> = None;
+    let mut chained = false;
+    let the_only_version_an_older_program_takes = read.as_ref().map_or(PROTOCOL_VERSION, |bytes| {
+        asked_in(bytes).min(PROTOCOL_VERSION)
+    });
     let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
-                named.clone_from(&request.capabilities);
+                chained = request.chained;
                 let id = request.request_id.clone();
                 let refusal = owner_grant_refusal(directory, &id, &request.command);
                 crate::text::redact::redact_command(&mut request.command);
@@ -327,13 +284,10 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     );
                     break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
                 }
-                let status = matches!(
-                    request.command,
-                    Command::Status | Command::StatusRecords { .. }
-                );
+                let question = is_question(&request.command);
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
-                match sender.try_send(Job::new(request, tx)) {
+                match sender.send(Job::new(request, tx)) {
                     Ok(()) => {
                         let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {
@@ -350,39 +304,20 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                                     "request_id": id,
                                     "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
                                 }));
-                                error(
-                                    id,
-                                    0,
-                                    ErrorCode::CoordinationUnavailable,
-                                    if status {
-                                        "the state owner did not answer the status request before its deadline"
-                                    } else {
-                                        "request outcome is unknown; retry the identical request ID"
-                                    },
-                                )
+                                let why = "the coordinator was too busy to answer in time";
+                                too_busy(id, question, why)
                             }
                         }
                     }
-                    Err(_) => error(
-                        id,
-                        0,
-                        ErrorCode::CoordinationUnavailable,
-                        "state owner request queue unavailable; retry the identical request ID",
-                    ),
+                    Err(_) => too_busy(id, question, "the coordinator is stopping"),
                 }
             }
-            Err(_) => {
-                let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-                let field = |key| request.as_ref().and_then(|request| request.get(key));
-                named = field("capabilities")
-                    .and_then(|names| serde_json::from_value(names.clone()).ok());
-                error(
-                    String::new(),
-                    0,
-                    ErrorCode::InvalidRequest,
-                    invalid_request(),
-                )
-            }
+            Err(_) => error(
+                String::new(),
+                0,
+                ErrorCode::InvalidRequest,
+                invalid_request(),
+            ),
         },
         Err(ReadFailure::Frame(e)) => {
             error(String::new(), 0, ErrorCode::InvalidFrame, e.to_string())
@@ -394,12 +329,14 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
-    let granted = Capabilities::negotiate(named.as_deref());
-    let links = match chain_links(directory, granted, &reply.outcome).await {
+    if is_of_another_build(&reply) {
+        reply.version = the_only_version_an_older_program_takes;
+    }
+    let links = match chain_links(directory, chained, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {
             let message = format!(
-                "the event log's chain could not be read ({why}); retry the request, or ask without chained_events"
+                "the event log's chain could not be read ({why}); retry the request, or ask without `chained`"
             );
             reply = error(
                 reply.request_id,
@@ -410,7 +347,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             BTreeMap::new()
         }
     };
-    let bytes = protocol::encode_answer(named.as_deref(), &reply, &links).or_else(|_| {
+    let bytes = protocol::encode_answer(&reply, &links).or_else(|_| {
         let too_large = error(
             reply.request_id,
             reply.generation,
@@ -422,14 +359,14 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     bytes.unwrap_or_default()
 }
 
-/// The chain's link of each event of `outcome`'s page, for a client
-/// granted `chained_events` (ADR 0043, "The audit log"), read beside the
-/// state owner as a subscription's events are: a row is never changed once
+/// The chain's link of each event of `outcome`'s page, for a
+/// request with `chained` (ADR 0043, "The audit log"), read beside the
+/// state owner: a row is never changed once
 /// chained, so a read after the page's sees the same links, but for the rows
 /// a compaction deleted in between, which have none.
 async fn chain_links(
     directory: &Path,
-    granted: Capabilities,
+    chained: bool,
     outcome: &Outcome,
 ) -> Result<BTreeMap<u64, Link>, crate::Error> {
     let Outcome::Events { events } = outcome else {
@@ -438,214 +375,17 @@ async fn chain_links(
     let (Some(first), Some(last)) = (events.first(), events.last()) else {
         return Ok(BTreeMap::new());
     };
-    if !granted.has("chained_events") {
+    if !chained {
         return Ok(BTreeMap::new());
     }
     let (first, last, path) = (first.seq, last.seq, directory.join("state.sqlite3"));
-    let read = tokio::task::spawn_blocking(move || EventReader::open(&path)?.links(first, last));
+    let read = tokio::task::spawn_blocking(move || read_links(&path, first, last));
     read.await?
-}
-
-static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-
-/// Serves a held connection until the client closes it, a write misses
-/// the I/O timeout or the fan-out ends its stream with a resync.
-pub(super) async fn hold(
-    (mut reader, mut writer): (BufReader<EndpointReader>, EndpointWriter),
-    _held: OwnedSemaphorePermit,
-    first: Vec<u8>,
-    context: &Context,
-) {
-    let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
-    let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (answers, mut answered) = queue::channel::<Vec<u8>>(4);
-    let (frames, mut queued) = queue::channel::<Vec<u8>>(QUEUE_FRAMES);
-    let (resync, resynced) = oneshot::channel();
-    let mut stream = Stream {
-        connection,
-        open: Some((frames, resync)),
-        subscriptions: 0,
-    };
-    let read = async {
-        let mut bytes = first;
-        loop {
-            context.activity.touch();
-            let line = if is_subscribe(&bytes) {
-                subscribe(&bytes, &mut stream, context).await
-            } else {
-                Some(answer(Ok(bytes), context).await)
-            };
-            if let Some(line) = line
-                && answers.send(line).await.is_err()
-            {
-                break;
-            }
-            bytes = match read_line(&mut reader).await {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => break,
-                Err(e) => {
-                    let line = answer(Err(ReadFailure::Frame(e)), context).await;
-                    let _ = answers.send(line).await;
-                    break;
-                }
-            };
-        }
-    };
-    let write = async {
-        loop {
-            let frame = tokio::select! {
-                biased;
-                Some(frame) = answered.recv() => frame,
-                line = queued.recv() => match line {
-                    Some(line) => line,
-                    None => break,
-                },
-            };
-            // A write cut off by the timeout may have left part of a frame,
-            // so nothing more is written: the client resumes from the last
-            // `seq` it read, as after a restart.
-            if !matches!(
-                timeout(io_timeout, writer.write_all(&frame)).await,
-                Ok(Ok(()))
-            ) {
-                return;
-            }
-            context.activity.touch();
-        }
-        if let Ok((last_seq, reason)) = resynced.await {
-            let line = resync_line(last_seq, reason);
-            let _ = timeout(io_timeout, writer.write_all(&line)).await;
-        }
-    };
-    let read_ended = tokio::select! {
-        () = read => true,
-        () = write => false,
-    };
-    while read_ended && let Ok(frame) = answered.try_recv() {
-        if !matches!(
-            timeout(io_timeout, writer.write_all(&frame)).await,
-            Ok(Ok(()))
-        ) {
-            break;
-        }
-    }
-}
-
-/// A held connection's part in its subscriptions: the queue and resync
-/// channel, until its first subscription hands them to the fan-out.
-struct Stream {
-    connection: u64,
-    open: Option<Open>,
-    subscriptions: usize,
-}
-
-/// An error answer to a frame that asked to subscribe, under the request ID
-/// it names when it names one.
-fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) -> Vec<u8> {
-    let frame = serde_json::from_slice::<serde_json::Value>(bytes).ok();
-    let field = |key| frame.as_ref().and_then(|frame| frame.get(key));
-    let id = field("request_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| validate_request_id(id).is_ok())
-        .unwrap_or_default();
-    let reply = relayed(id.into(), 0, code.into(), message.into());
-    protocol::encode(&reply).unwrap_or_default()
-}
-
-/// Opens a subscription on `stream`: `None` once the fan-out has queued
-/// its `subscribed` frame, or the refusal to answer.
-async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Option<Vec<u8>> {
-    let refuse = |code: ErrorCode, message: String| Some(refusal(bytes, code, message));
-    let request: SubscribeRequest = match serde_json::from_slice(bytes) {
-        Ok(request) => request,
-        Err(e) => {
-            return refuse(
-                ErrorCode::InvalidRequest,
-                format!(
-                    "the subscribe request does not read ({e}); {}",
-                    invalid_request()
-                ),
-            );
-        }
-    };
-    if request.version != PROTOCOL_VERSION {
-        return refuse(ErrorCode::UnsupportedVersion, unsupported_version());
-    }
-    if let Err(e) = validate_request_id(&request.request_id) {
-        return refuse(ErrorCode::InvalidRequestId, e.message);
-    }
-    if !request
-        .capabilities
-        .iter()
-        .any(|name| name == SUBSCRIPTIONS)
-    {
-        return refuse(
-            ErrorCode::InvalidSubscription,
-            format!("name the capability \"{SUBSCRIPTIONS}\" in `capabilities` to subscribe"),
-        );
-    }
-    if stream.subscriptions == PER_CONNECTION {
-        return refuse(
-            ErrorCode::SubscriptionsFull,
-            format!(
-                "this connection holds {PER_CONNECTION} subscriptions already; open another connection"
-            ),
-        );
-    }
-    let SubscribeCommand::Subscribe {
-        workspace_id,
-        session_id,
-        keys,
-        after_seq,
-    } = request.command;
-    if after_seq.is_some() && stream.open.is_none() {
-        return refuse(
-            ErrorCode::InvalidSubscription,
-            "after_seq is for a connection's first subscription; open another connection to resume from another event".into(),
-        );
-    }
-    let subscription = Subscription {
-        workspace_id,
-        session_id,
-        keys,
-    };
-    if let Err(e) = subscription.validate() {
-        return Some(refusal(bytes, e.code, e.message));
-    }
-    let granted = Capabilities::negotiate(Some(&request.capabilities));
-    let (reply, replied) = oneshot::channel();
-    let open = stream.open.take();
-    let opened = open.is_some();
-    let sent = context.hub.subscribe(Subscribe {
-        connection: stream.connection,
-        request_id: request.request_id,
-        version: request.version,
-        subscription,
-        after_seq,
-        granted,
-        open,
-        reply,
-    });
-    let wait = Duration::from_millis(context.config.request_timeout_ms);
-    match (sent, timeout(wait, replied).await) {
-        (Ok(()), Ok(Ok(Ok(())))) => {
-            stream.subscriptions += 1;
-            None
-        }
-        (Ok(()), Ok(Ok(Err(refused)))) => {
-            if opened {
-                stream.open = refused.open;
-            }
-            refuse(refused.code, refused.message)
-        }
-        _ => refuse(
-            ErrorCode::CoordinationUnavailable,
-            "the subscriptions' fan-out did not answer; open a new connection and subscribe again"
-                .into(),
-        ),
-    }
 }
 
 #[cfg(all(test, unix))]
 #[path = "../../tests/properties/core_owner_grant.rs"]
 mod core_properties;
+
+#[cfg(test)]
+mod caller_closed_tests;

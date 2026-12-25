@@ -1,1 +1,0 @@
-a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags` (roadmap E1)

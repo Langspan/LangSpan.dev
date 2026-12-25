@@ -417,7 +417,7 @@
   "outcome": {
     "type": "error",
     "code": "invalid_refusal",
-    "message": "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself"
+    "message": "Only a held commit or rename is reported; the coordinator records the other refusals itself"
   }
 }
 ## refusal-unknown-session
@@ -458,11 +458,6 @@
       },
       {
         "case": "commit_held",
-        "policy": "refuse",
-        "configurable": false
-      },
-      {
-        "case": "landing_not_ready",
         "policy": "refuse",
         "configurable": false
       }
@@ -516,11 +511,6 @@
       },
       {
         "case": "commit_held",
-        "policy": "refuse",
-        "configurable": false
-      },
-      {
-        "case": "landing_not_ready",
         "policy": "refuse",
         "configurable": false
       }
@@ -765,8 +755,7 @@
   "outcome": {
     "type": "tool_batch_observed",
     "session_id": "codex.bob",
-    "calls": 1,
-    "wrote": true
+    "calls": 1
   }
 }
 ## tool-batch-unknown-session

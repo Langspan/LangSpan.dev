@@ -40,14 +40,6 @@ pub(crate) fn last_peer_edit<'a>(
         .max_by_key(|(id, at)| (*at, smallest_id_first(id)))
 }
 
-/// Whether the session wrote a file since its last tool batch or stop.
-pub(crate) fn wrote_since_boundary(state: &State, session_id: &str) -> bool {
-    state
-        .activity
-        .get(session_id)
-        .is_some_and(|activity| activity.wrote_since_boundary)
-}
-
 pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String> {
     state
         .leases
@@ -97,7 +89,7 @@ pub(crate) fn work_paths(
 }
 
 /// What session `me` works on, seen from its own side: its `work_paths`
-/// and every file it wrote in this generation (the newest `MAX_TOUCHED`),
+/// and every file it wrote in this generation
 /// however long ago. In a shared checkout those writes stay uncommitted in
 /// its tree, so a peer's later edit of one is news to it (issue #686); a
 /// peer is still shown only what it did within the horizon.
@@ -181,55 +173,4 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
     }
     activity.ended = false;
     activity
-}
-
-/// A session's presence setting: its own, or the default.
-pub(crate) fn presence_setting(state: &State, session_id: &str) -> PresenceSetting {
-    state.presence.get(session_id).copied().unwrap_or_default()
-}
-
-/// Record that a session looked at `paths`: newest first, one entry per path.
-pub(crate) fn look(
-    activity: &mut SessionActivity,
-    kind: PresenceKind,
-    paths: &[String],
-    at_ms: u64,
-) {
-    for path in paths.iter().rev() {
-        activity.looking.retain(|looked| looked.path != *path);
-        activity.looking.insert(
-            0,
-            LookedPath {
-                path: path.clone(),
-                kind,
-                at_ms,
-            },
-        );
-    }
-    activity.looking.truncate(MAX_LOOKING);
-}
-
-pub(crate) fn apply_session_limited(
-    state: &mut State,
-    session_id: &String,
-    kind: &LimitKind,
-    resets_at_ms: &Option<u64>,
-    at_ms: &u64,
-    generation: &u64,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    if *generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A limit record must belong to the current daemon generation",
-        ));
-    }
-    let activity = activity_mut(state, session_id);
-    activity.limited = Some(Limited {
-        kind: *kind,
-        resets_at_ms: *resets_at_ms,
-        at_ms: *at_ms,
-    });
-    activity.last_ms = activity.last_ms.max(*at_ms);
-    Ok(())
 }

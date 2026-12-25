@@ -1,8 +1,7 @@
 # ADR 0006: Cross-machine awareness through the repository's Git remote
 
 **Status:** Removed, 24 December 2026. LangSpan coordinates the sessions of one
-computer; nobody shared work between two. Events a store still holds are read
-and change nothing, and a ref already published stays on the Git remote until it is
+computer; nobody shared work between two. A ref already published stays on the Git remote until it is
 deleted there (`git push REMOTE --delete refs/langspan/peers/ID`). Kept as the record of what was built.
 
 Before: implementation decision for the owner-directed coordination work,

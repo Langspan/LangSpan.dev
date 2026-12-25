@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc dc0ff8fb17d0ed39859d5d372c17b69dc54a7d8a89312ea2bd14465214c12aee # shrinks to (base, name, limit) = (Object {"op": String("record_check"), "workspace_id": String("w"), "name": String("test"), "tree_oid": String("t"), "head_oid": Null, "inputs": Array [], "result": Object {"type": String("passed")}, "duration_ms": Number(1)}, "command", 512), (written, value) = ("--token 0", "0"), slack = 0

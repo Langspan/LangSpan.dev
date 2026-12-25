@@ -223,7 +223,7 @@ fn open_main_red(repo: &str, deadline: Instant) -> Checked<Vec<Issue>> {
 }
 
 pub fn repaired(message: &str) -> BTreeSet<u64> {
-    regex::Regex::new(r"(?im)^fixes-(?:main|trunk)-red:\s*(?:\S*/issues/|#)(\d+)\s*$")
+    regex::Regex::new(r"(?im)^fixes-main-red:\s*(?:\S*/issues/|#)(\d+)\s*$")
         .map(|pattern| {
             pattern
                 .captures_iter(message)

@@ -11,10 +11,8 @@ official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
 records the local foundation. The derived source index lives in
 `crates/langspan-graph`.
 
-Wire protocol is version 10, the only one answered (a new wire field adds a
-named capability, not a version, ADR 0037), and the SQLite schema
-marker version 5 ([ADR 0038](adr/0038-store-rollback.md));
-older persisted records remain readable. The
+Wire protocol is version 11, the only one answered (ADR 0037), and the SQLite schema
+marker version 6, the only one opened ([ADR 0038](adr/0038-store-rollback.md)). The
 [coordination protocol specification](protocol/README.md) states the part of
 the wire protocol another coordinator or client implements (ADR 0043), with JSON
 Schemas and scenario vectors that `tests/protocol_conformance.rs` replays
@@ -44,13 +42,13 @@ namespace may depend on lower layers.
 | | `store` | the SQLite event store |
 | | `graph` | the source index: `graph` |
 | | `shell` | shell command parsing and snapshots |
-| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
-| | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
+| | `checks` | `integrate`, `landing`, `rewrite`, `definitions` |
 | | `briefing` | the briefing and its render: `recent` |
 | | `person` | `diagnostics`, `notify`, `status_line` |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `spool`, `wait` |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
-| | `cli` | the CLI, `demo`, `skill`, `task_skills` |
+| | `cli` | the CLI, `skill`, `task_skills` |

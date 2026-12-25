@@ -49,7 +49,8 @@ recorded is answered from its receipt and recorded once.
 
 Least-tried entries go first, then the oldest, so one that keeps failing does
 not stand in front of the rest. An entry the daemon answers, even with a
-refusal, is owed no longer.
+refusal, is owed no longer. An entry this build cannot read is dropped, and the
+hook's log says how many were.
 
 **Superseded entries.** A newer edit report by the same session of the same
 files replaces an older edit or read report of them; a newer read replaces

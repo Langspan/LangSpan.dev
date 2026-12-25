@@ -131,22 +131,19 @@ impl Transcript {
     /// log on every run and answers that use the index are complete.
     fn wait_for_scan(&self, workspace: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
+        let database = self.base.join("state/state.sqlite3");
         loop {
-            let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
-            let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+            let (_, scan) = support::scanned(&database, workspace, 0);
             let (_, symbols, _) = self.run(&["graph", "references", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
-            if !answer["outcome"]["scan"].is_null()
+            if scan.is_some()
                 && symbols["outcome"]["symbols"]
                     .as_array()
                     .is_some_and(|found| !found.is_empty())
             {
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "no scan of {workspace}: {stdout}"
-            );
+            assert!(Instant::now() < deadline, "no scan of {workspace}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -213,52 +210,27 @@ cases! {
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
-    Changes => "changes",
     WorkspaceGit => "observe workspace git",
     SessionPrompted => "session prompt",
     PromptTargets => "set prompt targets",
-    PresenceObserved => "observe presence",
-    Presence => "set presence",
     SessionEnded => "session end",
     Adopted => "adopt",
     SessionStopped => "session stop",
     ToolBatchObserved => "observe tool batch",
-    AutoCheck => "auto check enable",
-    AutoCheckDisabled => "auto check disable",
-    Swarm => "swarm",
-    TaskLedger => "task ledger",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
     InterfaceHeld => "admit tool, interface held",
-    LeadWrite => "admit tool, lead write",
     SourceObserved => "observe source",
-    Compaction => "compact",
     CheckRecorded => "record check",
-    Checks => "check status",
-    FlakyTests => "flaky tests",
-    FlakyTestForgotten => "forget flaky test",
-    Readiness => "landing readiness",
-    Landed => "record landing",
-    Turn => "take turn",
-    TurnBusy => "take turn, busy",
-    TurnWaiting => "take turn, waiting",
-    TurnUnavailable => "take turn, unavailable",
-    TurnQueue => "turn queue",
-    TurnQueueLeft => "leave turn queue",
-    TurnReleased => "release turn",
     InterfaceObserved => "observe interface",
-    InterfaceDependentsObserved => "observe interface dependents",
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
     Forgotten => "forget",
     Decided => "decide",
     Decisions => "decisions",
     MessageSent => "message",
-    MessageAcknowledged => "ack",
     MessageShown => "messages show",
-    MessageStatus => "messages status",
-    MessageRetracted => "messages retract",
     ScanObserved => "observe scan",
     HostsObserved => "observe hosts",
     CheckoutObserved => "observe checkout",
@@ -271,7 +243,6 @@ cases! {
     Policy => "policy",
     Holders => "holders",
     WaitRecorded => "record wait",
-    Dashboard => "dashboard",
     Version => "version",
     Graph => "graph references",
     GraphContext => "graph context",
@@ -461,16 +432,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op": "set_prompt_targets", "session_id": "s2", "paths": ["src/lib.rs"]}),
     );
     t.request(
-        "observe presence",
-        "r-h6",
-        json!({"op": "observe_presence", "session_id": "s2", "kind": "search", "paths": ["src"]}),
-    );
-    t.request(
-        "set presence",
-        "r-h7",
-        json!({"op": "set_presence", "session_id": "s2", "shown": true, "window_ms": 600000}),
-    );
-    t.request(
         "holders",
         "read",
         json!({"op": "holders", "session_id": "s2", "paths": ["src/lib.rs"]}),
@@ -508,7 +469,6 @@ fn transcript_of_the_coordination_commands() {
             "r-p1",
         ],
     );
-    t.case("changes", &["changes", "w", "--limit", "3"]);
     t.case("events", &["events", "--limit", "3"]);
     t.request(
         "observe",
@@ -594,13 +554,11 @@ fn transcript_of_the_coordination_commands() {
     );
     let message = string(&message, &["message", "message_id"]).to_owned();
     t.case("messages show", &["messages", "show", "w", &message]);
-    t.case("messages status", &["messages", "status", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
     t.request("offer message for hook output", "r-b-out",
         json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
     t.request("confirm hook output", "r-b-confirm",
         json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
-    t.case("ack", &["ack", "s2", &message, "--request-id", "r-m2"]);
     t.case(
         "handoff",
         &[
@@ -609,19 +567,6 @@ fn transcript_of_the_coordination_commands() {
             "take over the parser",
             "--request-id",
             "r-m3",
-        ],
-    );
-    t.case(
-        "messages retract",
-        &[
-            "messages",
-            "retract",
-            "w",
-            "last",
-            "--from",
-            "s1",
-            "--request-id",
-            "r-m4",
         ],
     );
     t.request(
@@ -642,7 +587,6 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.case("compact", &["compact"]);
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
     let moved = t.base.join("moved").display().to_string();
@@ -663,8 +607,8 @@ fn transcript_of_the_coordination_commands() {
     );
 }
 
-/// Graph queries, checks and landing turns, interface notices, the scan's
-/// and hosts' observations, remote awareness and the dashboard (issue #325).
+/// Graph queries, checks, interface notices, the scan's
+/// and hosts' observationsand remote awareness (issue #325).
 // Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
@@ -683,7 +627,8 @@ fn transcript_of_the_remaining_outcomes() {
     t.request(
         "graph context",
         "read",
-        json!({"op": "graph_context", "workspace_id": "w", "names": ["parse"], "limit": 3}),
+        json!({"op": "graph_context", "workspace_id": "w", "names": ["parse"], "limit": 3,
+            "session_id": "s1"}),
     );
     t.request(
         "check calls",
@@ -692,208 +637,24 @@ fn transcript_of_the_remaining_outcomes() {
             "calls": [{"path": "src/lib.rs", "line": 2, "name": "parse", "args": 1, "member": false}]}),
     );
 
-    let check = t.request(
+    t.request(
         "record check",
         "r-k1",
         json!({"op": "record_check", "workspace_id": "w", "name": "unit", "command": "cargo test",
-            "tree_oid": tree, "head_oid": head, "inputs": [], "result": {"type": "passed"},
+            "tree_oid": tree, "head_oid": head, "result": {"type": "passed"},
             "duration_ms": 1200}),
     );
-    t.request(
-        "check status",
-        "read",
-        json!({"op": "check_status", "workspace_id": "w", "tree_oid": tree}),
-    );
-    t.request(
-        "landing readiness",
-        "read",
-        json!({"op": "landing_readiness", "workspace_id": "w", "name": "unit", "tree_oid": tree}),
-    );
-    t.request(
-        "flaky tests",
-        "read",
-        json!({"op": "flaky_tests", "workspace_id": "w"}),
-    );
-    t.request(
-        "forget flaky test",
-        "r-k2",
-        json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
-    );
-    t.request(
-        "auto check enable",
-        "r-k3",
-        json!({"op": "auto_check_enable", "workspace_id": "w", "name": "auto", "argv": ["true"],
-            "timeout_s": 30}),
-    );
-    t.request(
-        "auto check disable",
-        "r-k4",
-        json!({"op": "auto_check_disable", "workspace_id": "w"}),
-    );
-    t.request(
-        "swarm",
-        "r-swarm",
-        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
-            {"name":"claude-1","host":"claude-code","session_id":"claude-code.crew1","lead":true}]}),
-    );
-    t.request(
-        "register swarm lead",
-        "r-ledger-register",
-        json!({"op":"session_register","session_id":"claude-code.crew1","workspace_id":"w"}),
-    );
-    t.request(
-        "join swarm",
-        "r-ledger-join",
-        json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
-    );
-    t.case(
-        "task ledger",
-        &[
-            "task",
-            "add",
-            "Check the parser",
-            "--session",
-            "claude-code.crew1",
-            "--request-id",
-            "r-ledger",
-        ],
-    );
-    let lead = "claude-code.crew1";
-    let list = ["task", "list", "--session", lead];
-    let (code, listed, _) = t.run(&list);
-    assert_eq!(code, Some(0));
-    for word in ["t1", "open", "Check the parser"] {
-        assert!(listed.contains(word), "{listed}");
-    }
-    let ledger = t.case("list swarm tasks", &list);
-    assert_eq!(ledger["tasks"].as_array().unwrap().len(), 1, "retried add");
-    let after = t.case(
-        "list after last task",
-        &["task", "list", "--session", lead, "--after", "t1"],
-    );
-    assert_eq!(after["tasks"], json!([]));
-    let outsider = t.case("refuse nonmember", &["task", "list", "--session", "s2"]);
-    assert_eq!(outsider["code"], "not_swarm_member");
-    let refused = t.case(
-        "refuse unverified task",
-        &[
-            "task",
-            "done",
-            "t1",
-            "--session",
-            lead,
-            "--request-id",
-            "r-early",
-        ],
-    );
-    assert_eq!(refused["code"], "invalid_task");
-    for (id, args, expected) in [
-        ("r-claim", vec!["claim", "t1"], "claimed"),
-        (
-            "r-block",
-            vec!["block", "t1", "--reason", "Needs a fixture"],
-            "blocked",
-        ),
-        ("r-resume", vec!["claim", "t1"], "claimed"),
-        (
-            "r-verify",
-            vec!["verify", "t1", "--evidence", "Parser test passed"],
-            "verified",
-        ),
-        ("r-done", vec!["done", "t1"], "done"),
-        ("r-reopen", vec!["reopen", "t1"], "open"),
-    ] {
-        let mut words = vec!["task"];
-        words.extend(args);
-        words.extend(["--session", lead, "--request-id", id]);
-        let outcome = t.case("change swarm task", &words);
-        assert_eq!(outcome["tasks"][0]["state"], expected);
-        let (_, listed, _) = t.run(&list);
-        for field in ["owner", "reason", "evidence"] {
-            if let Some(value) = outcome["tasks"][0][field].as_str() {
-                assert!(listed.contains(value), "{field}: {listed}");
-            }
-        }
-    }
-    let refused = t.request(
-        "admit tool, lead write",
-        "r-lead-write",
-        json!({"op": "admit_tool", "session_id": lead, "paths": ["src/lib.rs"], "ttl_ms": 30000,
-            "operation": {"operation_id": "op-lead", "source": "cli", "tool": "Write",
-                "input_digest": "c".repeat(64)},
-            "git_ignored": []}),
-    );
-    assert_eq!(refused["paths"], json!(["src/lib.rs"]), "{refused}");
-    let check_id = check["check"]["check_id"]
-        .as_str()
-        .unwrap_or("check")
-        .to_owned();
-    t.request(
-        "record landing",
-        "r-k5",
-        json!({"op": "record_landing", "workspace_id": "w", "onto": "main", "commit_oid": head,
-            "tree_oid": tree, "inputs": [], "check_id": check_id}),
-    );
-
-    let take = |session: &str, queue: Value| {
-        let mut command = json!({"op": "take_turn", "workspace_id": "w", "onto": "main",
-            "session_id": session, "ttl_ms": 60000});
-        if !queue.is_null() {
-            command["queue"] = queue;
-        }
-        command
-    };
-    t.request("take turn", "r-t1", take("s1", Value::Null));
-    t.request("take turn, busy", "r-t2", take("s2", Value::Null));
-    t.request(
-        "take turn, waiting",
-        "r-t3",
-        take(
-            "s2",
-            json!({"ticket": "r-t3", "wait_ms": 60000, "joined": false}),
-        ),
-    );
-    t.request(
-        "turn queue",
-        "read",
-        json!({"op": "turn_queue", "workspace_id": "w", "onto": "main"}),
-    );
-    t.request(
-        "release turn",
-        "r-t6",
-        json!({"op": "release_turn", "workspace_id": "w", "onto": "main", "turn_id": "r-t1",
-            "attempts": []}),
-    );
-    t.request("take turn, unavailable", "r-t4", take("s1", Value::Null));
-    t.request(
-        "leave turn queue",
-        "r-t5",
-        json!({"op": "leave_turn_queue", "workspace_id": "w", "onto": "main", "ticket": "r-t3",
-            "reason": "cancelled"}),
-    );
-
     let notice = t.request(
         "observe interface",
         "r-f1",
         json!({"op": "observe_interface", "workspace_id": "w", "path": "src/lib.rs",
             "changes": [{"name": "parse", "kind": "function", "change": "signature_changed",
-                "before": "fn parse(input: &str) -> usize", "after": "fn parse(input: &[u8]) -> usize"}],
-            "dependents": []}),
+                "before": "fn parse(input: &str) -> usize", "after": "fn parse(input: &[u8]) -> usize"}]}),
     );
     let notice_id = notice["notice"]["notice_id"]
         .as_str()
         .unwrap_or("notice")
         .to_owned();
-    let other = t.base.join("other").display().to_string();
-    support::git_fixed_date(&t.work(), &["worktree", "add", "-q", "-b", "topic", &other]);
-    t.run(&["workspace", "add", "w2", &other, "--request-id", "r-ws2"]);
-    t.wait_for_scan("w2");
-    t.request(
-        "observe interface dependents",
-        "r-f2",
-        json!({"op": "observe_interface_dependents", "notice_workspace_id": "w",
-            "notice_id": notice_id, "workspace_id": "w2", "paths": ["src/lib.rs"]}),
-    );
     t.request(
         "acknowledge interface",
         "r-f3",
@@ -935,16 +696,20 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
+    let edited = json!({"version": 11, "request_id": "r-v3e", "command": {"op": "observe",
+        "session_id": "s1", "operation_id": "op-3e", "source": "cli", "tool": "Edit",
+        "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null}});
+    assert_eq!(t.run(&["request", &edited.to_string()]).0, Some(0));
     t.request(
-        "observe interface, listing a dependent",
+        "observe interface, a name removed",
         "r-v3i",
         json!({"op": "observe_interface", "workspace_id": "w", "path": "src/api.rs",
             "changes": [{"name": "parse", "kind": "function", "change": "removed",
-                "before": "fn parse(input: &str) -> usize"}],
-            "dependents": ["src/lib.rs"]}),
+                "before": "fn parse(input: &str) -> usize"}]}),
     );
     let mut held = admit("op-3i", "a", json!([]));
     held["session_id"] = json!("s3");
+    held["called"] = json!(["parse"]);
     held["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, interface held", "r-v3h", held);
     t.request(
@@ -984,77 +749,6 @@ fn transcript_of_the_remaining_outcomes() {
 
     t.case(
         "state summary request",
-        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
+        &["request", r#"{"version":11,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
     );
-    t.request("dashboard", "read", json!({"op": "dashboard"}));
-}
-
-/// `task release` gives a claimed task back to the pool. Another member who
-/// is not the lead gets the ledger's refusal.
-// Unix only, like the other transcripts: they share one daemon harness.
-#[cfg(unix)]
-#[test]
-fn task_release_returns_an_owned_task_to_the_pool() {
-    let mut t = Transcript::new("release");
-    let work = t.work().display().to_string();
-    t.run(&["workspace", "add", "w", &work, "--request-id", "r-ws"]);
-    let (lead, owner, peer) = ("claude-code.lead", "claude-code.owner", "claude-code.peer");
-    t.request(
-        "swarm",
-        "r-swarm",
-        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
-            {"name":"lead","host":"claude-code","session_id":lead,"lead":true},
-            {"name":"owner","host":"claude-code","session_id":owner,"lead":false},
-            {"name":"peer","host":"claude-code","session_id":peer,"lead":false}]}),
-    );
-    for (i, id) in [lead, owner, peer].into_iter().enumerate() {
-        t.request(
-            "register swarm lead",
-            &format!("r-reg{i}"),
-            json!({"op":"session_register","session_id":id,"workspace_id":"w"}),
-        );
-        t.request(
-            "join swarm",
-            &format!("r-join{i}"),
-            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
-        );
-    }
-    t.case(
-        "task ledger",
-        &[
-            "task",
-            "add",
-            "Check",
-            "--session",
-            lead,
-            "--request-id",
-            "r-add",
-        ],
-    );
-    let state = |t: &mut Transcript, id: &str, session: &str, rid: &str, action: &str| {
-        t.case(
-            "change swarm task",
-            &[
-                "task",
-                action,
-                id,
-                "--session",
-                session,
-                "--request-id",
-                rid,
-            ],
-        )
-    };
-    assert_eq!(
-        state(&mut t, "t1", owner, "r-claim", "claim")["tasks"][0]["state"],
-        "claimed"
-    );
-    let refused = state(&mut t, "t1", peer, "r-peer", "release");
-    assert_eq!(refused["code"], "invalid_task", "{refused}");
-    let released = state(&mut t, "t1", owner, "r-release", "release");
-    assert_eq!(released["tasks"][0]["state"], "open", "{released}");
-    assert!(released["tasks"][0]["owner"].is_null(), "{released}");
-    let (code, _, stderr) = t.run(&["task", "release", "t1", "--session", owner]);
-    assert_eq!(code, Some(1), "release needs --request-id");
-    assert!(stderr.contains("--request-id"), "{stderr}");
 }

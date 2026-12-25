@@ -12,8 +12,7 @@ use std::{
     io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
+    process::{Command as Process, Stdio},
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -21,7 +20,7 @@ const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    child: Option<support::Owned>,
 }
 
 #[derive(Debug)]
@@ -29,6 +28,7 @@ struct Run {
     coverage: String,
     detail: String,
     context: Option<String>,
+    stderr: String,
 }
 
 impl Fixture {
@@ -67,28 +67,12 @@ impl Fixture {
 
     fn start(&mut self) {
         assert!(self.child.is_none());
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while self.cli(&["status", "--json"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        self.child = Some(support::coordinator(&self.state()));
     }
 
     /// The daemon really stops: the process has exited and its socket is gone.
     fn stop(&mut self) {
-        let mut child = self.child.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
+        self.child.take().unwrap().stop();
         let _ = fs::remove_file(self.state().join("daemon.sock"));
     }
 
@@ -192,6 +176,7 @@ impl Fixture {
                 .as_ref()
                 .and_then(|reply| reply["hookSpecificOutput"]["additionalContext"].as_str())
                 .map(str::to_owned),
+            stderr,
         }
     }
 
@@ -238,12 +223,10 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
+        if let Some(child) = self.child.take() {
             let _ = Process::new("kill")
                 .args(["-CONT", &child.id().to_string()])
                 .status();
-            let _ = child.kill();
-            let _ = child.wait();
         }
         let _ = fs::remove_dir_all(&self.base);
     }
@@ -293,6 +276,28 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
             || own.detail.contains("not compared for 1 file"),
         "{own:?}"
     );
+}
+
+#[test]
+fn a_kept_report_this_build_cannot_read_is_dropped_with_a_line_that_counts_it() {
+    let mut f = Fixture::new();
+    f.write_while_stopped("alice-1", "b.txt");
+    let spool = f.state().join("spool");
+    let path = fs::read_dir(&spool)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    entry["presence"] = json!({"shown": true, "window_ms": 600_000});
+    fs::write(&path, entry.to_string()).unwrap();
+
+    let next = f.write(BOB, "PreToolUse", "bob-1", "c.txt");
+    assert_eq!(next.coverage, "admitted", "{next:?}");
+    assert!(f.spool().is_empty());
+    let line = r#"{"event":"kept_reports_not_read","count":1}"#;
+    assert_eq!(next.stderr.matches(line).count(), 1, "{next:?}");
 }
 
 #[test]
@@ -413,12 +418,8 @@ fn a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_on
     assert_eq!(f.observations(ALICE, "e.txt").len(), 1, "recorded once");
 }
 
-/// A read kept while the coordinator was down keeps its own session's
-/// presence setting: a session with presence off whose report is sent again
-/// by another session's hook run, with the default setting, is not shown as
-/// looking at what it read, and the version it read is still recorded.
 #[test]
-fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
+fn a_kept_read_is_sent_again_and_its_version_recorded() {
     let mut f = Fixture::new();
     let (code, text) = f.cli(&[
         "workspace",
@@ -431,7 +432,7 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
     assert_eq!(code, 0, "{text}");
     f.stop();
     let down = f.run_with(
-        &["--presence", "off"],
+        &[],
         json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
             "tool_name": "Read", "tool_use_id": "alice-read",
@@ -453,14 +454,7 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
     let status: Value = serde_json::from_str(&text).unwrap();
     let state = &status["outcome"]["state"];
     let alice = format!("claude-code.{ALICE}");
-    assert_eq!(state["presence"][&alice]["shown"], json!(false), "{state}");
     let activity = &state["activity"][&alice];
-    assert!(
-        activity["looking"]
-            .as_array()
-            .is_none_or(|looking| looking.is_empty()),
-        "{activity}"
-    );
     assert!(
         activity["known"]
             .as_array()
@@ -469,6 +463,4 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
             .any(|known| known["path"] == "a.txt"),
         "{activity}"
     );
-    let context = f.prompt(BOB).context.unwrap_or_default();
-    assert!(!context.contains("looking at"), "{context}");
 }

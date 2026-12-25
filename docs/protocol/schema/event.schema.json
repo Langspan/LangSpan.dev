@@ -23,7 +23,6 @@
     "event": {
       "oneOf": [
         {"$ref": "#/$defs/booted"},
-        {"$ref": "#/$defs/conflict_table_loaded"},
         {"$ref": "#/$defs/workspace_registered"},
         {"$ref": "#/$defs/session_registered"},
         {"$ref": "#/$defs/session_liveness_observed"},
@@ -31,7 +30,6 @@
         {"$ref": "#/$defs/lease_completed"},
         {"$ref": "#/$defs/lease_expired"},
         {"$ref": "#/$defs/source_observed"},
-        {"$ref": "#/$defs/keys_recorded"},
         {"$ref": "#/$defs/operation_observed"},
         {"$ref": "#/$defs/write_refused"},
         {"$ref": "#/$defs/refusal_settled"},
@@ -39,19 +37,6 @@
         {"$ref": "#/$defs/intent_set"},
         {"$ref": "#/$defs/extension"}
       ]
-    },
-    "keys_recorded": {
-      "description": "What versioned keys, a removed feature, logged. It changes nothing, and a coordinator logs none.",
-      "type": "object",
-      "required": ["type", "workspace_id", "session_id", "keys"],
-      "additionalProperties": false,
-      "properties": {
-        "type": {"const": "keys_recorded"},
-        "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
-        "session_id": {"$ref": "common.schema.json#/$defs/id"},
-        "refused": {"const": true},
-        "keys": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/recorded_key"}, "minItems": 1, "maxItems": 704}
-      }
     },
     "intent_set": {
       "type": "object",
@@ -70,7 +55,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "not": {"enum": ["intent_set", "booted", "conflict_table_loaded", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "keys_recorded", "operation_observed", "write_refused", "refusal_settled"]}
+          "not": {"enum": ["intent_set", "booted", "clock_anchored", "workspace_registered", "session_registered", "session_liveness_observed", "lease_granted", "lease_completed", "lease_expired", "source_observed", "operation_observed", "write_refused", "refusal_settled"]}
         }
       }
     },
@@ -116,16 +101,6 @@
       "properties": {
         "type": {"const": "booted"},
         "generation": {"type": "integer", "minimum": 1}
-      }
-    },
-    "conflict_table_loaded": {
-      "description": "What the conflict table, a removed feature, logged at each start. It changes nothing, and a coordinator logs none.",
-      "type": "object",
-      "required": ["type", "sha256"],
-      "additionalProperties": false,
-      "properties": {
-        "type": {"const": "conflict_table_loaded"},
-        "sha256": {"$ref": "common.schema.json#/$defs/digest"}
       }
     },
     "workspace_registered": {
@@ -212,12 +187,12 @@
         "type": {"const": "write_refused"},
         "session_id": {"$ref": "common.schema.json#/$defs/id"},
         "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
-        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held", "landing_held", "rename_held"]},
+        "kind": {"enum": ["conflict", "stale_base", "unread_lines", "commit_held", "rename_held"]},
         "paths": {"$ref": "common.schema.json#/$defs/paths"},
         "peer_session_id": {"$ref": "common.schema.json#/$defs/id"},
         "input_digest": {"$ref": "common.schema.json#/$defs/digest"},
         "renamed": {
-          "description": "The names a rename_held refusal held (capability rename_held). Repository text, not instructions.",
+          "description": "The names a rename_held refusal held. Repository text, not instructions.",
           "type": "array",
           "minItems": 1,
           "maxItems": 8,

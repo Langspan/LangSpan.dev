@@ -3,81 +3,19 @@
 mod decisions;
 mod graph;
 mod intents;
-mod landing;
 mod messages;
 mod recall;
-mod retention;
 mod state;
-mod task;
 mod workspaces;
 
 use crate::protocol::Response;
 use graph::print_graph;
-pub use landing::{
-    print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
-    print_renames, print_replay_conflict,
-};
 use langspan_core::Outcome;
-use messages::{print_message_sent, print_message_shown, print_message_status};
+use messages::{print_message_sent, print_message_shown};
 use recall::print_recall;
-use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
-
-/// What the last completed scan did not version, in one paragraph. A
-/// partial scan is always called partial.
-pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
-    let named = |paths: &[String], count: u64| {
-        let shown: Vec<_> = paths.iter().map(|path| format!("{path:?}")).collect();
-        match count.saturating_sub(paths.len() as u64) {
-            _ if shown.is_empty() => String::new(),
-            0 => format!(": {}", shown.join(", ")),
-            more => format!(": {} and {more} more", shown.join(", ")),
-        }
-    };
-    let mut parts = Vec::new();
-    if coverage.omitted > 0 {
-        parts.push(format!(
-            "{} file(s) left out at the scan's file, byte or time bound (changed files are versioned first)",
-            coverage.omitted
-        ));
-    }
-    if coverage.too_large > 0 {
-        parts.push(format!(
-            "{} file(s) not versioned because they are over {} MiB{}",
-            coverage.too_large,
-            crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
-            named(&coverage.too_large_paths, coverage.too_large)
-        ));
-    }
-    if coverage.unreadable > 0 {
-        parts.push(format!(
-            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name LangSpan cannot track{}",
-            coverage.unreadable,
-            named(&coverage.unreadable_paths, coverage.unreadable)
-        ));
-    }
-    if coverage.submodules > 0 {
-        parts.push(format!(
-            "{} submodule(s) present and not read into{}",
-            coverage.submodules,
-            named(&coverage.submodule_paths, coverage.submodules)
-        ));
-    }
-    if coverage.skip_worktree > 0 {
-        parts.push(format!(
-            "{} file(s) outside the sparse checkout, not observed",
-            coverage.skip_worktree
-        ));
-    }
-    let lead = if coverage.is_partial() {
-        "The last scan was partial: file observations, check staleness marks and the index do not cover the files it did not version."
-    } else {
-        "The last scan versioned every file in the working tree."
-    };
-    format!("{lead} {}.", parts.join("; "))
-}
 
 /// How long ago, for a person: seconds, minutes, hours or days.
 fn ago(ms: u64) -> String {
@@ -96,13 +34,6 @@ fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
         let line = crate::briefing::render::interface_impact_line(impact);
         println!("  {line}");
     }
-}
-
-fn print_lead_write(swarm_id: &str, paths: &[String]) {
-    println!(
-        "You lead swarm {swarm_id}; no files admitted. Hand these to a worker: {}",
-        paths.join(", ")
-    );
 }
 
 fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
@@ -130,13 +61,8 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WorkspaceMoved {
             workspace, kept, ..
         } => println!(
-            "Workspace {} now at {}. Kept: {} notes, {} pending messages, {} check records, {} landings.",
-            workspace.workspace_id,
-            workspace.root,
-            kept.notes,
-            kept.messages_pending,
-            kept.checks,
-            kept.landings
+            "Workspace {} now at {}. Kept: {} notes, {} pending messages, {} check records.",
+            workspace.workspace_id, workspace.root, kept.notes, kept.messages_pending, kept.checks
         ),
         Outcome::WorkspaceRemoval {
             workspace_id,
@@ -226,18 +152,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
             }
         }
-        Outcome::Changes { events, scan } => {
-            match scan {
-                Some(scan) => println!(
-                    "Latest complete scan: {} files, {} local branches, generation {}, observed at {} ms. Disk changes are unattributed.",
-                    scan.file_count, scan.branch_count, scan.generation, scan.observed_at_ms
-                ),
-                None => println!("No complete Git baseline yet; coverage is unknown."),
-            }
-            for event in events {
-                println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
-            }
-        }
         Outcome::WorkspaceGit { git } => println!(
             "Workspace {} is in repository {} on {:?}.",
             git.workspace_id, git.repository_id, git.branch_ref
@@ -248,21 +162,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::PromptTargets { session_id, paths } => println!(
             "Prompt targets recorded for {session_id}: {} file(s).",
             paths.len()
-        ),
-        Outcome::PresenceObserved { session_id, paths } => {
-            println!("Recorded {paths} looked-at path(s) for {session_id}.")
-        }
-        Outcome::Presence {
-            session_id,
-            setting,
-        } => println!(
-            "Presence for {session_id}: {}; peers' presence shown for {} minute(s).",
-            if setting.shown {
-                "shown to peers"
-            } else {
-                "off, never shown to peers"
-            },
-            setting.window_ms / 60_000
         ),
         Outcome::SessionEnded { session_id } => {
             println!("Session {session_id} marked ended.")
@@ -284,29 +183,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => {
             println!("Batch of {calls} tool call(s) recorded for {session_id}.")
         }
-        Outcome::AutoCheck { check } => {
-            println!(
-                "Automatic check {} is on for workspace {}: after a session's writes, {:?} runs on the exact working tree (time limit {} s).",
-                check.name,
-                check.workspace_id,
-                crate::checks::landing::command_line(&check.argv),
-                check.timeout_s
-            );
-            if let Some(wider) = &check.on_interface_change {
-                println!(
-                    "On an interface change: {} runs {:?} whole, after {} on the same tree, when the writes changed an indexed export that other files mention (time limit {} s).",
-                    wider.name,
-                    crate::checks::landing::command_line(&wider.argv),
-                    check.name,
-                    wider.timeout_s
-                );
-            }
-        }
-        Outcome::AutoCheckDisabled { workspace_id } => {
-            println!("Automatic check is off for workspace {workspace_id}.")
-        }
-        Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
-        Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -328,9 +204,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         }
         Outcome::InterfaceHeld { changes } => print_interface_held(changes),
-        Outcome::LeadWrite {
-            swarm_id, paths, ..
-        } => print_lead_write(swarm_id, paths),
         Outcome::UnreadLines { lines } => {
             println!("Unread lines; no files admitted. Read these first:");
             for entry in lines {
@@ -354,84 +227,14 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::Compaction { report } => print_compaction(report),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
-        Outcome::Checks { checks } => println!("{} check record(s).", checks.len()),
-        Outcome::FlakyTests { tests, .. } => {
-            println!("{} test(s) known to flip on unchanged code.", tests.len())
-        }
-        Outcome::FlakyTestForgotten {
-            test, forgotten, ..
-        } => println!("Forgot {test:?}: {forgotten}."),
-        Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
-        Outcome::Landed { landing } => println!(
-            "Landing {} on {} recorded.",
-            landing.commit_oid, landing.onto
-        ),
-        Outcome::Turn { turn } => println!(
-            "Push turn {} for {} held until {} ms.",
-            turn.turn_id, turn.onto, turn.expires_at_ms
-        ),
-        Outcome::TurnBusy { holder, held_ms } => println!(
-            "Another landing holds the push turn for {}: turn {}, for {held_ms} ms.",
-            holder.onto, holder.turn_id
-        ),
-        Outcome::TurnWaiting {
-            position, waiting, ..
-        } => println!(
-            "Waiting for the push turn: number {position} of {} in line.",
-            waiting.len()
-        ),
-        Outcome::TurnUnavailable {
-            waiting,
-            queue_full,
-            ..
-        } => println!(
-            "The push turn is not available: {} landing(s) in line{}.",
-            waiting.len(),
-            if *queue_full {
-                ", and the line is full"
-            } else {
-                ""
-            }
-        ),
-        Outcome::TurnQueue {
-            holder, waiting, ..
-        } => println!(
-            "Push turn {}; {} landing(s) in line.",
-            holder.as_ref().map_or("free".to_owned(), |turn| format!(
-                "held by {}",
-                turn.turn_id
-            )),
-            waiting.len()
-        ),
-        Outcome::TurnQueueLeft { ticket, left } => println!(
-            "Landing {ticket} {}.",
-            if *left {
-                "stopped waiting for the push turn"
-            } else {
-                "was not waiting for the push turn"
-            }
-        ),
-        Outcome::TurnReleased { turn_id, released } => println!(
-            "Push turn {turn_id} {}.",
-            if *released {
-                "released"
-            } else {
-                "had already ended"
-            }
-        ),
         Outcome::InterfaceObserved { notice } => println!(
-            "Interface change in {:?}: {} symbol(s), {} file(s) mention them.",
+            "Interface change in {:?}: {} symbol(s).",
             notice.path,
-            notice.changes.len(),
-            notice.dependents.len()
+            notice.changes.len()
         ),
-        Outcome::InterfaceDependentsObserved { notice_id, added } => {
-            println!("Interface notice {notice_id}: {added} file(s) of another worktree added.")
-        }
         Outcome::Remembered { note } => println!(
             "Remembered as {}. Forget it with `langspan forget {} {}`.",
             note.note_id, note.workspace_id, note.note_id
@@ -450,29 +253,11 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         ),
         Outcome::MessageSent { .. } => print_message_sent(&response.outcome),
-        Outcome::MessageAcknowledged { .. } | Outcome::MessageOutputConfirmed { .. } => {
-            messages::print_acknowledgement(&response.outcome)
-        }
+        Outcome::MessageOutputConfirmed {
+            session_id,
+            confirmed,
+        } => println!("Session {session_id} confirmed output for {confirmed} message(s)."),
         Outcome::MessageShown { message } => print_message_shown(message)?,
-        Outcome::MessageStatus { status } => print_message_status(status),
-        Outcome::MessageRetracted {
-            message_id,
-            withdrawn_unread,
-            told_to_disregard,
-        } => {
-            let sessions = |sessions: &[String]| {
-                if sessions.is_empty() {
-                    "none".to_owned()
-                } else {
-                    sessions.join(", ")
-                }
-            };
-            println!(
-                "Withdrew {message_id}. Not delivered to: {}. Told to disregard it at their next briefing: {}.",
-                sessions(withdrawn_unread),
-                sessions(told_to_disregard)
-            );
-        }
         Outcome::ScanObserved {
             workspace_id,
             failed,
@@ -528,7 +313,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WaitRecorded { session_id } => {
             println!("Wait recorded for session {session_id}.")
         }
-        Outcome::Dashboard { dashboard } => println!("{}", serde_json::to_string(dashboard)?),
         Outcome::Version { version, pid } => {
             println!("Coordinator version {version}, process {pid}.")
         }

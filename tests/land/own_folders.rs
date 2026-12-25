@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
     sync::{
         Barrier,
         atomic::{AtomicBool, Ordering},
@@ -92,7 +92,23 @@ impl World {
             person.join(".git/hooks/pre-commit"),
             "#!/bin/sh\necho ran >> \"$(git rev-parse --git-common-dir)/project-hook\"\n",
         );
+        world.agrees();
         world
+    }
+
+    fn own_place(&self) -> PathBuf {
+        support::line_place(&self.base.join("state"), &self.person())
+    }
+
+    pub(crate) fn agrees(&self) {
+        let ask = ["show", "main:.langspan/land.json"];
+        let policy = git(&self.base.join("hub"), &ask);
+        let policy: serde_json::Value = serde_json::from_str(&policy).unwrap();
+        support::person_agreed(&self.own_place(), "../hub", "main", policy["gate"].clone());
+    }
+
+    pub(crate) fn never_asked(&self) {
+        fs::remove_file(self.own_place().join("agreed")).unwrap();
     }
 
     pub(crate) fn person(&self) -> PathBuf {
@@ -117,13 +133,23 @@ impl World {
 
     pub(crate) fn line(&self, at: &Path, words: &[&str]) -> (bool, String) {
         let mut command = self.command(support::langspan_executable(), at);
-        said(command.arg("line").args(words))
+        let command = command.arg("line").args(words);
+        match words {
+            ["on" | "off", ..] => told(support::terminal::person(command)),
+            _ => said(command),
+        }
     }
 
     pub(crate) fn folder(&self, name: &str) -> PathBuf {
         let path = self.base.join(name);
         let (made, text) = self.line(&self.person(), &["folder", path.to_str().unwrap()]);
         assert!(made, "{text}");
+        for line in fs::read_dir(self.base.join("state/line")).unwrap() {
+            let line = line.unwrap().path();
+            if !line.join("lands").exists() {
+                fs::write(line.join("on"), self.person().to_str().unwrap()).unwrap();
+            }
+        }
         path
     }
 
@@ -142,7 +168,10 @@ impl World {
 }
 
 pub(crate) fn said(command: &mut Command) -> (bool, String) {
-    let ran = command.output().unwrap();
+    told(command.output().unwrap())
+}
+
+fn told(ran: Output) -> (bool, String) {
     let text = [ran.stdout, ran.stderr].concat();
     (ran.status.success(), String::from_utf8(text).unwrap())
 }

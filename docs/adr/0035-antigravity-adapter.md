@@ -166,7 +166,7 @@ carries the usual ownership marker (`# langspan-managed:antigravity:v1`, or
 `:user:v1`), and the generated form with a registered event, whatever options follow, is
 LangSpan's. The rules from [ADR 0010](0010-user-level-install.md) hold: a
 concurrent change is planned again, never overwritten; reinstalling changes
-nothing. Each hook has `"timeout": 5`. `--skill` writes the LangSpan skill
+nothing. Each hook has `"timeout": 5`. The install also writes the LangSpan skill
 ([ADR 0034](0034-langspan-skill.md)) as a whole rule file,
 `.agents/rules/langspan.md` (project) or `~/.gemini/config/rules/langspan.md`
 (user), with `trigger: always_on`. `doctor` reports both levels: hooks and

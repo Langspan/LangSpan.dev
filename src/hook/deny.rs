@@ -370,7 +370,7 @@ mod tests {
             .to_owned()
     }
 
-    fn refusals(path: String, session: String) -> [(Reply, &'static str); 10] {
+    fn refusals(path: String, session: String) -> [(Reply, &'static str); 9] {
         let holder: Conflict = serde_json::from_value(json!({
             "lease_id": "lease", "session_id": session, "paths": [path],
         }))
@@ -418,14 +418,6 @@ mod tests {
             text: path.clone(),
             line: 1,
         };
-        let lead = super::super::swarm::LeadWrite {
-            swarm_id: &session,
-            paths: std::slice::from_ref(&path),
-            workers: &[],
-            waits: &[],
-            starting: &[],
-            unchecked: &[],
-        };
         let state = std::path::Path::new(&path);
         let held = [(session.clone(), [(path.clone(), Default::default())].into())].into();
         let missing = langspan_core::FileState::Missing;
@@ -452,10 +444,6 @@ mod tests {
             (
                 super::super::decision_hold::hold(&[(&decision, reversal)], 2),
                 "Keep the decision, or ask its author",
-            ),
-            (
-                super::super::swarm::deny_lead(&lead, &session, &session),
-                "Hand this write to a worker",
             ),
             (
                 crate::ownership::commit::held_reply(state, &session, &held),

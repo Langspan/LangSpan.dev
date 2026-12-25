@@ -1,9 +1,9 @@
 use crate::{
     Error,
-    install::user_install::{Leftover, detect::UserHome, own_folders::not_allowed},
+    install::user_install::Leftover,
     ownership::{
         commit::git_hook::HookChange,
-        own_folder::{HOOK, HOOK_IS_SET_IN, ON, all_folders, places, unfinished},
+        own_folder::{HOOK, HOOK_IS_SET_IN, ON, agrees_no_more, all_folders, places, unfinished},
     },
 };
 use std::{
@@ -40,38 +40,24 @@ fn hook_not_set(own: &Path, apply: bool) -> Result<Option<PathBuf>, Error> {
     ))
 }
 
-pub(super) fn folders_not_allowed(
-    home: &UserHome,
-    state_dir: &Path,
-    apply: bool,
-) -> Result<Vec<HookChange>, Error> {
+pub(super) fn landing_ends(state_dir: &Path, apply: bool) -> Result<Vec<HookChange>, Error> {
+    let change = |path| HookChange {
+        path,
+        applied: apply,
+        content: None,
+        advice: None,
+    };
     let mut changes = Vec::new();
+    changes.extend(agrees_no_more(state_dir, apply)?.map(change));
     for own in places(state_dir) {
-        let changed = not_allowed(home, &own, apply)?;
         let on = own.join(ON);
         if let Ok(root) = fs::read_to_string(&on) {
             if apply {
                 fs::remove_file(on)?;
             }
-            changes.push(HookChange {
-                path: format!("the landing line of {root}").into(),
-                applied: apply,
-                content: None,
-                advice: None,
-            });
+            changes.push(change(format!("the landing line of {root}").into()));
         }
-        changes.extend(hook_not_set(&own, apply)?.map(|path| HookChange {
-            path,
-            applied: apply,
-            content: None,
-            advice: None,
-        }));
-        changes.extend(changed.map(|file| HookChange {
-            path: format!("the agents' own folders in {}", file.display()).into(),
-            applied: apply,
-            content: None,
-            advice: None,
-        }));
+        changes.extend(hook_not_set(&own, apply)?.map(change));
     }
     Ok(changes)
 }

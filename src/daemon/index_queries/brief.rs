@@ -1,7 +1,57 @@
-//! Prepare the graph and delivery inputs for a briefing.
-use super::{brief_inflight, mentioned_anchors};
-use crate::daemon::unix::{RECENT_WINDOW_MS, now_ms};
-use langspan_core::{Command, State};
+//! Prepare what the index adds to a briefing and to an admission.
+use super::brief_inflight;
+use crate::daemon::{Registration, unix::now_ms};
+use langspan_core::{Command, Mentioned, State};
+use std::collections::BTreeSet;
+
+/// Which of `files` mention which of `names`, empty when the index cannot say.
+fn mentioned(
+    state: &State,
+    graph: Option<&crate::graph::Index>,
+    workspace_id: &str,
+    names: &BTreeSet<String>,
+    files: impl IntoIterator<Item = String>,
+) -> Mentioned {
+    let (Some(graph), Some(of), false) = (
+        graph,
+        Registration::of(state, workspace_id),
+        names.is_empty(),
+    ) else {
+        return Mentioned::new();
+    };
+    let files: Vec<String> = files.into_iter().collect();
+    graph
+        .mentioned_among(&of, names, &files)
+        .inspect_err(|error| {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"mentions_unavailable","detail":error.to_string()}),
+            );
+        })
+        .unwrap_or_default()
+}
+
+/// `AdmitTool` naming also the changed names the index finds in its files.
+pub(in crate::daemon) fn prepare_admit(
+    state: &State,
+    graph: Option<&crate::graph::Index>,
+    command: &mut Command,
+) {
+    let Command::AdmitTool {
+        session_id,
+        paths,
+        called,
+        ..
+    } = command
+    else {
+        return;
+    };
+    let Some(session) = state.sessions().get(session_id) else {
+        return;
+    };
+    let names = langspan_core::names_changed_for(state, session_id, paths.iter(), now_ms());
+    called
+        .extend(mentioned(state, graph, &session.workspace_id, &names, paths.clone()).into_keys());
+}
 
 /// `Brief` with what the index finds in flight in other worktrees for
 /// the session's own files. An index that cannot be read leaves it out.
@@ -18,7 +68,6 @@ pub(in crate::daemon) fn prepare_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         confirm,
@@ -32,7 +81,7 @@ pub(in crate::daemon) fn prepare_brief(
     let indexed = graph
         .zip(concern.as_ref())
         .filter(|(_, (_, paths))| !paths.is_empty());
-    let (mut inflight, inflight_partial) = indexed
+    let mut inflight = indexed
             .and_then(|(graph, (workspace_id, concerned))| {
                 brief_inflight(graph, state, session_id, workspace_id, concerned)
                 .inspect_err(|error| {
@@ -41,15 +90,12 @@ pub(in crate::daemon) fn prepare_brief(
                 .ok()
             })
             .unwrap_or_default();
-    let mentioned = indexed
-            .and_then(|(graph, (workspace_id, concerned))| {
-                mentioned_anchors(graph, state, workspace_id, concerned)
-                    .inspect_err(|error| {
-                        crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"note_mentions_unavailable","detail":error.to_string()}));
-                    })
-                    .ok()
-            })
-            .unwrap_or_default();
+    let mentioned = concern.map_or_else(Mentioned::new, |(workspace_id, concerned)| {
+        let mut names =
+            langspan_core::names_changed_for(state, session_id, concerned.iter(), now_ms());
+        names.extend(langspan_core::anchored(state, &workspace_id).into_keys());
+        mentioned(state, graph, &workspace_id, &names, concerned)
+    });
     let defer_legacy = crate::briefing::output::defer_legacy(
         state_dir,
         state,
@@ -67,11 +113,6 @@ pub(in crate::daemon) fn prepare_brief(
         deliver: *deliver,
         mid_turn: *mid_turn,
         recent: *recent,
-        recent_window_ms: if *recent {
-            RECENT_WINDOW_MS.get().copied()
-        } else {
-            *recent_window_ms
-        },
         mcp: *mcp,
         left: left.clone(),
         changes_only: *changes_only,
@@ -80,7 +121,6 @@ pub(in crate::daemon) fn prepare_brief(
         confirm_inflight: *confirm_inflight,
         defer_messages: defer_legacy,
         inflight,
-        inflight_partial,
         mentioned,
     }
 }

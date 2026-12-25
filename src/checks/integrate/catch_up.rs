@@ -22,10 +22,8 @@
 //! hold the round back, are told through the coordinator (`tell`).
 //!
 //! In a checkout many sessions share, nobody may merge, so a conflict
-//! between the branch's own commits and the incoming ones would wait for
-//! ever (issue #877). [`Prefer::upstream`], off by default, settles it with
-//! the integration branch's side. A conflict with an uncommitted edit always
-//! waits: keeping either side's whole hunk would undo the other's lines in
+//! between the branch's own commits and the incoming ones waits. So does a
+//! conflict with an uncommitted edit: keeping either side's whole hunk would undo the other's lines in
 //! the working tree while the branch holds them.
 
 use super::{Merge, is_ancestor, merge_tree, oid, remote_tip, revision, text, tree_of};
@@ -90,16 +88,6 @@ impl CaughtUp {
             Self::Waiting { .. } | Self::Raced { .. } => 1,
         }
     }
-}
-
-/// What catch-up settles instead of waiting. Off by default.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Prefer {
-    /// `--upstream-wins`: where the branch's own commits conflict with the
-    /// incoming ones, in content or as a change against a deletion, the
-    /// incoming side wins. For a branch whose commits reach the integration
-    /// branch through `land`, which carries the version that landed.
-    pub upstream: bool,
 }
 
 /// A file that holds a round back, and why.
@@ -173,7 +161,6 @@ pub fn catch_up(
     root: &Path,
     remote: &str,
     onto: Option<&str>,
-    prefer: Prefer,
     timeout: Duration,
 ) -> Result<CaughtUp, crate::Error> {
     let deadline = Instant::now() + timeout;
@@ -214,14 +201,9 @@ pub fn catch_up(
     let tree = if fast_forward {
         tree_of(root, &theirs, deadline)?
     } else {
-        let merged = if prefer.upstream {
-            super::upstream_wins(root, &head, &theirs, deadline)?
-        } else {
-            merge_tree(root, &head, &theirs, None, deadline)?
-        };
-        match merged {
+        match merge_tree(root, &head, &theirs, deadline)? {
             Merge::Clean(tree) => tree,
-            Merge::Conflict { paths, .. } => {
+            Merge::Conflict(paths) => {
                 return waiting(
                     paths
                         .into_iter()
@@ -671,20 +653,25 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
     if writers.is_empty() {
         return Ok(Vec::new());
     }
-    let (state, _) = crate::ipc::client::status_from(state_dir, &["workspaces"]).map_err(|e| {
-        format!("could not tell the sessions editing these files: coordinator: {e}")
-    })?;
-    let workspace_id = state
-        .workspaces()
-        .values()
-        .find(|w| fs::canonicalize(&w.root).ok().as_deref() == Some(root.as_path()))
-        .map(|w| w.workspace_id.clone())
-        .ok_or_else(|| {
-            format!(
-                "could not tell the sessions editing these files: {} is not a registered workspace",
-                root.display()
-            )
-        })?;
+    let none = |why: &str| format!("could not tell the sessions editing these files: {why}");
+    let ask = || crate::ipc::client::asking(state_dir, deadline);
+    let here = langspan_core::Command::StatusLine {
+        root: root.to_string_lossy().into_owned(),
+        from_ms: u64::MAX,
+    };
+    let here = ask()(here).map_err(|e| none(&format!("coordinator: {e}")))?;
+    let deepest = match here {
+        langspan_core::Outcome::StatusLine { line } => line.workspace_id,
+        _ => None,
+    };
+    let names = deepest.iter().map(String::as_str).collect();
+    let state = crate::ipc::client::records_of(&["workspace"], &names, ask())
+        .map_err(|e| none(&format!("coordinator: {e}")))?;
+    let workspace_id = deepest
+        .filter(|id| {
+            (state.workspaces().get(id.as_str())).is_some_and(|w| Path::new(&w.root) == root)
+        })
+        .ok_or_else(|| none(&format!("{} is not a registered workspace", root.display())))?;
     let (mut told, mut refused) = (Vec::new(), Vec::new());
     for (session, paths) in writers {
         let paths: Vec<String> = paths

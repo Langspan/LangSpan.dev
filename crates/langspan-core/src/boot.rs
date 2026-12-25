@@ -61,7 +61,5 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
             version.at_ms = 0;
         }
     }
-    state.turns.clear();
-    state.turn_queues.clear();
     Ok(())
 }

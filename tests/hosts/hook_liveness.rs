@@ -429,10 +429,8 @@ fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Va
         .env("LANGSPAN_STAND_IN_EVENT", &file)
         .args(["--ignored", "--exact"])
         .arg(fixture_name::exact(module_path!(), "stand_in_host"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap()
+        .stdin(Stdio::piped());
+    support::spawn_started(&mut host)
 }
 
 #[test]
@@ -444,6 +442,7 @@ fn stand_in_host() {
     ) else {
         return;
     };
+    support::say_started();
     let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
     let ran = Process::new(&argv[0])
         .args(&argv[1..])
@@ -502,9 +501,13 @@ fn a_headless_session_ends_with_its_host(
                 && liveness.status == LivenessStatus::Alive
                 && state.sessions().contains_key(*id)
         });
-        bound
-            .map(|(id, _)| id.clone())
-            .ok_or_else(|| format!("{name}: no live binding: {:?}", state.session_liveness()))
+        bound.map(|(id, _)| id.clone()).ok_or_else(|| {
+            let hook = fs::read_to_string(f.base.join(format!("{name}.json.err")));
+            let live = state.session_liveness();
+            format!(
+                "{name} started, but its hook bound no session: {live:?}; the hook said {hook:?}"
+            )
+        })
     });
     let admit = |id: &str, owner: &str| {
         let paths = vec!["a.txt".into()];
@@ -699,6 +702,127 @@ fn status_shows_the_last_hook_age_and_the_probe_per_session() {
         reply["outcome"]["summary"]["last_hook_age_ms"][format!("claude-code.{ALICE}")].is_u64(),
         "{reply}"
     );
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_session_without_a_host_is_looked_up_once_and_at_each_start() {
+    let f = Fixture::new();
+    let alice = format!("claude-code.{ALICE}");
+    let mut host = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let pid = host.id().to_string();
+    let run = |mut event: Value, pid: &str| {
+        event["session_id"] = json!(ALICE);
+        event["cwd"] = json!(f.root());
+        f.hook_with_pid(&event, pid);
+        f.status().0.session_liveness().get(&alice).cloned()
+    };
+    let read = |call: &str, pid: &str| {
+        let event = json!({
+            "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": call,
+            "tool_input": {"file_path": f.root().join("a.txt")}, "tool_response": {"type": "text"},
+        });
+        run(event, pid)
+    };
+    assert_eq!(read("first", ""), None);
+    assert_eq!(
+        read("second", &pid),
+        None,
+        "the process table was read again"
+    );
+    let start = json!({"hook_event_name": "SessionStart", "source": "startup"});
+    let bound = run(start, &pid).expect("a start looks again");
+    assert_eq!(bound.process.pid, host.id());
+    assert_eq!(
+        bound.process,
+        langspan::process::identify(host.id()).unwrap()
+    );
+
+    host.kill().unwrap();
+    host.wait().unwrap();
+    support::wait_for("observed exit", Duration::from_secs(20), || {
+        let status = f.status().0.session_liveness()[&alice].status;
+        (status == LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{status:?}"))
+    });
+    read("outlived-its-host", "");
+    let mut next = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+    let again = read("third", &next.id().to_string()).unwrap();
+    assert_eq!(again.process.pid, next.id(), "a session that had a host");
+    assert_eq!(again.status, LivenessStatus::Alive);
+    f.prompt(BOB, "Fix the upload handler");
+    let adopt = Command::Adopt {
+        session_id: format!("claude-code.{BOB}"),
+        from: alice.clone(),
+        same_task: false,
+    };
+    let refused = f.call("adopt-live", adopt).outcome;
+    assert!(
+        matches!(&refused, Outcome::Error { code, .. } if code == "session_live"),
+        "{refused:?}"
+    );
+    next.kill().unwrap();
+    next.wait().unwrap();
+}
+
+#[test]
+fn a_hook_of_a_known_session_commits_only_what_it_reports() {
+    let f = Fixture::new();
+    support::git(&f.root(), &["init", "-q"]);
+    let alice = format!("claude-code.{ALICE}");
+    let hook = |event: &str, tool: &str, call: &str| {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, &f.base)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .args(["hook", "claude-code", "--state-dir"])
+            .arg(f.state_dir())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOST_PID", "");
+        let event = json!({
+            "session_id": ALICE, "cwd": f.root(), "hook_event_name": event,
+            "tool_name": tool, "tool_use_id": call,
+            "tool_input": {"file_path": f.root().join("a.txt"), "old_string": "hello", "new_string": "hello"},
+            "tool_response": {"type": "text"},
+        });
+        let output = support::hook_output(&mut command, &event);
+        let told = String::from_utf8(output.stderr).unwrap();
+        let told: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
+        told["coverage"].as_str().unwrap().to_owned()
+    };
+    let written = || -> Vec<String> {
+        let database = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
+        let mut receipts = database
+            .prepare(
+                "SELECT json_extract(command_json, '$.op') FROM receipts
+                 WHERE json_extract(command_json, '$.op') NOT IN ('observe_scan', 'session_seen')
+                 ORDER BY rowid",
+            )
+            .unwrap();
+        let ops = receipts.query_map([], |row| row.get(0)).unwrap();
+        ops.map(Result::unwrap).collect()
+    };
+    hook("PostToolUse", "Read", "first");
+    let before = written().len();
+    hook("PostToolUse", "Read", "second");
+    assert_eq!(written()[before..], ["observe_source"]);
+    let before = written().len();
+    assert_eq!(hook("PreToolUse", "Edit", "edit"), "admitted");
+    hook("PostToolUse", "Edit", "edit");
+    assert_eq!(
+        written()[before..],
+        ["admit_tool", "observe_tool", "observe_source", "complete"]
+    );
+
+    f.call(
+        "end",
+        Command::SessionEnd {
+            session_id: alice.clone(),
+        },
+    );
+    assert!(f.status().0.activity()[&alice].ended);
+    hook("PostToolUse", "Read", "resumed");
+    assert!(!f.status().0.activity()[&alice].ended);
 }
 
 /// A hook looks its host up only for a session the coordinator sees no

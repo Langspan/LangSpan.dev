@@ -8,6 +8,9 @@ intents ([ADR 0004](0004-automatic-peer-briefing.md)), reserved numbers
 [ADR 0042](0042-semantic-layer.md) that LangSpan does not assign, sequence or
 run agent work.
 
+**Amended 24 December 2026, subscriptions.** `subscribe` is removed: nothing used it. The feed
+of intents went with it.
+
 **Amended 4 December 2026.** A session's intent remains advisory. The project
 chooses priorities and review policy. With the owner's opt-in, dispatch selects
 eligible issues and starts workers within its limits (removed on 23 December
@@ -120,7 +123,7 @@ tooling.
 3. **Claims in the read-only feed.** A scheduler or a CI job outside LangSpan
    reads holds and writes through `subscribe` and `events --after` today.
    Intent events, with their paths and contracts, become frames of that feed,
-   under a capability of their own
+   for a request that asks (`intents`)
    ([ADR 0037](0037-protocol-capabilities.md)). The feed only reports. A
    scheduler decides what to start; LangSpan does not.
 

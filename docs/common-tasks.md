@@ -51,17 +51,19 @@ has every option.
    {"version": 1, "onto": "main", "gate": ["cargo", "test"]}
    ```
 
-2. Land the commits `commit --mine` printed, oldest first:
+2. Run `langspan line on` in a terminal of your own, once. It shows the remote,
+   the branch and the check, and asks for your yes.
+3. Land the commits `commit --mine` printed, oldest first:
 
    ```sh
    langspan land 4d4ab73
    ```
 
-`land` replays the commits onto the newest tip, runs the gate on exactly that
-result, and pushes only if it passes. A landing prints a line that starts
-with `LANDED`. [Land on the integration branch](concepts/land-and-promote.md)
-explains the gate and the push turn; [checks and landing](usage/checks-and-landing.md)
-has every option and exit code.
+`land` applies the commits onto the newest state of the branch, runs the check
+on exactly that result, and pushes only what passes. It says for each commit
+whether it is on the branch.
+[Land on the integration branch](concepts/land-and-promote.md) explains it;
+[checks and landing](usage/checks-and-landing.md) has every answer.
 
 ## Tell the sessions working on a file
 
@@ -72,8 +74,7 @@ langspan message WORKSPACE "refresh now needs a deadline." src/session.rs --to-p
 ```
 
 Each such session gets the message once, at its next briefing within 30
-minutes. To see who received it, run
-`langspan messages status WORKSPACE last`.
+minutes. `langspan status` lists the messages still waiting.
 [Message delivery](concepts/message-delivery.md) shows a full run.
 
 ## See what other sessions are doing

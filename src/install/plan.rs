@@ -158,6 +158,7 @@ pub(super) fn plan_hooks(
                 &mut group
             };
             if index < tool_events
+                && !(file == HookFile::Grok && event.starts_with("PostToolUse"))
                 && let Some(matcher) = vendor.matcher(event)
             {
                 holder.insert("matcher".into(), matcher.into());

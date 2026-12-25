@@ -59,8 +59,7 @@ fn the_core_never_records_a_code_context_query() {
             workspace_id: "work".into(),
             names: names(&["upload"]),
             limit: 3,
-            rank: false,
-            session_id: None,
+            session_id: "claude-code.alice".into(),
             qualifiers: Vec::new(),
         },
         "read",
@@ -72,15 +71,6 @@ fn the_core_never_records_a_code_context_query() {
         "{:?}",
         decision.outcome
     );
-}
-
-#[test]
-fn the_wire_form_is_strict() {
-    let wire = r#"{"op":"graph_context","workspace_id":"work","names":["upload"],"limit":3}"#;
-    let command: Command = serde_json::from_str(wire).unwrap();
-    assert_eq!(serde_json::to_string(&command).unwrap(), wire);
-    let extra = wire.replace(r#""limit":3"#, r#""limit":3,"prompt":"x""#);
-    assert!(serde_json::from_str::<Command>(&extra).is_err());
 }
 
 use langspan_core::{
@@ -179,7 +169,7 @@ fn reasons(symbol: &SymbolRef) -> &[RankReason] {
 fn a_definition_in_a_file_this_session_edited_ranks_first() {
     let mut state = world();
     touched(&mut state, "claude-code.alice", "c/upload.rs", NOW - 1000);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
     let mut found = vec![
         definition("a/upload.rs", false),
         definition("b/upload.rs", false),
@@ -192,7 +182,7 @@ fn a_definition_in_a_file_this_session_edited_ranks_first() {
 
     let mut state = world();
     read(&mut state, "claude-code.alice", "b/upload.rs");
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
     rank_definitions(&inputs, &mut found);
     assert_eq!(order(&found), ["b/upload.rs", "a/upload.rs", "c/upload.rs"]);
     assert_eq!(reasons(&found[0]), [RankReason::OwnFile { edited: false }]);
@@ -202,7 +192,7 @@ fn a_definition_in_a_file_this_session_edited_ranks_first() {
 fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() {
     let mut state = world();
     touched(&mut state, "codex.bob", "b/upload.rs", NOW - 1000);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
     let mut found = vec![
         definition("a/upload.rs", true),
         definition("b/upload.rs", false),
@@ -229,7 +219,7 @@ fn a_live_peers_file_ranks_above_an_unrelated_exported_one_and_names_the_peer() 
     }
     .apply(&mut held)
     .unwrap();
-    let inputs = rank_inputs(&held, "work", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&held, "work", "claude-code.alice", &[], NOW);
     let mut found = vec![
         definition("a/upload.rs", true),
         definition("b/upload.rs", false),
@@ -279,17 +269,17 @@ fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
         let mut state = world();
         touched(&mut state, "codex.bob", "b/upload.rs", NOW - 1000);
         change(&mut state);
-        let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
+        let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
         assert!(inputs.peers.is_empty(), "case {case}: {inputs:?}");
     }
     let mut state = world();
     touched(&mut state, "claude-code.alice", "b/upload.rs", NOW - 1000);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
     assert!(inputs.peers.is_empty(), "{inputs:?}");
-    let inputs = rank_inputs(&state, "work", None, &[], NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.nobody", &[], NOW);
     assert!(inputs.own.is_empty());
     assert_eq!(inputs.peers["b/upload.rs"], "claude-code.alice");
-    let inputs = rank_inputs(&state, "elsewhere", Some("claude-code.alice"), &[], NOW);
+    let inputs = rank_inputs(&state, "elsewhere", "claude-code.alice", &[], NOW);
     assert!(inputs.own.is_empty(), "{inputs:?}");
 }
 
@@ -297,7 +287,7 @@ fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
 fn exported_ranks_above_qualified_which_ranks_above_path_order() {
     let state = world();
     let qualifiers = names(&["store"]);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &qualifiers, NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &qualifiers, NOW);
     let mut found = vec![
         definition("src/api/upload.rs", false),
         definition("src/store/upload.rs", false),
@@ -323,7 +313,13 @@ fn exported_ranks_above_qualified_which_ranks_above_path_order() {
         ("src/store", "src/store/upload.rs"),
         ("store/upload.rs", "src/store/upload.rs"),
     ] {
-        let inputs = rank_inputs(&state, "work", None, &names(&[qualifier]), NOW);
+        let inputs = rank_inputs(
+            &state,
+            "work",
+            "claude-code.nobody",
+            &names(&[qualifier]),
+            NOW,
+        );
         let mut one = vec![definition(path, false)];
         rank_definitions(&inputs, &mut one);
         assert_eq!(
@@ -337,7 +333,13 @@ fn exported_ranks_above_qualified_which_ranks_above_path_order() {
         ("re/upload.rs", "src/store/upload.rs"),
         ("upload", "src/upload_tests/x.rs"),
     ] {
-        let inputs = rank_inputs(&state, "work", None, &names(&[qualifier]), NOW);
+        let inputs = rank_inputs(
+            &state,
+            "work",
+            "claude-code.nobody",
+            &names(&[qualifier]),
+            NOW,
+        );
         let mut one = vec![definition(path, false)];
         rank_definitions(&inputs, &mut one);
         assert!(reasons(&one[0]).is_empty(), "{qualifier} {path}");
@@ -350,7 +352,7 @@ fn every_reason_is_listed_in_rank_order() {
     touched(&mut state, "claude-code.alice", "src/store/upload.rs", NOW);
     touched(&mut state, "codex.bob", "src/store/upload.rs", NOW);
     let qualifiers = names(&["store"]);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &qualifiers, NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &qualifiers, NOW);
     let mut found = vec![definition("src/store/upload.rs", true)];
     rank_definitions(&inputs, &mut found);
     assert_eq!(
@@ -372,7 +374,7 @@ fn dependents_rank_by_the_same_rules_then_by_mention_count_then_path() {
     read(&mut state, "claude-code.alice", "src/cli.rs");
     touched(&mut state, "codex.bob", "src/api/routes.rs", NOW);
     let qualifiers = names(&["store"]);
-    let inputs = rank_inputs(&state, "work", Some("claude-code.alice"), &qualifiers, NOW);
+    let inputs = rank_inputs(&state, "work", "claude-code.alice", &qualifiers, NOW);
     let files: Vec<(String, u32)> = [
         ("a.rs", 2),
         ("b.rs", 9),
@@ -408,58 +410,29 @@ fn dependents_rank_by_the_same_rules_then_by_mention_count_then_path() {
 #[test]
 fn ranking_inputs_are_bounded() {
     let good = names(&["store", "src/a.rs"]);
-    assert!(validate_rank(Some("claude-code.alice"), &good).is_ok());
-    assert!(validate_rank(None, &[]).is_ok());
+    assert!(validate_rank(&good).is_ok());
     let too_many: Vec<String> = (0..=CONTEXT_NAMES).map(|n| format!("q{n}")).collect();
-    for (session, qualifiers) in [
-        (Some("has space"), Vec::new()),
-        (None, too_many),
-        (None, names(&[""])),
-        (None, names(&["/etc/passwd"])),
-        (None, names(&["a/../b"])),
-        (None, names(&["a b"])),
-        (None, names(&["dup", "dup"])),
-        (None, vec!["x".repeat(129)]),
+    for qualifiers in [
+        too_many,
+        names(&[""]),
+        names(&["/etc/passwd"]),
+        names(&["a/../b"]),
+        names(&["a b"]),
+        names(&["dup", "dup"]),
+        vec!["x".repeat(129)],
     ] {
-        let error = validate_rank(session, &qualifiers).unwrap_err();
-        assert_eq!(
-            error.code, "invalid_graph_context",
-            "{session:?} {qualifiers:?}"
-        );
+        let error = validate_rank(&qualifiers).unwrap_err();
+        assert_eq!(error.code, "invalid_graph_context", "{qualifiers:?}");
     }
 }
 
 #[test]
-fn the_core_never_records_a_ranked_code_context_query() {
-    let decision = decide(
-        &world(),
-        &Command::GraphContext {
-            workspace_id: "work".into(),
-            names: names(&["upload"]),
-            limit: 3,
-            rank: true,
-            session_id: Some("claude-code.alice".into()),
-            qualifiers: names(&["store"]),
-        },
-        "read",
-        NOW,
-    );
-    assert!(decision.events.is_empty());
-}
-
-#[test]
-fn the_ranked_wire_form_is_strict_and_the_plain_one_unchanged() {
-    let wire = r#"{"op":"graph_context","workspace_id":"work","names":["upload"],"limit":3,"rank":true,"session_id":"codex.bob","qualifiers":["store"]}"#;
+fn the_wire_form_is_strict() {
+    let wire = r#"{"op":"graph_context","workspace_id":"work","names":["upload"],"limit":3,"session_id":"codex.bob","qualifiers":["store"]}"#;
     let command: Command = serde_json::from_str(wire).unwrap();
-    assert!(matches!(&command, Command::GraphContext { rank: true, .. }));
     assert_eq!(serde_json::to_string(&command).unwrap(), wire);
-    let plain = r#"{"op":"graph_context","workspace_id":"work","names":["upload"],"limit":3}"#;
-    let command: Command = serde_json::from_str(plain).unwrap();
-    assert!(matches!(
-        &command,
-        Command::GraphContext { rank: false, session_id: None, qualifiers, .. } if qualifiers.is_empty()
-    ));
-    assert_eq!(serde_json::to_string(&command).unwrap(), plain);
+    let unknown = wire.replace("\"limit\"", "\"rank\":true,\"limit\"");
+    assert!(serde_json::from_str::<Command>(&unknown).is_err());
 
     let reason = serde_json::to_string(&RankReason::PeerEditing {
         session_id: "codex.bob".into(),

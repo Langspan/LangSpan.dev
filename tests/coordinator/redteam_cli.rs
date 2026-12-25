@@ -210,65 +210,6 @@ fn home_exits_quietly_with_a_closed_stdout_pipe() {
     assert!(stderr.is_empty(), "{stderr}");
 }
 
-#[test]
-fn a_check_in_flight_ends_when_the_coordinator_dies() {
-    let scene = Scene::new(&[], Repo::Commit);
-    support::git(&scene.repo, &["branch", "-M", "main"]);
-    support::git(&scene.repo, &["remote", "add", "origin", "."]);
-    support::git(&scene.repo, &["checkout", "-qb", "feat"]);
-    fs::write(scene.repo.join("feature"), "feature").unwrap();
-    support::git(&scene.repo, &["add", "feature"]);
-    support::git_fixed_date(&scene.repo, &["commit", "-qm", "feature"]);
-    support::git(&scene.repo, &["checkout", "-q", "main"]);
-    let mut daemon = support::coordinator(&scene.state);
-    assert!(
-        cli(
-            &scene,
-            &[
-                "workspace",
-                "add",
-                "ws1",
-                scene.repo.to_str().unwrap(),
-                "--request-id",
-                "ws"
-            ]
-        )
-        .status
-        .success()
-    );
-    let started = scene.root.join("started");
-    let script = "touch \"$1\" && exec /bin/sleep 90";
-    let mut check = support::Owned::spawn(
-        scene
-            .command(&[
-                "integrate",
-                "check",
-                "ws1",
-                "--onto",
-                "main",
-                "--name",
-                "test",
-            ])
-            .args(["feat", "--", "/bin/sh", "-c", script, "sh"])
-            .arg(&started)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped()),
-    );
-    support::wait_until("the check to start", Duration::from_secs(30), || {
-        started.exists()
-    });
-    daemon.stop();
-    support::wait_until("the check to end", Duration::from_secs(10), || {
-        check.child().try_wait().unwrap().is_some()
-    });
-    assert!(!check.child().wait().unwrap().success());
-    let mut said = String::new();
-    let mut stderr = check.child().stderr.take().unwrap();
-    std::io::Read::read_to_string(&mut stderr, &mut said).unwrap();
-    assert!(said.contains("coordination unavailable"), "{said}");
-}
-
 fn cli(scene: &Scene, args: &[&str]) -> std::process::Output {
     let mut command = scene.command(args);
     command.stdin(Stdio::null());

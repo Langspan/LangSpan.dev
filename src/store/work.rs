@@ -37,7 +37,7 @@ pub(crate) fn lengthen(store: &Path, events: usize) {
 
 static DONE: Mutex<BTreeMap<PathBuf, Work>> = Mutex::new(BTreeMap::new());
 
-pub(super) fn counted(mut connection: Connection, path: &Path) -> Connection {
+pub(crate) fn counted(mut connection: Connection, path: &Path) -> Connection {
     count(&mut connection, path);
     connection
 }

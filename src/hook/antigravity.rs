@@ -209,53 +209,12 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         _ => return Reply::none("unsupported", "unsupported Antigravity hook event"),
     };
     let parsed = tool_call(&event, &conversation, pre, config, deadline);
-    let session = super::swarm::swarm_id().and_then(|swarm| {
-        use super::swarm::{Step, record};
-        let workspace = match &parsed {
-            Ok((_, resolved)) => resolved.workspace_id.clone(),
-            Err(_) => {
-                crate::hook_workspace::resolve_event_workspace(
-                    config,
-                    event.directory(None),
-                    deadline.into(),
-                    Some(event_name),
-                )
-                .ok()?
-                .workspace_id
-            }
-        };
-        let session = format!("{SOURCE}.{}", scoped_session(&conversation, &workspace));
-        let step = if pre {
-            Step::PreToolUse(event.step_idx)
-        } else {
-            Step::PostToolUse(event.step_idx?)
-        };
-        record(&config.state_dir, &swarm, &session, step, deadline);
-        Some((swarm, session))
-    });
-    let reply = match parsed {
+    match parsed {
         Ok((operation, resolved)) => {
             super::coordinator_notice::execute(operation, &resolved, deadline)
         }
         Err(reply) => reply,
-    };
-    if pre
-        && matches!(
-            reply.coverage,
-            "admitted" | "shell_observing" | "shell_unobserved"
-        )
-        && let Some(step) = event.step_idx
-        && let Some((swarm, session)) = session
-    {
-        super::swarm::record(
-            &config.state_dir,
-            &swarm,
-            &session,
-            super::swarm::Step::Admitted(step),
-            deadline,
-        );
     }
-    reply
 }
 
 /// At most this many workspace folders are registered and briefed at one
@@ -315,21 +274,6 @@ fn lifecycle(
         };
         if workspaces.contains(&resolved.workspace_id) {
             continue;
-        }
-        if event_name == "PreInvocation"
-            && let Some(swarm) = super::swarm::swarm_id()
-        {
-            let session = format!(
-                "{SOURCE}.{}",
-                scoped_session(conversation, &resolved.workspace_id)
-            );
-            super::swarm::record(
-                &resolved.state_dir,
-                &swarm,
-                &session,
-                super::swarm::Step::PreInvocation,
-                deadline,
-            );
         }
         let separator = if used == 0 { 0 } else { 2 };
         let reply = hook::lifecycle_resolved(
@@ -458,7 +402,7 @@ fn tool_call(
             phase,
             // `PostToolUse` takes no context; news reaches the model at the
             // next `PreInvocation` instead.
-            mid_turn_context: false,
+            turn_news: hook::TurnNews::Nothing,
             parent: event.parent(&config.workspace_id),
             snapshot_unknown: false,
             shell: None,
@@ -612,8 +556,6 @@ mod tests {
                 budget: Duration::from_millis(1500),
                 share_prompt: true,
                 code_briefing: true,
-                presence: true,
-                presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 vendor: crate::install::Vendor::Antigravity,
                 user_level: false,
                 native_grok: false,
@@ -704,7 +646,7 @@ mod tests {
         assert!(matches!(pre.phase, Phase::Pre));
         assert!(matches!(post.phase, Phase::Post(ToolResult::Succeeded)));
         assert_eq!(pre.edits.len(), 1, "a replace states what it changes");
-        assert!(!pre.mid_turn_context && !pre.pre_tool_context);
+        assert!(pre.turn_news == hook::TurnNews::Nothing && !pre.pre_tool_context);
         let ids = hook::identities_for(SOURCE, &pre.host_session, &pre.tool_use_id);
         assert_eq!(ids.session_id, format!("antigravity.{}", pre.host_session));
         langspan_core::validate_request_id(&ids.session_id).unwrap();

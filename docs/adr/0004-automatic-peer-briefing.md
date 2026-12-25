@@ -74,7 +74,7 @@ stops adding peers once the result would pass 40 KiB, so a briefing always fits
 one 64 KiB frame.
 
 S's own work is what it holds, its declared intent, and every file it wrote in
-this daemon generation (the newest 32), however long ago (added 28 November
+this daemon generation, however long ago (added 28 November
 2026, issue #686). In a shared checkout those writes stay uncommitted in S's
 tree, so a peer's later edit of one, or an interface change to a name one of
 them uses, reaches S at its next tool call. A peer's side is unchanged: S
@@ -173,14 +173,12 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   given once per notice per session as before; neither changed. A read or edit
   in the same millisecond as the briefing that last told the session counts as
   told with it, since the clock cannot order the two.
-- *Mid-turn presence.* Where a peer is looking is still not news by itself
-  during a turn: it stays out of the told keys and waits for the next prompt.
 - *What the text did not place (review comment 4711375989).* The core records
   the keys when it delivers, before the hook renders the text within its
   limits. The renderer also returns what it placed in full: a peer line or
   notice left out ("more sessions not shown", "more notices not shown"), a
-  notice line cut short, a path or a task past a peer line's cut, and presence
-  without room are not placed. The hook then sends `ForgetTold` with the keys
+  notice line cut short, and a path or a task past a peer line's cut are not
+  placed. The hook then sends `ForgetTold` with the keys
   of the items it did not place (from `briefing_keys`), at most 256, and the
   core records `ToldForgotten` and drops them from the told keys, so the next
   briefing of changes only names them. A retry, or keys the session was not
@@ -225,7 +223,7 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   again. The full view at any session start, including a compacted or resumed
   context, replaces the told keys, so the place is said again there. The
   field is additive and defaulted on the wire (golden vector
-  `place-told-briefing-response-v10.json`); it comes only in a briefing of
+  `place-told-briefing-response-v11.json`); it comes only in a briefing of
   changes only, which the `briefing_memory` capability already gates, so an
   older coordinator's briefing reads as untold and says the place in full.
   This and the shorter pointer cut the context added per trial. The evidence
@@ -292,64 +290,11 @@ what the remote setup publishes. The comparison is by file, not by meaning or
 symbol: two tasks naming different functions in one file are told, and a name
 defined in several files points at each of them.
 
-**Same task (added later, issue #537).** Two running sessions are on the same
-task when a file one's prompt targets name is one the other's targets name or
-the other holds (a live admission). The rule is symmetric, so both sessions
-are told, and it reads only those records, never a model's judgment. Files
-both sessions merely edited or hold are `overlap`, not the same task; disjoint
-targets never match. A subagent's line to its parent and an ended session
-never carry it. The peer gets `same_task: true` (additive and defaulted on the
-wire, so an older daemon's briefing reads as false), and the line starts with
-`same task as yours: take a different part or agree who does it;` and keeps the
-peer's task line even when that line was told before. It has its own told key
-and joins the delivery signature only when true, so each session is told it
-once. That key stays told while the peer runs, even through a briefing in
-which the match lapsed (a hold expired, or a prompt pointed elsewhere), and
-goes when the peer ends. Like targets, it is a file match: two tasks naming
-different functions in one file are reported as the same task.
-
-**Presence (added later, roadmap A13).** Where a session is looking is shown
-to its peers before it writes. Reads come from the existing `source_observed`
-records with origin `read` (Claude Code `Read`, Cursor `Read`; Gemini CLI
-`read_file` before its removal, ADR 0033). Searches and shell commands are recorded by a new command,
-`observe_presence` (event `presence_observed`): the session, `kind` `search` or
-`shell`, 1 to 4 sorted relative paths and the time, never a pattern or command
-text. The issue proposed a `search_observed` event; one event with a kind
-serves both. A search is Claude Code's or Cursor's completed `Grep`, recorded
-as the path it was scoped to; a shell command's paths are the existing paths
-its reading programs name (`shell::looked_at`), which skips a search
-program's pattern and gives nothing when an option is not one that program
-(`grep` or `rg`, each with its own list) is known to take without a value.
-After `cd`, `pushd`, `popd`, `source`, `.` or `eval`, only absolute operands
-are taken, since a relative one would name a file in another directory. Each
-session keeps its 16 most recent looked-at paths, newest first, one entry per
-path, in `SessionActivity::looking`. For each peer, `PeerWork::looking` lists
-at most 4, within the asking session's presence window (10 minutes by
-default), leaving out every path the peer holds or edited within the
-briefing horizon. A peer known only by where it looked is a peer, ranked after
-every peer with work or a task. The core chooses peers within its byte budget
-by their work first and adds their presence in the space left, so presence
-never takes another peer's place. The hook adds `looking at ...` at the end of the line,
-whole or not at all, and only after every peer's line, local and remote, has
-been placed without it; a line that is only presence is placed after every
-work line, local and remote. Presence has a signature part of its own,
-appended to the delivery signature as `+` and 23 bytes in hex only when
-present, so earlier signatures are unchanged and every signature stays within
-an event's 64 bytes, and a peer listed only for where it looked is left out of
-the work part. The presence part sets two bits for each peer and path shown. A
-briefing whose work part is unchanged is news only at a session start or
-prompt, and only when it shows a peer and path whose bits were clear in what
-was delivered: never mid-turn, and not when some or all presence merely ages
-out or a shown path is read again. A new path whose bits another pair already
-set is not news by itself; it is shown with the next briefing that is. `set_presence` (event `presence_set`) holds a session's
-own setting when it is not the default: `shown` false (`--presence off`) keeps
-every read, search and shell path of that session out of peers' briefings and
-forgets what was recorded, and `window_ms` (1 to 30 minutes,
-`--presence-minutes`) is how old a peer's presence that session is shown. The
-hook sends a setting other than the default at every attachment, before
-anything it records, and the setting at every session event. Presence never
-holds or refuses a call, is local, and is not part of what the remote setup
-publishes.
+**Presence (added later, roadmap A13; removed 24 December 2026).** Peers were
+also shown where a session was reading and searching. No agent acts on it: a
+peer matters once it changes a file or says what it works on. The commands
+`observe_presence` and `set_presence`, the options `--presence` and
+`--presence-minutes`, and the outcomes went with it; their events still load.
 
 **Tools covered (added later).** Claude Code `MultiEdit` and `NotebookEdit`
 (`notebook_path`) are admitted, denied and observed like `Edit` and `Write`.
@@ -514,3 +459,15 @@ Claim a cache saving only after comparing provider cache reads on equivalent run
 Revisit when the host changes its end events or a comparison measures the cache
 effect. [ADR 0027](0027-turn-and-batch-events.md)
 [Prompt-cache measurement](../feature-map.md#prompt-cache-effect-of-briefings)
+
+**Amended 24 December 2026.** What touches a session's files is always told,
+first; everything else is a number and `langspan brief`. The core takes out what
+was told before it chooses, so there is no longer a most-of-six that hides a
+seventh session sharing a file. 2,400 bytes stay the size of one delivery; what
+does not fit was not told and comes with the next. Sessions that share nothing
+are named at a start, and later only while there are at most six. The record of
+what was told is a set of item keys, added to and pruned; the fingerprint of the
+last text is gone. Interface changes, moves of the checkout and unreported
+changes stay on record as long as a briefing may name them (30 minutes), not for
+a number of entries, and a session's own files for the whole generation. An
+in-flight line no longer waits until no message is owed.

@@ -63,8 +63,6 @@ fn server(state: &str) -> McpServer {
     McpServer {
         executable: "/opt/bin/langspan".into(),
         state_dir: state.into(),
-        hooked_host: None,
-        accept_push: false,
     }
 }
 
@@ -180,7 +178,6 @@ fn hook_brief(session: &str) -> Command {
         deliver: true,
         mid_turn: false,
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         left: Vec::new(),
         changes_only: false,
@@ -353,7 +350,6 @@ proptest! {
                         called: Vec::new(),
                         exclusive_files: false,
                         revalidated_from: Vec::new(),
-                        git_ignored: None,
                     });
                     let current = disk[file];
                     if current.is_none() || current == given.get(&file).copied() {
@@ -405,9 +401,7 @@ proptest! {
                         text: "hello".into(),
                         paths: Vec::new(),
                         to_paths: Vec::new(),
-                        to_symbol: None,
                         sender_source: None,
-                        now: false,
                     });
                     for reader in to.map_or(0..3, |n| n..n + 1) {
                         owed.entry(reader).or_default().insert(id.clone());
@@ -483,7 +477,6 @@ proptest! {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             changes_only: false,
@@ -492,8 +485,7 @@ proptest! {
             confirm_messages: true,
             confirm_inflight: true,
             inflight: symbols.clone(),
-            inflight_partial: false,
-            mentioned: BTreeSet::new(),
+            mentioned: Default::default(),
         };
         let mut owed: BTreeSet<String> = symbols.iter().map(|s| s.name.clone()).collect();
         for written in replies {

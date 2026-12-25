@@ -24,15 +24,13 @@ pub(crate) fn remote_tip(
     deadline: Instant,
 ) -> Result<String, Error> {
     let (remote, onto) = (revision(remote)?, revision(onto)?);
-    if text(root, &["rev-parse", "--is-shallow-repository"], deadline)? != "false" {
+    let ask = ["rev-parse", "--is-shallow-repository"];
+    let place = ["--path-format=absolute", "--git-common-dir"];
+    let found = text(root, &[ask, place].concat(), deadline)?;
+    let Some(common) = found.strip_prefix("false\n") else {
         return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
-    }
-    let common = text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        deadline,
-    )?;
-    let lock = local::private_file(&Path::new(&common).join("langspan-fetch.lock"), true)?;
+    };
+    let lock = local::private_file(&Path::new(common).join("langspan-fetch.lock"), true)?;
     crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
         match lock.try_lock() {
             Ok(()) => Ok(Some(())),
@@ -48,20 +46,25 @@ pub(crate) fn remote_tip(
     let local = format!("refs/langspan/land/{remote}/{onto}");
     let refspec = format!("+refs/heads/{onto}:{local}");
     let failed = |why: &str| FetchError(format!("could not fetch {onto:?} from {remote:?}: {why}"));
-    let (status, said) = git::network(
-        root,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "--refmap=",
-            remote,
-            &refspec,
-        ],
-        deadline,
-    )
-    .map_err(|e| failed(&e.to_string()))?;
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-auto-maintenance",
+        "--no-write-fetch-head",
+        "--refmap=",
+        remote,
+        &refspec,
+    ];
+    let fetch = || {
+        let done = git::network_output_in_c(root, &args, deadline, 8192);
+        done.map_err(|e| failed(&e.to_string()))
+    };
+    let (mut status, _, mut said) = fetch()?;
+    let landed_meanwhile = said.contains("cannot lock ref") && said.contains("but expected");
+    if landed_meanwhile {
+        (status, _, said) = fetch()?;
+    }
     if !status.success() {
         return Err(failed(&format!("{status}. Git reported: {said}")).into());
     }
@@ -95,29 +98,48 @@ impl Refusal {
     }
 }
 
-/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
-/// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
-/// run, as for any push of their code.
+/// Push `commit` to the remote's `onto` branch, and nothing that the owner's settings add.
+/// Nothing is rewritten: the branch must still be at `main`, which `commit` descends from. Their hooks
+/// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
-    remote: &str,
-    onto: &str,
-    commit: &str,
+    (remote, address, onto): (&str, &str, &str),
+    (main, commit): (&str, &str),
+    no_hook_file: bool,
     deadline: Instant,
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
+    if !super::is_ancestor(root, main, commit, deadline)? {
+        return Ok(Some(Refusal {
+            cause: format!("{commit} does not descend from {main}"),
+            status: WriteStatus::Stale,
+        }));
+    }
     let target = format!("{commit}:{destination}");
+    let still = format!("--force-with-lease={destination}:{main}");
+    let no_file = if no_hook_file {
+        ["-c", "core.hooksPath=/dev/null"].as_slice()
+    } else {
+        &[]
+    };
+    let push = [
+        "push",
+        "--porcelain",
+        "--quiet",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        &still,
+        address,
+        &target,
+    ];
     let (status, out, said) = git::network_output_in_c(
         root,
         &[
-            "-c",
-            crate::git::PUSH_CHECKED,
-            "push",
-            "--porcelain",
-            "--quiet",
-            revision(remote)?,
-            &target,
-        ],
+            &["-c", crate::git::PUSH_CHECKED, "-c", "push.pushOption="],
+            no_file,
+            &push,
+        ]
+        .concat(),
         deadline,
         64 * 1024,
     )?;
@@ -210,6 +232,52 @@ mod write_status_tests {
             Some(WriteStatus::Other),
         ),
     ];
+
+    #[test]
+    fn the_push_whose_answer_is_read_runs_in_the_c_locale() {
+        let show = [
+            "-c",
+            "alias.show-it=!echo $LC_ALL $LANG.$LANGUAGE",
+            "show-it",
+        ];
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let here = std::path::Path::new("/");
+        let (_, out, _) = crate::git::network_output_in_c(here, &show, soon, 1024).unwrap();
+        assert_eq!(out, b"C C.\n");
+    }
+
+    #[test]
+    fn a_commit_that_would_take_something_off_the_branch_is_never_sent() {
+        let base = super::super::OwnTempDir::new("descends").unwrap();
+        let root = &*base.0;
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"];
+            let soon = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let said = crate::git::output(root, &[&who, args].concat(), soon, 4096);
+            String::from_utf8(said.unwrap()).unwrap()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["init", "-q", "--bare", "hub"]);
+        let commit = ["commit", "-q", "--allow-empty", "-m"];
+        for name in ["one", "two", "three"] {
+            git(&[&commit[..], &[name]].concat());
+        }
+        git(&["push", "-q", "./hub", "HEAD^:refs/heads/main"]);
+        let id = |name| git(&["rev-parse", name]).trim().to_owned();
+        let (main, tree) = (id("HEAD^"), id("HEAD^{tree}"));
+        let beside = git(&["commit-tree", "-p", "HEAD~2", "-m", "beside", &tree]);
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let send = |commit: &str| {
+            let to = ("hub", "./hub", "main");
+            super::push_candidate(root, to, (&main, commit), true, soon).unwrap()
+        };
+        assert!(send(beside.trim()).unwrap().stale());
+        assert_eq!(
+            git(&["ls-remote", "./hub"]).split('\t').next(),
+            Some(&*main)
+        );
+        assert!(send(&id("HEAD")).is_none());
+    }
 
     #[test]
     fn the_status_comes_from_the_porcelain_line_for_the_destination() {

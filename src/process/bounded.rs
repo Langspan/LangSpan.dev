@@ -1,14 +1,11 @@
 //! Runs a process group to a deadline, draining both pipes concurrently.
 
-use super::group::ProcessGroup;
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
-
-pub(crate) use tokio::time::sleep_until as wait_for_deadline_async;
 
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
@@ -109,6 +106,7 @@ fn read_pipe(
                     Err(e) => break Err(RunError::Read(e)),
                 }
             };
+            drop(kept);
             let _ = done.send(result);
         });
     }
@@ -240,9 +238,7 @@ pub(crate) fn poll_until<T>(
     }
 }
 
-pub(crate) fn wait_for_deadline(deadline: Instant) {
-    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-}
+pub(crate) use crate::time::pause::wait_for_deadline;
 
 #[derive(Default)]
 pub(crate) struct Environment<'a> {
@@ -300,6 +296,10 @@ pub(crate) fn run_with_input(
     execute(command, deadline, stdout, stderr)
 }
 
+const LOOK: Duration = Duration::from_millis(100);
+/// How long a helper may keep the pipes open after its program. Then errors may miss their end, output may not.
+const LEFT_OPEN: Duration = Duration::from_secs(1);
+
 fn execute(
     command: &mut Command,
     deadline: Instant,
@@ -318,11 +318,25 @@ fn execute(
         let (tx, rx) = mpsc::channel();
         let stdout = read_pipe(child.stdout.take(), stdout_limit, tx.clone());
         let stderr = read_pipe(child.stderr.take(), stderr_limit, tx);
-        for _ in 0..pipes {
-            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(read) => read?,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
+        let (mut open, mut until, mut ended) = (pipes, deadline, false);
+        while open > 0 {
+            let look = until.min(Instant::now() + LOOK);
+            match rx.recv_timeout(look.saturating_duration_since(Instant::now())) {
+                Ok(read) => {
+                    read?;
+                    open -= 1;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() >= until => {
+                    if ended {
+                        break;
+                    }
                     return Ok(BoundedOutput::TimedOut);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if !ended && child.try_wait().map_err(RunError::Wait)?.is_some() {
+                        ended = true;
+                        until = deadline.min(Instant::now() + LEFT_OPEN);
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(RunError::Read(io::Error::other(
@@ -330,6 +344,11 @@ fn execute(
                     )));
                 }
             }
+        }
+        if ended && Arc::strong_count(&stdout) > 1 {
+            return Err(RunError::Read(io::Error::other(
+                "a helper that outlived the program kept its output open",
+            )));
         }
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
         Ok(match wait_until(&mut child, deadline)? {
@@ -349,118 +368,29 @@ fn execute(
     result
 }
 
-pub(super) struct OwnedChild {
-    child: Child,
-    group: Option<ProcessGroup>,
-    _parent_watch: parent_watch::ParentWatch,
-}
-
-impl OwnedChild {
-    pub(super) fn start(
-        program: impl AsRef<std::ffi::OsStr>,
-        configure: impl FnOnce(&mut Command),
-    ) -> io::Result<Self> {
-        let mut command = Command::new(program);
-        configure(&mut command);
-        let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
-        Ok(Self {
-            child,
-            group: Some(group),
-            _parent_watch: watch,
-        })
-    }
-
-    pub(super) fn has_exited(&mut self) -> io::Result<bool> {
-        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-        let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
-    }
-
-    pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
-        self.cancel();
-        self.child.wait()
-    }
-
-    pub(super) fn cancel(&mut self) {
-        if let Some(group) = self.group.take() {
-            let _ = group.kill();
-            let _ = self.child.kill();
-        }
-    }
-}
-
-impl Drop for OwnedChild {
-    fn drop(&mut self) {
-        let _ = self.stop_and_reap();
-    }
-}
-
-mod parent_watch {
-    use crate::process::group::{ProcessGroup, spawn};
-    use rustix::process::Pid;
-    use std::{
-        io,
-        os::unix::process::CommandExt,
-        process::{Child, Command, Stdio},
-    };
-
-    pub(super) struct ParentWatch {
-        monitor: Child,
-        group_leader: Child,
-    }
-
-    impl ParentWatch {
-        pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup, Self)> {
-            let (until_monitor_exits, keep_group_alive) = io::pipe()?;
-            let (mut group_leader, group) = spawn(
-                Command::new("/bin/cat")
-                    .env_clear()
-                    .stdin(until_monitor_exits)
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null()),
-            )?;
-            let monitor = Command::new("/bin/sh")
-                .env_clear()
-                .args([
-                    "-c",
-                    "read -r end; kill -9 \"-$1\"",
-                    "langspan-parent-watch",
-                ])
-                .arg(group_leader.id().to_string())
-                .stdin(Stdio::piped())
-                .stdout(keep_group_alive)
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn();
-            let monitor = match monitor {
-                Ok(monitor) => monitor,
-                Err(error) => {
-                    let _ = group_leader.wait();
-                    return Err(error);
-                }
-            };
-            let watch = Self {
-                monitor,
-                group_leader,
-            };
-            let child = command
-                .process_group(Pid::from_child(&watch.group_leader).as_raw_pid())
-                .spawn()?;
-            Ok((child, group, watch))
-        }
-    }
-
-    impl Drop for ParentWatch {
-        fn drop(&mut self) {
-            let _ = self.monitor.wait();
-            let _ = self.group_leader.wait();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_ends_with_its_program_though_a_helper_keeps_the_pipes() {
+        let started = Instant::now();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 40 >/dev/null & echo done"]);
+        let all = Capture::Complete(64);
+        let ran = run(&mut command, started + Duration::from_secs(20), all, all).unwrap();
+        let BoundedOutput::Exited { status, stdout, .. } = ran else {
+            panic!("it waited for the helper");
+        };
+        assert!(status.success() && stdout == b"done\n", "{status:?}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+
+        command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 40 2>/dev/null & echo done"]);
+        let ran = run(&mut command, started + Duration::from_secs(20), all, all);
+        assert!(matches!(ran, Err(RunError::Read(_))), "half an answer");
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
 
     #[test]
     fn captures_bounded_stdout_and_stderr_without_deadlocking() {

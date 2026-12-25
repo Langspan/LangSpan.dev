@@ -10,23 +10,3 @@ pub fn switch(options: &mut BTreeMap<String, String>, name: &str) -> Result<bool
         Some(_) => Err(format!("{name} must be on or off").into()),
     }
 }
-
-/// `--presence on|off` and `--presence-minutes N` (roadmap A13).
-pub fn presence(
-    options: &mut BTreeMap<String, String>,
-) -> Result<crate::install::Presence, crate::Error> {
-    Ok(crate::install::Presence {
-        shown: switch(options, "--presence")?,
-        minutes: match options.remove("--presence-minutes") {
-            Some(value) => crate::install::Presence::minutes(&value)?,
-            None => None,
-        },
-    })
-}
-
-pub fn no_unused_options(options: &BTreeMap<String, String>) -> Result<(), crate::Error> {
-    if let Some((name, _)) = options.first_key_value() {
-        return Err(format!("option {name} is not valid for this command").into());
-    }
-    Ok(())
-}

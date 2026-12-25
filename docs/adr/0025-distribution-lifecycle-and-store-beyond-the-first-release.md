@@ -385,16 +385,8 @@ and the head in `doctor` are built
   `event_json`, with no separator. The first row chains from 64 zeros. A
   person can recompute any link with `printf '%s%s' PREV JSON | shasum -a 256`.
 - **No schema change (ADR 0038).** A column and a `chain_gaps` table, not a
-  new marker: an earlier build still opens the store and writes rows without
-  a digest. Opening reads only the newest row. The coordinator listens, then
-  chains every row after the newest chained one in the background, 512 rows
-  per transaction between requests, with a progress line on stderr; rows
-  written meanwhile wait after them, and the daily compaction waits too, so
-  each deleted run has the digest its gap records. An upgrade chains the
-  whole log once, without holding up the coordinator (issue #700: chaining
-  270,280 events before listening took minutes). A row without a digest
-  before a chained one is left for `verify` to name; rows without one after
-  the last chained row are reported as `unchained`, not as a break.
+  new marker. Opening reads only the newest row. Since 24 December 2026 every
+  row has a digest (`NOT NULL`), and one without the right one is a break.
 - **Across compaction.** Before a compaction deletes rows, it records the
   digest of the last row of each run it deletes in `chain_gaps`, keyed by
   that row's sequence, so the rows it keeps, and those written after, still
@@ -427,9 +419,8 @@ and the head in `doctor` are built
   across a restart, and compares the records it answers `status --all` with
   after each command against the replay at that sequence; a property test
   replays at random sequences against truncated copies of the log.
-- **On the wire.** ADR 0043's `chained_events` capability carries each
-  event's digest, the digest it chains from and its stored JSON in event
-  pages and subscription frames (issue #631).
+- **On the wire.** ADR 0043's `chained` pages and frames carry each
+  event's digest, the digest it chains from and its stored JSON (issue #631).
 
 ## J12 amendment (21 December 2026): an unchanged process reading is not an event
 
@@ -537,11 +528,10 @@ nothing keeps no receipt. A briefing that offers a message or an in-flight
 symbol keeps one, which its confirmation reads and deletes; the confirmation's
 own goes after a day.
 
-## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
+## J7 amendment (24 December 2026): only by itself, and new files get smaller
 
-`langspan compact` is worked out and applied as the daily compaction is, so no
-request waits for it (issue #1930). It answers once the snapshot is committed,
-while the rows are still being deleted.
+`langspan compact` and its request are gone. The coordinator compacts at its
+start and once a day, as `retention_days` says, so no request waits for it.
 
 - **New files** have `auto_vacuum = INCREMENTAL`. When nothing is left to delete
   and no request waits, the owner gives 16 pages back at a time until at most a

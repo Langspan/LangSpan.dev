@@ -31,6 +31,24 @@ pub fn person(command: &mut Command) -> std::process::Output {
     super::no_real_host(command).stdin(slave).output().unwrap()
 }
 
+pub fn answered(command: &mut Command, answer: &str) -> (bool, String) {
+    let (mut master, slave) = pair(24, 80);
+    let end = || Stdio::from(slave.try_clone().unwrap());
+    let command = super::no_real_host(command);
+    command.stdin(end()).stdout(end()).stderr(end());
+    let mut child = super::super::Owned::spawn(command);
+    send(&mut master, answer.as_bytes());
+    let mut out = Vec::new();
+    let done = loop {
+        if readable(&master, Duration::from_millis(20)) {
+            out.extend(read_chunk(&mut master).unwrap_or_default());
+        } else if let Some(done) = child.child().try_wait().unwrap() {
+            break done;
+        }
+    };
+    (done.success(), plain(&out).replace("\r\n", "\n"))
+}
+
 pub fn resize(slave: &impl AsFd, rows: u16, cols: u16) {
     let size = termios::Winsize {
         ws_row: rows,

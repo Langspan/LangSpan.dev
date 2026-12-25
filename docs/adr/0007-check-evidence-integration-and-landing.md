@@ -1,5 +1,12 @@
 # ADR 0007: Check evidence, combined checks and landing
 
+**Amended 24 December 2026.** `langspan land COMMIT...` is the only landing.
+The push turn and its queue, `integrate check`, `land --onto`, rename
+adaptation, recorded landings and the MCP tools for them were removed. The
+exact-tree check, the push without force and the retry when the branch moved
+stand. See
+[checks and landing](../usage/checks-and-landing.md#land-your-own-commits-under-the-repositorys-gate).
+
 **Status:** Superseded for delivery by: [ADR 0065](0065-delivery-pipeline.md#earlier-clauses-superseded-in-this-repository),
 4 December 2026, in part: the fresh temporary worktree in "Combining without
 a checkout" and "What is touched", and the landing queue that holds eight and
@@ -41,13 +48,6 @@ carries in `inconclusive`: the cause, the files that differed from the combined
 tree (at most 20 named, each added, modified or deleted and whether it is
 untracked; paths redacted, as data) and the next step. The reason is part of
 the result, not the record: a replay of the same request says only that.
-
-**Applicability is a comparison, not a memory.** `langspan check status`
-builds the tree as it is now and compares. A record applies only if its tree
-is that tree. A pass on any other tree is shown, labeled as not applying.
-Independently, when the Git observer sees a file change, working-tree records
-for that workspace are marked changed-since. History is kept; nothing is
-rewritten.
 
 **Combining without a checkout.** `langspan integrate check WORKSPACE --onto
 BRANCH --name NAME BRANCH... -- COMMAND...` fetches the remote's current

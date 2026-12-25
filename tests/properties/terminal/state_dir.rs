@@ -7,7 +7,7 @@
 //!   without the variable resolves to. Every other directory stays named.
 
 use super::{
-    Presence, UserRegistration, Vendor, default_state_dir_from, follows_state_dir_variable,
+    UserRegistration, Vendor, default_state_dir_from, follows_state_dir_variable,
     names_state_dir_in,
 };
 use crate::process::terminal_scratch as scratch;
@@ -74,7 +74,6 @@ proptest! {
             executable: "/opt/bin/langspan".into(),
             state_dir: chosen.clone(),
             share_prompt: true,
-            presence: Presence::default(),
         };
         let command = entry.body(vendor, Some("PreToolUse"), named);
         prop_assert_eq!(command.contains("--state-dir"), named, "{}", command);

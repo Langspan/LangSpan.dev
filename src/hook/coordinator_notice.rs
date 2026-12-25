@@ -1,4 +1,4 @@
-use super::{Operation, Phase, ToolResult, held_once, tool_call};
+use super::{Operation, Phase, ToolResult, TurnNews, held_once, tool_call};
 use crate::{
     fs::local,
     hosts::port::{Config, Reply},
@@ -20,7 +20,7 @@ pub(super) fn execute(operation: Operation, config: &Config, deadline: Instant) 
         ),
         Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { ran: true, .. } => (
             "PostToolUse",
-            operation.mid_turn_context && config.native_grok,
+            operation.turn_news == TurnNews::All && config.native_grok,
         ),
         _ => ("", false),
     };

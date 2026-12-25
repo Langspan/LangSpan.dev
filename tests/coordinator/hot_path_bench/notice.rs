@@ -10,8 +10,7 @@ const STEPS: [&str; 4] = ["observe", "admit", "notice_to_hold", "status"];
 const TARGET_P99_MS: f64 = 50.0;
 
 fn call(socket: &Path, request_id: &str, command: &Value) -> Result<Value, String> {
-    let frame = json!({"version": 10, "request_id": request_id, "command": command,
-                       "capabilities": ["interface_held"]});
+    let frame = json!({"version": 11, "request_id": request_id, "command": command});
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -118,12 +117,17 @@ fn measure(langspan: &str, base: &Path, flags: &Flags) -> Result<Value, String> 
             "before_arity": {"min": 1, "max": 1, "receiver": false},
             "after_arity": {"min": 2, "max": 2, "receiver": false},
         }],
-        "dependents": ["src/main.rs"],
     });
+    let edited = json!({
+        "op": "observe", "session_id": "changer", "operation_id": "e", "source": "bench",
+        "tool": "Edit", "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null,
+    });
+    outcome(&call(&socket, "edited", &edited)?, "edit")?;
     let samples = flags.number("samples", 1000);
     for i in 0..samples {
         let admit = json!({
             "op": "admit_tool", "session_id": "dependent", "paths": ["src/main.rs"],
+            "called": ["resize"],
             "ttl_ms": 30000,
             "operation": {"operation_id": format!("w{i}"), "source": "bench", "tool": "Write",
                           "input_digest": format!("{i:064x}")},

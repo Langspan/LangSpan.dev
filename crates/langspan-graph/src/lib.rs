@@ -1,5 +1,5 @@
-//! Structural extraction from source text: the symbols a file defines, the
-//! names it refers to and what it imports. No I/O. A result describes exactly
+//! Structural extraction from source text: the symbols a file defines and
+//! the names it refers to. No I/O. A result describes exactly
 //! the bytes it was given; the caller records which bytes those were.
 //!
 //! Matching is by name. A reference to `open` is a reference to every symbol
@@ -17,14 +17,13 @@ mod php;
 mod ruby;
 mod rust_scope;
 mod swift;
-pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
+pub use calls::{Arity, Call, arity, calls};
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
-pub const MAX_SYMBOLS: usize = 2_000;
-pub const MAX_REFERENCES: usize = 20_000;
-pub const MAX_IMPORTS: usize = 500;
-/// Signatures and import targets longer than this are cut and end with `…`.
+/// Each symbol's bytes are hashed, so nested ones are as often as they nest.
+const MAX_NESTING: usize = 64;
+/// Signatures longer than this are cut and end with `…`.
 pub const SIGNATURE_BYTES: usize = 240;
 /// Longer names are not recorded.
 pub const NAME_BYTES: usize = 128;
@@ -229,8 +228,6 @@ pub struct FileGraph {
     pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
-    /// Import targets as written: a module path or a quoted specifier.
-    pub imports: Vec<Reference>,
     /// The parser reported a syntax error, or a bound was reached. What was
     /// extracted is still reported.
     pub partial: bool,
@@ -251,6 +248,7 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
     // An explicit stack: source nesting depth is attacker-controlled.
     let mut stack = vec![(tree.root_node(), false, false)];
     let mut names = std::collections::HashSet::new();
+    let mut hashed = 0;
     while let Some((node, in_type, in_python_function)) = stack.pop() {
         if language == Language::Rust
             && node.kind() == "mod_item"
@@ -260,6 +258,7 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
         }
+        let known = graph.symbols.len();
         names.extend(visit(
             language,
             node,
@@ -279,10 +278,13 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
             }
             stack.push((child, child_in_type, child_in_python_function));
         }
-        if graph.symbols.len() >= MAX_SYMBOLS
-            || graph.references.len() >= MAX_REFERENCES
-            || graph.imports.len() >= MAX_IMPORTS
-        {
+        hashed += graph
+            .symbols
+            .iter()
+            .skip(known)
+            .map(|s| s.bytes.len())
+            .sum::<usize>();
+        if hashed > MAX_NESTING * source.len() {
             graph.partial = true;
             break;
         }
@@ -656,43 +658,10 @@ fn is_reference(language: Language, kind: &str) -> bool {
     }
 }
 
-fn import_target<'a>(language: Language, node: Node<'a>) -> Option<Node<'a>> {
-    match (language, node.kind()) {
-        (Language::Rust, "use_declaration") => node.child_by_field_name("argument"),
-        (Language::Python, "import_from_statement") => node.child_by_field_name("module_name"),
-        (Language::Python, "import_statement") => node.child_by_field_name("name"),
-        (Language::TypeScript | Language::Tsx, "import_statement") => {
-            node.child_by_field_name("source")
-        }
-        (Language::Go, "import_spec") => node.child_by_field_name("path"),
-        (
-            Language::C | Language::CHeader | Language::Cpp | Language::CppHeader,
-            "preproc_include",
-        ) => node.child_by_field_name("path"),
-        _ => None,
-    }
-}
-
-/// Java's imports and definitions. `None` when `node` is neither, so the
+/// Java's definitions. `None` when `node` is neither, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
-    if kind == "import_declaration" {
-        let mut cursor = node.walk();
-        let target = node
-            .named_children(&mut cursor)
-            .find(|child| matches!(child.kind(), "identifier" | "scoped_identifier"))?;
-        let end = node.end_byte();
-        let written = String::from_utf8_lossy(source.get(target.start_byte()..end).unwrap_or(&[]));
-        graph.imports.push(Reference {
-            name: one_line(
-                written.trim_end_matches([';', ' ', '\n', '\t', '\r']),
-                SIGNATURE_BYTES,
-            ),
-            line: line(node),
-        });
-        return None;
-    }
     let symbol_kind = match kind {
         "variable_declarator" if java_constant(node) => SymbolKind::Constant,
         "variable_declarator" => return None,
@@ -745,14 +714,6 @@ fn visit(
         if let Some(defined) = csharp::visit(node, source, graph) {
             return defined;
         }
-    } else if let Some(target) = import_target(language, node) {
-        graph.imports.push(Reference {
-            name: one_line(
-                text(target, source).trim_matches(['"', '\'', '`']),
-                SIGNATURE_BYTES,
-            ),
-            line: line(node),
-        });
     } else if matches!(
         language,
         Language::C | Language::CHeader | Language::Cpp | Language::CppHeader

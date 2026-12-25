@@ -1,1 +1,0 @@
-`swarm_headless` starts or joins a pane-free swarm, recording `headless_member_joined` and the optional roster field `headless`

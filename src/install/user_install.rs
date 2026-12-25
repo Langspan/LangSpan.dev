@@ -2,7 +2,7 @@
 //! and LangSpan's MCP server entry in it.
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
-//! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
+//! generated command and arguments in JSON (Claude Code's `~/.claude.json`, whose
 //! tolerance of unknown keys is not documented, and Antigravity's MCP file)
 //! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
@@ -72,13 +72,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
 pub struct McpServer {
     pub executable: PathBuf,
     pub state_dir: PathBuf,
-    /// `install --mcp-tools hooked` (roadmap I11): the host whose hooks
-    /// shorten the tool list, written as `--tools hooked --host NAME`.
-    /// `None` lists every tool.
-    pub hooked_host: Option<String>,
-    /// `install --accept-push on` (ADR 0048): a message sent with `--now`
-    /// is pushed into the session, written as `--accept-push on`.
-    pub accept_push: bool,
 }
 
 impl McpServer {
@@ -94,25 +87,23 @@ impl McpServer {
                 self.state_dir.to_string_lossy().into_owned(),
             ]);
         }
-        if let Some(host) = &self.hooked_host {
-            args.extend([
-                "--tools".into(),
-                "hooked".into(),
-                "--host".into(),
-                host.clone(),
-            ]);
-        }
-        if self.accept_push {
-            args.extend(["--accept-push".into(), "on".into()]);
-        }
         args
     }
 
-    /// The server `args` describe, if they are exactly what `args` writes.
+    /// The server `args` describe, if this or an earlier install wrote them.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
-        let (accept_push, args) = match args {
-            [rest @ .., option, on] if option == "--accept-push" && on == "on" => (true, rest),
-            _ => (false, args),
+        let args = match args {
+            [rest @ .., option, on] if option == "--accept-push" && on == "on" => rest,
+            _ => args,
+        };
+        let args = match args {
+            [rest @ .., tools, hooked, option, host]
+                if [tools, hooked, option] == ["--tools", "hooked", "--host"]
+                    && Vendor::from_name(host).is_some() =>
+            {
+                rest
+            }
+            _ => args,
         };
         let (state_dir, args) = match args {
             [mcp, option, state_dir, rest @ ..] if mcp == "mcp" && option == "--state-dir" => {
@@ -121,24 +112,13 @@ impl McpServer {
             [mcp, rest @ ..] if mcp == "mcp" => (None, rest),
             _ => return None,
         };
-        let hooked_host = match args {
-            [] => None,
-            [tools, hooked, host_option, host]
-                if tools == "--tools"
-                    && hooked == "hooked"
-                    && host_option == "--host"
-                    && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
-            {
-                Some(host.clone())
-            }
-            _ => return None,
-        };
+        if !args.is_empty() {
+            return None;
+        }
         let named = state_dir.is_some();
         let server = Self {
             executable,
             state_dir: state_dir.or_else(super::unnamed_state_dir)?,
-            hooked_host,
-            accept_push,
         };
         Some((server, named))
     }
@@ -183,31 +163,34 @@ impl McpServer {
     }
 }
 
+pub(crate) fn check_name(executable: &Path) -> Result<(), crate::Error> {
+    if is_langspan_executable(&executable.to_string_lossy()) {
+        return Ok(());
+    }
+    Err(format!(
+        "the executable {} is not named `langspan`, so its entry could not be recognized later; install it under that name",
+        executable.display()
+    )
+    .into())
+}
+
 /// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
     path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
-/// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
-/// `type` stdio (or absent), an absolute `langspan` executable, the three
-/// generated arguments and at most an empty `env`. Anything else is the user's.
+/// The server a Claude Code entry runs, if LangSpan writes it so: `type` stdio
+/// (or absent), an absolute `langspan` executable and the generated arguments.
+/// Other keys are the person's and change nothing about that.
 pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
     claude_entry_naming(entry).map(|(server, _)| server)
 }
 
 pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     let entry = entry.as_object()?;
-    for (key, value) in entry {
-        let fits = match key.as_str() {
-            "type" => value == "stdio",
-            "env" => value.as_object().is_some_and(Map::is_empty),
-            "command" | "args" => true,
-            _ => false,
-        };
-        if !fits {
-            return None;
-        }
+    if entry.get("type").is_some_and(|kind| kind != "stdio") {
+        return None;
     }
     let command = entry.get("command")?.as_str()?;
     if !is_langspan_executable(command) {
@@ -269,18 +252,16 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
             } else {
                 server.claude_entry()
             };
-            if parse_claude_entry(&entry).is_none() {
-                return Err(format!(
-                    "the executable {} is not named `langspan`, so its entry could not be recognized later; install it under that name",
-                    server.executable.display()
-                ));
-            }
+            check_name(&server.executable).map_err(|e| e.to_string())?;
             let servers = config
                 .entry("mcpServers")
                 .or_insert_with(|| Value::Object(Map::new()))
                 .as_object_mut()
                 .ok_or("`mcpServers` must be a JSON object")?;
-            servers.insert(SERVER_NAME.into(), entry);
+            let current = servers.entry(SERVER_NAME).or_insert_with(|| json!({}));
+            if let (Some(current), Value::Object(ours)) = (current.as_object_mut(), entry) {
+                current.extend(ours);
+            }
             Ok(Value::Object(config))
         }
         (None, Some(true)) => {
@@ -517,8 +498,36 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
     }
 }
 
+fn codex_args_line(text: &str) -> Option<&str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let block = scan_toml(&lines).ok()??;
+    let end = first_appended_line(&lines, &block).ok()?;
+    let mut ours = lines.get(block.begin..end)?.iter();
+    ours.find(|line| line.starts_with("args = [")).copied()
+}
+
+fn with_server(own: &[&str], server: &McpServer) -> String {
+    let command = toml_string(&server.executable.to_string_lossy());
+    let command = format!("command = {command}\n");
+    let named = super::names_state_dir(&server.state_dir);
+    let args = format!("{}\n", server.toml_args(named));
+    let name = format!("mcp_servers.{SERVER_NAME}");
+    let mut table = String::new();
+    let mut out = String::new();
+    for &line in own {
+        table = toml_header(line.trim()).unwrap_or(table);
+        out.push_str(match line {
+            _ if table != name => line,
+            _ if line.starts_with("command = ") => &command,
+            _ if line.starts_with("args = [") => &args,
+            _ => line,
+        });
+    }
+    out
+}
+
 /// Return Codex's `config.toml` text with LangSpan's block set (install) or
-/// removed. Every other line is kept byte for byte.
+/// removed. Every other line and key is kept byte for byte.
 pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<String, String> {
     let text = existing.unwrap_or("");
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -527,19 +536,20 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         .map(|l| l.trim_end_matches(['\n', '\r']))
         .collect();
     let block = scan_toml(&trimmed)?;
-    let foreign = match &block {
+    let (own, foreign) = match &block {
         Some(block) => {
             parse_codex(text)?;
             let start = first_appended_line(&trimmed, block)?;
-            lines.iter().take(block.end).skip(start).copied().collect()
+            let part = |range| lines.get(range).unwrap_or_default();
+            (part(block.begin..start), part(start..block.end).concat())
         }
-        None => String::new(),
+        None => Default::default(),
     };
     match (block, server) {
         (Some(block), Some(server)) => Ok(format!(
-            "{}{}{foreign}{}",
+            "{}{}{TOML_END}\n{foreign}{}",
             lines[..block.begin].concat(),
-            server.toml_block(),
+            with_server(own, server),
             lines[block.end + 1..].concat()
         )),
         (Some(block), None) => {
@@ -708,12 +718,13 @@ const FOLDERS: [&str; 3] = [".grok/hooks", ".gemini/config/rules", ".gemini/conf
 /// What `install --statusline` asks for Claude Code's `statusLine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatusLineChoice {
-    /// No `--statusline`: whatever is there stays.
-    Unchanged,
-    /// `--statusline on`: LangSpan's line, only where none is set.
+    /// The default: LangSpan's line, only where none is set.
     On {
         executable: PathBuf,
         state_dir: PathBuf,
+        /// Without it a repeated install leaves a missing line missing:
+        /// the person turned it off or removed it.
+        asked: bool,
     },
     /// `--statusline off`, and every `uninstall`: LangSpan's line removed.
     Off,
@@ -736,6 +747,29 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
     )
 }
 
+pub(crate) fn mcp_has_removed_option(vendor: Vendor, mcp: &Path) -> bool {
+    match vendor {
+        Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
+            .is_some_and(|entry| {
+                claude_entry_naming(&entry).is_some_and(|(server, named)| {
+                    entry.get("args") != Some(&json!(server.args_naming(named)))
+                })
+            }),
+        Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
+            parse_codex(&text).ok().flatten().is_some_and(|server| {
+                let ours = codex_args_line(&text).unwrap_or_default();
+                ![true, false]
+                    .map(|named| server.toml_args(named))
+                    .iter()
+                    .any(|args| ours.starts_with(args))
+            })
+        }),
+    }
+}
+
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
     match vendor {
         Vendor::ClaudeCode | Vendor::Antigravity => super::read_mcp(vendor, mcp)
@@ -746,7 +780,9 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
             .is_some_and(|(server, named)| server.names_default(named)),
         Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
             parse_codex(&text).ok().flatten().is_some_and(|server| {
-                server.names_default(true) && text.contains(&server.toml_args(true))
+                server.names_default(true)
+                    && codex_args_line(&text)
+                        .is_some_and(|line| line.starts_with(&server.toml_args(true)))
             })
         }),
     }
@@ -758,16 +794,74 @@ pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
         && value
             .get("command")
             .and_then(Value::as_str)
-            .is_some_and(|command| command.ends_with(STATUS_LINE_MARKER))
+            .is_some_and(|command| {
+                let words = command
+                    .strip_suffix(STATUS_LINE_MARKER)
+                    .and_then(super::words);
+                let (executable, state_dir) = match words.as_deref() {
+                    Some([program, _]) => (program, None),
+                    Some([program, _, state_dir, _]) => (program, Some(state_dir)),
+                    _ => return false,
+                };
+                let dir = Path::new(state_dir.map_or("", String::as_str));
+                command == status_line_naming(Path::new(executable), dir, state_dir.is_some())
+            })
+}
+
+pub(crate) fn not_ours(path: &Path) -> &'static str {
+    match path.is_symlink() {
+        true => "is a symlink",
+        false => "was not written by LangSpan",
+    }
+}
+
+pub(crate) fn left_alone(path: &Path, why: &str, install: bool) -> Option<String> {
+    let readable = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 1 << 20);
+    let bytes = readable.then(|| std::fs::read(path).ok()).flatten();
+    let holds = bytes.is_some_and(|b| String::from_utf8_lossy(&b).contains("langspan-managed:"));
+    let part = match (holds, install) {
+        (true, _) => "; LangSpan's part in it stays until you remove it",
+        (false, true) => ", without LangSpan's part",
+        (false, false) => return None,
+    };
+    let path = path.display();
+    Some(format!("{path} {why}, so it was left as it is{part}."))
+}
+
+pub(crate) fn stays_off(host: &str) -> String {
+    format!(
+        "{host}'s status line from LangSpan stays off; `langspan install --statusline on` sets it."
+    )
+}
+
+/// Plan Claude Code's user settings: LangSpan's hooks and its status line.
+pub(crate) fn plan_claude_settings(
+    existing: Option<Value>,
+    registration: Option<&super::UserRegistration>,
+    choice: &StatusLineChoice,
+) -> Result<(Value, Option<String>), crate::Error> {
+    let vendor = Vendor::ClaudeCode;
+    let again = existing.as_ref().is_some_and(|settings| {
+        let ours = |hook: &Value| super::is_user_managed_for(vendor, hook);
+        !super::managed_hooks(settings, ours).is_empty()
+    });
+    let planned = super::plan_user_for(vendor, existing, registration)?;
+    Ok(plan_status_line(
+        planned,
+        choice,
+        vendor.display_name(),
+        again,
+    )?)
 }
 
 /// Plan Claude Code's `statusLine` in its user settings, and what to tell
 /// the person. A status line that is not LangSpan's is never replaced or
 /// removed; every other key keeps its place.
-pub fn plan_status_line(
+fn plan_status_line(
     existing: Value,
     choice: &StatusLineChoice,
     host: &str,
+    again: bool,
 ) -> Result<(Value, Option<String>), String> {
     let Value::Object(mut settings) = existing else {
         return Err("the settings must be a JSON object; nothing was changed".into());
@@ -775,27 +869,33 @@ pub fn plan_status_line(
     let current = settings.get("statusLine");
     let ours = current.is_some_and(is_langspan_status_line);
     let note = match choice {
-        StatusLineChoice::Unchanged => None,
-        StatusLineChoice::Off => {
-            if ours {
-                settings.remove("statusLine");
-            }
-            None
+        StatusLineChoice::Off if ours => {
+            let more = current
+                .and_then(Value::as_object)
+                .is_some_and(|line| line.len() > 2);
+            settings.shift_remove("statusLine");
+            more.then(|| format!("{host}'s status line from LangSpan is gone, with the options you added to it: {host} rejects a `statusLine` without a command."))
         }
+        StatusLineChoice::Off => None,
         StatusLineChoice::On { .. } if current.is_some() && !ours => Some(format!(
             "{host} already has a status line (`statusLine` in its settings); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command."
         )),
+        StatusLineChoice::On { asked: false, .. } if again && current.is_none() => {
+            Some(stays_off(host))
+        }
         StatusLineChoice::On {
             executable,
             state_dir,
+            ..
         } => {
-            settings.insert(
-                "statusLine".into(),
-                json!({
-                    "type": "command",
-                    "command": status_line_command(executable, state_dir),
-                }),
-            );
+            let line = settings.entry("statusLine").or_insert_with(|| json!({}));
+            if let Some(line) = line.as_object_mut() {
+                line.insert("type".into(), "command".into());
+                line.insert(
+                    "command".into(),
+                    status_line_command(executable, state_dir).into(),
+                );
+            }
             None
         }
     };
@@ -814,15 +914,6 @@ mod tests {
         McpServer {
             executable: executable(),
             state_dir: state.into(),
-            hooked_host: None,
-            accept_push: false,
-        }
-    }
-
-    fn hooked(state: &str, host: &str) -> McpServer {
-        McpServer {
-            hooked_host: Some(host.into()),
-            ..server(state)
         }
     }
 
@@ -830,12 +921,9 @@ mod tests {
     fn an_entry_for_the_default_state_dir_names_none_and_an_old_one_is_read() {
         let home = |name: &str| (name == "HOME").then(|| std::ffi::OsString::from("/h"));
         let default = PathBuf::from("/h/.local/state/langspan");
-        let current = hooked(&default.to_string_lossy(), "claude-code");
+        let current = server(&default.to_string_lossy());
         let named = crate::install::names_state_dir_in(home, &default);
-        assert_eq!(
-            current.args_naming(named),
-            ["mcp", "--tools", "hooked", "--host", "claude-code"]
-        );
+        assert_eq!(current.args_naming(named), ["mcp"]);
         let unnamed = json!({
             "type": "stdio",
             "command": executable(),
@@ -846,14 +934,11 @@ mod tests {
             crate::install::unnamed_state_dir().map(|dir| (dir, false))
         );
         let codex = current.toml_args(named);
-        assert_eq!(
-            codex,
-            r#"args = ["mcp", "--tools", "hooked", "--host", "claude-code"]"#
-        );
+        assert_eq!(codex, r#"args = ["mcp"]"#);
         let old = json!({
             "type": "stdio",
             "command": executable(),
-            "args": ["mcp", "--state-dir", default, "--tools", "hooked", "--host", "claude-code"],
+            "args": ["mcp", "--state-dir", default],
         });
         let (parsed, named) = claude_entry_naming(&old).unwrap();
         assert!(named && !crate::install::names_state_dir_in(home, &parsed.state_dir));
@@ -868,88 +953,19 @@ mod tests {
         assert!(status_line_naming(&executable(), &default, true).contains("--state-dir"));
     }
 
-    /// `--mcp-tools hooked` entries round-trip, are replaced in place by a
-    /// plain one and removed exactly; an edited flag is not LangSpan's.
     #[test]
-    fn a_hooked_entry_is_recognised_replaced_and_removed() {
-        let original = json!({"mcpServers":{"other":{"command":"npx"}}});
-        let installed = plan_claude(original.clone(), Some(&hooked("/s", "claude-code"))).unwrap();
-        let entry = &installed["mcpServers"]["langspan"];
-        assert_eq!(
-            entry["args"],
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "hooked",
-                "--host",
-                "claude-code"
-            ])
-        );
-        assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
-        for pushed in [hooked("/s", "claude-code"), server("/s")] {
-            let pushed = McpServer {
-                accept_push: true,
-                ..pushed
-            };
-            let entry =
-                &plan_claude(original.clone(), Some(&pushed)).unwrap()["mcpServers"]["langspan"];
-            assert_eq!(entry["args"].as_array().unwrap().last(), Some(&json!("on")));
-            assert_eq!(parse_claude_entry(entry), Some(pushed));
-        }
-        let plain = plan_claude(installed.clone(), Some(&server("/s"))).unwrap();
-        assert_eq!(
-            plain["mcpServers"]["langspan"]["args"]
-                .as_array()
-                .unwrap()
-                .len(),
-            3
-        );
-        assert_eq!(plan_claude(installed, None).unwrap(), original);
+    fn an_edited_option_of_an_earlier_version_is_not_ours() {
         for edited in [
-            json!(["mcp", "--state-dir", "/s", "--tools", "hooked"]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "hooked",
-                "--host",
-                "cursor"
-            ]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--tools",
-                "all",
-                "--host",
-                "codex"
-            ]),
-            json!([
-                "mcp",
-                "--state-dir",
-                "/s",
-                "--host",
-                "codex",
-                "--tools",
-                "hooked"
-            ]),
+            &["--tools", "hooked"][..],
+            &["--tools", "hooked", "--host", "cursor"],
+            &["--tools", "all", "--host", "codex"],
+            &["--host", "codex", "--tools", "hooked"],
+            &["--accept-push", "off"],
         ] {
-            let entry = json!({"command": executable(), "args": edited});
+            let args = [&["mcp", "--state-dir", "/s"][..], edited].concat();
+            let entry = json!({"command": executable(), "args": args});
             assert_eq!(parse_claude_entry(&entry), None, "{entry}");
         }
-
-        let text = plan_codex(None, Some(&hooked("/s", "codex"))).unwrap();
-        assert!(
-            text.contains("args = [\"mcp\", \"--state-dir\", \"/s\", \"--tools\", \"hooked\", \"--host\", \"codex\"]"),
-            "{text}"
-        );
-        assert_eq!(parse_codex(&text).unwrap(), Some(hooked("/s", "codex")));
-        let plain = plan_codex(Some(&text), Some(&server("/s"))).unwrap();
-        assert_eq!(parse_codex(&plain).unwrap(), Some(server("/s")));
-        assert_eq!(plan_codex(Some(&text), None).unwrap(), "");
     }
 
     #[test]
@@ -989,7 +1005,6 @@ mod tests {
             json!({"command":"/usr/bin/other","args":["mcp","--state-dir","/s"]}),
             json!({"command":executable(),"args":["mcp","--state-dir"]}),
             json!({"command":executable(),"args":["mcp","--host","/s"]}),
-            json!({"command":executable(),"args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
             json!({"type":"http","url":"https://example.invalid"}),
             json!({"command":"langspan","args":["mcp","--state-dir","/s"]}),
         ] {
@@ -1003,8 +1018,6 @@ mod tests {
         let renamed = McpServer {
             executable: executable().with_file_name("langspan-0.2"),
             state_dir: "/s".into(),
-            hooked_host: None,
-            accept_push: false,
         };
         assert!(plan_claude(json!({}), Some(&renamed)).is_err());
     }

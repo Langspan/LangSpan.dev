@@ -154,8 +154,8 @@ jobs:
       contents: read
     steps:
       # Two commits deep, as check.yml's jobs are: a bare commit has no
-      # main ref, so tests/ratchets.rs gives the file-ceilings check the
-      # parent as its base, which fails closed with none (#1421).
+      # main ref, so tests/ratchets.rs compares with the parent to name
+      # the new places (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
@@ -274,18 +274,6 @@ jobs:
           tar -xf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan"
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Install Go for the real go test check
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.24"
-          cache: false
-      - name: Install pytest for the real pytest check
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pytest"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
-          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
-          go version
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard

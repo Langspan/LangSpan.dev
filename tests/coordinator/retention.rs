@@ -2,9 +2,7 @@
 //! with real SQLite files, real daemons and the real CLI.
 
 use langspan::store::Store;
-use langspan_core::{
-    Command, CompactionReport, LivenessStatus, Outcome, ProcessIdentity, SnapshotRecord, State,
-};
+use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity, SnapshotRecord, State};
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,13 +57,6 @@ fn run(store: &mut Store, id: &str, command: Command, now: u64) -> langspan::sto
     store.execute(id, &command, &command, now).unwrap()
 }
 
-fn report(outcome: Outcome) -> CompactionReport {
-    match outcome {
-        Outcome::Compaction { report } => report,
-        other => panic!("expected a compaction report, got {other:?}"),
-    }
-}
-
 fn count(path: &Path, table: &str) -> i64 {
     Connection::open(path)
         .unwrap()
@@ -95,11 +86,6 @@ fn assert_same_state(left: &State, right: &State) {
         left.refusals(),
         right.refusals(),
         "state field refusals differs"
-    );
-    assert_eq!(
-        left.path_refusals(),
-        right.path_refusals(),
-        "state field path_refusals differs"
     );
     let mut unanchored = serde_json::to_value(SnapshotRecord::of(right)).unwrap();
     unanchored["clock_anchor"] = serde_json::to_value(left.clock_anchor()).unwrap();
@@ -144,7 +130,8 @@ struct History {
     random: Random,
     step: u64,
     leases: Vec<(String, String)>,
-    messages: Vec<(String, String)>,
+    owed: Vec<String>,
+    briefed: bool,
 }
 
 const SESSIONS: [&str; 3] = ["alice", "bob", "carol"];
@@ -155,7 +142,8 @@ impl History {
             random: Random(seed | 1),
             step: 0,
             leases: Vec::new(),
-            messages: Vec::new(),
+            owed: Vec::new(),
+            briefed: true,
         }
     }
 
@@ -252,7 +240,7 @@ impl History {
             5 => {
                 let to = SESSIONS[self.random.below(3) as usize];
                 if to != session
-                    && let Outcome::MessageSent { message, .. } = run(
+                    && let Outcome::MessageSent { .. } = run(
                         store,
                         &id,
                         Command::SendMessage {
@@ -262,29 +250,18 @@ impl History {
                             text: format!("message {}", self.step),
                             paths: Vec::new(),
                             to_paths: Vec::new(),
-                            to_symbol: None,
                             sender_source: None,
-                            now: false,
                         },
                         now,
                     )
                     .outcome
                 {
-                    self.messages.push((to.into(), message.message_id));
+                    self.owed.push(to.into());
                 }
             }
-            6 if !self.messages.is_empty() => {
-                let (to, message) = self.messages.remove(0);
-                run(
-                    store,
-                    &id,
-                    Command::AckMessage {
-                        session_id: to,
-                        message_id: message,
-                        pushed: false,
-                    },
-                    now,
-                );
+            6 if self.briefed && !self.owed.is_empty() => {
+                let reads = support::reads_messages(&self.owed.remove(0));
+                run(store, &id, reads, now);
             }
             _ => {
                 run(
@@ -314,7 +291,7 @@ impl History {
 }
 
 #[test]
-fn a_dry_run_deletes_nothing_and_an_applied_one_deletes_what_it_reported() {
+fn a_compaction_deletes_what_it_reports_and_a_second_one_nothing() {
     let directory = Directory::new();
     let path = directory.file("state.sqlite3");
     let wall = Wall::at(START_MS);
@@ -323,27 +300,12 @@ fn a_dry_run_deletes_nothing_and_an_applied_one_deletes_what_it_reported() {
     History::new(7).days(&mut store, &wall, 120, 10);
     let (events, receipts) = (count(&path, "events"), count(&path, "receipts"));
 
-    let dry = report(store.compact(90, false).unwrap());
-    assert!(!dry.applied);
-    assert!(dry.events > 0 && dry.receipts > 0, "{dry:?}");
-    assert!(dry.bytes > 0);
-    assert_eq!(dry.cutoff_ms, wall.now() - 90 * DAY_MS);
-    assert_eq!(count(&path, "events"), events, "a dry run deleted events");
-    assert_eq!(
-        count(&path, "receipts"),
-        receipts,
-        "a dry run deleted receipts"
-    );
-    assert_eq!(count(&path, "snapshots"), 0, "a dry run wrote a snapshot");
-
-    let applied = report(store.compact(90, true).unwrap());
-    assert!(applied.applied);
-    assert_eq!(
-        (applied.events, applied.receipts, applied.snapshot_seq),
-        (dry.events, dry.receipts, dry.snapshot_seq)
-    );
-    assert_eq!(count(&path, "events"), events - dry.events as i64);
-    assert_eq!(count(&path, "receipts"), receipts - dry.receipts as i64);
+    let applied = store.compact(90).unwrap();
+    assert!(applied.events > 0 && applied.receipts > 0, "{applied:?}");
+    assert!(applied.bytes > 0);
+    assert_eq!(applied.cutoff_ms, wall.now() - 90 * DAY_MS);
+    assert_eq!(count(&path, "events"), events - applied.events as i64);
+    assert_eq!(count(&path, "receipts"), receipts - applied.receipts as i64);
     assert_eq!(count(&path, "snapshots"), 1);
     let oldest: i64 = Connection::open(&path)
         .unwrap()
@@ -351,9 +313,9 @@ fn a_dry_run_deletes_nothing_and_an_applied_one_deletes_what_it_reported() {
             row.get(0)
         })
         .unwrap();
-    assert!(oldest as u64 >= dry.cutoff_ms);
+    assert!(oldest as u64 >= applied.cutoff_ms);
 
-    let again = report(store.compact(90, true).unwrap());
+    let again = store.compact(90).unwrap();
     assert_eq!((again.events, again.receipts), (0, 0), "{again:?}");
 }
 
@@ -372,7 +334,7 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     copy(&path, &untouched);
 
     let mut store = wall.open(&path);
-    let applied = report(store.compact(30, true).unwrap());
+    let applied = store.compact(30).unwrap();
     assert!(applied.events > 0, "{applied:?}");
     drop(store);
 
@@ -393,50 +355,10 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
         other.step(&mut full);
         wall.set(wall.now() + DAY_MS / 4);
     }
-    assert!(report(compacted.compact(7, true).unwrap()).events > 0);
+    assert!(compacted.compact(7).unwrap().events > 0);
     drop(compacted);
     drop(full);
     assert_same_state(wall.open(&path).state(), wall.open(&untouched).state());
-}
-
-#[test]
-fn a_snapshot_with_versioned_keys_compacts_to_the_same_state_without_them() {
-    let directory = Directory::new();
-    let paths = [
-        directory.file("keys.sqlite3"),
-        directory.file("plain.sqlite3"),
-    ];
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&paths[0]);
-    History::setup(&mut store);
-    History::new(11).days(&mut store, &wall, 40, 12);
-    assert!(report(store.compact(30, true).unwrap()).events > 0);
-    drop(store);
-    copy(&paths[0], &paths[1]);
-    let units = serde_json::json!({"clock": 1, "bases": {}, "records": {"w": [{
-        "author": "bob", "hash": "1".repeat(64), "kind": "body_edit", "version": 1,
-        "key": {"type": "symbol", "path": "src/file1.rs", "symbol": ["parse"]}}]}});
-    let held = |path: &Path| {
-        let sql = "SELECT count(*) FROM snapshots WHERE json_type(state_json, '$.units') NOT NULL";
-        let connection = Connection::open(path).unwrap();
-        let count: i64 = connection.query_row(sql, [], |row| row.get(0)).unwrap();
-        count
-    };
-    let add = "UPDATE snapshots SET state_json = json_set(state_json, '$.units', json(?1))";
-    let connection = Connection::open(&paths[0]).unwrap();
-    connection.execute(add, [units.to_string()]).unwrap();
-    drop(connection);
-    assert!(held(&paths[0]) > 0);
-
-    let mut stores = paths.each_ref().map(|path| wall.open(path));
-    assert_same_state(stores[0].state(), stores[1].state());
-    for store in &mut stores {
-        assert!(report(store.compact(7, true).unwrap()).events > 0);
-    }
-    drop(stores);
-    assert_eq!(held(&paths[0]), 0);
-    let [keys, plain] = paths.each_ref().map(|path| wall.open(path));
-    assert_same_state(keys.state(), plain.state());
 }
 
 #[test]
@@ -464,16 +386,16 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         text: "read me".into(),
         paths: Vec::new(),
         to_paths: Vec::new(),
-        to_symbol: None,
         sender_source: None,
-        now: false,
     };
     run(&mut store, "one", send(Some(SESSIONS[1])), 0);
     run(&mut store, "all", send(None), 0);
     let sent = count(&path, "events");
     wall.set(wall.now() + 20 * DAY_MS);
-    History::new(3).days(&mut store, &wall, 20, 4);
-    let done = report(store.compact(7, true).unwrap());
+    let mut history = History::new(3);
+    history.briefed = false;
+    history.days(&mut store, &wall, 20, 4);
+    let done = store.compact(7).unwrap();
     assert!(
         done.events as i64 >= sent,
         "held back by a message: {done:?}"
@@ -497,7 +419,6 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
                 deliver: true,
                 mid_turn: false,
                 recent: false,
-                recent_window_ms: None,
                 mcp: false,
                 left: Vec::new(),
                 changes_only: false,
@@ -518,24 +439,6 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         heard.retain(|id| ["one", "all"].contains(&id.as_str()));
         let owed: &[&str] = if n == 1 { &["one", "all"] } else { &["all"] };
         assert_eq!(heard, owed, "{session}");
-        if n == 1 {
-            let withdrawn = directory.file("withdrawn.sqlite3");
-            copy(&path, &withdrawn);
-            let command = Command::RetractMessage {
-                workspace_id: "w".into(),
-                from: None,
-                message_id: Some("all".into()),
-                sender_source: Some("terminal".into()),
-            };
-            let told = run(&mut wall.open(&withdrawn), "withdraw", command, now).outcome;
-            let Outcome::MessageRetracted {
-                told_to_disregard, ..
-            } = told
-            else {
-                panic!("{told:?}")
-            };
-            assert_eq!(told_to_disregard, [*session]);
-        }
     }
 }
 
@@ -562,11 +465,9 @@ fn snapshot_plus_tail_replay_equals_full_replay_for_random_histories() {
                 wall.set(wall.now() + random.below(2 * DAY_MS));
             }
             let keep = 7 + random.below(30) as u32;
-            let outcome = compacted.compact(keep, true).unwrap();
-            assert!(
-                matches!(outcome, Outcome::Compaction { .. }),
-                "seed {seed} round {round}: {outcome:?}"
-            );
+            compacted
+                .compact(keep)
+                .unwrap_or_else(|error| panic!("seed {seed} round {round}: {error}"));
             drop(compacted);
             drop(uncompacted);
             compacted = wall.open(&path);
@@ -618,7 +519,7 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
         "the admission closed before the compaction"
     );
 
-    let compaction = report(store.compact(30, true).unwrap());
+    let compaction = store.compact(30).unwrap();
     assert_eq!(compaction.snapshot_seq, Some(granted_at as u64 - 1));
     let held = compaction
         .held_by
@@ -671,7 +572,7 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
     );
     assert_eq!(completed.lease_valid, Some(false), "completed, so released");
 
-    let next = report(store.compact(30, true).unwrap());
+    let next = store.compact(30).unwrap();
     assert!(next.held_by.is_none() || !next.held_by.unwrap().contains(&lease.lease_id));
     assert_eq!(count_where(&path, "seq = ?1", granted_at), 0);
 }
@@ -711,7 +612,7 @@ fn an_open_admission_is_valid_after_compaction_within_its_ttl() {
     else {
         panic!("admission refused");
     };
-    assert!(report(store.compact(7, true).unwrap()).events > 0);
+    assert!(store.compact(7).unwrap().events > 0);
     let refused = run(
         &mut store,
         "conflicting",
@@ -765,7 +666,7 @@ fn a_retry_within_the_window_is_answered_and_one_after_it_is_a_new_request() {
     wall.set(START_MS + 80 * DAY_MS);
     let recent = run(&mut store, "recent-note", note("recent"), 2000);
     wall.set(START_MS + 100 * DAY_MS);
-    report(store.compact(30, true).unwrap());
+    store.compact(30).unwrap();
 
     let again = run(&mut store, "recent-note", note("recent"), 3000);
     assert!(again.replayed, "a retry within the window was not answered");
@@ -783,7 +684,7 @@ fn a_retry_within_the_window_is_answered_and_one_after_it_is_a_new_request() {
     let _ = old;
     let free = run(&mut store, "older-note", note("first"), 4500);
     wall.set(wall.now() + 40 * DAY_MS);
-    report(store.compact(30, true).unwrap());
+    store.compact(30).unwrap();
     let renewed = run(&mut store, "older-note", note("second"), 5000);
     assert!(!renewed.replayed);
     assert!(
@@ -813,36 +714,13 @@ fn a_snapshot_that_differs_from_full_replay_aborts_with_nothing_deleted() {
         )
         .unwrap();
     let (events, receipts) = (count(&path, "events"), count(&path, "receipts"));
-    match store.compact(7, true).unwrap() {
-        Outcome::Error { code, message } => {
-            assert_eq!(code, "snapshot_mismatch");
-            assert!(message.contains("intents"), "{message}");
-            assert!(message.contains("nothing was deleted"), "{message}");
-        }
-        other => panic!("a differing snapshot was accepted: {other:?}"),
-    }
+    let refused = store.compact(7).unwrap_err().to_string();
+    assert!(refused.contains("snapshot_mismatch"), "{refused}");
+    assert!(refused.contains("intents"), "{refused}");
+    assert!(refused.contains("nothing was deleted"), "{refused}");
     assert_eq!(count(&path, "events"), events);
     assert_eq!(count(&path, "receipts"), receipts);
     assert_eq!(count(&path, "snapshots"), 0);
-}
-
-#[test]
-fn a_window_outside_its_bounds_is_refused() {
-    let directory = Directory::new();
-    let mut store = Wall::at(START_MS).open(&directory.file("state.sqlite3"));
-    for days in [0, 6, 3651] {
-        assert!(
-            matches!(
-                store.compact(days, false).unwrap(),
-                Outcome::Error { ref code, .. } if code == "invalid_retention"
-            ),
-            "{days} days accepted"
-        );
-    }
-    assert!(matches!(
-        store.compact(7, false).unwrap(),
-        Outcome::Compaction { .. }
-    ));
 }
 
 #[cfg(unix)]
@@ -898,14 +776,17 @@ mod daemon {
             fs::write(&path, json).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         }
-        fn start(&mut self, environment: &[(&str, &str)]) {
-            self.start_with_stderr(environment, Stdio::null());
+        fn start(&mut self) {
+            self.spawn(&[], Stdio::null());
+            self.ready();
         }
-        fn start_logged(&mut self, environment: &[(&str, &str)], log: &Path) {
-            let file = fs::File::create(log).unwrap();
-            self.start_with_stderr(environment, Stdio::from(file));
+        /// A coordinator that stops inside the first compaction it begins at
+        /// its start, before the commit.
+        fn start_and_hold_the_compaction(&mut self, stderr: Stdio) {
+            self.spawn(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], stderr);
+            support::fixture_entered(&self.state(), "compacting");
         }
-        fn start_with_stderr(&mut self, environment: &[(&str, &str)], stderr: Stdio) {
+        fn spawn(&mut self, environment: &[(&str, &str)], stderr: Stdio) {
             let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
             command
                 .args(["daemon", "--state-dir"])
@@ -916,6 +797,8 @@ mod daemon {
                 command.env(key, value);
             }
             self.child = Some(command.spawn().unwrap());
+        }
+        fn ready(&self) {
             let deadline = Instant::now() + Duration::from_secs(20);
             while !self.cli(&["status", "--json"]).status.success() {
                 assert!(Instant::now() < deadline, "daemon did not become ready");
@@ -949,41 +832,14 @@ mod daemon {
     }
 
     #[test]
-    fn the_cli_dry_run_reports_and_apply_compacts_months_of_history_in_a_real_daemon() {
+    fn a_real_daemon_compacts_months_of_history_and_holds_the_same_state() {
         let mut daemon = Daemon::with_history(100, 10);
-        daemon.start(&[]);
-        daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
         let before = daemon.events();
-        let before_dry = daemon.directory.file("before-dry.sqlite3");
-        copy(&daemon.database(), &before_dry);
-
-        let dry = daemon.cli(&["compact", "--keep-days", "90"]);
-        let text = String::from_utf8_lossy(&dry.stdout);
-        assert!(dry.status.success(), "{text}");
-        assert!(text.contains("would delete"), "{text}");
-        assert!(text.contains("dry run: add --apply to compact"), "{text}");
-        assert!(text.contains("snapshot at seq"), "{text}");
-        let database = daemon.database();
-        assert_eq!(missing(&before_dry, &database, "events", "seq"), 0);
-        assert_eq!(missing(&before_dry, &database, "receipts", "request_id"), 0);
-        assert_eq!(count(&database, "snapshots"), 0);
-
-        daemon.stop();
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
         let log = daemon.directory.file("daemon.log");
-        daemon.start_logged(&[], &log);
-        let applied = daemon.cli(&["compact", "--keep-days", "90", "--apply", "--json"]);
-        assert!(
-            applied.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&applied.stdout),
-            String::from_utf8_lossy(&applied.stderr)
-        );
-        let reply: serde_json::Value = serde_json::from_slice(&applied.stdout).unwrap();
-        let report: CompactionReport =
-            serde_json::from_value(reply["outcome"]["report"].clone()).unwrap();
-        assert!(report.applied && report.events > 0, "{report:?}");
+        daemon.configure(r#"{"retention_days":90}"#);
+        daemon.spawn(&[], Stdio::from(fs::File::create(&log).unwrap()));
         support::wait_until("the coordinator deleted", Duration::from_secs(20), || {
             let log = fs::read_to_string(&log).unwrap();
             log.contains("\"event\":\"compacted\"")
@@ -991,7 +847,7 @@ mod daemon {
         assert!(daemon.events() < before);
 
         daemon.stop();
-        daemon.start(&[]);
+        daemon.start();
         let status = daemon.cli(&["status", "--all", "--json"]);
         assert!(status.status.success());
         daemon.stop();
@@ -1040,7 +896,7 @@ mod daemon {
         for (configured, days) in [("{}", 7), (r#"{"retention_days":30}"#, 30)] {
             let mut daemon = Daemon::with_history(60, 10);
             daemon.configure(configured);
-            daemon.start(&[]);
+            daemon.start();
             let kept = |sql: &str| -> i64 {
                 Connection::open(daemon.database())
                     .unwrap()
@@ -1082,7 +938,7 @@ mod daemon {
         };
         let (free, all) = pages();
         assert!(free * 2 > all, "{free} of {all} pages are free");
-        daemon.start(&[]);
+        daemon.start();
         support::wait_until("the file is small", Duration::from_secs(20), || {
             let (free, all) = pages();
             free * 5 <= all
@@ -1114,16 +970,8 @@ mod daemon {
         let mut daemon = Daemon::with_history(120, 10);
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
-        daemon.start(&[("LANGSPAN_TEST_COMPACT_GATE", "1")]);
-        daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        support::fixture_entered(&daemon.state(), "compacting");
+        daemon.configure(r#"{"retention_days":30}"#);
+        daemon.start_and_hold_the_compaction(Stdio::null());
         let probe = Connection::open(daemon.database()).unwrap();
         probe.busy_timeout(Duration::ZERO).unwrap();
         let error = probe
@@ -1135,7 +983,6 @@ mod daemon {
         );
         drop(probe);
         daemon.stop();
-        let _ = compaction.wait();
 
         let database = daemon.database();
         assert_eq!(count(&database, "snapshots"), 0);
@@ -1143,34 +990,26 @@ mod daemon {
         assert_eq!(missing(&untouched, &database, "receipts", "request_id"), 0);
         drop(Wall::at(langspan::store::wall_now_ms()).open(&database));
 
-        daemon.start(&[]);
-        let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
-        assert!(applied.status.success());
-        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleting "));
-        assert_eq!(count(&daemon.database(), "snapshots"), 1);
+        daemon.start();
+        support::wait_until("the next start compacts", Duration::from_secs(20), || {
+            count(&database, "snapshots") == 1
+        });
     }
 
     #[test]
     fn busy_owner_answers_with_coordination_unavailable_before_client_deadline() {
         let mut daemon = Daemon::with_history(120, 10);
         let log = daemon.directory.file("daemon.log");
-        daemon
-            .configure(r#"{"owner_grants":true,"request_timeout_ms":1500,"retention_days":3650}"#);
-        daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        support::fixture_entered(&daemon.state(), "compacting");
+        daemon.configure(r#"{"request_timeout_ms":1500,"retention_days":30}"#);
+        daemon.start_and_hold_the_compaction(Stdio::from(fs::File::create(&log).unwrap()));
         let answer = langspan::ipc::client::call(
             &daemon.state(),
             &langspan::protocol::Request::new("busy-status", Command::Status),
         );
+        let list = daemon.cli(&["workspace", "list"]);
+        let add = ["workspace", "add", "w2", "/", "--request-id", "add-w2"];
+        let add = daemon.cli(&add);
         daemon.stop();
-        let _ = compaction.wait();
         let response = answer
             .unwrap_or_else(|error| panic!("client timed out before the daemon answered: {error}"));
         assert!(
@@ -1187,6 +1026,16 @@ mod daemon {
             "{stderr}"
         );
         assert!(stderr.contains("\"queue_age_ms\":"), "{stderr}");
+        let said = |output: &Output| {
+            String::from_utf8_lossy(&[&*output.stdout, &output.stderr].concat()).into_owned()
+        };
+        let (list, add) = (said(&list), said(&add));
+        assert!(list.contains("coordination_unavailable"), "{list}");
+        assert!(
+            !list.contains("request ID"),
+            "a read has none to repeat: {list}"
+        );
+        assert!(add.contains("add-w2"), "{add}");
     }
 }
 
@@ -1221,8 +1070,8 @@ fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
     History::new(11).days(&mut store, &wall, 40, 10);
     assert_eq!(undated(&path), 0, "every event is anchored before");
 
-    let applied = report(store.compact(7, true).unwrap());
-    assert!(applied.applied && applied.events > 0, "{applied:?}");
+    let applied = store.compact(7).unwrap();
+    assert!(applied.events > 0, "{applied:?}");
     assert_eq!(
         undated(&path),
         0,
@@ -1232,7 +1081,7 @@ fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
     let mut store = wall.open(&path);
     assert_eq!(undated(&path), 0);
     History::new(12).days(&mut store, &wall, 10, 10);
-    let again = report(store.compact(7, true).unwrap());
+    let again = store.compact(7).unwrap();
     assert!(again.events > 0, "{again:?}");
     assert_eq!(undated(&path), 0);
     let older_starts: i64 = Connection::open(&path)
@@ -1275,7 +1124,7 @@ fn a_retried_admission_whose_receipt_was_removed_is_answered_not_a_store_error()
         2000,
     );
     wall.set(START_MS + 100 * DAY_MS);
-    assert!(report(store.compact(30, true).unwrap()).receipts > 0);
+    assert!(store.compact(30).unwrap().receipts > 0);
     let retry = store
         .execute("old-admission", &admit, &admit, 3000)
         .expect("a retry after the window is answered, not a store error");
@@ -1336,8 +1185,8 @@ fn a_compaction_keeps_the_registration_revision_of_a_moved_workspace() {
     assert_eq!(revisions.get("w"), Some(&1), "{revisions:?}");
 
     wall.set(START_MS + 100 * DAY_MS);
-    let applied = report(store.compact(30, true).unwrap());
-    assert!(applied.applied && applied.events > 0, "{applied:?}");
+    let applied = store.compact(30).unwrap();
+    assert!(applied.events > 0, "{applied:?}");
     assert_eq!(store.state().workspace_revisions(), &revisions);
     drop(store);
     let store = wall.open(&path);
@@ -1345,117 +1194,5 @@ fn a_compaction_keeps_the_registration_revision_of_a_moved_workspace() {
         store.state().workspace_revisions(),
         &revisions,
         "a start from the snapshot lost the registration revision"
-    );
-}
-
-/// What the classification of failing tests keeps per workspace and session
-/// (issue #69, ADR 0030) is derived outside the status reply: the retained
-/// test results, each session's first write and the runs of writes. A
-/// compaction past a recorded write and a check with test results must keep
-/// all three, or its snapshot check refuses it and history is never removed.
-#[test]
-fn a_compaction_keeps_the_retained_tests_and_write_history() {
-    use langspan_core::{CheckResult, TestResults, ToolIdentity, ToolResult};
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    run(
-        &mut store,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "w".into(),
-            root: "/retention-workspace".into(),
-        },
-        0,
-    );
-    run(
-        &mut store,
-        "register-alice",
-        Command::SessionRegister {
-            session_id: "alice".into(),
-            workspace_id: "w".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    );
-    let recorded = run(
-        &mut store,
-        "check",
-        Command::RecordCheck {
-            workspace_id: "w".into(),
-            name: "tests".into(),
-            command: "cargo test".into(),
-            tree_oid: "a".repeat(40),
-            head_oid: None,
-            inputs: Vec::new(),
-            result: CheckResult::Failed { exit_code: 101 },
-            duration_ms: 900,
-            symbol_findings: None,
-            report: None,
-            writes_before: Some(0),
-            command_id: Some("c".repeat(64)),
-            tests: Some(TestResults {
-                failed: vec!["old::broken".into()],
-                passed: vec!["parser::keeps_order".into()],
-                ..TestResults::default()
-            }),
-            rerun: None,
-        },
-        100,
-    );
-    assert!(
-        !matches!(recorded.outcome, Outcome::Error { .. }),
-        "{:?}",
-        recorded.outcome
-    );
-    let observed = run(
-        &mut store,
-        "write",
-        Command::ObserveTool {
-            session_id: "alice".into(),
-            operation: ToolIdentity {
-                operation_id: "op-write".into(),
-                source: "test".into(),
-                tool: "Write".into(),
-                input_digest: "a".repeat(64),
-            },
-            paths: vec!["src/alice.rs".into()],
-            result: ToolResult::Succeeded,
-            lease_id: None,
-        },
-        200,
-    );
-    assert!(
-        matches!(observed.outcome, Outcome::Observed { .. }),
-        "{:?}",
-        observed.outcome
-    );
-    let before = store.state().clone();
-    assert!(!before.kept_tests().is_empty(), "no test results were kept");
-    assert!(!before.first_writes().is_empty(), "no first write was kept");
-    assert!(!before.write_runs().is_empty(), "no write run was kept");
-
-    wall.set(START_MS + 100 * DAY_MS);
-    let applied = report(store.compact(30, true).unwrap());
-    assert!(applied.applied && applied.events > 0, "{applied:?}");
-    drop(store);
-    let store = wall.open(&path);
-    let after = store.state();
-    assert_eq!(
-        after.kept_tests(),
-        before.kept_tests(),
-        "kept_tests was lost"
-    );
-    assert_eq!(
-        after.first_writes(),
-        before.first_writes(),
-        "first_writes was lost"
-    );
-    assert_eq!(
-        after.write_runs(),
-        before.write_runs(),
-        "write_runs was lost"
     );
 }

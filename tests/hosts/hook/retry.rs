@@ -76,7 +76,10 @@ fn busy(request: &Request) -> Response {
         lease_valid: None,
         outcome: Outcome::Error {
             code: "coordination_unavailable".into(),
-            message: "workspace reader busy; retry the identical request ID".into(),
+            message: format!(
+                "workspace reader busy; send it again with the same request ID, {:?}",
+                request.request_id
+            ),
         },
     }
 }
@@ -85,47 +88,60 @@ fn start_with_reader_gate(f: &mut Fixture) {
     f.start(&[("LANGSPAN_TEST_WORKSPACE_READER_GATE", "1")]);
 }
 
-fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
-    let fill = |index| {
-        f.call(
-            &format!("fill-{index}"),
-            Command::CheckCalls {
-                session_id: ALICE.into(),
-                calls: Vec::new(),
-                renamed: vec!["a".into()],
-            },
-        )
+fn behind_a_held_check(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
+    let ask = |index| {
+        let command = Command::CheckCalls {
+            session_id: ALICE.into(),
+            calls: Vec::new(),
+            renamed: vec!["a".into()],
+        };
+        f.call(&format!("check-{index}"), command).outcome
     };
     thread::scope(|scope| {
-        let (sent, answers) = std::sync::mpsc::channel();
-        let active = scope.spawn(|| fill(0));
+        let ask = &ask;
+        let mut asked = vec![scope.spawn(move || ask(0))];
         let gate = support::fixture_entered(&f.state_dir(), "workspace-reading");
-        for index in 1..8 {
-            let sent = sent.clone();
-            let fill = &fill;
-            scope.spawn(move || {
-                let reply = fill(index);
-                let _ = sent.send(reply.outcome);
-            });
-        }
-        drop(sent);
-        let answer = answers
-            .recv_timeout(Duration::from_secs(30))
-            .expect("workspace reader to refuse a filler");
-        assert!(
-            matches!(answer, Outcome::Error { message, .. } if message.contains("workspace reader busy"))
-        );
-        let mut active = Some(active);
+        asked.extend((1..20).map(|index| scope.spawn(move || ask(index))));
         let mut release = move || {
-            if let Some(active) = active.take() {
+            if !asked.is_empty() {
                 support::release_fixture(&gate);
-                active.join().unwrap();
-                for _ in &answers {}
+            }
+            for answer in asked.drain(..) {
+                let answer = answer.join().unwrap();
+                assert!(
+                    !format!("{answer:?}").contains("coordination_unavailable"),
+                    "{answer:?}"
+                );
             }
         };
         test(&mut release);
         release();
     });
+}
+
+#[test]
+fn twenty_checks_behind_a_slow_one_wait_their_turn() {
+    let mut f = Fixture::new();
+    start_with_reader_gate(&mut f);
+    behind_a_held_check(&f, |_| {});
+}
+
+#[test]
+fn a_call_is_answered_beside_two_hundred_open_connections() {
+    let mut f = Fixture::new();
+    f.start(&[]);
+    let socket = f.state_dir().join("daemon.sock");
+    let connect = |_| loop {
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            break stream;
+        }
+        thread::yield_now();
+    };
+    let open: Vec<_> = (0..200).map(connect).collect();
+    let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
+    let run = f.claude(&event);
+    assert_eq!(run.coverage, "admitted", "{}", run.detail);
+    drop(open);
 }
 
 #[test]
@@ -147,17 +163,16 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
     let mut registers = Vec::new();
     let mut admits = Vec::new();
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
-    with_full_reader(&f, |release| {
+    behind_a_held_check(&f, |release| {
         let run = through_reader(&f, &event, true, |request| {
             if matches!(&request.command, Command::WorkspaceRegister { workspace_id, .. } if workspace_id.starts_with("lsh1-root-"))
             {
                 registers.push(request.clone());
-                let reply = client::call(&f.state_dir(), request).unwrap();
                 if registers.len() == 1 {
-                    assert_eq!(reply.outcome, busy(request).outcome);
                     release();
+                    return Some(busy(request));
                 }
-                return Some(reply);
+                return Some(client::call(&f.state_dir(), request).unwrap());
             }
             if matches!(request.command, Command::AdmitTool { .. }) {
                 admits.push(request.clone());
@@ -188,7 +203,7 @@ fn busy_reader_exhausts_the_original_hook_budget() {
         langspan::install::Vendor::ClaudeCode,
     );
     assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
-    with_full_reader(&f, |release| {
+    behind_a_held_check(&f, |release| {
         let start = Instant::now();
         let deadline = start + config.budget;
         let reply = langspan::hook::claude_code::run_until(event.as_bytes(), &config, deadline);

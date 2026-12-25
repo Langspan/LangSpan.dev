@@ -325,12 +325,15 @@ fn brief(
             confirm_inflight: false,
             defer_messages: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             inflight: Vec::new(),
-            inflight_partial: false,
-            mentioned: mentioned.iter().map(|name| (*name).into()).collect(),
+            mentioned: records::BriefPrepared::mentioned(
+                &mentioned
+                    .iter()
+                    .map(|name| (*name, &[][..]))
+                    .collect::<Vec<_>>(),
+            ),
         },
         now,
     );

@@ -18,21 +18,6 @@ fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
         && metadata.permissions().mode() & forbidden == 0
 }
 
-/// Keys of `config.json` that belong to removed features: read past, so a file
-/// written for them loads.
-pub(crate) const REMOVED_SETTINGS: [&str; 10] = [
-    "dispatch",
-    "notify",
-    "notify_handoff_after_ms",
-    "notify_hourly_limit",
-    "notify_kind_interval_ms",
-    "notify_sound",
-    "outline_min_bytes",
-    "outline_min_lines",
-    "remote_pass_ms",
-    "websocket",
-];
-
 #[derive(Debug)]
 pub(crate) struct StatePermissions {
     pub(crate) owned_file_mode: Option<u32>,

@@ -5,18 +5,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
-    CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
-    InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef, Note,
-    Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent,
-    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
-    WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckoutChange, CheckoutRun,
+    Conflict, ContextUse, DiskObservation, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    InterfaceNotice, Lease, Message, NameContext, NameRef, Note, Observation, PeerCallers,
+    PolicyRow, Recall, RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State,
+    StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
 };
-use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
-use crate::PushReason;
 use crate::RecordedDecision;
 
 // One reply per request, built and sent once: its size does not matter, and
@@ -124,10 +120,6 @@ pub enum Outcome {
     Events {
         events: Vec<RecordedEvent>,
     },
-    Changes {
-        events: Vec<RecordedEvent>,
-        scan: Option<ScanSummary>,
-    },
     WorkspaceGit {
         git: WorkspaceGit,
     },
@@ -141,14 +133,6 @@ pub enum Outcome {
     PromptTargets {
         session_id: String,
         paths: Vec<String>,
-    },
-    PresenceObserved {
-        session_id: String,
-        paths: u32,
-    },
-    Presence {
-        session_id: String,
-        setting: PresenceSetting,
     },
     SessionEnded {
         session_id: String,
@@ -177,32 +161,10 @@ pub enum Outcome {
     SessionStopped {
         session_id: String,
         released: Vec<String>,
-        /// The session wrote a file since its last batch or stop.
-        #[serde(default, skip_serializing_if = "is_false")]
-        wrote: bool,
     },
     ToolBatchObserved {
         session_id: String,
         calls: u32,
-        /// The session wrote a file since its last batch or stop.
-        #[serde(default, skip_serializing_if = "is_false")]
-        wrote: bool,
-    },
-    AutoCheck {
-        check: AutoCheck,
-    },
-    AutoCheckDisabled {
-        workspace_id: String,
-    },
-    /// The changed task, or one page in task ID order.
-    TaskLedger {
-        tasks: Vec<LedgerTask>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        next: Option<String>,
-    },
-    /// The bounded roster after a swarm command, including observed panes for stop.
-    Swarm {
-        swarm: Box<Swarm>,
     },
     Briefing {
         briefing: Briefing,
@@ -223,103 +185,15 @@ pub enum Outcome {
     InterfaceHeld {
         changes: Vec<InterfaceImpact>,
     },
-    LeadWrite {
-        swarm_id: String,
-        paths: Vec<String>,
-        workers: Vec<SwarmReservation>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        waits: Vec<SwarmWaitingMember>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        starting: Vec<SwarmReservation>,
-    },
     SourceObserved {
         session_id: String,
         files: u32,
     },
-    /// What a compaction removed, or with `applied` false would remove.
-    Compaction {
-        report: CompactionReport,
-    },
     CheckRecorded {
         check: CheckRecord,
     },
-    Checks {
-        checks: Vec<CheckView>,
-    },
-    /// Known-flaky tests, newest flip first; `more` when some were left out.
-    FlakyTests {
-        workspace_id: String,
-        tests: Vec<FlakyTest>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        more: bool,
-    },
-    /// `forgotten` is false when nothing was learned about the test.
-    FlakyTestForgotten {
-        workspace_id: String,
-        test: String,
-        forgotten: bool,
-    },
-    /// `ready` only when a passing check of that name exists for exactly
-    /// the tree asked about. `reason` says what is missing otherwise.
-    Readiness {
-        ready: bool,
-        reason: String,
-        check: Option<CheckRecord>,
-    },
-    Landed {
-        landing: Landing,
-    },
-    /// The caller holds the turn.
-    Turn {
-        turn: Turn,
-    },
-    /// Another landing holds the turn; nothing was taken. `held_ms` is
-    /// how long it has held it.
-    TurnBusy {
-        holder: Turn,
-        held_ms: u64,
-    },
-    /// The caller is waiting for the turn, at `position` (1 is next).
-    /// `waiting` is the whole line, first first.
-    TurnWaiting {
-        position: u32,
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// The caller neither has the turn nor is waiting for it: the queue is
-    /// full, or the caller did not ask to wait and others are in line.
-    TurnUnavailable {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-        queue_full: bool,
-    },
-    /// Who holds a target's push turn and who waits for it, first first.
-    TurnQueue {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// `left` is false when the landing was not waiting.
-    TurnQueueLeft {
-        ticket: String,
-        left: bool,
-    },
-    /// `released` is false when the turn was not held by `turn_id`: it had
-    /// already ended.
-    TurnReleased {
-        turn_id: String,
-        released: bool,
-    },
     InterfaceObserved {
         notice: InterfaceNotice,
-    },
-    /// How many files of another worktree were added to the notice's
-    /// `elsewhere`; zero when every one was already listed or it is full.
-    InterfaceDependentsObserved {
-        notice_id: String,
-        added: u32,
     },
     Remembered {
         note: Note,
@@ -345,32 +219,9 @@ pub enum Outcome {
         /// receive it at a briefing now (roadmap E4). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         now_concerned: Option<Vec<String>>,
-        /// For a message sent with `now` (ADR 0048): whether it was pushed
-        /// into the recipient's running session, and if not, why. A message
-        /// not pushed waits for the recipient's next hook. Absent otherwise.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pushed: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<PushReason>,
-    },
-    /// `acknowledged` is false when the message was not owed to the
-    /// session: already acknowledged, dropped, or never addressed to it.
-    MessageAcknowledged {
-        message_id: String,
-        acknowledged: bool,
     },
     MessageShown {
         message: ShownMessage,
-    },
-    MessageStatus {
-        status: MessageStatus,
-    },
-    /// Sessions that were still owed it and now are not, and sessions that
-    /// had received it and will be told to disregard it.
-    MessageRetracted {
-        message_id: String,
-        withdrawn_unread: Vec<String>,
-        told_to_disregard: Vec<String>,
     },
     ScanObserved {
         workspace_id: String,
@@ -416,9 +267,6 @@ pub enum Outcome {
     WaitRecorded {
         session_id: String,
     },
-    Dashboard {
-        dashboard: Dashboard,
-    },
     /// The answer to `Command::Version`.
     Version {
         version: String,
@@ -445,8 +293,8 @@ pub enum Outcome {
         ready: bool,
         /// The request's `renamed` names that other worktrees' uncommitted
         /// files mention (capability `rename_holds`, issue #213). Asked
-        /// about renamed names alone, `ready` says only that the index
-        /// was read, and `coverage` is empty.
+        /// about renamed names alone, `ready` says only that the index was
+        /// read, and `coverage` whether another worktree's scan is to come.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]

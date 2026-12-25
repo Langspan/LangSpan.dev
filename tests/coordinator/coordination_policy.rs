@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use crate::support;
@@ -34,7 +34,6 @@ struct Run {
     coverage: String,
     detail: String,
     reason: Option<String>,
-    elapsed: Duration,
 }
 
 impl Fixture {
@@ -104,7 +103,6 @@ impl Fixture {
         if let Some(budget) = budget_ms {
             command.args(["--budget-ms", &budget.to_string()]);
         }
-        let started = Instant::now();
         let spawning = self.hook_spawn.lock().unwrap();
         let mut child = command.spawn().unwrap();
         child
@@ -115,7 +113,6 @@ impl Fixture {
             .unwrap();
         drop(spawning);
         let output = child.wait_with_output().unwrap();
-        let elapsed = started.elapsed();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -128,7 +125,6 @@ impl Fixture {
                     .as_str()
                     .map(str::to_owned)
             }),
-            elapsed,
         }
     }
     fn claude_event(
@@ -306,19 +302,6 @@ impl Fixture {
         );
         assert_eq!(code, 0, "{text}");
     }
-    /// The conflicts the dashboard lists as refusals.
-    fn dashboard_conflicts(&self) -> usize {
-        let request = langspan::protocol::Request::new("read", langspan_core::Command::Dashboard);
-        match langspan::ipc::client::call(&self.base.join("state"), &request)
-            .unwrap()
-            .outcome
-        {
-            langspan_core::Outcome::Dashboard { dashboard } => {
-                dashboard.denials.unwrap().conflicts.len()
-            }
-            other => panic!("{other:?}"),
-        }
-    }
     /// Every recorded event of the given types, as `langspan events --json`
     /// prints them.
     fn events(&self, types: &[&str]) -> Vec<Value> {
@@ -377,7 +360,6 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
         "{waited:?}"
     );
     assert!(f.events(&["write_refused"]).is_empty());
-    assert_eq!(f.dashboard_conflicts(), 0);
 }
 
 /// Review follow-up #244: the host delivers Bob's pre-tool event again
@@ -483,13 +465,9 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     f.wait_policy(&[]);
     f.alice_holds("alice-1");
     let mut reasons = Vec::new();
-    for (call, budget, limit) in [
-        ("bob-1", None, Duration::from_millis(1500)),
-        ("bob-2", Some(4000), Duration::from_millis(4000)),
-    ] {
+    for (call, budget) in [("bob-1", None), ("bob-2", Some(4000))] {
         let bob = f.claude_write(BOB, call, "a.txt", "bob\n", budget);
         assert_eq!(bob.coverage, "denied", "{bob:?}");
-        assert!(bob.elapsed < limit, "{budget:?}: {:?}", bob.elapsed);
         assert!(bob.detail.contains("after waiting"), "{}", bob.detail);
         let reason = bob.reason.unwrap();
         assert!(
@@ -507,10 +485,10 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     }
     let first = waited[0]["waited_ms"].as_u64().unwrap();
     let second = waited[1]["waited_ms"].as_u64().unwrap();
-    assert!(first < 1000 && second >= 1500, "{first} {second}");
+    assert!(first < 1000, "{first} of a budget of 1500 ms");
+    assert!((1500..4000).contains(&second), "{second} of 4000 ms");
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 2, "one refusal per wait: {refused:?}");
-    assert_eq!(f.dashboard_conflicts(), 2);
     assert!(refused.iter().all(|event| event["kind"] == "conflict"));
     f.alice_ends("alice-1", false);
     let again = f.claude_write(BOB, "bob-1", "a.txt", "bob\n", None);
@@ -557,7 +535,6 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0]["kind"], "stale_base");
-    assert_eq!(f.dashboard_conflicts(), 0);
     assert_eq!(
         refused[0]["peer_session_id"],
         format!("claude-code.{ALICE}")
@@ -725,13 +702,7 @@ fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() 
     assert!(f.events(&["write_waited"]).is_empty());
     assert_eq!(f.events(&["write_refused"]).len(), 1);
 
-    for kind in [
-        "advisory",
-        "stale_base",
-        "unread_lines",
-        "commit_held",
-        "landing_not_ready",
-    ] {
+    for kind in ["advisory", "stale_base", "unread_lines", "commit_held"] {
         let (code, text) = f.cli(&[
             "policy",
             "set",
@@ -784,10 +755,9 @@ fn a_write_of_a_file_nobody_holds_never_waits() {
 }
 
 /// The refusals no setting changes, with the conflict policy at `wait`:
-/// a stale source, unread lines, a commit hold and a landing that is not
-/// ready.
+/// a stale source, unread lines and a commit hold.
 #[test]
-fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait_set() {
+fn stale_source_unread_lines_and_commit_holds_stay_refusals_with_a_wait_set() {
     let f = Fixture::new();
     f.read(ALICE, "a.txt");
     f.wait_policy(&[]);
@@ -831,16 +801,6 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
         }),
     );
     assert_eq!(commit.coverage, "denied_commit", "{commit:?}");
-
-    git(&f.work(), &["checkout", "-q", "-b", "feature"]);
-    fs::write(f.work().join("feature.txt"), "feature\n").unwrap();
-    git(&f.work(), &["add", "feature.txt"]);
-    git(&f.work(), &["commit", "-q", "-m", "feature"]);
-    git(&f.work(), &["checkout", "-q", "main"]);
-    let (code, text) = f.cli(&[
-        "land", "work", "--onto", "main", "--name", "unit", "feature",
-    ]);
-    assert_eq!(code, 6, "{text}");
 
     assert!(f.events(&["write_waited"]).is_empty(), "nothing waited");
     let kinds: Vec<Value> = f

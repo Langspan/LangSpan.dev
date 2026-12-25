@@ -114,16 +114,6 @@ fn section_before_deadline(
         &base,
         "HEAD",
     ]);
-    let mut own: Vec<&str> = Vec::new();
-    for path in journaled
-        .iter()
-        .map(String::as_str)
-        .chain(committed.as_deref().unwrap_or_default().split('\0'))
-    {
-        if !path.is_empty() && !own.contains(&path) && own.len() < MAX_FILES {
-            own.push(path);
-        }
-    }
     let diff = [
         "diff",
         "--no-ext-diff",
@@ -137,6 +127,19 @@ fn section_before_deadline(
         return Ok(None);
     };
     let changes = name_status(&diff_out);
+    let mut own: Vec<&str> = Vec::new();
+    for path in journaled
+        .iter()
+        .map(String::as_str)
+        .chain(committed.as_deref().unwrap_or_default().split('\0'))
+    {
+        if changes.iter().any(|(old, _, _)| old == path)
+            && !own.contains(&path)
+            && own.len() < MAX_FILES
+        {
+            own.push(path);
+        }
+    }
     let blob = |rev: &str, path: &str| -> Result<Option<Vec<u8>>, DeadlineExceeded> {
         if Instant::now() >= deadline {
             return Err(DeadlineExceeded);
@@ -208,7 +211,7 @@ fn section_before_deadline(
         retain_differences(&mut pending, &git, "HEAD", &tip);
     }
     if !pending.is_empty()
-        && let Ok(policy) = crate::git::landing_policy::File::read(root, "HEAD", deadline)
+        && let Ok(policy) = crate::git::landing_policy::Policy::read(root, "HEAD", deadline)
         && let Some(integration) = integration_ref(&git, &policy, &name)
     {
         retain_differences(&mut pending, &git, &integration, &tip);
@@ -232,11 +235,11 @@ fn section_before_deadline(
 
 fn integration_ref(
     git: &impl Fn(&[&str]) -> Option<String>,
-    policy: &crate::git::landing_policy::File,
+    policy: &crate::git::landing_policy::Policy,
     target: &str,
 ) -> Option<String> {
-    let branch = format!("{}/{}", policy.remote(), policy.onto);
-    if branch == target || (policy.remote() == "origin" && policy.onto == target) {
+    let branch = format!("{}/{}", policy.remote, policy.onto);
+    if branch == target || (policy.remote == "origin" && policy.onto == target) {
         return None;
     }
     let tracking = format!("refs/remotes/{branch}");

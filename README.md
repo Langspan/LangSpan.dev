@@ -22,11 +22,10 @@ It runs on macOS and Linux. The script checks the download, installs one program
 
 ## The first minute
 
-1. Run `langspan demo`. It needs no agent: two example sessions edit one file, and you see the second one refused with the reason.
-2. Open two agent sessions in one checkout and give them work. Each is told what the other is changing.
-3. If both edit the same function, the second edit is refused. The agent is told who holds the function and what to reread.
-4. When an agent changes a function's signature, the agents working on files that use it are told, with the lines to fix.
-5. `langspan commit --mine` commits one agent's lines and leaves the others' alone. `langspan land` runs your check on the result and pushes only if it passes, never with force.
+1. Open two agent sessions in one checkout and give them work. Each is told what the other is changing.
+2. If both edit the same function, the second edit is refused. The agent is told who holds the function and what to reread.
+3. When an agent changes a function's signature, the agents working on files that use it are told, with the lines to fix.
+4. `langspan commit --mine` commits one agent's lines and leaves the others' alone. `langspan land` runs your check on the result and pushes only if it passes, never with force.
 
 The [quickstart](docs/quickstart.md) goes through this step by step.
 
@@ -37,7 +36,7 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 | You want | Use |
 | --- | --- |
 | Who works, their open edits and what was refused | `langspan` |
-| The same in Claude Code's status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
+| The same in Claude Code's status bar | `langspan setup` installs it; a status line of your own stays. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
 ## Start a team

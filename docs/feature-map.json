@@ -23,7 +23,7 @@
           "name": "Setup",
           "status": "released",
           "summary": "Go from nothing to coordinated sessions: one plan of the hosts and files, asked once and applied, then `doctor`.",
-          "where": ["`langspan setup`", "`langspan setup repository`", "bare `langspan` (shows the plan before setup)"],
+          "where": ["`langspan setup`", "bare `langspan` (shows the plan before setup)"],
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],
@@ -35,24 +35,12 @@
           "name": "Connect an agent harness",
           "status": "released",
           "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.",
-          "where": ["`langspan install`", "`langspan uninstall`", "`langspan hosts`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
-          "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
+          "where": ["`langspan install`", "`langspan uninstall`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
+          "commands": ["install", "uninstall", "hooks", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
           "tests": ["tests/hosts/user_install.rs", "tests/hosts/hook.rs", "tests/hosts/codex.rs", "tests/hosts/antigravity.rs", "tests/quick/cursor_events.rs"],
-          "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
-        },
-        {
-          "id": "agent-guidance",
-          "name": "Guidance block for hosts without hooks",
-          "status": "released",
-          "summary": "Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.",
-          "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
-          "commands": ["guidance"],
-          "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
-          "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
-          "tests": ["tests/awareness/guidance.rs"],
-          "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
+          "verify": "langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
           "id": "state-summary",
@@ -64,14 +52,14 @@
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#read-it-from-a-script"],
           "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs"],
-          "verify": "cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'"
+          "verify": "cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'"
         },
         {
           "id": "status-line",
           "name": "Status line",
           "status": "released",
           "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits and today's refusals.",
-          "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
+          "where": ["`langspan statusline`", "Claude Code's status line after `langspan install`"],
           "commands": ["statusline"],
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
@@ -89,18 +77,6 @@
           "docs": ["docs/troubleshooting.md"],
           "tests": ["tests/quick/doctor_library.rs", "tests/coordinator/doctor_stale_copy.rs"],
           "verify": "langspan doctor; exit 0 when every line is ok"
-        },
-        {
-          "id": "demo",
-          "name": "Demo refusal",
-          "status": "released",
-          "summary": "See a real refusal with no agent: two example sessions edit one file, then everything the demo made is removed.",
-          "where": ["`langspan demo`"],
-          "commands": ["demo"],
-          "modules": ["src/cli/demo.rs"],
-          "docs": ["docs/quickstart.md", "docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent"],
-          "tests": ["tests/demo.rs"],
-          "verify": "langspan demo shows the second session's edit refused and exits 0"
         },
         {
           "id": "coordinator",
@@ -142,7 +118,7 @@
           "modules": ["crates/langspan-core/src/admission.rs", "crates/langspan-core/src/policy.rs", "crates/langspan-core/src/lines.rs", "src/hook/admit.rs", "src/hook/deny.rs"],
           "docs": ["docs/usage/coordination-policies.md", "docs/usage/source-versions.md", "docs/usage/try-the-coordination-loop-with-the-cli.md"],
           "tests": ["tests/coordinator/coordination_policy.rs", "tests/hosts/stale_source.rs", "tests/ownership/line_ownership.rs"],
-          "verify": "langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused"
+          "verify": "two sessions: admit one path from the first, then the second's admit of it is refused"
         },
         {
           "id": "interface-alerts",
@@ -160,13 +136,13 @@
           "id": "messages",
           "name": "Messages and handoffs",
           "status": "released",
-          "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.",
-          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`"],
-          "commands": ["message", "handoff", "ack", "messages"],
+          "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once.",
+          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages show`"],
+          "commands": ["message", "handoff", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
           "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
           "tests": ["tests/coordinator/messages.rs", "tests/coordinator/sender.rs"],
-          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan messages status WORKSPACE last"
+          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan status lists it until it is delivered"
         },
         {
           "id": "notes-and-decisions",
@@ -195,8 +171,8 @@
       ]
     },
     {
-      "name": "Swarms",
-      "summary": "Start agents together on one task, track their tasks and keep work moving while you decide.",
+      "name": "Teams",
+      "summary": "Start agents together on one goal from your conversation.",
       "features": [
         {
           "id": "start-a-team",
@@ -209,19 +185,6 @@
           "docs": ["docs/usage/start-a-team.md"],
           "tests": ["tests/setup.rs", "tests/shipped/claude_plugin.rs"],
           "verify": "cargo nextest run -p langspan --test shipped -E 'test(plugin)'"
-        },
-        {
-          "id": "task-ledger",
-          "name": "Task ledger",
-          "status": "released",
-          "issue": 1146,
-          "summary": "A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.",
-          "where": ["`langspan task add|claim|block|verify|release|done|reopen|list`", "each member's briefing lists its tasks"],
-          "commands": ["task"],
-          "modules": ["src/cli/task.rs", "crates/langspan-core/src/ledger.rs"],
-          "docs": ["docs/reference/cli.md#tasks"],
-          "tests": ["crates/langspan-core/tests/core/task_ledger.rs"],
-          "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
         }
       ]
     },
@@ -287,37 +250,25 @@
           "id": "checks",
           "name": "Recorded checks",
           "status": "released",
-          "summary": "Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.",
-          "where": ["`langspan check run|status|auto|flaky WORKSPACE`", "a failed automatic check in the next briefing"],
+          "summary": "Run a command and bind its result to the exact tree it ran on.",
+          "where": ["`langspan check run WORKSPACE`"],
           "commands": ["check"],
-          "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
+          "modules": ["src/cli/check.rs", "crates/langspan-core/src/checks.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/awareness/auto_checks.rs", "tests/awareness/wider_checks.rs"],
-          "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
-        },
-        {
-          "id": "combined-check",
-          "name": "Combined check",
-          "status": "released",
-          "summary": "Combine branches onto the remote's target outside your checkout and run a command on that exact result.",
-          "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`"],
-          "commands": ["integrate"],
-          "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/landing.rs"],
-          "verify": "langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result"
+          "tests": ["tests/land/check_run.rs"],
+          "verify": "langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree"
         },
         {
           "id": "landing",
-          "name": "Landing and the landing queue",
+          "name": "Landing",
           "status": "released",
-          "summary": "Push the combined result only if its check passed on exactly that tree, taking the push turn first come first served; never forced.",
-          "where": ["`langspan land`", "`langspan land WORKSPACE --onto BRANCH`", "`langspan land-queue`", "`langspan land-cancel`"],
-          "commands": ["land", "land-queue", "land-cancel"],
+          "summary": "Put commits onto the newest state of the branch and push only what passes the declared check; never forced.",
+          "where": ["`langspan land COMMIT...`"],
+          "commands": ["land", "line"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/landing.rs", "tests/land/land_gate.rs"],
-          "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
+          "tests": ["tests/land/line_commits.rs", "tests/land/check_run.rs"],
+          "verify": "langspan land COMMIT says for each commit whether it is on the branch"
         },
         {
           "id": "catch-up",
@@ -377,7 +328,7 @@
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],
-          "tests": ["tests/hosts/mcp.rs", "tests/shipped/mcp_frame.rs", "tests/hosts/mcp_hooked.rs"],
+          "tests": ["tests/hosts/mcp.rs", "tests/shipped/mcp_frame.rs"],
           "verify": "an MCP client's tools/list on langspan mcp lists every tool in docs/usage/mcp.md"
         },
         {
@@ -385,8 +336,8 @@
           "name": "Event log",
           "status": "released",
           "summary": "Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.",
-          "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`", "`langspan changes WORKSPACE`", "`langspan compact`"],
-          "commands": ["events", "replay", "changes", "compact"],
+          "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`"],
+          "commands": ["events", "replay"],
           "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/git/observer.rs"],
           "docs": ["docs/usage/retries-and-recovery.md"],
           "tests": ["tests/quick/event_chain.rs", "tests/quick/event_replay.rs", "tests/coordinator/retention.rs", "tests/ownership/git_observer.rs"],
@@ -399,7 +350,7 @@
           "summary": "Send a raw request envelope; the scenario vectors say what the coordinator answers.",
           "where": ["`langspan request JSON`"],
           "commands": ["request"],
-          "modules": ["src/protocol.rs", "src/protocol", "src/cli/request.rs"],
+          "modules": ["src/protocol.rs", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
           "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "docs/protocol/vectors"],
           "verify": "cargo nextest run --locked --test protocol_conformance"

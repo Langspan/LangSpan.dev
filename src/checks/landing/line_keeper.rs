@@ -4,7 +4,7 @@ use crate::ownership::own_folder::{CALLED, ENDED, lines, made_for, warn};
 use crate::process::group::GroupCommand;
 use langspan_core::{LivenessStatus, State};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::{Child, Stdio},
@@ -19,6 +19,10 @@ const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
 pub(crate) struct Keeper {
     state_dir: PathBuf,
     landers: BTreeMap<PathBuf, Lander>,
+}
+
+pub(crate) struct Clearer {
+    state_dir: PathBuf,
     clear_at: Instant,
     kept: BTreeMap<PathBuf, (Stamp, Instant)>,
 }
@@ -57,8 +61,6 @@ impl Keeper {
         Self {
             state_dir,
             landers: BTreeMap::new(),
-            clear_at: Instant::now() + clear_every(),
-            kept: BTreeMap::new(),
         }
     }
 
@@ -92,13 +94,51 @@ impl Keeper {
         is_landing
     }
 
-    pub(crate) fn clear(&mut self, state: impl FnOnce() -> Option<State>) {
+    fn start(&self, own: &Path, root: &Path) -> Result<Child, crate::Error> {
+        let program = crate::install::installed_executable(&std::env::current_exe()?)?;
+        let log = own.join("lander.log");
+        let full = fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT);
+        let log = fs::File::options()
+            .create(true)
+            .append(!full)
+            .write(true)
+            .truncate(full)
+            .open(log)?;
+        let errors = log.try_clone()?;
+        let lander = GroupCommand::configured(&program, |command| {
+            command
+                .arg("--state-dir")
+                .arg(&self.state_dir)
+                .args(LAND_AS_LONG_AS)
+                .current_dir(root)
+                .stdin(Stdio::null())
+                .stdout(log)
+                .stderr(errors);
+        });
+        Ok(lander.spawn_detached()?)
+    }
+}
+
+impl Clearer {
+    pub(crate) fn new(state_dir: PathBuf) -> Self {
+        Self {
+            state_dir,
+            clear_at: Instant::now() + clear_every(),
+            kept: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn clear(&mut self, state: impl FnOnce(&BTreeSet<&str>) -> Option<State>) {
         if Instant::now() < self.clear_at {
             return;
         }
         self.clear_at = Instant::now() + clear_every();
         let folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
-        let Some(state) = (!folders.is_empty()).then(state).flatten() else {
+        let sessions = folders
+            .iter()
+            .map(|((_, _, session), _)| &**session)
+            .collect();
+        let Some(state) = (!folders.is_empty()).then(|| state(&sessions)).flatten() else {
             return;
         };
         for ((git, folder, session), own) in folders {
@@ -138,30 +178,6 @@ impl Keeper {
                 Err(why) => warn("folder_not_cleared", &folder, &why),
             }
         }
-    }
-
-    fn start(&self, own: &Path, root: &Path) -> Result<Child, crate::Error> {
-        let program = crate::install::installed_executable(&std::env::current_exe()?)?;
-        let log = own.join("lander.log");
-        let full = fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT);
-        let log = fs::File::options()
-            .create(true)
-            .append(!full)
-            .write(true)
-            .truncate(full)
-            .open(log)?;
-        let errors = log.try_clone()?;
-        let lander = GroupCommand::configured(&program, |command| {
-            command
-                .arg("--state-dir")
-                .arg(&self.state_dir)
-                .args(LAND_AS_LONG_AS)
-                .current_dir(root)
-                .stdin(Stdio::null())
-                .stdout(log)
-                .stderr(errors);
-        });
-        Ok(lander.spawn_detached()?)
     }
 }
 

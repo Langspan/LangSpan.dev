@@ -1,22 +1,14 @@
 //! A rename in one worktree of a repository, seen from another (issue
-//! #194): a write check judges the change in the worktree that made it, and
-//! the notice keeps the other worktrees' files that mention the old name.
+//! #194): a write check judges the change in the worktree that made it.
 use crate::records;
 
 use langspan_core::{
-    BRIEF_HORIZON_MS, CallSite, Command, Event, IndexedNames, InterfaceNotice, NOTICE_DEPENDENTS,
-    Outcome, Standing, StandingQuestion, Standings, State, SymbolRef, WorktreeFile, apply,
-    call_breaks, call_candidates, decide, standing_questions,
+    BRIEF_HORIZON_MS, CallSite, Command, IndexedNames, InterfaceNotice, Outcome, Standing,
+    StandingQuestion, Standings, State, SymbolRef, call_breaks, call_candidates,
+    standing_questions,
 };
 use records::{Change, ok, run};
 use std::collections::BTreeMap;
-
-fn code(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Error { code, .. } => code,
-        other => panic!("not refused: {other:?}"),
-    }
-}
 
 /// Two worktrees of one repository, `main` and `tree`, and `other` in
 /// another repository. Alice works in `tree`, Bob in `main`, Dave in
@@ -73,7 +65,7 @@ fn renamed() -> State {
             }
             .of("parse_config", "function", "renamed"),
         ],
-        dependents: vec!["src/main.rs".into()],
+        unwatched: false,
     };
     ok(run(&mut state, "notice-1", notice, 20));
     state
@@ -260,112 +252,11 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
     assert!(!bob_told(&state, &none(), 40));
 }
 
-fn found(paths: &[&str], from: &str, notice_id: &str) -> Command {
-    Command::ObserveInterfaceDependents {
-        notice_workspace_id: "tree".into(),
-        notice_id: notice_id.into(),
-        workspace_id: from.into(),
-        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
-    }
-}
-
-fn file(path: &str) -> WorktreeFile {
-    WorktreeFile {
-        workspace_id: "main".into(),
-        path: path.into(),
-    }
-}
-
-#[test]
-fn another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap() {
-    let mut state = renamed();
-    let id = notice(&state).notice_id.clone();
-    assert_eq!(
-        ok(run(
-            &mut state,
-            "d1",
-            found(&["src/b.rs", "src/a.rs", "src/a.rs"], "main", &id),
-            30
-        )),
-        Outcome::InterfaceDependentsObserved {
-            notice_id: id.clone(),
-            added: 2
-        }
-    );
-    assert_eq!(
-        notice(&state).elsewhere,
-        [file("src/a.rs"), file("src/b.rs")]
-    );
-    assert_eq!(notice(&state).dependents, ["src/main.rs"]);
-    ok(run(
-        &mut state,
-        "d2",
-        found(&["src/a.rs", "src/c.rs"], "main", &id),
-        30,
-    ));
-    assert_eq!(notice(&state).elsewhere.len(), 3);
-    let again = decide(&state, &found(&["src/a.rs"], "main", &id), "d3", 30);
-    assert!(again.events.is_empty());
-
-    let many: Vec<String> = (0..NOTICE_DEPENDENTS)
-        .map(|n| format!("m/{n}.rs"))
-        .collect();
-    let many: Vec<&str> = many.iter().map(String::as_str).collect();
-    ok(run(&mut state, "d4", found(&many, "main", &id), 30));
-    assert_eq!(notice(&state).elsewhere.len(), NOTICE_DEPENDENTS);
-    let full = decide(&state, &found(&["src/z.rs"], "main", &id), "d5", 30);
-    assert!(full.events.is_empty());
-
-    let mut fresh = renamed();
-    for (command, expected) in [
-        (found(&["src/x.rs"], "tree", &id), "invalid_notice"),
-        (found(&["src/x.rs"], "other", &id), "invalid_notice"),
-        (
-            found(&["src/x.rs"], "main", "lsh1-unknown"),
-            "unknown_notice",
-        ),
-        (found(&["../x.rs"], "main", &id), "invalid_path"),
-    ] {
-        assert_eq!(code(run(&mut fresh, "r", command, 30)), expected);
-    }
-    let too_many: Vec<String> = (0..=NOTICE_DEPENDENTS)
-        .map(|n| format!("m/{n}.rs"))
-        .collect();
-    let too_many: Vec<&str> = too_many.iter().map(String::as_str).collect();
-    assert_eq!(
-        code(run(&mut fresh, "r2", found(&too_many, "main", &id), 30)),
-        "invalid_notice"
-    );
-    assert!(notice(&fresh).elsewhere.is_empty());
-}
-
-#[test]
-fn files_found_for_a_replaced_notice_change_nothing_when_replayed() {
-    let mut state = renamed();
-    let id = notice(&state).notice_id.clone();
-    let event = Event::InterfaceDependentsFound {
-        notice_workspace_id: "tree".into(),
-        notice_id: id,
-        files: vec![file("src/a.rs")],
-    };
-    let newer = Command::ObserveInterface {
-        workspace_id: "tree".into(),
-        path: "src/config.rs".into(),
-        changes: notice(&state).changes.clone(),
-        dependents: Vec::new(),
-    };
-    ok(run(&mut state, "notice-2", newer, 40));
-    let before = state.clone();
-    apply(&mut state, &event).unwrap();
-    assert_eq!(state, before);
-}
-
 /// Issue #881: a session in another worktree is told of a rename in its
-/// briefing once it has read a file its worktree's scan listed as a
-/// dependent, before it writes a caller. The core is what decides who is
+/// briefing once it has read a file that uses the old name, before it writes a caller. The core is what decides who is
 /// told, so no daemon is needed.
 #[test]
-fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
+fn a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read() {
     fn brief(state: &mut State, session: &str, id: &str, now: u64) -> langspan_core::Briefing {
         let command = Command::BriefPrepared {
             session_id: session.into(),
@@ -373,7 +264,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: false,
             confirm: false,
@@ -382,8 +272,7 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
             defer_messages: false,
             left: Vec::new(),
             inflight: Vec::new(),
-            inflight_partial: false,
-            mentioned: Default::default(),
+            mentioned: records::BriefPrepared::mentioned(&[("parse_config", &["src/report.rs"])]),
         };
         match ok(run(state, id, command, now)) {
             Outcome::Briefing { briefing } => briefing,
@@ -391,14 +280,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
         }
     }
     let mut state = renamed();
-    let id = notice(&state).notice_id.clone();
-    ok(run(
-        &mut state,
-        "f-1",
-        found(&["src/report.rs"], "main", &id),
-        25,
-    ));
-
     assert!(
         brief(&mut state, "bob", "b-1", 30)
             .interface_changes

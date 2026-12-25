@@ -1,7 +1,7 @@
 //! Native Codex apply_patch hook adapter. Protocol fixtures are source-derived;
 //! see fixtures/codex-contract/README.md for the live-host evidence boundary.
 
-use crate::hook::{self, LifecycleEvent, Operation, TurnKind};
+use crate::hook::{self, LifecycleEvent, Operation, TurnKind, TurnNews};
 use crate::hosts::port::{Config, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
 use crate::regions::Edit;
@@ -54,18 +54,6 @@ fn parse_event(
 ) -> Result<(Operation, Config), Reply> {
     let event: HostEvent = serde_json::from_slice(body)
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
-    if event.hook_event_name == "PermissionRequest" {
-        let session = host_identity(event.session_id.as_deref())?;
-        hook::swarm::observe_now(
-            &config.state_dir,
-            SOURCE,
-            &session,
-            event.agent_id.is_some(),
-            (&event.hook_event_name, event.tool_name.as_deref()),
-            deadline,
-        );
-        return Err(Reply::none("observed", "Codex requested permission"));
-    }
     let is_shell = match event.tool_name.as_deref() {
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,
@@ -166,8 +154,11 @@ fn parse_event(
             paths: paths.into_iter().collect(),
             input_fingerprint: hook::input_fingerprint("apply_patch", &input),
             edits,
+            turn_news: match phase {
+                Phase::Post(ToolResult::Succeeded) => TurnNews::All,
+                _ => TurnNews::Nothing,
+            },
             phase,
-            mid_turn_context: true,
             parent,
             // Codex reads through shell commands, which no hook reports.
             snapshot_unknown: true,
@@ -220,7 +211,10 @@ fn parse_shell(
         false,
         &config.root,
         hook::ShellContext {
-            mid_turn_context: false,
+            turn_news: match is_pre {
+                true => TurnNews::Nothing,
+                false => TurnNews::Messages,
+            },
             pre_tool_context: true,
         },
     );
@@ -329,8 +323,6 @@ mod tests {
                 budget: Duration::from_millis(1500),
                 share_prompt: true,
                 code_briefing: true,
-                presence: true,
-                presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 vendor: crate::hosts::vendor::Vendor::Codex,
                 user_level: false,
                 native_grok: false,

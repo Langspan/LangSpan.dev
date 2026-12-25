@@ -15,7 +15,7 @@ mod support;
 mod json_schema;
 
 use json_schema::Schemas;
-use langspan::protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
+use langspan::protocol::{PROTOCOL_VERSION, Request, Response};
 use langspan_core::{Command, Event, RecordedEvent, State, apply, decide, expiry_events};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -44,13 +44,13 @@ fn meets(reference: &str, value: &Value, what: &str) {
 #[test]
 fn intent_lease_schema_agrees_with_the_wire() {
     let mut response: Response =
-        serde_json::from_str(include_str!("../fixtures/intent-outcome-v10.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/intent-outcome-v11.json")).unwrap();
     let langspan_core::Outcome::Intent { intent, .. } = &mut response.outcome else {
         panic!("expected intent fixture");
     };
     intent.expires_at_ms = Some(1500);
     let op = "intent_set";
-    let mut wire = json!({"version":10,"request_id":"set","command":{
+    let mut wire = json!({"version":11,"request_id":"set","command":{
         "op":op,"session_id":"s","paths":["a.rs"],"summary":"edit"
     }});
     meets("request.schema.json", &wire, op);
@@ -203,7 +203,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     ];
     for (schema, kind, names) in cases {
         for name in names {
-            let file = format!("{name}-{kind}-v10.json");
+            let file = format!("{name}-{kind}-v11.json");
             let mut value = read(&fixtures.join(&file));
             if kind == "event" {
                 value = json!({"seq": 1, "event": value});
@@ -214,7 +214,14 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     let frames = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/frames");
     for name in DAEMON_ERROR_FRAMES {
         let file = format!("{name}.json");
-        meets("response.schema.json", &read(&frames.join(&file)), &file);
+        let mut answer = read(&frames.join(&file));
+        let of_an_earlier_version = answer["version"].as_u64() < Some(11);
+        if of_an_earlier_version {
+            let told = answer["outcome"]["message"].as_str().unwrap();
+            assert!(told.contains("Restart the session."), "{file}: {told}");
+            answer["version"] = json!(11);
+        }
+        meets("response.schema.json", &answer, &file);
     }
 }
 
@@ -233,7 +240,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
     };
     let execution = store.execute("page-1", &command, &command, 1).unwrap();
     let response = Response {
-        version: 10,
+        version: 11,
         request_id: "page-1".into(),
         replayed: execution.replayed,
         generation: execution.generation,
@@ -259,11 +266,11 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
 #[test]
 fn an_event_page_admits_extension_events_and_checks_protocol_1_ones() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    let extension = read(&fixtures.join("session-seen-event-v10.json"));
+    let extension = read(&fixtures.join("session-seen-event-v11.json"));
     meets(
         "event.schema.json",
         &json!({"seq": 3, "event": extension}),
-        "session-seen-event-v10.json",
+        "session-seen-event-v11.json",
     );
     for event in [
         json!({"type": "booted", "generation": 1, "extra": true}),
@@ -312,9 +319,8 @@ const PROTOCOL_1_OUTCOMES: [&str; 10] = [
     "completed",
     "events",
 ];
-const PROTOCOL_1_EVENTS: [&str; 13] = [
+const PROTOCOL_1_EVENTS: [&str; 11] = [
     "booted",
-    "conflict-table-loaded",
     "clock-anchored",
     "workspace-registered",
     "session-registered",
@@ -323,31 +329,11 @@ const PROTOCOL_1_EVENTS: [&str; 13] = [
     "lease-completed",
     "lease-expired",
     "source-observed",
-    "keys-recorded",
     "operation-observed",
     "write-refused",
 ];
 
-/// The capabilities the spec marks as not built. When a slice adds one,
-/// this fails until the spec describes it as built, with its vectors.
-const NOT_BUILT: [&str; 0] = [];
-
-#[test]
-fn the_spec_marks_as_not_built_only_what_the_coordinator_lacks() {
-    let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
-    for name in NOT_BUILT {
-        assert!(
-            !CAPABILITIES.contains(&name),
-            "the coordinator now has {name}: describe it as built in docs/protocol/README.md, add its schema and vectors, and remove it from NOT_BUILT"
-        );
-        assert!(
-            spec.contains(&format!("| `{name}` | Not built |")),
-            "docs/protocol/README.md does not mark {name} as not built"
-        );
-    }
-}
-
-/// The capabilities a table names in its first column, between the
+/// The additions a table names in its first column, between the
 /// headings `from` and `to` of `text`.
 fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     let start = text.find(from).unwrap_or_else(|| panic!("no {from}"));
@@ -361,19 +347,16 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     names
 }
 
-/// Protocol 1 is wire version 10 with the capabilities of ADR 0043's
-/// "Versioning" table: the spec's status table names the same ones, and a
-/// client that names them is granted them.
+/// Protocol 1 is wire version 11 with the additions of ADR 0043's
+/// "Versioning" table: the spec's status table names the same ones.
 #[test]
-fn protocol_1_is_wire_10_with_the_capabilities_named_alike_everywhere() {
+fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {
     let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/0043-coordination-protocol.md");
     let adr = std::fs::read_to_string(adr).unwrap();
     let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
     let protocol_1 = table_names(&adr, "### Versioning", "### Clients");
-    assert_eq!(protocol_1, ["chained_events", "subscriptions"]);
+    assert_eq!(protocol_1, ["chained"]);
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
-    let named: Vec<String> = protocol_1.iter().map(|name| (*name).to_string()).collect();
-    assert_eq!(Capabilities::negotiate(Some(&named)).names(), protocol_1);
 }
 
 /// The checker fails closed: an extra field, a missing one, a wrong type,

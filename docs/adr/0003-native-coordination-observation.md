@@ -205,16 +205,26 @@ also keeps a session current where no process is bound (row J12).
 ### Bounded, passive Git observations
 
 One background worker reads Git metadata and file contents outside the state
-owner. Every checkout has its turn. From one turn to the next is fifty times
-what the scan took, divided by the number of checkouts up to five, and at most
-two seconds, or five times what it took where that is longer. Once no scan has
-found anything and no session has asked for one for two minutes, it is fifty
-times as long, with a rest of at most 30 s or of thirty times the scan, so that
-looking at idle repositories takes about two percent of one core, or three.
+owner. Every checkout with a live session has its turn. From one turn to the next
+is fifty times what the scan took, divided by the number of such checkouts up to
+five, and at most two seconds, or five times what it took where that is longer.
+When nothing stirs, the rest grows to a quarter of the time since a scan last
+found something or was asked for, until each checkout is looked at every 30 s.
+Where looks take so long that this would be more than a tenth of the time, they
+get a tenth.
+A checkout without a live session is not looked at. Thirty seconds after its last
+scan it is in the state it has in a new coordinator: an answer from its map says
+that the scan is still to come and counts no file as current. A call that names
+such a checkout, or one whose last scan is two seconds old, has it scanned at once;
+a check of a renamed name does so for every worktree of the repository, and the
+hook waits for it while it has time. What that first scan finds changed while
+nobody watched: no session is named for it.
 Every rest counts from the end of a scan. One that is not read whole yet goes on out of its turn,
-at half of a core at most, for as long as each scan leaves less unread. A checkout an agent works in never takes two scans while another's turn
+without a rest, for as long as each scan leaves less unread, and each of these
+scans may take 32 s: somebody waits for the map, and a scan that is cut off begins again. A checkout an agent works in never takes two scans while another's turn
 is due. No global freshness guarantee is implied: an edit made
-outside any hook in a checkout at rest is seen by its next turn.
+outside any hook in a checkout with a session at rest is seen by its next turn, about 30 s
+later at most, or ten times what a look takes there. A write waits for none: the hook reads the file itself.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.
 `GIT_NO_LAZY_FETCH=1` prevents missing promisor objects from triggering a fetch;
@@ -534,6 +544,11 @@ Codex patches. Keep Bash delivery at the next eligible event until the
 hook can distinguish successful commands from failures. The two observed
 Bash post hooks returned identical text for exit 0 and exit 2.
 [Run and retained records](../evidence/codex-mid-turn/README.md).
+
+**Amended 24 December 2026.** A message does not depend on how the command
+ended, so waiting messages now come after a Bash call too. Codex CLI 0.174.0
+gave its agent that text after exit 0 and after exit 3. Other news, and any
+statement about the outcome, still wait for a patch or the next prompt.
 
 Revisit when a native capture shows a reliable Bash outcome or a change to
 the patch event.

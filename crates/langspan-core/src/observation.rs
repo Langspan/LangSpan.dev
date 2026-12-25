@@ -74,22 +74,6 @@ impl BranchObservation {
     }
 }
 
-/// Bounded metadata for the store's most recent completed workspace scan. A
-/// missing summary means no baseline, distinct from a scan with zero files.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ScanSummary {
-    pub workspace_id: String,
-    pub observed_at_ms: u64,
-    pub generation: u64,
-    pub file_count: u64,
-    pub branch_count: u64,
-    pub head_oid: Option<String>,
-    pub branch_ref: Option<String>,
-    /// What the scan did not version. Absent when it versioned every file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub coverage: Option<ScanCoverage>,
-}
-
 /// Paths listed in a workspace that its last completed scan did not
 /// version, by reason. A scan is partial when `omitted` or `too_large` is
 /// above zero: some working files of the checkout itself were not read.
@@ -161,8 +145,9 @@ pub struct ScanFailure {
 /// shown.
 pub const UNCOORDINATED_LINE_LIMIT: usize = 700;
 
-/// Checkout changes kept per workspace.
-pub const MAX_CHECKOUTS: usize = 4;
+pub const SPARE_KNOWN: usize = 128;
+/// Checkout changes kept per workspace once no briefing can name them.
+const SPARE_CHECKOUTS: usize = 4;
 
 /// Host names one host check may report.
 pub const MAX_HOSTS: usize = 16;
@@ -201,8 +186,8 @@ pub struct CheckoutChange {
     pub generation: u64,
 }
 
-/// Uncoordinated changes kept per workspace.
-pub const MAX_UNCOORDINATED: usize = 4;
+/// Uncoordinated changes kept per workspace once no briefing can name them.
+const SPARE_UNCOORDINATED: usize = 4;
 /// Changed files one uncoordinated change keeps, at most.
 pub const MAX_UNCOORDINATED_FILES: usize = 8;
 /// Codex sessions one uncoordinated change names, at most.
@@ -212,7 +197,6 @@ pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
-pub(crate) const GROK_HOST: &str = "grok";
 /// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 
@@ -269,8 +253,6 @@ pub struct CheckoutNotice {
     pub command: Option<String>,
 }
 
-/// Shell runs that moved a checkout, kept per workspace.
-pub const MAX_CHECKOUT_RUNS: usize = 8;
 /// A checkout change first observed up to this long after a run finished,
 /// at the state the run left, is the run's: the observer scans every few
 /// seconds and may see the change only after the run's hook reported it.
@@ -895,20 +877,12 @@ pub(crate) fn apply_operation_observed(
             .iter()
             .map(|path| located_symbols(lease, path))
             .collect();
-        if !observation.paths.is_empty() {
-            classes::wrote(
-                state,
-                &observation.workspace_id,
-                Some(&observation.session_id),
-            );
-        }
         let activity = activity_mut(state, &observation.session_id);
         if observation.is_unadmitted_edit()
             && let Some(count) = &mut activity.edits_observed_unadmitted
         {
             *count = count.saturating_add(1);
         }
-        activity.wrote_since_boundary |= !observation.paths.is_empty();
         activity
             .known
             .retain(|version| !observation.paths.contains(&version.path));
@@ -924,11 +898,6 @@ pub(crate) fn apply_operation_observed(
                 },
             );
         }
-        activity.touched.truncate(MAX_TOUCHED);
-        let touched = &activity.touched;
-        activity
-            .wrote_symbols
-            .retain(|path, _| touched.iter().any(|touch| &touch.path == path));
     }
     Ok(())
 }
@@ -968,10 +937,20 @@ fn record_written_symbols(
     }
 }
 
-fn prepend_bounded<T>(map: &mut BTreeMap<String, Vec<T>>, key: String, item: T, limit: usize) {
-    let list = map.entry(key).or_default();
-    list.insert(0, item);
-    list.truncate(limit);
+/// Shorten `list`, newest first, to what a session can still be owed: every
+/// record a briefing may name (this generation, within the horizon), and the
+/// newest `spare`. `of` gives a record's generation and time.
+pub(crate) fn drop_unowed<T>(list: &mut Vec<T>, spare: usize, of: impl Fn(&T) -> (u64, u64)) {
+    let Some((generation, now_ms)) = list.first().map(&of) else {
+        return;
+    };
+    let mut index = 0;
+    list.retain(|record| {
+        let (at_generation, at_ms) = of(record);
+        index += 1;
+        index <= spare
+            || at_generation == generation && now_ms.saturating_sub(at_ms) <= BRIEF_HORIZON_MS
+    });
 }
 
 pub(crate) fn apply_workspace_git_observed(
@@ -1050,12 +1029,13 @@ pub(crate) fn apply_checkout_changed(
     change: &CheckoutChange,
 ) -> Result<(), CoreError> {
     validate_checkout(state, change)?;
-    prepend_bounded(
-        &mut state.checkouts,
-        change.workspace_id.clone(),
-        change.clone(),
-        MAX_CHECKOUTS,
-    );
+    let held = (state.checkouts)
+        .entry(change.workspace_id.clone())
+        .or_default();
+    held.insert(0, change.clone());
+    drop_unowed(held, SPARE_CHECKOUTS, |change| {
+        (change.generation, change.at_ms)
+    });
     Ok(())
 }
 
@@ -1074,15 +1054,12 @@ pub(crate) fn apply_checkout_run_observed(
         .get(&run.workspace_id)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let explaining: BTreeSet<usize> = changes
-        .iter()
-        .filter_map(|change| runs.iter().position(|run| run.explains(change, changes)))
-        .collect();
-    let mut index = 0;
-    runs.retain(|_| {
-        let keep = index < MAX_CHECKOUT_RUNS || explaining.contains(&index);
-        index += 1;
-        keep
+    let newest = runs.iter().map(|run| run.finished_ms).max().unwrap_or(0);
+    let generation = run.generation;
+    runs.retain(|run| {
+        run.generation == generation
+            && (run.finished_ms.saturating_add(CHECKOUT_RUN_GRACE_MS) >= newest
+                || changes.iter().any(|change| run.explains(change, changes)))
     });
     Ok(())
 }
@@ -1097,12 +1074,13 @@ pub(crate) fn apply_uncoordinated_changed(
         "invalid_event",
         "A new uncoordinated change has not been delivered to any session",
     )?;
-    prepend_bounded(
-        &mut state.uncoordinated,
-        change.workspace_id.clone(),
-        change.clone(),
-        MAX_UNCOORDINATED,
-    );
+    let held = (state.uncoordinated)
+        .entry(change.workspace_id.clone())
+        .or_default();
+    held.insert(0, change.clone());
+    drop_unowed(held, SPARE_UNCOORDINATED, |change| {
+        (change.generation, change.at_ms)
+    });
     Ok(())
 }
 
@@ -1137,12 +1115,10 @@ pub(crate) fn apply_disk_observed(
         .before
         .as_ref()
         .is_some_and(|before| before != &observation.after)
+        && let Some(records) = state.checks.get_mut(&observation.workspace_id)
     {
-        classes::wrote(state, &observation.workspace_id, None);
-        if let Some(records) = state.checks.get_mut(&observation.workspace_id) {
-            for record in records.iter_mut().filter(|r| r.inputs.is_empty()) {
-                record.changed_since = true;
-            }
+        for record in records.iter_mut() {
+            record.changed_since = true;
         }
     }
     Ok(())

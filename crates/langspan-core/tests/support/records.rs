@@ -3,12 +3,9 @@
 //! here and not in every test that never sets it (issue #375). Include with
 //! `#[path = "support/records.rs"] mod records;`.
 
-use std::collections::BTreeSet;
-
 use langspan_core::{
-    AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
-    SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing, UnitKey, WrittenLines,
+    AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
+    LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, ToolIdentity, WrittenLines,
     apply, decide,
 };
 
@@ -210,8 +207,6 @@ pub struct Lease {
     pub operation: Option<ToolIdentity>,
     pub base_unknown: Vec<String>,
     pub regions: Vec<PathRegions>,
-    pub renamed_to: Vec<UnitKey>,
-    pub rebased: Vec<Rebased>,
 }
 
 impl Default for Lease {
@@ -224,8 +219,6 @@ impl Default for Lease {
             operation: None,
             base_unknown: Vec::new(),
             regions: Vec::new(),
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
         }
     }
 }
@@ -247,8 +240,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         } = self;
         langspan_core::Lease {
             lease_id: lease_id.into(),
@@ -262,8 +253,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         }
     }
 }
@@ -306,9 +295,6 @@ impl Intent {
             paths,
             summary,
             generation,
-            changes: Default::default(),
-            reads: Default::default(),
-            parts: Default::default(),
         }
     }
 }
@@ -415,24 +401,20 @@ impl Change {
 #[allow(dead_code)]
 pub struct Check {
     pub head_oid: Option<String>,
-    pub inputs: Vec<String>,
     pub duration_ms: u64,
     pub recorded_ms: u64,
     pub generation: u64,
     pub changed_since: bool,
-    pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
 impl Default for Check {
     fn default() -> Self {
         Self {
             head_oid: None,
-            inputs: Vec::new(),
             duration_ms: 0,
             recorded_ms: 0,
             generation: 1,
             changed_since: false,
-            symbol_findings: None,
         }
     }
 }
@@ -451,12 +433,10 @@ impl Check {
     ) -> langspan_core::CheckRecord {
         let Check {
             head_oid,
-            inputs,
             duration_ms,
             recorded_ms,
             generation,
             changed_since,
-            symbol_findings,
         } = self;
         langspan_core::CheckRecord {
             check_id: check_id.into(),
@@ -465,13 +445,11 @@ impl Check {
             command: command.into(),
             tree_oid: tree_oid.into(),
             head_oid,
-            inputs,
             result,
             duration_ms,
             recorded_ms,
             generation,
             changed_since,
-            symbol_findings,
         }
     }
 }
@@ -485,7 +463,6 @@ pub struct Brief {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
@@ -504,7 +481,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -518,7 +494,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -537,18 +512,24 @@ pub struct BriefPrepared {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub inflight_partial: bool,
-    pub mentioned: BTreeSet<String>,
+    pub mentioned: langspan_core::Mentioned,
 }
 
 #[allow(dead_code)]
 impl BriefPrepared {
+    /// What an index finds: each name of `uses` in the files beside it.
+    pub fn mentioned(uses: &[(&str, &[&str])]) -> langspan_core::Mentioned {
+        let owned = |files: &[&str]| files.iter().map(|file| (*file).into()).collect();
+        uses.iter()
+            .map(|(name, files)| ((*name).to_owned(), owned(files)))
+            .collect()
+    }
+
     /// Builds `Command::BriefPrepared` for `session`.
     pub fn of(self, session: impl Into<String>) -> Command {
         let BriefPrepared {
@@ -556,13 +537,11 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
             confirm,
             inflight,
-            inflight_partial,
             mentioned,
         } = self;
         Command::BriefPrepared {
@@ -571,7 +550,6 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -580,7 +558,6 @@ impl BriefPrepared {
             confirm_inflight: false,
             defer_messages: false,
             inflight,
-            inflight_partial,
             mentioned,
         }
     }
@@ -648,7 +625,6 @@ impl AdmitTool {
             called,
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         }
     }
 }
@@ -658,14 +634,7 @@ impl AdmitTool {
 #[allow(dead_code)]
 pub struct RecordCheck {
     pub head_oid: Option<String>,
-    pub inputs: Vec<String>,
     pub duration_ms: u64,
-    pub report: Option<Box<CheckReport>>,
-    pub tests: Option<TestResults>,
-    pub rerun: Option<TestResults>,
-    pub writes_before: Option<u64>,
-    pub command_id: Option<String>,
-    pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
 #[allow(dead_code)]
@@ -681,14 +650,7 @@ impl RecordCheck {
     ) -> Command {
         let RecordCheck {
             head_oid,
-            inputs,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
-            symbol_findings,
         } = self;
         Command::RecordCheck {
             workspace_id: workspace.into(),
@@ -696,15 +658,8 @@ impl RecordCheck {
             command: command.into(),
             tree_oid: tree_oid.into(),
             head_oid,
-            inputs,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
-            symbol_findings,
         }
     }
 }
@@ -717,9 +672,7 @@ pub struct SendMessage {
     pub to: Option<String>,
     pub paths: Vec<String>,
     pub to_paths: Vec<String>,
-    pub to_symbol: Option<ToSymbol>,
     pub sender_source: Option<String>,
-    pub now: bool,
 }
 
 #[allow(dead_code)]
@@ -731,9 +684,7 @@ impl SendMessage {
             to,
             paths,
             to_paths,
-            to_symbol,
             sender_source,
-            now,
         } = self;
         Command::SendMessage {
             workspace_id: workspace.into(),
@@ -742,9 +693,7 @@ impl SendMessage {
             text: text.into(),
             paths,
             to_paths,
-            to_symbol,
             sender_source,
-            now,
         }
     }
 }
@@ -817,35 +766,6 @@ impl SessionStop {
             session_id: session.into(),
             failure,
             prompt_id,
-        }
-    }
-}
-
-/// Optional fields of `Command::TakeTurn`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct TakeTurn {
-    pub session_id: Option<String>,
-    pub turn_id: Option<String>,
-    pub queue: Option<TurnQueueing>,
-}
-
-#[allow(dead_code)]
-impl TakeTurn {
-    /// Builds `Command::TakeTurn` for `workspace`, `onto`, and `ttl_ms`.
-    pub fn of(self, workspace: impl Into<String>, onto: impl Into<String>, ttl_ms: u64) -> Command {
-        let TakeTurn {
-            session_id,
-            turn_id,
-            queue,
-        } = self;
-        Command::TakeTurn {
-            workspace_id: workspace.into(),
-            onto: onto.into(),
-            session_id,
-            ttl_ms,
-            turn_id,
-            queue,
         }
     }
 }

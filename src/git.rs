@@ -1,5 +1,4 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
-pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
@@ -16,6 +15,23 @@ use std::{
     process::Command,
     time::Instant,
 };
+
+/// A branch or commit name supplied by the owner. It is passed to Git as a
+/// revision, so it must not be readable as an option.
+pub(crate) fn revision(name: &str) -> Result<&str, String> {
+    if name.is_empty()
+        || name.len() > 255
+        || name.starts_with('-')
+        || name.chars().any(|c| c.is_control() || c == ' ')
+        || name.contains("..")
+        || name.contains(['^', '~', ':', '?', '*', '[', '\\'])
+    {
+        return Err(format!(
+            "{name:?} is not a plain branch or commit name; nothing was done"
+        ));
+    }
+    Ok(name)
+}
 
 /// Why a Git operation failed, in the classes a caller acts on. Its text is
 /// the message the operation gives people.
@@ -152,6 +168,17 @@ fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity
 /// Content is then hashed as the raw bytes on disk, as the observer reads it.
 /// Only the driver names are read from the configuration, never the values.
 pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, GitError> {
+    settings(cwd, deadline).map(|settings| settings.no_filters)
+}
+
+pub(crate) struct Settings {
+    pub(crate) no_filters: Vec<String>,
+    /// Git may then take a file it left out as there once it is, and says
+    /// nothing of it in the index.
+    pub(crate) sparse: bool,
+}
+
+pub(crate) fn settings(cwd: &Path, deadline: Instant) -> Result<Settings, GitError> {
     let (status, bytes) = run_with_env(
         cwd,
         &[
@@ -159,7 +186,7 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
             "--null",
             "--name-only",
             "--get-regexp",
-            r"^filter\.",
+            r"^(filter\.|core\.sparsecheckout$)",
         ],
         &[],
         deadline,
@@ -167,7 +194,7 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
     )?;
     match status.code() {
         Some(0) => {}
-        Some(1) => return Ok(Vec::new()),
+        Some(1) => {}
         _ => {
             return Err(GitError::Failed(
                 "Git could not list the configured filters".into(),
@@ -175,7 +202,12 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
         }
     }
     let mut names = std::collections::BTreeSet::new();
+    let mut sparse = false;
     for record in bytes.split(|byte| *byte == 0).filter(|r| !r.is_empty()) {
+        if record == b"core.sparsecheckout" {
+            sparse = true;
+            continue;
+        }
         let key =
             std::str::from_utf8(record).map_err(|_| corrupt("Git filter name is not UTF-8"))?;
         let name = key
@@ -189,14 +221,14 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
             return Err(corrupt("more than 64 Git filter drivers are configured"));
         }
     }
-    let mut arguments = Vec::new();
+    let mut no_filters = Vec::new();
     for name in names {
         for setting in ["clean=", "smudge=", "process=", "required=false"] {
-            arguments.push("-c".to_owned());
-            arguments.push(format!("filter.{name}.{setting}"));
+            no_filters.push("-c".to_owned());
+            no_filters.push(format!("filter.{name}.{setting}"));
         }
     }
-    Ok(arguments)
+    Ok(Settings { no_filters, sparse })
 }
 
 pub fn output(
@@ -410,6 +442,17 @@ pub fn network(
     network_run(cwd, args, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
 }
 
+/// As `network` at `root`, run in `cwd` with settings of the caller's own in the environment.
+pub(crate) fn network_in(
+    (root, cwd): (&Path, &Path),
+    args: &[&str],
+    env: &[(&'static str, &std::ffi::OsStr)],
+    deadline: Instant,
+) -> Result<(std::process::ExitStatus, String), GitError> {
+    let env = [&network_env(root, deadline)?, env].concat();
+    run(cwd, args, &env, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
+}
+
 /// As `run_network`, with Git's standard output, bounded to `limit` bytes.
 pub fn run_network_output(
     cwd: &Path,
@@ -492,6 +535,27 @@ pub fn said(errors: &[u8]) -> String {
 
 /// Whether the owner chose the SSH command Git uses in this repository.
 fn owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
+    type Asked = (PathBuf, Instant, bool);
+    static LAST: std::sync::Mutex<Option<Asked>> = std::sync::Mutex::new(None);
+    let place = own_checkout::identity(cwd, deadline).map(|found| found.common_dir);
+    let place = place.unwrap_or_else(|| cwd.to_owned());
+    let last = LAST.lock().ok().and_then(|last| last.clone());
+    if let Some((_, _, owners)) =
+        last.filter(|(at, asked, _)| *at == place && asked.elapsed() < SAME_SSH_FOR)
+    {
+        return Ok(owners);
+    }
+    let owners = ask_owner_ssh(cwd, deadline)?;
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some((place, Instant::now(), owners));
+    }
+    Ok(owners)
+}
+
+/// One landing asks once.
+const SAME_SSH_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn ask_owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
         return Ok(true);
     }
@@ -714,7 +778,7 @@ fn run_fed(
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
-    let mut command = Command::new("git");
+    let mut command = crate::process::git::command();
     command
         .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")

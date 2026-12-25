@@ -4,15 +4,12 @@
 {"name":"register-app-worktree","now_ms":1300,"command":{"op":"workspace_register","workspace_id":"app-wt","root":"/work/app-wt"}}
 {"name":"git-app","now_ms":1400,"command":{"op":"observe_workspace_git","workspace_id":"app","repository_id":"repository-1","branch_ref":"refs/heads/main"}}
 {"name":"git-app-worktree","now_ms":1500,"command":{"op":"observe_workspace_git","workspace_id":"app-wt","repository_id":"repository-1","branch_ref":"refs/heads/login"}}
-{"name":"interface-changed","now_ms":2000,"command":{"op":"observe_interface","workspace_id":"app","path":"src/api.rs","changes":[{"name":"refresh","kind":"function","change":"signature_changed","before":"fn refresh(session: &Session)","after":"fn refresh(session: &mut Session) -> Result<()>"}],"dependents":["src/login.rs"]}}
-{"name":"interface-unknown-workspace","now_ms":2100,"command":{"op":"observe_interface","workspace_id":"nowhere","path":"src/api.rs","changes":[],"dependents":[]}}
-{"name":"interface-dependents-elsewhere","now_ms":2200,"command":{"op":"observe_interface_dependents","notice_workspace_id":"app","notice_id":"interface-changed","workspace_id":"app-wt","paths":["tests/login.rs"]}}
-{"name":"interface-dependents-same-worktree","now_ms":2250,"command":{"op":"observe_interface_dependents","notice_workspace_id":"app","notice_id":"interface-changed","workspace_id":"app","paths":["tests/login.rs"]}}
-{"name":"interface-dependents-unknown-notice","now_ms":2300,"command":{"op":"observe_interface_dependents","notice_workspace_id":"app","notice_id":"no-such-notice","workspace_id":"app-wt","paths":["tests/login.rs"]}}
+{"name":"interface-changed","now_ms":2000,"command":{"op":"observe_interface","workspace_id":"app","path":"src/api.rs","changes":[{"name":"refresh","kind":"function","change":"signature_changed","before":"fn refresh(session: &Session)","after":"fn refresh(session: &mut Session) -> Result<()>"}]}}
+{"name":"interface-unknown-workspace","now_ms":2100,"command":{"op":"observe_interface","workspace_id":"nowhere","path":"src/api.rs","changes":[]}}
 {"name":"interface-shown-bob","now_ms":2400,"command":{"op":"interface_shown","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"interface-shown-unknown-session","now_ms":2500,"command":{"op":"interface_shown","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
 {"name":"acknowledge-bob","now_ms":2800,"command":{"op":"acknowledge_interface","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"acknowledge-unknown-session","now_ms":2900,"command":{"op":"acknowledge_interface","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
 {"name":"graph-references","now_ms":3010,"command":{"op":"graph_references","workspace_id":"app","name":"refresh","limit":5}}
-{"name":"graph-context","now_ms":3060,"command":{"op":"graph_context","workspace_id":"app","names":["refresh"],"limit":5}}
+{"name":"graph-context","now_ms":3060,"command":{"op":"graph_context","workspace_id":"app","names":["refresh"],"limit":5,"session_id":"claude-code.alice"}}
 {"name":"check-calls","now_ms":3110,"command":{"op":"check_calls","session_id":"claude-code.alice","calls":[{"path":"src/login.rs","line":7,"name":"refresh","args":1,"member":false}]}}
