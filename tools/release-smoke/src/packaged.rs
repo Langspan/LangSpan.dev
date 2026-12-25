@@ -676,8 +676,14 @@ impl Smoke {
             .require_success()?;
         let ran = self.types_yes(&self.work(), &["line", "on"])?;
         if ran.text().contains(NOT_THE_PERSON) {
+            let mut ps = Command::new("ps");
+            let listed = proc::run(ps.args(["-axo", "pid=,ppid=,comm="]), QUICK);
+            let above = listed.map_or_else(
+                |why| why,
+                |listed| proc::parents(&listed.stdout, std::process::id()),
+            );
             return Err(format!(
-                "the program takes the yes only from a person: run this in CI or in a terminal of your own\n{}",
+                "the program takes the yes only from a person: run this in CI or in a terminal of your own\n{}\nWhat started this check:\n{above}",
                 proc::tail(&ran.text(), 40)
             ));
         }
