@@ -8,6 +8,8 @@
 mod equivalent;
 #[path = "main_moved/known.rs"]
 mod known;
+#[path = "main_moved/left_over.rs"]
+mod left_over;
 use crate::support;
 use serde_json::json;
 use std::{fs, path::Path};

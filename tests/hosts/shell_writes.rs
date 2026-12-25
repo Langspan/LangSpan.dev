@@ -1084,7 +1084,8 @@ fn a_first_look_too_slow_for_a_hook_is_finished_for_the_next_call() {
     let bin = world.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let slow = "#!/bin/sh\ncase \"$*\" in\n*status*) case \"$GIT_INDEX_FILE\" in\n\
-                */git-index/*.new/index|'') sleep 2 ;; esac ;;\nesac\n\
+                */git-index/*.new/index|'') [ -z \"$IN_A_HOOK\" ] || exec sleep 60; sleep 3 ;;\n\
+                esac ;;\nesac\n\
                 PATH=${PATH#*:}\nexec git \"$@\"\n";
     support::write_executable(bin.join("git"), slow);
     let path = support::launch_path(&bin);
@@ -1094,9 +1095,8 @@ fn a_first_look_too_slow_for_a_hook_is_finished_for_the_next_call() {
         let input = json!({"command": command, "description": "test command"});
         let mut event = world.tool_event(ALICE, phase, call, "Bash", input);
         event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
-        let budget = ["--budget-ms", "1500"];
-        let mut hook = support::hook_command(&state, "claude-code", "work", &work, &budget);
-        HookRun::of(hook.env("PATH", &path), &event)
+        let mut hook = support::hook_command(&state, "claude-code", "work", &work, &[]);
+        HookRun::of(hook.env("PATH", &path).env("IN_A_HOOK", "1"), &event)
     };
     let command = "make thing";
     let first = hook("PreToolUse", "first", command);

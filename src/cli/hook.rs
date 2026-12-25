@@ -9,9 +9,9 @@ use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
 
-/// Only hooks that an earlier version wrote into one project have it. The
-/// person's own hooks run there too, so these do nothing.
-const OF_ONE_PROJECT: &str = "--workspace";
+/// Entries that an earlier version left, in one project or as 0.70.0's background watcher, do
+/// nothing: the person's own hooks run beside them and would lose their news to a second run.
+const OF_AN_EARLIER_VERSION: [&str; 2] = ["--workspace", "--mode"];
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
@@ -38,7 +38,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             default(info);
         }));
     }
-    let of_one_project = input.iter().any(|word| word == OF_ONE_PROJECT);
+    let of_an_earlier_version =
+        (input.iter()).any(|word| OF_AN_EARLIER_VERSION.contains(&word.as_str()));
     let result = (|| -> Result<u8, langspan::Error> {
         let ParsedOptions {
             args, mut options, ..
@@ -59,7 +60,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             && !native_grok
             && std::env::var_os(GROK_RUNNER_INJECTED_HOOK_EVENT_ENV)
                 .is_some_and(|event| !event.is_empty());
-        if of_one_project || of_grok {
+        if of_an_earlier_version || of_grok {
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
             let _ = langspan::hook::read_stdin_until(deadline);
             print!("{}", fallback.unwrap_or_default());
