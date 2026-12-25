@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.71.0](https://github.com/Langspan/LangSpan.dev/compare/v0.70.0...v0.71.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* `langspan check run` and `langspan hooks install` for a single project are gone. A store of an older format is set aside, not read; nothing in it is deleted. The coordinator speaks protocol version 11 only.
+* one way to land, no interface of its own, a fifth less code ([#1955](https://github.com/Langspan/LangSpan.dev/issues/1955))
+* the terminal UI, swarm start, the login service, Cursor, Hermes and native Windows support, the TypeScript client, sharing between computers and the commands listed in the pull request are gone.
+
+### Features
+
+* finished work goes in after one yes, and an upgrade replaces the old version ([#1959](https://github.com/Langspan/LangSpan.dev/issues/1959)) ([8c781f7](https://github.com/Langspan/LangSpan.dev/commit/8c781f7672e1584c8d308147e65f720d8f483b60))
+
+
+### Performance
+
+* **index:** scan idle checkouts and refresh the index only when something moved ([#1949](https://github.com/Langspan/LangSpan.dev/issues/1949)) ([cc76ecd](https://github.com/Langspan/LangSpan.dev/commit/cc76ecdaf865a8d863ac21afc47f0c5c108ee401))
+
+
+### Refactoring
+
+* one way to land, no interface of its own, a fifth less code ([#1955](https://github.com/Langspan/LangSpan.dev/issues/1955)) ([d412310](https://github.com/Langspan/LangSpan.dev/commit/d41231062c854151681f4113138ae1dfa9b93801))
+* remove the terminal UI, the background service and what nobody uses ([e82c3cc](https://github.com/Langspan/LangSpan.dev/commit/e82c3cc5f93eb6a5b73f571e7b067960c28c2c29))
+
 ## [0.70.0](https://github.com/Langspan/LangSpan.dev/compare/v0.69.0...v0.70.0) (2026-12-23)
 
 
