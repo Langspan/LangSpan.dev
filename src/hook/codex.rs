@@ -54,6 +54,9 @@ fn parse_event(
 ) -> Result<(Operation, Config), Reply> {
     let event: HostEvent = serde_json::from_slice(body)
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
+    if event.hook_event_name == "PermissionRequest" {
+        return Err(unsupported("a question for permission changes no file"));
+    }
     let is_shell = match event.tool_name.as_deref() {
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,

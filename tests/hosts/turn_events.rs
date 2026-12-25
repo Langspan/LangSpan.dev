@@ -1205,6 +1205,34 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
 }
 
 #[test]
+fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
+    let f = Fixture::in_a_plain_directory();
+    let (state, work) = (f.state_dir(), f.work());
+    let call = |event: &str, tool: &str| {
+        let event = json!({"session_id": "00000000-0000-4000-8000-000000000001",
+            "turn_id": "turn_example", "transcript_path": null, "cwd": work,
+            "hook_event_name": event, "model": "example-model", "permission_mode": "default",
+            "tool_name": tool, "tool_input": {"session_id": "codex.example"}});
+        f.hook_with("codex", &[], &event)
+    };
+    let brief = "mcp__langspan__langspan_brief";
+    for tool in [brief, "mcp__other__search", "Bash", "apply_patch"] {
+        let run = call("PermissionRequest", tool);
+        assert_eq!(
+            (&*run.coverage, &*run.stdout),
+            ("unsupported", ""),
+            "{run:?}"
+        );
+    }
+    assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
+
+    let run = call("PreToolUse", brief);
+    assert_eq!(run.coverage, "unknown_tool", "{run:?}");
+    let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
+    assert!(counted.contains(brief), "{counted}");
+}
+
+#[test]
 fn a_read_that_names_no_file_is_not_called_a_change() {
     let f = Fixture::in_a_plain_directory();
     let read = json!({"session_id": ALICE, "hook_event_name": "PostToolUse", "cwd": f.work(),
