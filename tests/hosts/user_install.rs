@@ -831,6 +831,65 @@ fn a_folder_where_git_fails_is_named_once_and_never_called_well() {
 }
 
 #[test]
+fn a_slow_git_is_told_as_slow_and_a_git_that_fails_later_still_as_failing() {
+    let mut home = Home::new();
+    home.start();
+    let (repo, bin) = (home.repo("work"), home.base.join("bin"));
+    fs::create_dir(&bin).unwrap();
+    let (slow, broken) = (home.base.join("SLOW"), home.base.join("BROKEN"));
+    let git = format!(
+        "#!/bin/sh\n[ ! -e '{}' ] || exec sleep 60\n[ ! -e '{}' ] || {{ echo 'fatal: broken' >&2; exit 128; }}\nPATH=${{PATH#*:}}\nexec git \"$@\"\n",
+        slow.display(),
+        broken.display()
+    );
+    support::write_executable(bin.join("git"), &git);
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let run = |event: &Value| {
+        let command = format!(
+            "GIT_CONFIG_NOSYSTEM=1 PATH='{path}' '{}' hook claude-code --state-dir '{}'",
+            env!("CARGO_BIN_EXE_langspan"),
+            home.state_dir().display()
+        );
+        home.run_hook(&command, &repo, event)
+    };
+    let step = |call: &str| run(&edit(&repo, &repo.join("src/a.rs"), call));
+
+    fs::write(&slow, "").unwrap();
+    let (told, coverage) = step("toolu_1");
+    assert_eq!(coverage, "git_slow", "{told}");
+    assert!(told.contains("because Git took too long"), "{told}");
+    for wrong in [
+        "fails",
+        "tell the person",
+        "git status",
+        "permissionDecision",
+    ] {
+        assert!(!told.contains(wrong), "{wrong}: {told}");
+    }
+    assert_eq!(step("toolu_2"), (String::new(), "git_slow".into()));
+    let mut doctor = home.command(&["doctor"]);
+    let doctor = doctor
+        .current_dir(&repo)
+        .env("PATH", &path)
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let said = String::from_utf8(doctor.output().unwrap().stdout).unwrap();
+    let line = said.lines().find(|line| line.contains("longer than 1 s"));
+    let line = line.unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        line.starts_with("note ") && line.contains("`langspan doctor` again"),
+        "{line}"
+    );
+    assert!(!said.contains("git status"), "{said}");
+
+    fs::remove_file(&slow).unwrap();
+    assert_eq!(step("toolu_3").1, "admitted");
+    fs::write(&broken, "").unwrap();
+    let (told, coverage) = step("toolu_4");
+    assert_eq!(coverage, "git_failed", "{told}");
+    assert!(told.contains("because Git fails here"), "{told}");
+}
+
+#[test]
 fn install_and_uninstall_work_from_a_deleted_folder() {
     let home = Home::new();
     home.claude_and_codex();

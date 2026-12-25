@@ -199,7 +199,7 @@ It removes the background service, the Cursor hooks and older hooks that later v
 
 The rest applies only to some people:
 
-- **You had switched prompt summaries off.** The uninstall forgets that. After installing, run `langspan setup --prompt-summary off` before you start an agent.
+- **You had switched prompt summaries off.** The uninstall forgets that. After installing, run `langspan install --prompt-summary off --apply` before you start an agent. It asks nothing. In Codex, approve the changed hooks with `/hooks`.
 - **You use only the Claude Code plugin.** Run `langspan setup`. The plugin no longer brings hooks of its own.
 - **You used `langspan hooks install` for one project.** Run `langspan doctor` in that project. It names the Claude Code, Codex and Antigravity entries to delete. If you used Cursor there, also delete the entries with `langspan-managed` in `.cursor/hooks.json`, the server `langspan` in `.cursor/mcp.json` and the file `.cursor/rules/langspan.mdc`.
 

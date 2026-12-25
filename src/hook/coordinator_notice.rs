@@ -1,7 +1,7 @@
 use super::{Operation, Phase, ToolResult, TurnNews, held_once, tool_call};
 use crate::{
     fs::local,
-    hook_workspace::GIT_FAILED,
+    hook_workspace::{GIT_FAILED, GIT_SLOW},
     hosts::port::{Config, Reply},
     install::binary_version,
     ipc::client,
@@ -16,6 +16,7 @@ use std::{
 const AWAY: &str = "LangSpan is not answering, so your edits are not coordinated with other agents. Keep working, but read each file again right before you edit it. If this goes on, run `langspan doctor`. You will hear when it is back.";
 const BACK: &str = "LangSpan is back and coordinates your edits again. Other agents may have changed files in the meantime: read a file again before you edit it.";
 const ASK_AGAIN: &str = "LangSpan is busy and has not answered yet, so make the same edit again.";
+const SLOW: &str = "LangSpan did not check this step against other agents' work, because Git took too long to answer. It tries again by itself at your next step. For now, read each file again right before you edit it.";
 const LONGEST_HOLD: Duration = Duration::from_secs(30);
 const LONG_PAST: Duration = Duration::from_secs(10 * 60);
 
@@ -101,15 +102,21 @@ pub(super) fn once_per_outage(reply: Reply, event: &str, session: &str, state_di
     }
 }
 
-pub(super) fn git_failed(reply: Reply, event: &str, session: &str, state_dir: &Path) -> Reply {
-    let is_new = || first_time(&state_dir.join("git-failed"), session);
-    if reply.coverage != GIT_FAILED || !is_new() {
+pub(super) fn without_git(reply: Reply, event: &str, session: &str, state_dir: &Path) -> Reply {
+    let (marks, notice) = match reply.coverage {
+        GIT_FAILED => (
+            "git-failed",
+            format!(
+                "LangSpan does not coordinate your edits in this folder with other agents, because Git fails here. Run `git status` here to see it, and tell the person: the repair is theirs. Until it works, read each file again right before you edit it. {}",
+                reply.detail
+            ),
+        ),
+        GIT_SLOW => ("git-slow", SLOW.to_owned()),
+        _ => return reply,
+    };
+    if !first_time(&state_dir.join(marks), session) {
         return reply;
     }
-    let notice = format!(
-        "LangSpan does not coordinate your edits in this folder with other agents, because Git fails here. Run `git status` here to see it, and tell the person: the repair is theirs. Until it works, read each file again right before you edit it. {}",
-        reply.detail
-    );
     Reply {
         stdout: Reply::told(event, &notice),
         ..reply

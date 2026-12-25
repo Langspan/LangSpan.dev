@@ -19,6 +19,8 @@ pub(crate) const NO_REPOSITORY: &str = "no_repository";
 
 pub(crate) const GIT_FAILED: &str = "git_failed";
 
+pub(crate) const GIT_SLOW: &str = "git_slow";
+
 fn unsupported(detail: impl Into<String>) -> Reply {
     Reply::none("unsupported", detail)
 }
@@ -69,7 +71,7 @@ pub(crate) fn event_root(cwd: Option<&str>, deadline: Instant) -> Result<PathBuf
             "host cwd is not inside a Git repository",
         )),
         Err(crate::git::GitError::TimedOut) => Err(Reply::none(
-            GIT_FAILED,
+            GIT_SLOW,
             "Git did not answer within the hook's budget",
         )),
         Err(error) => match error.to_string() {

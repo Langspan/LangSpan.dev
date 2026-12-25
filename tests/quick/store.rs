@@ -1600,7 +1600,7 @@ fn a_zero_byte_store_file_initializes_as_a_fresh_store() {
 }
 
 #[test]
-fn doctor_reports_a_store_of_a_newer_format_as_not_ok_and_leaves_an_older_one_to_the_start() {
+fn doctor_reports_a_store_of_a_newer_format_as_not_ok_and_says_that_an_older_one_is_set_aside() {
     let base = support::scratch_dir("langspan-n3-doctor");
     let work_dir = base.join("work");
     let state_dir = base.join("state");
@@ -1667,11 +1667,20 @@ fn doctor_reports_a_store_of_a_newer_format_as_not_ok_and_leaves_an_older_one_to
     set_format(&Connection::open(&store_path).unwrap(), OLDER);
     let before = fs::read(&store_path).unwrap();
     let output = command.output().unwrap();
-    let shown = String::from_utf8_lossy(&output.stdout);
     assert!(fs::read(&store_path).unwrap() == before);
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let findings = json["findings"].as_array().unwrap();
+    let about_the_store: Vec<_> = (findings.iter())
+        .filter(|item| item["detail"].as_str().unwrap().contains("tore"))
+        .collect();
+    let [finding] = about_the_store[..] else {
+        panic!("one line about the older store: {json}");
+    };
+    assert_eq!(finding["ok"].as_bool(), Some(true), "no failure: {finding}");
+    let next = "the next start of the coordinator sets it aside and begins a new history";
     assert!(
-        !shown.contains("Store:") && !shown.contains("Event log:"),
-        "{shown}"
+        finding["detail"].as_str().unwrap().contains(next),
+        "{finding}"
     );
     let _ = fs::remove_dir_all(&base);
 }

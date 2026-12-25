@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::hook_workspace::{GIT_FAILED, resolve_workspace};
+use crate::hook_workspace::{GIT_FAILED, GIT_SLOW, resolve_workspace};
 use crate::ids::derived_from;
 
 /// Resolves the session identity in `config`'s workspace.
@@ -108,7 +108,7 @@ fn enter_first<'a>(
 ) -> Result<(Entered, Option<&'a str>), Reply> {
     let resolve = |at| resolve_workspace(config, at, deadline);
     let (resolved, at) = match dir.map(|_| resolve(dir)) {
-        Some(Err(reply)) if reply.coverage != GIT_FAILED => (resolve(cwd), cwd),
+        Some(Err(reply)) if !matches!(reply.coverage, GIT_FAILED | GIT_SLOW) => (resolve(cwd), cwd),
         Some(of_dir) => (of_dir, dir),
         None => (resolve(cwd), cwd),
     };
@@ -119,7 +119,7 @@ fn enter_first<'a>(
             _ => return reply,
         };
         let session = format!("{source}.{host_session}");
-        super::coordinator_notice::git_failed(reply, event, &session, &config.state_dir)
+        super::coordinator_notice::without_git(reply, event, &session, &config.state_dir)
     })?;
     let (host_session, parent) = enter_session(&resolved, source, host_session, parent, deadline);
     Ok(((resolved, host_session, parent), at))

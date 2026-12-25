@@ -87,7 +87,7 @@ return.
 | `langspan admit SESSION PATH...` | Requests a hold on a set of files. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan complete SESSION LEASE` | Completes an admission and ends its hold. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan intent set SESSION PATH...` | Declares work, optionally with a kind such as `rename` and the symbol. `langspan intent end` ends it. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
-| `langspan brief SESSION` | Shows the peer work a session would be told about. In a worker pane, `--wait` waits up to 30 seconds for a directed message from the lead. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
+| `langspan brief SESSION` | Shows the peer work a session would be told about. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 | `langspan policy WORKSPACE` | Shows the coordination policies; `policy set` makes a held edit wait or refuse. | [Coordination policies](../usage/coordination-policies.md) |
 
 ## Commit, check and land

@@ -264,7 +264,7 @@ fn lifecycle(
         let resolved = match crate::hook_workspace::resolve_workspace(config, folder, deadline) {
             Ok(resolved) => resolved,
             Err(reply) if event_name == "PreInvocation" => {
-                replies.push(super::coordinator_notice::git_failed(
+                replies.push(super::coordinator_notice::without_git(
                     reply,
                     event_name,
                     &session,

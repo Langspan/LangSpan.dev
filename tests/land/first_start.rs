@@ -12,6 +12,7 @@ use std::{
     net::TcpListener,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
@@ -251,4 +252,68 @@ fn a_start_that_goes_on_keeps_what_the_person_chose_meanwhile() {
     World::remote_answers_again(&settings);
     assert!(start.wait_with_output().status.success());
     assert!(world.is_on() && world.place().join("unsigned").exists());
+}
+
+#[test]
+fn the_new_commit_hook_is_started_once_before_any_commit_and_does_nothing() {
+    let world = World::after_setup();
+    let person = world.person();
+    let bin = world.base.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let git_that_notes =
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nPATH=${PATH#*:} exec git \"$@\"\n";
+    support::write_executable(bin.join("git"), git_that_notes);
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let commit = world.made("one.txt", "1\n");
+    let mut start = world.command(support::langspan_executable(), &person);
+    let started = start.args(["line", "start"]).env("PATH", path).status();
+    assert!(started.unwrap().success() && world.is_on());
+    support::wait_until("the new hook to run", LIMIT, || {
+        let calls = fs::read_to_string(world.base.join("calls")).unwrap();
+        calls.contains("rev-parse -q --verify refs/worktree/langspan/base")
+    });
+    let hook = person.join(".git/hooks/post-commit");
+    support::wait_until("the new hook to end", LIMIT, || {
+        let all = Command::new("ps").args(["-axo", "command="]).output();
+        !String::from_utf8_lossy(&all.unwrap().stdout).contains(hook.to_str().unwrap())
+    });
+    assert_eq!(git(&person, &["rev-parse", "HEAD"]).trim(), commit);
+    assert!(
+        !world.has("one.txt"),
+        "a commit of the person is on the line"
+    );
+    assert_eq!(world.on_main(), ["base"]);
+}
+
+#[test]
+fn a_commit_hook_of_the_person_runs_only_at_their_commit() {
+    let world = World::after_setup();
+    let theirs = world.person().join(".git/hooks/post-commit");
+    let counts = "#!/bin/sh\necho run >> \"$HOME/runs-of-theirs\"\n";
+    support::write_executable(&theirs, counts);
+    let before = fs::read(&theirs).unwrap();
+    let (started, text) = world.line(&world.person(), &["start"]);
+    assert!(started && world.is_on(), "{text}");
+    world.made("one.txt", "1\n");
+    let runs = fs::read_to_string(world.base.join("runs-of-theirs")).unwrap();
+    assert_eq!(runs, "run\n");
+    assert_eq!(fs::read(theirs).unwrap(), before);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn the_line_starts_though_its_commit_hook_cannot_be_started() {
+    let world = World::after_setup();
+    let hooks = world.person().join(".git/hooks");
+    let nothing_new_runs = "everyone deny execute,file_inherit,only_inherit";
+    let mut chmod = world.command("chmod", &world.base);
+    let denied = chmod.args(["+a", nothing_new_runs]).arg(&hooks).status();
+    assert!(denied.unwrap().success());
+    let (started, text) = world.line(&world.person(), &["start"]);
+    assert!(started && world.is_on(), "{text}");
+    let started = Command::new(hooks.join("post-commit")).status();
+    assert_eq!(
+        started.unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
 }

@@ -150,7 +150,7 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
     let failed = |reply: &&Reply| {
         matches!(
             reply.coverage,
-            "no_repository" | "git_failed" | "unsupported" | "unknown" | "timeout"
+            "no_repository" | "git_failed" | "git_slow" | "unsupported" | "unknown" | "timeout"
         )
     };
     let coverage = replies

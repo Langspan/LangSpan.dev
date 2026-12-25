@@ -56,16 +56,26 @@ fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::Client
     }
 }
 
-fn git_finding(at: &std::path::Path) -> Option<String> {
+fn git_finding(at: &std::path::Path) -> Option<(bool, String)> {
     let until = std::time::Instant::now() + CHAIN_TIME;
     let failed = crate::hook_workspace::event_root(at.to_str(), until).err()?;
-    (failed.coverage == crate::hook_workspace::GIT_FAILED).then(|| {
-        format!(
-            "LangSpan does not coordinate edits in {}, because Git fails there. Run `git status` there and do what it says. {}",
-            at.display(),
-            failed.detail
-        )
-    })
+    let (at, seconds) = (at.display(), CHAIN_TIME.as_secs());
+    match failed.coverage {
+        crate::hook_workspace::GIT_SLOW => Some((
+            true,
+            format!(
+                "Git took longer than {seconds} s in {at}, so this was not checked. Run `langspan doctor` again."
+            ),
+        )),
+        crate::hook_workspace::GIT_FAILED => Some((
+            false,
+            format!(
+                "LangSpan does not coordinate edits in {at}, because Git fails there. Run `git status` there and do what it says. {}",
+                failed.detail
+            ),
+        )),
+        _ => None,
+    }
 }
 
 const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
@@ -120,6 +130,11 @@ pub fn findings(
         for (ok, text) in store.into_iter().flatten() {
             note(ok, text);
         }
+    } else {
+        note(
+            true,
+            "Store: an earlier version of LangSpan wrote it; the next start of the coordinator sets it aside and begins a new history.".into(),
+        );
     }
     let news = set_aside::news(state_dir).map(|news| (true, news));
     for (ok, text) in source_index_finding(state_dir).into_iter().chain(news) {
@@ -130,10 +145,11 @@ pub fn findings(
     let of_here = [
         here.as_deref().and_then(git_finding),
         here.as_deref()
-            .and_then(crate::install::user_install::of_one_project),
+            .and_then(crate::install::user_install::of_one_project)
+            .map(|text| (false, text)),
     ];
-    for text in of_here.into_iter().flatten() {
-        note(false, text);
+    for (ok, text) in of_here.into_iter().flatten() {
+        note(ok, text);
     }
     if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
         note(false, "GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());

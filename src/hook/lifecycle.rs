@@ -85,7 +85,7 @@ pub(crate) fn lifecycle_event(
                 return Some(reply);
             }
             let session = format!("{source}.{host_session}");
-            return Some(super::coordinator_notice::git_failed(
+            return Some(super::coordinator_notice::without_git(
                 reply,
                 name,
                 &session,
