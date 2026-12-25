@@ -1838,13 +1838,16 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
 #[test]
 fn the_full_lane_runs_every_shard_the_partition_counts() {
     let text = workflow("check.yml");
-    for platform in ["linux", "macos"] {
+    for (platform, all) in [
+        ("linux", "[1, 2, 3, 4, 5, 6]"),
+        ("macos", "[1, 2, 3, 4, 5, 6, 7, 8]"),
+    ] {
         let shards = job(&text, &format!("{platform}-tests"));
         for line in [
             format!(
                 "\n    if: needs.{platform}.outputs.code == 'true' && needs.{platform}.outputs.fast != 'true'\n"
             ),
-            "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
+            format!("\n        shard: {all}\n"),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
             "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
@@ -4597,7 +4600,12 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     assert!(lint.contains("LANGSPAN_CHECK_LANE: lint\n"));
     let shards = job(&text, "macos-tests");
     assert!(shards.contains("needs: [resolve, macos]\n"));
-    assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
+    let before_merge = job(&workflow("check.yml"), "macos-tests");
+    for name in ["shard: ", "TEST_PARTITION: ", "NEXTEST_TEST_THREADS: "] {
+        let set = |job: &str| Some(job.split_once(name)?.1.lines().next()?.to_owned());
+        assert!(set(&shards).is_some(), "{name}");
+        assert_eq!(set(&shards), set(&before_merge), "{name}");
+    }
     assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     let result = job(&text, "macos-result");
     assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));

@@ -93,6 +93,26 @@ at 36.6 s) while adding two more runners per platform. The full lane
 therefore uses six shards; the build job remains the larger critical-path
 item.
 
+## Why eight shards and four tests at once on macOS
+
+Three runs of `check.yml` on 25 December 2026 ran the macOS shards side by
+side with different numbers of tests at once (runs 51774559990 with six
+shards, 51777543169 and 51777589340 with eight). The machine has three
+processors, and three at once is nextest's default there.
+
+| Shards | At once | Slowest shard's tests (s) | macOS check, start to end (s) | Tests that passed only on retry |
+| --- | --- | --- | --- | --- |
+| 6 | 3 | 143 | 341 | 0 |
+| 6 | 4 | 118 | 308 | 0 |
+| 6 | 5 | 120 | 331 | 2 |
+| 8 | 3 | 127, 122 | 291, 321 | 2 |
+| 8 | 4 | 132, 111 | 300, 307 | 0 |
+
+Start to end is the last such shard's end plus the check that sums them up. It
+includes the build, which took 96 to 144 s, so it compares only within one
+run. With each test's median time at four at once, the heaviest shard holds
+118 s of tests with six shards and 96 s with eight. Linux keeps six.
+
 ## Against the targets
 
 | Target | Measured, after | Met |
