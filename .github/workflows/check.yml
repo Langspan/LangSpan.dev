@@ -191,12 +191,11 @@ jobs:
       # The gate-checks binary scripts/gate-checks.sh builds on first use: a
       # cold release build of 28 to 44 s in every job that ran it (the build,
       # lint, shard and result jobs, merge group run 49187505588). The key
-      # names the same inputs as the script's own key (its sources, lockfile
-      # and the toolchain), so a hit holds the binary of exactly this
-      # commit's tools/gate-checks; a change to it misses and builds. Exact
-      # key only, and only a push to main saves (below), as the build cache.
+      # hashes the contents of the same files as the script's own key (its
+      # sources, lockfile and the toolchain), but not their names: after a
+      # pure move a hit holds no binary the script takes, and it builds.
+      # Exact key only, and only a push to main saves (job linux-lint).
       - name: Restore the gate-checks build
-        id: gate-checks-cache
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -303,20 +302,13 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      # After "Decide what the change touches" built or restored it.
-      - name: Save the gate-checks build
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan/gate-checks
-          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
   # Linux lint (check.sh's `lint` lane: both clippy passes, format,
   # dependency policy and the docs) in every lane,
   # beside the build job rather than before its test build, which shares
   # nothing with clippy's output. It decides what the change touches for
   # itself, as macOS does, and keeps a build cache of its own (the key
   # names the job), saved only by main. The required check `Linux` waits
-  # for it. macOS still lints in its build job.
+  # for it. macOS lints the same way (macos-lint).
   linux-lint:
     needs: lane
     env: *lane-env
@@ -337,9 +329,10 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it.
+      # As in the build job; this one alone saves it.
       - &gate-checks-build
         name: Restore the gate-checks build
+        id: gate-checks-cache
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -417,6 +410,19 @@ jobs:
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
           key: ${{ steps.keys.outputs.audit }}
+      # check.sh above built or restored it. cache/save only warns when its
+      # path is missing, and saves the folder a failed build leaves, so this
+      # step fails instead and nothing is saved.
+      - name: Fail when there is no gate-checks build to save
+        id: gate-checks-built
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
+        run: ls ~/.cache/langspan/gate-checks/*/gate-checks
+      - name: Save the gate-checks build
+        if: ${{ !cancelled() && steps.gate-checks-built.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
   # tools/gate-checks and tools/release-smoke, beside the lint and build jobs.
   linux-gate-checks:
     needs: lane
@@ -496,7 +502,7 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it. The tests that run
+      # As in the build job. The tests that run
       # gate-checks use it (scripts/test-foreign-home.sh shares it with them).
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -568,18 +574,15 @@ jobs:
         with:
           pattern: junit-linux-*
           path: ${{ runner.temp }}/junit
-      - name: Install the toolchain from rust-toolchain.toml
-        if: needs.linux-tests.result != 'skipped'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       - name: Restore the gate-checks build
         if: needs.linux-tests.result != 'skipped'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
+      - name: Install the toolchain unless this commit's gate-checks is there
+        if: needs.linux-tests.result != 'skipped'
+        run: bash scripts/gate-checks.sh --binary || rustup toolchain install
       - name: Pass only when the build and every shard passed
         id: result
         env:
@@ -678,11 +681,13 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # Without the portable checks, which Linux runs.
+      # Without lint, which macos-lint runs, and the portable checks, which
+      # Linux runs.
       - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          LANGSPAN_CHECK_LINT: "false"
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
       # As on Linux.
@@ -713,10 +718,52 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
+  # macOS lint beside the build, as on Linux. It hands the gate-checks it
+  # builds to the shards. No workflow saves a macOS build entry today, so it
+  # restores the last one there is.
+  macos-lint:
+    needs: lane
+    env: *lane-env
+    if: github.event_name != 'push' && needs.lane.outputs.fast != 'true'
+    name: macOS lint
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - *toolchain
+      - *changes
+      - name: Restore the build cache
+        if: steps.changes.outputs.code == 'true' && !inputs.cold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Check lint and build gate-checks for the shards
+        if: steps.changes.outputs.code == 'true'
+        env:
+          LANGSPAN_CHECK_LANE: lint
+          LANGSPAN_CHECK_PORTABLE: "false"
+        run: |
+          sh scripts/check.sh
+          bash scripts/gate-checks.sh --binary
+          tar -cf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan" gate-checks
+      - name: Keep gate-checks for the shards
+        if: steps.changes.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-checks-macos
+          path: ${{ runner.temp }}/gate-checks.tar
+          retention-days: 1
   # The macOS shards, as on Linux.
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
-    needs: [macos]
+    needs: [macos, macos-lint]
     if: needs.macos.outputs.code == 'true' && needs.macos.outputs.fast != 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 23
@@ -741,16 +788,20 @@ jobs:
         timeout-minutes: 8
         continue-on-error: true
         with:
-          name: tests-macos
+          pattern: "*-macos"
+          merge-multiple: true
           path: ${{ runner.temp }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.download.outcome == 'failure'
         timeout-minutes: 8
         with:
-          name: tests-macos
+          pattern: "*-macos"
+          merge-multiple: true
           path: ${{ runner.temp }}
-      - name: Put the test runner on PATH
+      - name: Put the test runner on PATH and gate-checks in its cache
         run: |
+          mkdir -p "$HOME/Library/Caches/langspan"
+          tar -xf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan"
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Run this shard of the tests
@@ -775,7 +826,7 @@ jobs:
     name: macOS
     env:
       FAST_LANE: ${{ needs.macos.outputs.fast }}
-    needs: [macos, macos-tests]
+    needs: [macos, macos-lint, macos-tests]
     if: always() && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -793,18 +844,23 @@ jobs:
         with:
           pattern: junit-macos-*
           path: ${{ runner.temp }}/junit
-      - name: Install the toolchain from rust-toolchain.toml
+      - name: Restore the gate-checks build
         if: needs.macos-tests.result != 'skipped'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
+      - name: Install the toolchain unless this commit's gate-checks is there
+        if: needs.macos-tests.result != 'skipped'
+        run: bash scripts/gate-checks.sh --binary || rustup toolchain install
       - name: Pass only when the build and every shard passed
         id: result
         env:
           EVENT: *check-event
           CODE: ${{ needs.macos.outputs.code }}
           BUILD: ${{ needs.macos.result }}
+          # Skipped on a pull request's fast lane, whose build job says why.
+          LINT: ${{ needs.macos-lint.result == 'skipped' && needs.macos.outputs.fast == 'true' && 'success' || needs.macos-lint.result }}
           TESTS: ${{ needs.macos-tests.result }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
