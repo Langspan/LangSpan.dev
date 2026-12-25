@@ -1273,9 +1273,16 @@ fn bob_waits_for_alice_and_each_commits_their_own(his_hooks: usize, one_runs_aga
         fs::write(&path, &alice).unwrap();
         assert_eq!(hook("PostToolUse", edits[0]).coverage, "observed");
         let pre = Vec::from_iter(bob.into_iter().map(|hook| hook.join().unwrap()));
-        assert!(pre.iter().all(|pre| pre.coverage == "admitted"), "{pre:?}");
+        let asked_late = |pre: &HookRun| {
+            his_hooks > 1 && pre.detail.starts_with("request_id_conflict") && pre.stdout.is_empty()
+        };
         assert!(
-            pre.iter().any(|pre| pre.detail.contains("after waiting")),
+            (pre.iter()).all(|pre| pre.coverage == "admitted" || asked_late(pre)),
+            "{pre:?}"
+        );
+        assert!(
+            (pre.iter())
+                .any(|pre| { pre.coverage == "admitted" && pre.detail.contains("after waiting") }),
             "{pre:?}"
         );
         if one_runs_again {

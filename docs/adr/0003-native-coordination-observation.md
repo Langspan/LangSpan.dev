@@ -131,7 +131,9 @@ installed checkout's common directory, then decides under the worktree
 install's workspace ID and root. A session there is coordinated in the same
 workspace as sessions the worktree's own install covers (for example Claude
 Code there), and a host that turns out to run both reaches one decision for
-one workspace: the same call is the same idempotent request. A prompt-summary
+one workspace: the same call is the same idempotent request. If the second
+run asks only after another agent, for whom the first waits, has written, the file
+differs, so it gets `request_id_conflict` and prints nothing; the first run decides. A prompt-summary
 or code-briefing opt-out in either install holds: the prompt's summary and
 names are derived only after the workspace is resolved, from its settings, in
 every host adapter. An unconfirmed host
