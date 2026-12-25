@@ -10,7 +10,7 @@ use std::{
     os::unix::{fs::PermissionsExt, net::UnixDatagram},
     path::{Path, PathBuf},
     process::Stdio,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 pub(crate) const ON: &str = "on";
@@ -252,23 +252,26 @@ fn takes_turn(own: &Path, root: &Path, session: &str, retry: Option<&Path>) -> R
 }
 
 pub(crate) fn last_writer(own: &Path) -> Option<String> {
-    writer_and_turn(own).map(|(writer, _)| writer)
+    let noted = fs::read_to_string(own.join(WRITER)).ok()?;
+    Some(noted.split_once(' ')?.0.to_owned())
 }
 
-pub(crate) fn writer_and_turn(own: &Path) -> Option<(String, bool)> {
-    let noted = fs::read_to_string(own.join(WRITER)).ok()?;
+pub(crate) fn running_turn(own: &Path) -> Option<(String, SystemTime)> {
+    let note = own.join(WRITER);
+    let written = note.metadata().ok()?.modified().ok()?;
+    let noted = fs::read_to_string(note).ok()?;
     let (writer, then) = noted.split_once(' ')?;
-    Some((writer.to_owned(), !then.starts_with(OVER)))
+    (!then.starts_with(OVER)).then(|| (writer.to_owned(), written))
 }
 
 pub(crate) fn end_turns(state_dir: &Path, session: &str) {
     let session = crate::ids::derived_from(session).unwrap_or(session);
     for own in places(state_dir) {
-        turn_is_over(&own, session);
+        turn_is_over(&own, session, None);
     }
 }
 
-pub(crate) fn turn_is_over(own: &Path, session: &str) {
+pub(crate) fn turn_is_over(own: &Path, session: &str, written: Option<SystemTime>) {
     let mut noted = String::new();
     if last_writer(own).as_deref() == Some(session)
         && let Ok(mut file) = crate::fs::local::private_file(&own.join(WRITER), true)
@@ -277,10 +280,16 @@ pub(crate) fn turn_is_over(own: &Path, session: &str) {
         && let Some((writer, then)) = noted.split_once(' ')
         && writer == session
         && !then.starts_with(OVER)
+        && written.is_none_or(|at| is_dated(&file, at))
         && file.rewind().is_ok()
     {
         let _ = write!(file, "{writer} {OVER}{then}");
     }
+}
+
+fn is_dated(file: &fs::File, at: SystemTime) -> bool {
+    let now = file.metadata().and_then(|note| note.modified());
+    now.is_ok_and(|now| now == at)
 }
 
 fn refused_start(state_dir: &Path, own: &Path) -> bool {
