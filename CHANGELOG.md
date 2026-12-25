@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.72.0](https://github.com/Langspan/LangSpan.dev/compare/v0.71.0...v0.72.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* The coordinator speaks protocol version 12 only. The requests `forget_told`, `interface_shown` and `status_line` are gone. A store of 0.71.0 goes on, but 0.71.0 can't open it afterwards. The index is rebuilt once.
+
+### Features
+
+* an agent hears of a change to any file it has read ([#1965](https://github.com/Langspan/LangSpan.dev/issues/1965)) ([fb4733e](https://github.com/Langspan/LangSpan.dev/commit/fb4733e6574990302df0d84d44c35441322cdbab))
+* an agent's commit stops before it takes your uncommitted files ([#1971](https://github.com/Langspan/LangSpan.dev/issues/1971)) ([65650bb](https://github.com/Langspan/LangSpan.dev/commit/65650bb0152b9457ebc522e6cf824a26373052df))
+* an upgrade finishes by itself, and agents hear what LangSpan missed ([#1962](https://github.com/Langspan/LangSpan.dev/issues/1962)) ([f5ae367](https://github.com/Langspan/LangSpan.dev/commit/f5ae3676b1de0d2142034379ad83c35630ff5d8a))
+* finished work lands from all four tools ([#1974](https://github.com/Langspan/LangSpan.dev/issues/1974)) ([ad8cde9](https://github.com/Langspan/LangSpan.dev/commit/ad8cde91cb422e6061a445d0fbd5b0f8c09c7088))
+
+
+### Bug fixes
+
+* a rename that breaks another agent is held on a busy machine, and uninstall leaves nothing behind ([#1973](https://github.com/Langspan/LangSpan.dev/issues/1973)) ([4310602](https://github.com/Langspan/LangSpan.dev/commit/4310602c275631c825c869a4a7b8d1a66e5e269c))
+* **codex:** a question for permission is not called an unchecked change ([#1972](https://github.com/Langspan/LangSpan.dev/issues/1972)) ([d3c6128](https://github.com/Langspan/LangSpan.dev/commit/d3c612809a5c0a055b4dc5dd12ebfe915fd2ac58))
+* **install:** macOS scans a new program during the install, and a release is tried as an update ([#1963](https://github.com/Langspan/LangSpan.dev/issues/1963)) ([a6e7869](https://github.com/Langspan/LangSpan.dev/commit/a6e78692d55117b4ecf7c4e197e0fc1e009d0943))
+* **install:** the installer leaves no waiting process behind ([#1966](https://github.com/Langspan/LangSpan.dev/issues/1966)) ([f47bc6a](https://github.com/Langspan/LangSpan.dev/commit/f47bc6accc11ba595d83dcbf10ce733dc80eb62a))
+
 ## [0.71.0](https://github.com/Langspan/LangSpan.dev/compare/v0.70.0...v0.71.0) (2026-12-25)
 
 

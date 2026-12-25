@@ -1,6 +1,6 @@
 {
   "name": "langspan",
-  "version": "0.71.0",
+  "version": "0.72.0",
   "description": "Starts a team of coding agents with LangSpan: /langspan:start, which offers to install the langspan program when it is missing.",
   "author": {
     "name": "LangSpan"
