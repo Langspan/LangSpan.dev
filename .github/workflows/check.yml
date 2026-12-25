@@ -737,7 +737,7 @@ jobs:
         run: sh scripts/check.sh
   # The macOS shards, as on Linux.
   macos-tests:
-    name: macOS tests ${{ matrix.shard }}
+    name: macOS tests ${{ matrix.shard }} at ${{ matrix.threads }}
     needs: [macos]
     if: needs.macos.outputs.code == 'true' && needs.macos.outputs.fast != 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
@@ -748,6 +748,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+        threads: [3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -784,7 +785,8 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/6
+          NEXTEST_TEST_THREADS: ${{ matrix.threads }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -793,7 +795,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-macos-${{ matrix.shard }}
+          name: junit-${{ matrix.threads == 3 && 'macos' || format('trial{0}', matrix.threads) }}-${{ matrix.shard }}
           path: target/nextest/${{ env.NEXTEST_PROFILE }}/junit.xml
           if-no-files-found: warn
           retention-days: 14
