@@ -1,10 +1,9 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify`, `replay` and `demo`.
+//! `events verify` and `replay`.
 
 use crate::check::unique;
 use crate::flags::number;
-use langspan::cli::options::no_unused_options;
 use langspan::ownership::commit::running_session;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,19 +52,14 @@ fn commit_shared(
             .ok_or("--wait-s takes whole seconds, at most 3600")?,
         None => 0,
     };
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
-    let mut gate = |[checkout, workspace, base, commit, tree]: [&str; 5]| {
+    let mut gate = |[checkout, base, commit, tree]: [&str; 4]| {
         use langspan::checks::landing::commit_gate::{self, Verdict};
         use langspan::ownership::commit_shared::GateRun;
         Ok(
-            match commit_gate::run(
-                state_dir,
-                Path::new(checkout),
-                workspace,
-                (base, commit, tree),
-            )? {
+            match commit_gate::run(state_dir, Path::new(checkout), (base, commit, tree))? {
                 Verdict::NotDeclared => GateRun::NotDeclared,
+                Verdict::NotAgreed => GateRun::NotAgreed,
                 Verdict::Passed(log) => GateRun::Passed(log),
                 Verdict::Failed(log) => GateRun::Failed(log),
                 Verdict::Unfinished(log) => GateRun::Unfinished(log),
@@ -78,7 +72,10 @@ fn commit_shared(
         &session,
         (&message, &paths),
         Duration::from_secs(wait),
-        &mut gate,
+        (
+            &|root, head| langspan::checks::landing::commit_gate::agrees(state_dir, root, head),
+            &mut gate,
+        ),
     )?;
     if json {
         println!("{}", serde_json::to_value(&report)?);
@@ -118,7 +115,6 @@ fn commit_mine(
     if report_path.is_some() && handoff.is_none() {
         return Err("--report goes with --handoff SESSION".into());
     }
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
@@ -199,7 +195,6 @@ fn git_hook(
 ) -> Result<u8, langspan::Error> {
     use langspan::ownership::commit::git_hook as hook;
     let root = root_dir(options)?;
-    no_unused_options(options)?;
     let (action, name) = match words {
         ["git-hook", action] => (*action, "pre-commit"),
         ["git-hook", action, name @ ("pre-commit" | "pre-push"), ..] => (*action, *name),
@@ -266,7 +261,7 @@ pub(crate) fn status_line(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run_for_output};
+    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
     let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
     let width = options
@@ -282,7 +277,6 @@ pub(crate) fn status_line(
                 .filter(|n| *n > 0)
         });
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
-    no_unused_options(options)?;
     if !DEADLINE_RANGE_MS.contains(&deadline_ms) {
         return Err(format!(
             "--deadline-ms must be between {} and {}",
@@ -291,13 +285,7 @@ pub(crate) fn status_line(
         )
         .into());
     }
-    let answer = run_for_output(
-        state_dir,
-        root,
-        Duration::from_millis(deadline_ms),
-        started,
-        json,
-    );
+    let answer = run(state_dir, root, Duration::from_millis(deadline_ms), started);
     if json {
         println!("{}", answer.json());
     } else {
@@ -307,17 +295,12 @@ pub(crate) fn status_line(
 }
 
 /// `events verify`: recompute the event log's hash chain, read-only, without
-/// the coordinator (J9). Exits 1 when the chain is broken.
-pub(crate) fn events_verify(
-    state_dir: &Path,
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
+/// the coordinator (J9). Exits 1 when the chain is broken or a receipt is not read.
+pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, langspan::Error> {
     let verdict = langspan::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
     print_output(&verdict, json, |v| v.text())?;
-    Ok(u8::from(!verdict.ok))
+    Ok(u8::from(!verdict.ok || verdict.unread_receipts > 0))
 }
 
 /// `replay [--at SEQ] [--session ID]`: what the coordinator held at an
@@ -335,7 +318,6 @@ pub(crate) fn replay(
         })
         .transpose()?;
     let session = options.remove("--session");
-    no_unused_options(options)?;
     let (at, state) = langspan::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
         .map_err(|error| format!("could not replay the event log: {error}"))?;
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
@@ -355,7 +337,6 @@ pub(crate) fn adopt(
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let request_id = options.remove("--request-id");
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let (me, _) = session.named()?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[me, from]));
@@ -374,25 +355,8 @@ pub(crate) fn status_mine(
 ) -> Result<u8, langspan::Error> {
     let root = root_dir(options)?;
     let session = options.remove("--session");
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let status = langspan::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
     print_output(&status, json, |s| s.text())?;
-    Ok(0)
-}
-
-/// `demo`: a real refusal in a temporary workspace, with no agent.
-pub(crate) fn demo(options: &BTreeMap<String, String>, json: bool) -> Result<u8, langspan::Error> {
-    if json {
-        return Err("--json is not valid for `demo`".into());
-    }
-    if options.contains_key("--state-dir") {
-        return Err(
-            "`demo` uses a temporary state directory of its own; leave out --state-dir".into(),
-        );
-    }
-    no_unused_options(options)?;
-    let executable = std::env::current_exe()?;
-    langspan::cli::run_demo(&executable, &mut std::io::stdout().lock())?;
     Ok(0)
 }

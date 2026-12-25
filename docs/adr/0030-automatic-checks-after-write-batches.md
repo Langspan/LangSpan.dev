@@ -9,6 +9,11 @@ row F1. Learning which tests flip on unchanged code (F2) was added on
 baseline (F1, issue #69), listed under "Not now" until then, was built on
 25 November 2026 (below).
 
+**Amended 24 December 2026.** Removed: the automatic check, its wider check,
+the flaky-test labels and the failure classes. The check was off by default
+and served neither coordination nor landing. `check run`, `integrate check`
+and `land` keep their checks (ADR 0007).
+
 ## Context
 
 `langspan check run` records a command's result against the exact working

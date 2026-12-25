@@ -36,6 +36,10 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
+        Self::start_by(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
+    }
+
+    fn start_by(program: &mut Process) -> Self {
         let base = support::scratch_dir("ls-contract");
         let state = base.join("state");
         fs::create_dir_all(&state).unwrap();
@@ -45,7 +49,7 @@ impl Daemon {
         let config = state.join("config.json");
         fs::write(&config, r#"{"io_timeout_ms":100,"owner_grants":true}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let child = program
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(&state))
@@ -205,6 +209,31 @@ fn steady_len_counts_each_varying_number_as_one_digit() {
     assert_eq!(steady_len(&at("12", "1795521906123")), steady_len(&short));
 }
 
+#[test]
+fn a_coordinator_short_of_open_files_answers_every_connection() {
+    let mut program = Process::new("/bin/sh");
+    let limited = r#"ulimit -n 64 && exec "$0" "$@""#;
+    program.args(["-c", limited, env!("CARGO_BIN_EXE_langspan")]);
+    let daemon = Daemon::start_by(&mut program);
+    let socket = fs::canonicalize(daemon.state())
+        .unwrap()
+        .join("daemon.sock");
+    let connect = |_| loop {
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            break stream;
+        }
+        std::thread::yield_now();
+    };
+    let open: Vec<_> = (0..120).map(connect).collect();
+    let status = daemon.call("while-full", Command::Status);
+    assert!(matches!(status, Outcome::Status { .. }), "{status:?}");
+    for (at, mut stream) in open.into_iter().enumerate() {
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.contains("read_timeout"), "connection {at}: {reply:?}");
+    }
+}
+
 fn error_code(outcome: &Outcome) -> &str {
     match outcome {
         Outcome::Error { code, .. } => code,
@@ -227,7 +256,7 @@ fn vectors() -> Vec<(String, Value)> {
     let mut vectors: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_str().unwrap().ends_with("-command-v10.json"))
+        .filter(|path| path.to_str().unwrap().ends_with("-command-v11.json"))
         .map(|path| {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             (
@@ -244,7 +273,7 @@ fn vectors() -> Vec<(String, Value)> {
 fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon_reads() {
     let daemon = Daemon::start();
     let vectors = vectors();
-    assert!(vectors.len() >= 90, "the request vectors moved");
+    assert!(vectors.len() >= 60, "the request vectors moved");
     let unread = [
         "invalid_request",
         "invalid_frame",
@@ -270,7 +299,7 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
 }
 
 #[test]
-fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
+fn a_version_the_daemon_does_not_answer_is_refused() {
     let daemon = Daemon::start();
     let status = json!({"request_id": "old", "command": {"op": "status"}});
     for (name, request, version) in [
@@ -287,7 +316,7 @@ fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
 fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_shape() {
     let daemon = Daemon::start();
     let mut largest =
-        br#"{"version":10,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
+        br#"{"version":11,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
     largest.resize(MAX_FRAME_BYTES - 1, b' ');
     largest.push(b'\n');
     let mut over = largest.clone();
@@ -297,7 +326,7 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
         ("request-over-64-kib", &over),
         (
             "request-without-newline",
-            br#"{"version":10,"request_id":"r","command":{"op":"status"}}"#,
+            br#"{"version":11,"request_id":"r","command":{"op":"status"}}"#,
         ),
         (
             "request-not-read",
@@ -318,6 +347,39 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
     let mut reply = String::new();
     silent.read_to_string(&mut reply).unwrap();
     pin("read-timeout", &reply);
+}
+
+#[test]
+fn a_session_older_than_the_coordinator_hears_to_restart() {
+    let daemon = Daemon::start();
+    let older = PROTOCOL_VERSION - 1;
+    let status = json!({"version": older, "request_id": "r", "command": {"op": "status"}});
+    let mut unread = status.clone();
+    unread["capabilities"] = json!(["swarms"]);
+    for request in [status, unread] {
+        let reply = daemon.exchange(&frame(&request));
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert_eq!(response.version, older, "{reply}");
+        let sentence = "This session started before LangSpan was updated. Restart the session.";
+        assert!(reply.contains(sentence), "{reply}");
+    }
+}
+
+#[test]
+fn no_answer_but_the_sentence_to_restart_goes_out_in_an_older_version() {
+    let daemon = Daemon::start();
+    support::owner_grants(&daemon.state(), false);
+    let older = PROTOCOL_VERSION - 1;
+    let owners = json!({"op": "workspace_remove", "workspace_id": "w", "apply": true});
+    let owners = json!({"version": older, "request_id": "r", "command": owners});
+    let mut torn = frame(&owners);
+    torn.pop();
+    for (request, code) in [(frame(&owners), "owner_grant_off"), (torn, "invalid_frame")] {
+        let reply = daemon.exchange(&request);
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert_eq!(error_code(&response.outcome), code, "{reply}");
+        assert_eq!(response.version, PROTOCOL_VERSION, "{reply}");
+    }
 }
 
 #[test]
@@ -353,6 +415,47 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
             code,
             "{root} switch={switch}: {outcome:?}"
         );
+    }
+    let clone = |name: &str| {
+        let root = daemon.base.join(name);
+        let from = ["clone", "--quiet", old.to_str().unwrap()];
+        let status = Process::new("git").args(from).arg(&root).status();
+        assert!(status.unwrap().success());
+        fs::canonicalize(root).unwrap()
+    };
+    let switch = |id: &str, root: &Path| {
+        let command = Command::WorkspaceMove {
+            workspace_id: "app".into(),
+            root: text(root),
+            switch: true,
+        };
+        daemon.call(id, command)
+    };
+    let taken = clone("taken");
+    let register = Command::WorkspaceRegister {
+        workspace_id: "taken".into(),
+        root: text(&taken),
+    };
+    daemon.call("register-taken", register);
+    assert_eq!(
+        error_code(&switch("to-taken", &taken)),
+        "workspace_conflict"
+    );
+    let root_of_app = || {
+        let list = Command::WorkspaceList { after: None };
+        let Outcome::Workspaces { workspaces, .. } = daemon.call("list", list) else {
+            panic!("no workspaces")
+        };
+        let app = workspaces.iter().find(|w| w.workspace_id == "app");
+        app.unwrap().root.clone()
+    };
+    assert_eq!(root_of_app(), text(&old), "nothing changed");
+    let second = clone("second");
+    for (id, root) in [("switch-away", &second), ("switch-back", &old)] {
+        let outcome = switch(id, root);
+        let switched = matches!(outcome, Outcome::WorkspaceMoved { .. });
+        assert!(switched, "{outcome:?}");
+        assert_eq!(root_of_app(), text(root));
     }
     let moved = daemon.base.join("moved");
     fs::rename(&old, &moved).unwrap();
@@ -420,7 +523,7 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
 #[test]
 fn the_summary_vector_reads_counts() {
     let daemon = Daemon::start();
-    let vector = include_bytes!("../../fixtures/state-summary-command-v10.json");
+    let vector = include_bytes!("../../fixtures/state-summary-command-v11.json");
     let request: Value = serde_json::from_slice(vector).unwrap();
     let reply = daemon.exchange(&frame(&request));
     let response: Response = serde_json::from_str(&reply).unwrap();

@@ -7,9 +7,9 @@
 //! socket. This module also keeps concurrent callers from starting more than
 //! one process: a caller starts one only while it holds `autostart.lock`,
 //! after checking again under that lock, and records when it did. Another
-//! caller within `RETRY_AFTER_MS` of a start that never became ready does not
-//! start one, so a coordinator that cannot start (a damaged store, a full disk)
-//! costs each hook a lock and a file read, not a process and a wait.
+//! caller waits for a start still under way, and within `RETRY_AFTER_MS` of one
+//! that ended without becoming ready starts none, so a coordinator that
+//! cannot start (a damaged store, a full disk) costs each hook a lock and a file read, not a process and a wait.
 
 use crate::{
     fs::local,
@@ -110,6 +110,10 @@ const SETUP_ENVIRONMENT: &str = "setup-environment.json";
 
 fn chosen_at_setup(name: &OsString) -> bool {
     name == "PATH" || crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
+}
+
+pub(crate) fn was_set_up(state_dir: &Path) -> bool {
+    state_dir.join(SETUP_ENVIRONMENT).exists()
 }
 
 pub(crate) fn remember_environment(
@@ -376,10 +380,25 @@ fn start(
     let now = crate::time::clock::now_ms();
     let mut recorded = String::new();
     (&lock).take(64).read_to_string(&mut recorded)?;
-    if let Ok(last) = recorded.trim().parse::<u64>()
-        && last <= now
-        && now - last < RETRY_AFTER_MS
-    {
+    let (last, starting) = recorded.split_once(' ').unwrap_or((&recorded, ""));
+    let recent = (last.parse::<u64>()).is_ok_and(|last| last <= now && now - last < RETRY_AFTER_MS);
+    let starting = starting.parse().ok().filter(|_| recent);
+    let starting = starting.and_then(rustix::process::Pid::from_raw);
+    loop {
+        let under_way = starting.is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok());
+        let coordinator = open_lock(&directory)?;
+        if !under_way && !coordinator.as_ref().map_or(Ok(false), held)? {
+            break;
+        }
+        if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
+            return Ok(Outcome::Running);
+        }
+        if Instant::now() >= deadline {
+            return Ok(Outcome::Skipped("another_coordinator_holds_the_lock"));
+        }
+        wait_for_deadline(Instant::now() + Duration::from_millis(10));
+    }
+    if recent {
         return Ok(Outcome::Skipped("started_recently"));
     }
     lock.set_len(0)?;
@@ -405,8 +424,12 @@ fn start(
     .spawn_detached()
     .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
     let pid = child.id();
-    // Not waited for: it outlives this process, which leaves it to init.
-    drop(child);
+    lock.write_all(format!(" {pid}").as_bytes())?;
+    // It may outlive this process, which then leaves it to init.
+    let _ = std::thread::Builder::new().spawn(move || {
+        let mut child = child;
+        child.wait()
+    });
     let _ = writeln!(
         note,
         "{}",

@@ -6,13 +6,10 @@
 //! of one name) is `None`, and callers say nothing about it.
 
 use crate::{
-    FileGraph, Language, MAX_SOURCE_BYTES, NAME_BYTES, Reference, SIGNATURE_BYTES, Symbol,
-    SymbolKind, end_line, has_child_kind, line, one_line, text,
+    Language, MAX_SOURCE_BYTES, NAME_BYTES, Symbol, SymbolKind, end_line, has_child_kind, line,
+    text,
 };
 use tree_sitter::{Node, Parser};
-
-/// Calls returned for one file at most; the rest are not reported.
-pub const MAX_CALLS: usize = 20_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
@@ -95,12 +92,6 @@ pub(crate) fn is_field_child(parent: Node, field: &str, target: Node) -> bool {
         .any(|child| child.id() == target.id())
 }
 
-pub(crate) fn plain_string<'a>(node: Node, source: &'a [u8]) -> Option<&'a str> {
-    let part = (node.kind() == "string" && node.named_child_count() == 1)
-        .then(|| node.named_child(0))??;
-    (part.kind() == "string_content").then(|| text(part, source))
-}
-
 /// The declaration's first part after leading metadata (`skip`) and comments.
 pub(crate) fn first_non_meta<'a>(declaration: Node<'a>, skip: &str) -> Node<'a> {
     let mut cursor = declaration.walk();
@@ -130,13 +121,6 @@ pub(crate) fn enclosing_hidden(
         || std::iter::successors(declaration.parent(), Node::parent)
             .take(16)
             .any(|parent| containers.contains(&parent.kind()) && hidden(parent))
-}
-
-pub(crate) fn push_import(graph: &mut FileGraph, target: &str, node: Node) {
-    graph.imports.push(Reference {
-        name: one_line(target, SIGNATURE_BYTES),
-        line: line(node),
-    });
 }
 
 pub(crate) fn make_symbol(
@@ -203,9 +187,6 @@ pub(crate) fn calls_in(
         } else if let Some(call) = call_site(language, node, source) {
             found.push(call);
         }
-        if found.len() >= MAX_CALLS {
-            break;
-        }
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         stack.extend(children.into_iter().rev());
@@ -263,9 +244,6 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
             call.line += offset;
             call.lines = (call.lines.0 + offset, call.lines.1 + offset);
             found.push(call);
-            if found.len() == MAX_CALLS {
-                break;
-            }
         }
         let mut cursor = expr.walk();
         let children: Vec<_> = expr.named_children(&mut cursor).collect();

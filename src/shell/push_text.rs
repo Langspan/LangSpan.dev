@@ -3,7 +3,7 @@
 //! pushes at all, so that a missing hook is noticed. Where a push goes is
 //! never read here.
 
-use crate::process::MARKERS;
+use crate::process::markers;
 
 use super::git_commands::{
     Command, Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words, subcommand,
@@ -90,7 +90,7 @@ fn sets_variable(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     let variables = ["home=", "xdg_config_home=", "git_config", "langspan_test_"];
     variables.iter().any(|name| text.starts_with(name))
-        || MARKERS.iter().any(|name| is_marker(&text, name))
+        || markers().any(|name| is_marker(&text, name))
 }
 
 fn is_marker(text: &str, name: &str) -> bool {
@@ -361,3 +361,7 @@ fn runs_text(words: &[Word]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/properties/shell.rs"]
+mod properties;

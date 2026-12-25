@@ -208,7 +208,12 @@ fn every_recorded_payload_parses_as_a_supported_event() {
             let scratch = Scratch::new();
             let root = scratch.root.to_string_lossy().into_owned();
             let reply = host.run(&scratch, &mutated(seed, &root, &Mutation::Keep));
-            assert_ne!(reply.coverage, "unsupported", "{host:?}: {reply:?}");
+            let search = seed.contains(r#""toolName":"grep""#);
+            assert_eq!(
+                reply.coverage == "unsupported",
+                search,
+                "{host:?}: {reply:?}"
+            );
             defined(&reply).unwrap();
         }
     }

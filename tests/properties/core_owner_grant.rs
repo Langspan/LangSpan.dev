@@ -30,7 +30,7 @@ proptest! {
             let mode = std::fs::Permissions::from_mode(0o600 | extra);
             std::fs::set_permissions(&config, mode).unwrap();
         }
-        let command = Command::Compact { keep_days: 30, apply: true };
+        let command = Command::WorkspaceRemove { workspace_id: "w".into(), apply: true };
         let refusal = || owner_grant_refusal(directory, "grant", &command);
         let said = refusal().expect("not granted yet");
         let run = |prefix: &str, suffix: &str| {

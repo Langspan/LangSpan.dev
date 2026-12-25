@@ -239,18 +239,27 @@ fn later_commits_keep_the_run_that_explains_a_held_change() {
     let mut state = ready();
     checkout(&mut state, "c1", MAIN, 'b', 1_000);
     merged(&mut state, "alice", 'b', 300, 1_100);
-    for i in 0..langspan_core::MAX_CHECKOUT_RUNS as u64 + 2 {
+    for i in 0..100 {
         committed(&mut state, "bob", 'c', 100, 2_000 + i * 1_000);
     }
-    assert_eq!(notices(&mut state, "alice", 20_000), []);
-    let bob = notices(&mut state, "bob", 20_000);
+    assert_eq!(notices(&mut state, "alice", 120_000), []);
+    let bob = notices(&mut state, "bob", 120_000);
     assert_eq!(bob.len(), 1, "{bob:?}");
     assert_eq!(bob[0].by_session.as_deref(), Some("alice"));
     let runs = &state.checkout_runs()["work"];
-    assert!(
-        runs.len() <= langspan_core::MAX_CHECKOUT_RUNS + langspan_core::MAX_CHECKOUTS,
-        "{runs:?}"
-    );
+    assert_eq!(runs.len(), 62, "{runs:?}");
+}
+
+#[test]
+fn a_change_seen_after_twenty_other_runs_still_names_its_run() {
+    let mut state = ready();
+    merged(&mut state, "alice", 'b', 300, 1_000);
+    for i in 0..20 {
+        committed(&mut state, "bob", 'c', 100, 1_100 + i * 10);
+    }
+    checkout(&mut state, "c1", MAIN, 'b', 3_000);
+    let bob = notices(&mut state, "bob", 3_100);
+    assert_eq!(bob[0].by_session.as_deref(), Some("alice"), "{bob:?}");
 }
 
 #[test]

@@ -292,13 +292,13 @@ were taken at their smallest:
   refusals.
 - **Protocol.** It stays at version 3, which is unreleased. `admit_tool`
   gains an optional `overwrites`, and there is one new outcome,
-  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v10.json`
-  and `fixtures/unread-lines-response-v10.json`. Adoption adds the `adopt`
+  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v11.json`
+  and `fixtures/unread-lines-response-v11.json`. Adoption adds the `adopt`
   request, the `adopted` outcome, the `session_adopted` event, an optional
   `left` on `brief` and an optional `left_work` on the briefing, all at
-  version 3 (`fixtures/adopt-request-v10.json`,
-  `fixtures/adopted-response-v10.json`,
-  `fixtures/left-work-brief-request-v10.json`).
+  version 3 (`fixtures/adopt-request-v11.json`,
+  `fixtures/adopted-response-v11.json`,
+  `fixtures/left-work-brief-request-v11.json`).
 - **The start hook reads the whole workspace journal** to find ended
   sessions' work, as the commit guard does for a commit: at most the
   journal's 4,096 entries, then at most 32 files compared with `HEAD` within
@@ -308,10 +308,7 @@ were taken at their smallest:
   hook reads only the directories of the files the call writes, so its cost
   grows with that file's entries, not with the journal (the commit guard
   and `commit --mine` still read the whole workspace's, at most the
-  journal's bound of 4,096). Entries an earlier version kept in one flat
-  directory were moved into the per-path directories on the first access
-  until 8 December 2026; they have all expired since, so a flat directory is
-  now left alone and not read. On 25 November 2026, PR #57 compared LangSpan 0.1.0
+  journal's bound of 4,096). On 25 November 2026, PR #57 compared LangSpan 0.1.0
   release builds before and after the per-path change on an Apple M6
   (12 cores, 16 GB, macOS 27.2) with the launch validation's growth run (one session
   writing 50 files in turn, 4,300 turns, 300 PreToolUse Write calls per

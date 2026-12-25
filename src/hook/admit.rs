@@ -98,7 +98,6 @@ impl Session<'_> {
             .deadline
             .checked_sub(self.config.budget / 2)
             .unwrap_or(self.deadline);
-        let (git_ignored, unchecked) = super::swarm::git_ignored(self.root, &keys, half);
         let write = WaitingWrite {
             ids,
             operation,
@@ -110,7 +109,7 @@ impl Session<'_> {
         let attached = self.attach(ids).map(drop);
         let (whole_file, started) =
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
-        let called = called_names(&calls);
+        let called = self.called_names(&calls);
         let admit = |request_id: String,
                      (base, regions, overwrites, ..): &crate::ownership::worktree::Located,
                      revalidated_from: Vec<langspan_core::ObservedFile>| {
@@ -128,7 +127,6 @@ impl Session<'_> {
                     overwrites: overwrites.clone(),
                     whole_file: whole_file.clone(),
                     called: called.clone(),
-                    git_ignored: git_ignored.clone(),
                 },
             )
         };
@@ -152,7 +150,7 @@ impl Session<'_> {
         };
         let (base, regions, _, _, unsure) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
-            Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
+            Err(failure) => failure_reply(failure),
             Ok(response) => match response.outcome {
                 Outcome::Admitted { lease } if response.lease_valid == Some(true) => {
                     let mut detail = if lease.base_unknown.is_empty() {
@@ -225,24 +223,6 @@ impl Session<'_> {
                 }
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
-                Outcome::LeadWrite {
-                    swarm_id,
-                    paths,
-                    workers,
-                    waits,
-                    starting,
-                } => super::swarm::deny_lead(
-                    &super::swarm::LeadWrite {
-                        swarm_id: &swarm_id,
-                        paths: &paths,
-                        workers: &workers,
-                        waits: &waits,
-                        starting: &starting,
-                        unchecked: &unchecked,
-                    },
-                    &self.config.workspace_id,
-                    &ids.session_id,
-                ),
                 Outcome::Conflict { .. } => Reply::none(
                     "unknown",
                     "historical conflict; retry as a new tool attempt",
@@ -262,7 +242,7 @@ impl Session<'_> {
                 self.record_wait(ids, operation, &keys, &wait, result, Vec::new());
             }
         }
-        say_unsure(&mut reply, unsure);
+        self.say_not_compared(&mut reply, unsure);
         let notes = hold_notes.iter().flat_map(|note| ["; ", note.as_str()]);
         reply.detail.extend(notes);
         reply
@@ -508,8 +488,7 @@ impl Session<'_> {
                 // A failed poll cannot establish that a known writer finished.
                 Err(_) if native_write => break,
                 Err(failure) => {
-                    let mut reply =
-                        replaced_write(&failure).unwrap_or_else(|| failure_reply(failure));
+                    let mut reply = failure_reply(failure);
                     reply.detail = format!(
                         "{} after waiting {} ms for the holder",
                         reply.detail,
@@ -639,48 +618,89 @@ impl Session<'_> {
     pub(super) fn break_alert(
         &self,
         ids: &Identities,
-        calls: Result<Vec<langspan_core::CallSite>, String>,
+        mut calls: Vec<langspan_core::CallSite>,
     ) -> Option<(Option<String>, String)> {
-        match calls {
-            Err(note) => Some((None, note)),
-            Ok(calls) if calls.is_empty() => None,
-            Ok(calls) => Some(self.checked_calls(ids, calls)),
+        calls.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut alerts = Vec::new();
+        let mut note = None;
+        for (page, calls) in calls.chunks(langspan_core::MAX_CALL_SITES).enumerate() {
+            let checked = if Instant::now() >= self.break_start_by() {
+                Err(BREAK_LATE.into())
+            } else {
+                self.checked_calls(ids, page, calls)
+            };
+            let (alert, said) = match checked {
+                Ok(checked) => checked,
+                Err(why) => {
+                    self.not_checked(calls.iter().map(|call| &call.path));
+                    (None, why)
+                }
+            };
+            if alert.is_some() || note.is_none() {
+                note = Some(said);
+            }
+            alerts.extend(alert);
         }
+        note.map(|note| ((!alerts.is_empty()).then(|| alerts.join("\n")), note))
     }
 
-    /// The calls a write puts in its files of a supported language, at
-    /// most `MAX_CALL_SITES`. It starts only while a quarter of the budget
-    /// remains; `Err` is a note: too little of the budget left.
+    fn say_not_compared(&self, reply: &mut Reply, unsure: Option<String>) {
+        say_unsure(reply, unsure);
+        say_unchecked(reply, &self.unchecked.borrow());
+    }
+
+    /// The names of `calls`, as many as fit an admission.
+    fn called_names(&self, calls: &[langspan_core::CallSite]) -> Vec<String> {
+        let mut called = std::collections::BTreeSet::new();
+        let mut room = CALLED_BYTES;
+        for call in calls {
+            if called.contains(&call.name) {
+                continue;
+            }
+            if room < call.name.len() + 3 {
+                self.not_checked([&call.path]);
+                continue;
+            }
+            room -= call.name.len() + 3;
+            called.insert(call.name.clone());
+        }
+        called.into_iter().collect()
+    }
+
+    pub(super) fn not_checked<'a>(&self, keys: impl IntoIterator<Item = &'a String>) {
+        self.unchecked
+            .borrow_mut()
+            .extend(keys.into_iter().cloned());
+    }
+
+    /// The calls a write puts in its files of a supported language, read
+    /// while more than a quarter of the budget remains.
     pub(super) fn written_calls(
         &self,
         keys: &[String],
         edits: &[(String, crate::regions::Edit)],
         contents: &[(String, String)],
-    ) -> Result<Vec<langspan_core::CallSite>, String> {
+    ) -> Vec<langspan_core::CallSite> {
         let start_by = self.break_start_by();
         let mut calls = Vec::new();
-        for key in keys.iter().take(BREAK_FILES) {
+        for key in keys {
             if langspan_graph::Language::for_path(key).is_none() {
+                continue;
+            }
+            if Instant::now() >= start_by {
+                self.not_checked([key]);
                 continue;
             }
             let Some((content, lines)) = self.written_text(key, edits, contents, None) else {
                 continue;
             };
-            if Instant::now() >= start_by {
-                return Err(BREAK_LATE.into());
-            }
-            let room = langspan_core::MAX_CALL_SITES - calls.len();
             calls.extend(crate::regions::breaks::call_sites(
                 key,
                 &content,
                 lines.as_ref(),
-                room,
             ));
-            if calls.len() >= langspan_core::MAX_CALL_SITES {
-                break;
-            }
         }
-        Ok(calls)
+        calls
     }
 
     /// The whole text a write leaves in `key`, and for an edit of an
@@ -731,51 +751,80 @@ impl Session<'_> {
             .unwrap_or(self.deadline)
     }
 
-    /// The daemon's check of `calls` against other live sessions' interface
-    /// notices: the alert, if any, and a note for the diagnostic.
+    /// The daemon's check of one page of calls: the alert, if any, and a
+    /// note for the diagnostic, or why they were not checked.
     fn checked_calls(
         &self,
         ids: &Identities,
-        calls: Vec<langspan_core::CallSite>,
-    ) -> (Option<String>, String) {
-        if Instant::now() >= self.break_start_by() {
-            return (None, BREAK_LATE.into());
-        }
+        page: usize,
+        calls: &[langspan_core::CallSite],
+    ) -> Result<(Option<String>, String), String> {
         let checked = self.call(
-            wire_id("break-check", &[self.source, &ids.operation_id]),
+            wire_id(
+                "break-check",
+                &[self.source, &ids.operation_id, &page.to_string()],
+            ),
             Command::CheckCalls {
                 session_id: ids.session_id.clone(),
-                calls,
+                calls: calls.to_vec(),
                 renamed: Vec::new(),
             },
         );
         match checked.map(|response| response.outcome) {
-            Ok(Outcome::CallBreaks { ready: false, .. }) => (
+            Ok(Outcome::CallBreaks { ready: false, .. }) => Ok((
                 None,
                 "break check skipped: the source index is not ready".into(),
-            ),
+            )),
             Ok(Outcome::CallBreaks { breaks, .. }) if breaks.is_empty() => {
-                (None, "break check: no call breaks".into())
+                Ok((None, "break check: no call breaks".into()))
             }
-            Ok(Outcome::CallBreaks { breaks, .. }) => match crate::regions::breaks::render(&breaks)
-            {
-                Some(text) => (
-                    Some(text),
-                    format!("break alert for {} call(s)", breaks.len()),
-                ),
-                None => (None, "break alert did not fit".into()),
-            },
-            Ok(other) => (None, format!("break check: unexpected outcome {other:?}")),
-            Err(failure) => (
-                None,
-                format!("break check unavailable: {}", failure_reply(failure).detail),
-            ),
+            Ok(Outcome::CallBreaks { breaks, .. }) => {
+                Ok(match crate::regions::breaks::render(&breaks) {
+                    Some(text) => (
+                        Some(text),
+                        format!("break alert for {} call(s)", breaks.len()),
+                    ),
+                    None => (None, "break alert did not fit".into()),
+                })
+            }
+            Ok(other) => Err(format!("break check: unexpected outcome {other:?}")),
+            Err(failure) => Err(format!(
+                "break check unavailable: {}",
+                failure_reply(failure).detail
+            )),
         }
     }
 }
 
-/// Files of one write checked for call breaks, at most.
-pub(super) const BREAK_FILES: usize = 8;
+const UNCHECKED_BYTES: usize = 400;
+const CALLED_BYTES: usize = 16 * 1024;
+
+pub(super) fn say_unchecked(reply: &mut Reply, unchecked: &std::collections::BTreeSet<String>) {
+    if unchecked.is_empty() {
+        return;
+    }
+    let mut named = String::new();
+    let mut more = unchecked.len();
+    for path in unchecked {
+        let path = quoted(path);
+        if named.len() + path.len() > UNCHECKED_BYTES {
+            break;
+        }
+        named.push_str(&format!("{path}, "));
+        more -= 1;
+    }
+    named.push_str(&format!("{more} more"));
+    if more == 0 {
+        named.truncate(named.len() - ", 0 more".len());
+    }
+    let told = format!(
+        "LangSpan had no time to compare these files with other sessions' work: {named}. Before you rely on them, check that the names they call or rename still fit."
+    );
+    let note = format!("{} file(s) not checked", unchecked.len());
+    let told = matches!(reply.coverage, "admitted" | "shell_observing").then_some(told);
+    add_alert(reply, "PreToolUse", (told, note));
+}
+
 const UNSURE_WRITERS: &str = "LangSpan: many sessions wrote in this file and the coordinator did not say which still work, so this edit may change lines of a live one. Read the file and `git diff` it before you edit.";
 const BREAK_LATE: &str = "break check skipped: too little of the hook budget left";
 
@@ -800,23 +849,6 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
         None => context,
     };
     reply.stdout = Reply::told(event, &context);
-}
-
-fn replaced_write(failure: &Failure) -> Option<Reply> {
-    let Failure::Rejected(detail) = failure else {
-        return None;
-    };
-    let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str())
-        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
-}
-
-/// The distinct call names a write puts in its files.
-fn called_names(calls: &Result<Vec<langspan_core::CallSite>, String>) -> Vec<String> {
-    let mut called: Vec<String> = calls.iter().flatten().map(|c| c.name.clone()).collect();
-    called.sort_unstable();
-    called.dedup();
-    called
 }
 
 /// Paths a write replaces whole: `Edit::Write`, or a Codex add/delete in
@@ -879,16 +911,6 @@ fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_replaced_sessions_write_sends_the_host_a_denial() {
-        let failure = Failure::Rejected("session_replaced: worker restarted".into());
-        let reply = replaced_write(&failure).unwrap();
-        let output: Value = serde_json::from_str(&reply.stdout).expect("host decision JSON");
-        let decision = &output["hookSpecificOutput"];
-        assert_eq!(decision["hookEventName"], "PreToolUse");
-        assert_eq!(decision["permissionDecision"], "deny");
-    }
 
     #[test]
     fn a_wait_unrecorded_record_reaches_stderr_in_one_write() {

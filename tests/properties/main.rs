@@ -6,7 +6,7 @@
 //! This binary holds the modules that test the crates' public API. A module
 //! that tests code private to the `langspan` crate is compiled into the
 //! library's tests instead, from a `#[cfg(test)] #[path]` module beside that
-//! code (`answers.rs`, `attribution.rs`, `definitions.rs`, `mcp_frame.rs`,
+//! code (`answers.rs`, `attribution.rs`, `mcp_frame.rs`,
 //! `reformat.rs`, `shell.rs` and the files in `terminal/`). Every module's failing cases are
 //! saved under `proptest-regressions/properties/` and replayed first on later
 //! runs.

@@ -43,19 +43,16 @@ pub enum PolicyCase {
     UnreadLines,
     /// A commit would take another live session's changes.
     CommitHeld,
-    /// A landing without current integration evidence (`land`, exit code 6).
-    LandingNotReady,
 }
 
 impl PolicyCase {
     /// Every case, in the order the table lists them.
-    pub const ALL: [PolicyCase; 6] = [
+    pub const ALL: [PolicyCase; 5] = [
         Self::Advisory,
         Self::Conflict,
         Self::StaleBase,
         Self::UnreadLines,
         Self::CommitHeld,
-        Self::LandingNotReady,
     ];
 
     /// The case's wire name.
@@ -66,7 +63,6 @@ impl PolicyCase {
             Self::StaleBase => "stale_base",
             Self::UnreadLines => "unread_lines",
             Self::CommitHeld => "commit_held",
-            Self::LandingNotReady => "landing_not_ready",
         }
     }
 

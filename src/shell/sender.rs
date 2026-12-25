@@ -112,11 +112,6 @@ pub fn sign(
             from,
             sender_source,
             ..
-        }
-        | Command::RetractMessage {
-            from,
-            sender_source,
-            ..
         } => ("--from", from, sender_source),
         Command::Decide {
             author,
@@ -136,16 +131,8 @@ pub fn sign(
             *ended_by = sender.session.unwrap_or_else(|| unnamed.to_owned());
             return Ok(());
         }
-        Command::SwarmEnd { by: None, .. } | Command::SwarmStop { .. } => {
-            return check_owner(state_dir, "end or stop").map(drop);
-        }
         acting => {
-            let session = match acting {
-                Command::TaskAdd { session_id, .. } | Command::TaskUpdate { session_id, .. } => {
-                    Some(session_id.as_str())
-                }
-                other => langspan_core::acting_session(other),
-            };
+            let session = langspan_core::acting_session(acting);
             return match (session.map(str::to_owned), root) {
                 (None, _) => Ok(()),
                 (Some(session), None) => not_another(state_dir, &session),
@@ -163,8 +150,16 @@ pub fn sign(
     if ours && sender.session.is_none() {
         return Err("request ID lsh1-notice-... is for LangSpan's own messages".into());
     }
+    let named = sender.session.is_some();
     *session = sender.session;
     *source = sender.source.map(str::to_owned);
+    let anyones = matches!(
+        request.command,
+        Command::SendMessage { .. } | Command::Remember { .. }
+    );
+    if !named && !anyones && above().is_some_and(in_tmux) {
+        return Err(IN_TMUX.into());
+    }
     Ok(())
 }
 
@@ -182,9 +177,7 @@ pub(crate) fn message(
         text,
         paths,
         to_paths: Vec::new(),
-        to_symbol: None,
         sender_source: sender.source.map(str::to_owned),
-        now: false,
     }
 }
 
@@ -211,6 +204,22 @@ pub(crate) fn unnamed(message_id: &str, source: &Option<String>) -> &'static str
     }
 }
 
+/// An agent can open a pane, look at it and type into it as a person does.
+const IN_TMUX: &str =
+    "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
+
+fn in_tmux(above: &[(ProcessIdentity, String)]) -> bool {
+    above.iter().any(|(_, name)| name.starts_with("tmux"))
+}
+
+/// Whether the owner asks, at the terminal, for what only the owner may do.
+pub fn owner_asks(state_dir: &Path) -> Result<bool, crate::Error> {
+    if above().is_some_and(in_tmux) {
+        return Err(IN_TMUX.into());
+    }
+    Ok(Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner()))
+}
+
 /// The processes above this one and those of the known sessions.
 pub(crate) struct Around {
     above: &'static [(ProcessIdentity, String)],
@@ -221,7 +230,7 @@ fn above() -> Option<&'static [(ProcessIdentity, String)]> {
     use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
     static ABOVE: OnceLock<Option<Vec<(ProcessIdentity, String)>>> = OnceLock::new();
     ABOVE
-        .get_or_init(|| ancestors(64, STOP_LISTING_TIMEOUT))
+        .get_or_init(|| ancestors(64, STOP_LISTING_TIMEOUT).map(|(above, _)| above))
         .as_deref()
 }
 
@@ -243,17 +252,26 @@ impl Around {
     }
 
     fn live_sessions_in(&self, state_dir: &Path, root: &Path) -> Option<Vec<String>> {
+        use crate::ipc::client::{asking, records_of};
         let host = &self.host()?.process;
-        let state = crate::ipc::client::full_state(state_dir).ok()?;
-        let live = |id: &&String| {
+        let ask = || {
+            asking(
+                state_dir,
+                Instant::now() + crate::process::STOP_LISTING_TIMEOUT,
+            )
+        };
+        let here = self.known.iter().filter(|seen| seen.process == *host);
+        let ids = here.map(|seen| &*seen.session_id).collect();
+        let state = records_of(&["session", "activity"], &ids, ask()).ok()?;
+        let places = state.sessions().values().map(|own| &*own.workspace_id);
+        let places = records_of(&["workspace"], &places.collect(), ask()).ok()?;
+        let live = |id: &&str| {
             let own = state.sessions().get(*id);
-            let place = own.and_then(|own| state.workspaces().get(&own.workspace_id));
+            let place = own.and_then(|own| places.workspaces().get(&own.workspace_id));
             place.is_some_and(|place| root.starts_with(&place.root))
                 && !state.activity().get(*id).is_some_and(|seen| seen.ended)
         };
-        let here = self.known.iter().filter(|seen| seen.process == *host);
-        let ids = here.map(|seen| &seen.session_id);
-        Some(ids.filter(live).cloned().collect())
+        Some(ids.into_iter().filter(live).map(str::to_owned).collect())
     }
 
     /// The one rule for who is no person: a known session or an agent's
@@ -267,54 +285,8 @@ impl Around {
 
     fn person(&self) -> bool {
         let terminal = std::io::stdin().is_terminal() || std::io::stderr().is_terminal();
-        let in_tmux = self.above.iter().any(|(_, name)| name.starts_with("tmux"));
-        terminal
-            && !self.agent()
-            && std::env::var_os("STY").is_none()
-            && (!in_tmux || watched_shell_pane())
+        terminal && !self.agent() && std::env::var_os("STY").is_none() && !in_tmux(self.above)
     }
-}
-
-fn watched_shell_pane() -> bool {
-    use crate::process::bounded::{BoundedOutput, Capture, Environment, run_program};
-    let [Some(_), Some(pane)] = ["TMUX", "TMUX_PANE"].map(std::env::var_os) else {
-        return false;
-    };
-    let format = "#{session_attached}#{pane_start_command}".into();
-    let [show, print, target] = ["display-message", "-p", "-t"].map(Into::into);
-    let ask: [std::ffi::OsString; 5] = [show, print, target, pane, format];
-    let deadline = Instant::now() + crate::process::LISTING_TIMEOUT;
-    let (said, nothing) = (Capture::Prefix(4096), Capture::Prefix(0));
-    let seen = run_program(
-        "tmux",
-        &ask,
-        Environment::default(),
-        deadline,
-        said,
-        nothing,
-    );
-    let Ok(BoundedOutput::Exited { status, stdout, .. }) = seen else {
-        return false;
-    };
-    let viewers = String::from_utf8_lossy(&stdout).trim().parse::<u32>();
-    status.success() && viewers.is_ok_and(|viewers| viewers > 0)
-}
-
-/// The processes above the owner, or a refusal when an agent asks.
-pub(crate) fn check_owner(
-    state_dir: &Path,
-    action: &str,
-) -> Result<&'static [(ProcessIdentity, String)], crate::Error> {
-    let why = match Around::read(state_dir) {
-        Some(around) if !around.agent() => return Ok(around.above),
-        Some(around) => around
-            .host()
-            .map_or("An agent started this.".to_owned(), |host| {
-                format!("Session {} cannot {action} it.", host.session_id)
-            }),
-        None => "The programs above this one cannot be read.".to_owned(),
-    };
-    Err(format!("Only the owner can {action} a swarm. {why} Use your own terminal.").into())
 }
 
 /// Refuses `session` when it runs in a live process elsewhere and this one
@@ -453,9 +425,7 @@ pub(crate) fn sender_calls(command: &str) -> Vec<SenderCall> {
     if command.len() > crate::shell::MAX_COMMAND_BYTES {
         return Vec::new();
     }
-    let command = command.replace("${LANGSPAN_SWARM_CLI}", "langspan");
-    let command = command.replace("$LANGSPAN_SWARM_CLI", "langspan");
-    let segments = Lexer::new(&command).segments().unwrap_or_default();
+    let segments = Lexer::new(command).segments().unwrap_or_default();
     segments.iter().filter_map(|it| parse_segment(it)).collect()
 }
 
@@ -524,9 +494,7 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
         ("message" | "remember" | "decide" | "handoff" | "land" | "adopt", _) => first,
         ("commit", _) if mine || shared => first,
         ("status" | "check", _) if mine => first,
-        ("messages", Some("retract")) => "messages retract",
         ("session", Some("end")) => "session end",
-        ("swarm", Some("message")) => "swarm message",
         _ => return None,
     };
     Some(SenderCall {
@@ -549,7 +517,6 @@ fn takes_value(flag: &str) -> bool {
             | "--from"
             | "--session"
             | "--to"
-            | "--to-symbol"
             | "--remote"
             | "--workspace"
             | "--root"
@@ -716,26 +683,23 @@ mod tests {
     }
 
     #[test]
-    fn a_swarm_message_takes_a_sender_in_every_form_the_cli_accepts() {
+    fn a_message_takes_a_sender_in_every_form_the_cli_accepts() {
         for command in [
-            "langspan swarm message hi",
-            "langspan --state-dir /s swarm message 'hi; there' --to lead",
-            "langspan --json --to lead swarm message hi s1",
-            "langspan swarm --to lead message hi",
-            "langspan swarm message -- -hi",
-            "FOO=1 env -u BAR -C /x command -p langspan swarm message hi",
-            "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' swarm \"message\" hi",
-            "\"$LANGSPAN_SWARM_CLI\" swarm message hi",
-            "${LANGSPAN_SWARM_CLI} swarm message hi",
+            "langspan message work hi",
+            "langspan --state-dir /s message work 'hi; there' --to a",
+            "langspan --json --to a message work hi",
+            "langspan message work -- -hi",
+            "FOO=1 env -u BAR -C /x command -p langspan message work hi",
+            "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' \"message\" work hi",
         ] {
             let calls = sender_calls(command);
             assert_eq!(calls.len(), 1, "{command:?}");
-            assert_eq!(calls[0].subcommand, "swarm message", "{command:?}");
+            assert_eq!(calls[0].subcommand, "message", "{command:?}");
         }
         for command in [
-            "langspan swarm view",
-            "langspan swarm attach message",
-            "cat <<'E'\nlangspan swarm message hi\nE",
+            "langspan status",
+            "langspan show message",
+            "cat <<'E'\nlangspan message work hi\nE",
         ] {
             assert!(sender_calls(command).is_empty(), "{command:?}");
         }
@@ -979,7 +943,6 @@ mod tests {
             "langspan commit --mine --handoff claude-code.lead --report r.md -m done",
             "langspan land 1234abcd --session claude-code.alice",
             "cd /repo && langspan --json land",
-            "langspan messages retract work last",
             "langspan session end claude-code.bob",
         ] {
             assert_eq!(

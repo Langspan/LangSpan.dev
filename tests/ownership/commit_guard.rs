@@ -58,7 +58,7 @@ impl Fixture {
             .args(["-c", command])
             .current_dir(self.work())
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap()
     }
@@ -485,7 +485,7 @@ impl Fixture {
             .arg(self.work())
             .args(["-m", message])
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
         cmd
     }
 
@@ -689,7 +689,7 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
                 "{result:?}"
             );
         }
-        store.maintain(start + age).unwrap();
+        store.refresh(start + age).unwrap();
         drop(store);
         f.start(&[]);
         let run = f.claude_bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");
@@ -869,7 +869,7 @@ fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_i
         .arg(f.work())
         .args(["-m", "Alice"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -948,7 +948,7 @@ fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_ch
         .arg(f.work())
         .args(["-m", "binary", "bin.dat"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     let text = said(&output);
@@ -982,7 +982,7 @@ fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
         .arg(f.work())
         .args(["-m", "mixed", "a.txt", "new.txt"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     let text = said(&output);
@@ -1070,7 +1070,7 @@ impl Fixture {
             .env_remove("LANGSPAN_STATE_DIR")
             .env("XDG_STATE_HOME", self.base.join("default-state"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -1732,7 +1732,7 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
         .args(["status", "--mine", "--root"])
         .arg(f.work())
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     let text = said(&output);
@@ -1753,7 +1753,7 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
         .arg("--root")
         .arg(f.work())
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", said(&output));
@@ -2575,7 +2575,7 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
         .args(["-c", command])
         .current_dir(f.work())
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     again["hook_event_name"] = json!("PostToolUse");
@@ -2820,7 +2820,7 @@ fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
             .args(["-m", "named"])
             .args(paths)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         let text = said(&output);

@@ -39,10 +39,8 @@ status line to Claude Code and Grok Build, and keeps one you already have. For
 Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
 asks about them on their own.
 
-To land work later, the repository needs a landing policy: the branch agents
-land on and the command that must pass before a push. Run
-`langspan setup repository` from the checkout. The release branch comes from
-the chosen remote's default branch.
+Work lands only after a check. If the project names none yet, your agent
+[asks you once](usage/checks-and-landing.md#landing-by-itself) which command it is.
 
 From then on, your agents' status bars show LangSpan, and `langspan` prints
 a short status.
@@ -53,9 +51,8 @@ To check the setup at any time, run:
 langspan doctor
 ```
 
-Each line starts with `ok`, or with `FIX` and the command that fixes it.
-On a new install, `doctor` reports that no workspace is registered yet; your
-first agent session registers one. [Troubleshooting](troubleshooting.md)
+It names each fault with the command that fixes it, or says `Nothing needs
+attention.` Your first agent session registers the workspace. [Troubleshooting](troubleshooting.md)
 explains each problem.
 
 ## 3. Start a team
@@ -73,7 +70,7 @@ another agent tries to change the same function meanwhile, its hook refuses
 the edit and tells it which session holds the function. The agent can choose
 other work or retry after it rereads the file.
 
-`langspan` names the newest refusals. To see a refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
+`langspan` names the newest refusals.
 
 ## 5. Land the result
 
@@ -106,36 +103,6 @@ repository.
    only that session's lines.
 
 Run `langspan status` to see both sessions.
-
-## Optional example without an agent
-
-To see the coordination loop before you open an agent, run:
-
-```shell
-langspan demo
-```
-
-The demo runs its own coordinator in a temporary directory, sends two example
-sessions' edits of one file through the Claude Code hook, and removes
-everything it made. Output on macOS; the temporary path varies:
-
-```text
-LangSpan demo: two example sessions, alice and bob, edit one workspace. No agent runs.
-A coordinator for this demo only runs in /private/tmp/langspan-demo-73461-772032000.
-
-1. alice's edit of src/session.rs: admitted. alice holds the file until the edit ends.
-2. bob's edit of src/session.rs: refused. The hook tells bob's agent:
-  LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh";
-3. alice's edit is written. alice's hold ends.
-4. bob reads src/session.rs with alice's change, then edits it again: admitted.
-
-Removed the demo's coordinator and files. Nothing else was changed.
-Next: open two agent sessions in one Git repository and ask both to change the same file.
-```
-
-Step 2 is the refusal. The hook returns that text to bob's agent, which can
-choose other work or retry. [How LangSpan works](concepts/how-langspan-works.md)
-draws the exchange.
 
 ## Next steps
 

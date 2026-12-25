@@ -8,39 +8,28 @@ pub enum Vendor {
     Antigravity,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hooks {
-    Reliable,
-    Native,
-}
-
 pub struct HostRow {
     pub id: &'static str,
     pub display_name: &'static str,
-    pub hooks: Hooks,
 }
 
 const CLAUDE_CODE: HostRow = HostRow {
     id: super::CLAUDE_CODE_SOURCE,
     display_name: "Claude Code",
-    hooks: Hooks::Reliable,
 };
 const CODEX: HostRow = HostRow {
     id: super::CODEX_SOURCE,
     display_name: "Codex",
-    hooks: Hooks::Reliable,
 };
 const ANTIGRAVITY: HostRow = HostRow {
     id: super::ANTIGRAVITY_SOURCE,
     display_name: "Antigravity",
-    hooks: Hooks::Native,
 };
 pub(crate) const GROK_BUILD: &str = "grok";
 
 const GROK: HostRow = HostRow {
     id: GROK_BUILD,
     display_name: "Grok Build",
-    hooks: Hooks::Native,
 };
 
 /// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
@@ -52,27 +41,6 @@ pub fn display_name(id: &str) -> Option<&'static str> {
         .iter()
         .find(|row| row.id == id)
         .map(|row| row.display_name)
-}
-
-pub(crate) const fn ids_with<const N: usize>(hooks: Hooks) -> [&'static str; N] {
-    let mut out = [""; N];
-    let mut matched = 0;
-    let (mut rows, mut slots): (&[HostRow], &mut [&str]) = (&HOST_TABLE, &mut out);
-    while let [row, rest @ ..] = rows {
-        if row.hooks as u8 == hooks as u8 {
-            matched += 1;
-            slots = match slots {
-                [slot, more @ ..] => {
-                    *slot = row.id;
-                    more
-                }
-                empty => empty,
-            };
-        }
-        rows = rest;
-    }
-    assert!(matched == N && slots.is_empty());
-    out
 }
 
 impl Vendor {
@@ -93,10 +61,6 @@ impl Vendor {
 
     pub const fn display_name(self) -> &'static str {
         self.row().display_name
-    }
-
-    pub const fn hooks(self) -> Hooks {
-        self.row().hooks
     }
 
     /// The host a command-line name stands for.
@@ -133,18 +97,6 @@ impl Vendor {
             .then(|| std::env::var_os("CLAUDE_PROJECT_DIR"))
             .flatten()
             .map(Into::into)
-    }
-
-    pub(crate) fn supports_swarm(self) -> bool {
-        langspan_core::SWARM_HOSTS.contains(&self.name())
-    }
-
-    pub(crate) fn joins_swarm_at_first_prompt(self) -> bool {
-        self == Self::Antigravity
-    }
-
-    pub(crate) fn joins_swarm_on_start(self) -> bool {
-        self.supports_swarm() || self == Self::Antigravity
     }
 }
 

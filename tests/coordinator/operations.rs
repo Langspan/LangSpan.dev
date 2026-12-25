@@ -116,13 +116,15 @@ impl World {
     }
     fn doctor(&self, root: bool) -> (i32, String) {
         let work = self.work();
-        let mut args = vec!["doctor"];
+        let mut doctor = self.langspan();
+        doctor.current_dir(&work).arg("doctor");
+        doctor.arg("--state-dir").arg(self.base.join("state"));
         if root {
-            args.extend(["--root", work.to_str().unwrap()]);
-        } else {
-            args.push("--all");
+            doctor.arg("--root").arg(&work);
         }
-        self.cli(&args)
+        let output = doctor.output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code().unwrap(), text)
     }
     fn wait_doctor(&self, what: &str, done: impl Fn(i32, &str) -> bool) -> String {
         let deadline = Instant::now() + Duration::from_secs(60);
@@ -233,12 +235,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         "{text}"
     );
     assert!(
-        text.contains(
-            "ok Source index languages: rust, python, typescript, tsx, go, java, csharp, c, c_header, ruby, php, cpp, cpp_header, kotlin, swift."
-        ),
-        "{text}"
-    );
-    assert!(
         text.contains("claude-code hooks are not installed"),
         "{text}"
     );
@@ -246,10 +242,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     w.start();
     let (code, text) = w.doctor(false);
     assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains("ok No workspace yet.") && !text.contains("FIX"),
-        "{text}"
-    );
+    assert!(!text.contains("FIX"), "{text}");
 
     w.edits("alice", "a1", "src/api.rs");
     let text = w.wait_doctor("the failed scan", |_, text| {
@@ -273,8 +266,12 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     support::git(&w.work(), &["init", "--quiet", "--initial-branch=main"]);
     support::git(&w.work(), &["add", "."]);
     support::git(&w.work(), &["commit", "--quiet", "-m", "init"]);
-    let text = w.wait_doctor("recovery", |code, text| {
-        code == 0 && text.contains("index holds 1 of 1")
+    let text = w.wait_doctor("recovery", |code, _| code == 0);
+    support::wait_until("the index to catch up", Duration::from_secs(60), || {
+        let answer = w.cli(&["graph", "references", "app", "_", "--json"]).1;
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        let coverage = &answer["outcome"]["coverage"];
+        coverage["current_files"] == 1 && coverage["indexable_files"] == 1
     });
     assert!(text.contains("Nothing needs attention"), "{text}");
     assert!(
@@ -295,15 +292,8 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     ]);
     assert_eq!(code, 0);
     let (_, text) = w.doctor(true);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s)."),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     assert!(text.contains("FIX codex hooks are not installed"), "{text}");
-    assert!(
-        text.contains("ok Shell commands (Bash) are covered partly"),
-        "{text}"
-    );
     let settings = work.join(".claude/settings.local.json");
     let moved = fs::read_to_string(&settings)
         .unwrap()
@@ -313,7 +303,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert_eq!(code, 1);
     assert!(
         text.contains(&format!(
-            "the installed executable no longer exists, so they do nothing: run `langspan hooks install claude-code --workspace ID --root {} --apply` again",
+            "the executable no longer exists: run `langspan hooks install claude-code --workspace ID --root {} --apply` again",
             work.display()
         )),
         "{text}"
@@ -321,7 +311,49 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let (_, machine) = w.cli(&["doctor", "--json"]);
     let machine: Value = serde_json::from_str(&machine).unwrap();
     assert_eq!(machine["problems"], 0);
-    assert!(machine["findings"].as_array().unwrap().len() >= 3);
+}
+
+#[test]
+fn doctor_names_a_checkout_at_work_whose_scan_does_not_reach_the_index() {
+    let mut w = World::new();
+    w.start();
+    support::git(&w.work(), &["init", "--quiet"]);
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    index.busy_timeout(Duration::from_secs(30)).unwrap();
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let second = w.base.join("second");
+    fs::create_dir_all(&second).unwrap();
+    fs::write(second.join("a.rs"), "pub fn a() {}\n").unwrap();
+    fs::File::create(second.join("big.bin"))
+        .unwrap()
+        .set_len(5 << 20)
+        .unwrap();
+    support::git(&second, &["init", "--quiet"]);
+    let doctor = |waited_ms: &str| {
+        let mut doctor = w.langspan();
+        doctor.env("LANGSPAN_TEST_SCAN_WAIT_MS", waited_ms);
+        doctor.arg("--state-dir").arg(w.base.join("state"));
+        doctor.arg("doctor").arg("--root").arg(&second);
+        String::from_utf8(doctor.output().unwrap().stdout).unwrap()
+    };
+    let late = "FIX Workspace second: a session works there, but no scan";
+    let root = second.to_str().unwrap();
+    assert_eq!(w.cli(&["workspace", "add", "second", root]).0, 0);
+    let said = doctor("0");
+    assert!(!said.contains("FIX Workspace second"), "{said}");
+    assert_eq!(w.cli(&["session", "start", "s", "second"]).0, 0);
+    let said = doctor("60000");
+    assert!(!said.contains("FIX Workspace second"), "{said}");
+    let said = doctor("0");
+    assert!(said.contains(late), "{said}");
+    index.execute_batch("ROLLBACK").unwrap();
+    let limit = Duration::from_secs(60);
+    support::wait_until("the scan reaches the index", limit, || {
+        !doctor("0").contains("FIX Workspace second")
+    });
+    let said = doctor("0");
+    let note = "note Workspace second: 1 file(s) are not versioned";
+    assert!(said.contains(note) && said.contains("big.bin"), "{said}");
 }
 
 #[test]
@@ -358,16 +390,13 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
     assert_eq!(code, 1, "{text}");
     assert!(
         text.contains(
-            "FIX claude-code hooks installed for 6 event(s); not for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
+            ": not installed for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
         ) && text.contains("run `langspan hooks install claude-code"),
         "{text}"
     );
     install();
     let (_, text) = w.doctor(true);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s)."),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
 }
 
 /// Issue #130: hooks installed with a state directory named through a
@@ -407,25 +436,22 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
             ],
         )
     };
-    let doctor =
-        |state_dir: &std::path::Path| run(state_dir, &["doctor", "--root", work.to_str().unwrap()]);
+    let doctor = |state_dir: &std::path::Path| {
+        let text = run(state_dir, &["doctor", "--root", work.to_str().unwrap()]);
+        assert!(text.contains("attention."), "{text}");
+        text
+    };
     let warning = "different state directory";
 
     install(&link);
     let text = doctor(&state);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     let text = doctor(&other);
     assert!(text.contains(warning), "{text}");
 
     install(&state);
     let text = doctor(&link);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     let text = doctor(&other);
     assert!(text.contains(warning), "{text}");
 }

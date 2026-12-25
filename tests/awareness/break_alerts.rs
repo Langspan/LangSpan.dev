@@ -79,14 +79,6 @@ const FILES: &[(&str, &str)] = &[
         "shop/Checkout.java",
         "package shop;\n\nclass Checkout {\n    Order submit(Orders orders, Cart cart) {\n        return orders.place(cart);\n    }\n}\n",
     ),
-    (
-        "Billing/Invoices.cs",
-        "namespace Billing;\n\npublic class Invoices\n{\n    public Invoices() { }\n\n    public Invoice Issue(Order order) => null;\n}\n",
-    ),
-    (
-        "Billing/Desk.cs",
-        "namespace Billing;\n\nclass Desk\n{\n    Invoice Close(Invoices invoices, Order order)\n    {\n        return invoices.Issue(order);\n    }\n}\n",
-    ),
 ];
 
 impl World {
@@ -424,6 +416,35 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     assert!(!events.contains("let w = 3"), "{events}");
 }
 
+#[test]
+fn a_broken_call_after_a_hundred_others_in_the_twentieth_file_is_told() {
+    let w = World::new(true);
+    w.wait_for_index();
+    w.rewrites(
+        "alice",
+        "a1",
+        "app/api.py",
+        "def scale(factor, by):\n    return factor * by\n",
+    );
+    w.wait_for_notice("scale", "by");
+    let mut patch = "*** Begin Patch\n".to_owned();
+    for file in 1..=20 {
+        patch.push_str(&format!(
+            "*** Add File: app/new{file}.py\n+def run{file}():\n"
+        ));
+        for call in 0..5 {
+            patch.push_str(&format!("+    other_{file}_{call}()\n"));
+        }
+    }
+    patch.push_str("+    scale(2)\n*** End Patch\n");
+    let run = w.codex_patch("carol", "c1", &patch);
+    let context = alert(&run);
+    assert!(
+        context.contains(r#""app/new20.py":7 calls "scale" with 1 argument"#),
+        "{context}"
+    );
+}
+
 /// Issue #917: a dependent in another worktree writes a call to a peer's
 /// changed function in a file no scan has listed. Its first write is held
 /// with the change and takes no admission; the retry goes through, with the
@@ -625,64 +646,6 @@ fn a_java_method_call_that_no_longer_fits_is_told_at_the_write() {
     ));
 }
 
-/// Roadmap D6, C#: a peer adds a parameter to a public method and to a
-/// constructor; writes that keep the old counts are told.
-#[test]
-fn a_csharp_method_call_that_no_longer_fits_is_told_at_the_write() {
-    let w = World::new(true);
-    w.wait_for_index();
-    w.rewrites(
-        "alice",
-        "a1",
-        "Billing/Invoices.cs",
-        "namespace Billing;\n\npublic class Invoices\n{\n    public Invoices(Ledger ledger) { }\n\n    public Invoice Issue(Order order, Tax tax) => null;\n}\n",
-    );
-    w.wait_for_notice("Issue", "Tax tax");
-    w.wait_for_notice("Invoices", "Ledger ledger");
-    let edit = w.claude(
-        "bob",
-        "b1",
-        "Edit",
-        json!({"file_path": w.work().join("Billing/Desk.cs"),
-               "old_string": "        return invoices.Issue(order);\n",
-               "new_string": "        var invoice = invoices.Issue(order);\n        return invoice;\n"}),
-        "PreToolUse",
-    );
-    let context = alert(&edit);
-    assert!(
-        context.contains(r#""Billing/Desk.cs":7 calls "Issue" with 1 argument"#),
-        "{context}"
-    );
-    assert!(
-        context.contains(r#""public Invoice Issue(Order order, Tax tax)""#),
-        "{context}"
-    );
-    let created = w.writes(
-        "carol",
-        "c1",
-        "Billing/Front.cs",
-        "namespace Billing;\n\nclass Front\n{\n    Invoices Open()\n    {\n        return new Invoices();\n    }\n}\n",
-    );
-    let context = alert(&created);
-    assert!(
-        context.contains(r#""Billing/Front.cs":7 calls "Invoices" with 0 arguments"#),
-        "{context}"
-    );
-    assert!(
-        context.contains(r#""public Invoices(Ledger ledger)""#),
-        "{context}"
-    );
-    quiet(&w.claude(
-        "bob",
-        "b3",
-        "Edit",
-        json!({"file_path": w.work().join("Billing/Desk.cs"),
-               "old_string": "        return invoices.Issue(order);\n",
-               "new_string": "        return invoices.Issue(order, null);\n"}),
-        "PreToolUse",
-    ));
-}
-
 #[test]
 fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
     let w = World::new(false);
@@ -692,14 +655,13 @@ fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
         "src/api.rs",
         "pub fn resize(width: u32, height: u32) -> u32 {\n    width * height\n}\n",
     );
-    let request = json!({"version": 10, "request_id": "notice-1", "command": {
+    let request = json!({"version": 11, "request_id": "notice-1", "command": {
         "op": "observe_interface", "workspace_id": "app", "path": "src/api.rs",
         "changes": [{"name": "resize", "kind": "function", "change": "signature_changed",
                      "before": "pub fn resize(width: u32) -> u32",
                      "after": "pub fn resize(width: u32, height: u32) -> u32",
                      "before_arity": {"min": 1, "max": 1, "receiver": false},
-                     "after_arity": {"min": 2, "max": 2, "receiver": false}}],
-        "dependents": ["src/main.rs"]}});
+                     "after_arity": {"min": 2, "max": 2, "receiver": false}}]}});
     let (code, text) = w.cli(&["request", &request.to_string(), "--json"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("interface_observed"), "{text}");

@@ -30,9 +30,6 @@ pub fn finding(kind: &str, path: &str, detail: &str) -> Finding {
         "removed_assertion" => format!("removed assertion in {path}: {detail}"),
         "new_ignore_marker" => format!("new ignore marker in {path}"),
         "new_cfg_gate" => format!("new cfg gate on test in {path}: {detail}"),
-        "renamed_into_quarantine" => {
-            format!("renamed test in {path} is listed in the quarantine {detail}")
-        }
         "renamed_into_filter" => {
             format!("renamed test in {path} matches a name filter in {NEXTEST_CONFIG}: {detail}")
         }
@@ -487,36 +484,19 @@ fn compare(
                 continue;
             };
             let source = [
-                filters::filtered(matchers.as_ref(), path, &f.module, old_name)?,
-                filters::filtered(matchers.as_ref(), path, &f.module, new_name)?,
+                filters::filtered(matchers.as_ref(), path, &f.module, old_name),
+                filters::filtered(matchers.as_ref(), path, &f.module, new_name),
             ];
-            if source
-                .iter()
-                .any(|s| s.as_ref().is_none_or(|s| !s.is_empty()))
-            {
+            if source.iter().any(|hit| hit.unwrap_or(true)) {
                 if let Some(at) = renamed.iter().position(|r| *r == item) {
                     renamed.remove(at);
                 }
-                let file = source.iter().flatten().find(|s| !s.is_empty()).cloned();
-                let quarantine = file.as_ref().is_some_and(|f| f != NEXTEST_CONFIG);
-                let detail = format!(
-                    "{old_name} -> {new_name}{}",
-                    if file.is_some() {
-                        ""
-                    } else {
-                        " (a name filter file cannot be read)"
-                    }
-                );
-                if quarantine {
-                    let file = file.unwrap_or_default();
-                    out.push(finding(
-                        "renamed_into_quarantine",
-                        path,
-                        &format!("{file}: {detail}"),
-                    ));
-                } else {
-                    out.push(finding("renamed_into_filter", path, &detail));
-                }
+                let unread = match source.contains(&None) {
+                    true => " (a name filter file cannot be read)",
+                    false => "",
+                };
+                let detail = format!("{old_name} -> {new_name}{unread}");
+                out.push(finding("renamed_into_filter", path, &detail));
             }
         }
     }
@@ -676,13 +656,12 @@ fn compare(
 }
 
 fn compile_py(pattern: &str) -> R<crate::py::Re> {
-    match py::translate(pattern) {
-        Ok((translated, _)) if Regex::new(&translated).is_ok() => Ok(py::compile(pattern)),
-        _ => Err(Fail::Failed(format!(
+    py::Re::new(pattern).map_err(|_| {
+        Fail::Failed(format!(
             "error: cannot compile the pattern {}",
             py::repr(pattern)
-        ))),
-    }
+        ))
+    })
 }
 
 type Hits = Vec<(String, Vec<String>)>;

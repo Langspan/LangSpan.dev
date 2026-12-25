@@ -14,7 +14,7 @@
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The skill is written by
-//! `langspan install --skill` into a temporary home and copied byte for byte
+//! `langspan install` into a temporary home and copied byte for byte
 //! into the project's `.claude/skills`, so the agent's folder is never
 //! written. The peer is a second session: the moment the agent's first edit of
 //! `config.txt` appears in the event stream, this test changes two files on
@@ -94,14 +94,7 @@ fn with_only_the_skill_the_agent_rereads_after_a_stale_refusal_and_commits_only_
     let mut install = Command::new(langspan);
     isolated(&mut install);
     run(install
-        .args([
-            "install",
-            "--skill",
-            "--hosts",
-            "claude-code",
-            "--apply",
-            "--home",
-        ])
+        .args(["install", "--hosts", "claude-code", "--apply", "--home"])
         .arg(&home)
         .arg("--state-dir")
         .arg(&state));

@@ -2,113 +2,14 @@
 //! within the bounds, and the same after replay.
 use crate::records;
 
-use langspan_core::{
-    AckRecord, Command, Event, MESSAGE_BYTES, OWN_TERMINAL, Outcome, RETRACTED_TEXT_BYTES,
-    Recipient, State, apply, decide,
-};
+use langspan_core::{Command, Event, OWN_TERMINAL, Outcome, Recipient, State, apply, decide};
 use records::{Brief, SendMessage};
 use serde_json::json;
-
-#[track_caller]
-pub(crate) fn withdraw(
-    state: &mut State,
-    log: &[Event],
-    id: &str,
-    command: &Command,
-    now: u64,
-) -> (Outcome, Vec<Event>) {
-    let Command::RetractMessage {
-        workspace_id,
-        from,
-        message_id,
-        sender_source,
-    } = command
-    else {
-        panic!("not a withdrawal: {command:?}");
-    };
-    let mut found = None;
-    let mut readers = Vec::new();
-    for event in log {
-        match event {
-            Event::MessageSent { message, .. }
-                if &message.workspace_id == workspace_id
-                    && match (message_id, from) {
-                        (Some(id), _) => id == &message.message_id,
-                        (None, Some(from)) => message.from.as_ref() == Some(from),
-                        (None, None) => message.sender_source.as_deref() == Some(OWN_TERMINAL),
-                    } =>
-            {
-                found = Some(message.clone());
-                readers.clear();
-            }
-            Event::MessageRetracted { message_id, .. } => {
-                if let Some(found) = found.as_mut().filter(|m| &m.message_id == message_id) {
-                    found.retracted = true;
-                }
-            }
-            Event::MessagesRead {
-                session_id,
-                messages,
-                via,
-                at_ms,
-                generation,
-            } if found
-                .as_ref()
-                .is_some_and(|m| messages.contains(&m.message_id)) =>
-            {
-                readers.push(AckRecord {
-                    session_id: session_id.clone(),
-                    via: Some(*via),
-                    at_ms: Some(*at_ms),
-                    generation: Some(*generation),
-                });
-            }
-            Event::MessageAcknowledged {
-                message_id,
-                session_id,
-                via,
-                at_ms,
-                generation,
-                ..
-            } if found.as_ref().is_some_and(|m| &m.message_id == message_id) => {
-                readers.push(AckRecord {
-                    session_id: session_id.clone(),
-                    via: *via,
-                    at_ms: *at_ms,
-                    generation: *generation,
-                });
-            }
-            _ => {}
-        }
-    }
-    let sender = (from, sender_source);
-    match langspan_core::retract(
-        state,
-        workspace_id,
-        sender,
-        (found.as_ref(), &readers),
-        id,
-        now,
-    ) {
-        Ok(decision) => {
-            for event in &decision.events {
-                apply(state, event).unwrap();
-            }
-            (decision.outcome, decision.events)
-        }
-        Err(error) => {
-            let (code, message) = (error.code, error.message);
-            (Outcome::Error { code, message }, Vec::new())
-        }
-    }
-}
+use std::collections::BTreeSet;
 
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
-    let (outcome, events) = match command {
-        Command::RetractMessage { .. } => withdraw(state, log, id, &command, 10),
-        command => records::run_events(state, id, command, 10),
-    };
+    let (outcome, events) = records::run_events(state, id, command, 10);
     log.extend(events);
     outcome
 }
@@ -296,9 +197,7 @@ fn recipients_and_senders_must_be_sessions_of_that_workspace() {
             text: "hi".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
-            now: false,
         }),
         "workspace_not_found"
     );
@@ -376,47 +275,6 @@ fn a_briefing_carries_only_as_many_messages_as_its_text_can_hold() {
     let second = delivered(&mut state, &mut log, "bob", "b2").len();
     assert_eq!(first + second, 4, "what did not fit comes next time");
     assert!(state.messages().get("work").is_none_or(Vec::is_empty));
-}
-
-#[test]
-fn acknowledging_removes_a_message_once_and_only_for_its_recipient() {
-    let (mut state, mut log) = ready();
-    run(
-        &mut state,
-        &mut log,
-        "m1",
-        send(Some("alice"), Some("bob"), "hi bob", &[]),
-    );
-    let ack = |session: &str| Command::AckMessage {
-        session_id: session.into(),
-        message_id: "m1".into(),
-        pushed: false,
-    };
-    let decision = decide(&state, &ack("carol"), "a0", 1);
-    assert!(decision.events.is_empty(), "not addressed to carol");
-    assert!(matches!(
-        decision.outcome,
-        Outcome::MessageAcknowledged {
-            acknowledged: false,
-            ..
-        }
-    ));
-    assert!(decide(&state, &ack("alice"), "a0", 1).events.is_empty());
-    assert!(matches!(
-        run(&mut state, &mut log, "a1", ack("bob")),
-        Outcome::MessageAcknowledged {
-            acknowledged: true,
-            ..
-        }
-    ));
-    assert!(state.messages().get("work").is_none_or(Vec::is_empty));
-    let again = decide(&state, &ack("bob"), "a2", 1);
-    assert!(again.events.is_empty(), "idempotent");
-    assert!(delivered(&mut state, &mut log, "bob", "b").is_empty());
-    assert_eq!(
-        error_code(decide(&state, &ack("nobody"), "a3", 1).outcome),
-        "session_not_found"
-    );
 }
 
 #[test]
@@ -660,414 +518,6 @@ mod headless_handoffs {
 
 /// Withdrawing a sent message (issue #66): copies not yet delivered are
 /// removed, and each session that received it is told once to disregard it.
-mod retraction {
-    use super::*;
-
-    fn retract(workspace: &str, from: Option<&str>, message: Option<&str>) -> Command {
-        Command::RetractMessage {
-            workspace_id: workspace.into(),
-            from: from.map(str::to_owned),
-            message_id: message.map(str::to_owned),
-            sender_source: from.is_none().then(|| OWN_TERMINAL.into()),
-        }
-    }
-
-    /// A program of 0.70.0 sends no source. Its message is kept as from
-    /// nobody known; what only the owner may do is refused in words.
-    #[test]
-    fn without_a_session_only_the_owners_terminal_stands_for_the_owner() {
-        let (mut state, mut log) = ready();
-        let source = |state: &State| {
-            state.messages()["work"]
-                .last()
-                .unwrap()
-                .sender_source
-                .clone()
-        };
-        run(&mut state, &mut log, "m1", send(None, None, "old", &[]));
-        assert_eq!(source(&state), None);
-        let decide = json!({"op": "decide", "workspace_id": "work", "author": null,
-            "text": "t", "paths": ["a.rs"], "avoid": ["x"]});
-        let withdraw = json!({"op": "retract_message", "workspace_id": "work",
-            "from": null, "message_id": "m1"});
-        let forged = json!({"op": "send_message", "workspace_id": "work", "from": "alice",
-            "to": null, "text": "t", "paths": [], "sender_source": OWN_TERMINAL});
-        for (n, (mut old, code)) in [
-            (decide, "sender_unknown"),
-            (withdraw, "sender_unknown"),
-            (forged, "invalid_message"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let command: Command = serde_json::from_value(old.clone()).unwrap();
-            let refused = run(&mut state, &mut log, &format!("old-{n}"), command);
-            assert_eq!(error_code(refused), code, "{old}");
-            old["sender_source"] = json!(OWN_TERMINAL);
-            if let Some(from) = old.get_mut("from") {
-                *from = json!(null);
-            }
-            let command: Command = serde_json::from_value(old.clone()).unwrap();
-            let done = run(&mut state, &mut log, &format!("new-{n}"), command);
-            assert!(!matches!(done, Outcome::Error { .. }), "{old}: {done:?}");
-        }
-        assert_eq!(source(&state).as_deref(), Some(OWN_TERMINAL));
-
-        run(
-            &mut state,
-            &mut log,
-            "notice",
-            send(None, None, "from LangSpan", &[]),
-        );
-        let (id, _, _) = retracted(run(&mut state, &mut log, "r", retract("work", None, None)));
-        assert_eq!(id, "new-2");
-    }
-
-    /// `(message_id, withdrawn_unread, told_to_disregard)`.
-    fn retracted(outcome: Outcome) -> (String, Vec<String>, Vec<String>) {
-        match outcome {
-            Outcome::MessageRetracted {
-                message_id,
-                withdrawn_unread,
-                told_to_disregard,
-            } => (message_id, withdrawn_unread, told_to_disregard),
-            other => panic!("expected a withdrawal, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_withdrawn_message_is_not_delivered_to_a_session_that_had_not_received_it() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(Some("alice"), Some("bob"), "do not touch src/db.rs", &[]),
-        );
-        let (id, unread, disregard) = retracted(run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", Some("alice"), Some("m1")),
-        ));
-        assert_eq!(id, "m1");
-        assert_eq!(unread, ["bob"]);
-        assert!(disregard.is_empty());
-        assert!(
-            delivered(&mut state, &mut log, "bob", "b1").is_empty(),
-            "neither the message nor that it was withdrawn"
-        );
-    }
-
-    #[test]
-    fn a_session_that_received_it_is_told_once_at_its_next_briefing() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(
-                Some("alice"),
-                None,
-                "do not touch src/db.rs, I am migrating it",
-                &["src/db.rs"],
-            ),
-        );
-        assert_eq!(
-            delivered(&mut state, &mut log, "bob", "b1"),
-            ["do not touch src/db.rs, I am migrating it"]
-        );
-        let (_, unread, disregard) = retracted(run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", Some("alice"), Some("m1")),
-        ));
-        assert_eq!(unread, ["carol"], "carol was still owed it");
-        assert_eq!(disregard, ["bob"]);
-        assert_eq!(
-            delivered(&mut state, &mut log, "bob", "b2"),
-            [
-                "Session alice withdrew its message 'do not touch src/db.rs, I am migrating it': disregard it."
-            ]
-        );
-        for (session, id) in [("bob", "b3"), ("alice", "a1"), ("carol", "c1")] {
-            assert!(
-                delivered(&mut state, &mut log, session, id).is_empty(),
-                "{session}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_delivered_direct_message_can_still_be_withdrawn_and_its_reader_told_mid_turn() {
-        let (mut state, mut log) = ready();
-        let long = "x".repeat(300);
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(None, Some("bob"), &long, &[]),
-        );
-        delivered(&mut state, &mut log, "bob", "b1");
-        assert!(state.messages().get("work").is_none_or(Vec::is_empty));
-        let (_, unread, disregard) = retracted(run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", None, Some("m1")),
-        ));
-        assert!(unread.is_empty());
-        assert_eq!(disregard, ["bob"]);
-        let kept = "x".repeat(RETRACTED_TEXT_BYTES);
-        assert_eq!(
-            received(&mut state, &mut log, "b2", brief("bob", true, true)),
-            [format!(
-                "The owner withdrew the message '{kept}...': disregard it."
-            )],
-            "told mid-turn too"
-        );
-    }
-
-    #[test]
-    fn last_withdraws_the_senders_newest_message_and_no_other() {
-        let (mut state, mut log) = ready();
-        for (id, from) in [("m1", "alice"), ("m2", "alice"), ("m3", "bob")] {
-            run(
-                &mut state,
-                &mut log,
-                id,
-                send(Some(from), Some("carol"), id, &[]),
-            );
-        }
-        let (id, unread, _) = retracted(run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", Some("alice"), None),
-        ));
-        assert_eq!((id.as_str(), unread), ("m2", vec!["carol".to_owned()]));
-        assert_eq!(delivered(&mut state, &mut log, "carol", "c1"), ["m1", "m3"]);
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r2",
-                retract("work", Some("alice"), None)
-            )),
-            "already_retracted"
-        );
-        assert_eq!(
-            error_code(run(&mut state, &mut log, "r3", retract("work", None, None))),
-            "unknown_message"
-        );
-        let mut owner = send(None, None, "owner", &[]);
-        if let Command::SendMessage { sender_source, .. } = &mut owner {
-            *sender_source = Some(OWN_TERMINAL.into());
-        }
-        run(&mut state, &mut log, "m4", owner);
-        let (id, _, _) = retracted(run(&mut state, &mut log, "r4", retract("work", None, None)));
-        assert_eq!(id, "m4");
-    }
-
-    #[test]
-    fn only_the_sender_or_the_owner_may_withdraw_it() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(Some("alice"), None, "hello", &[]),
-        );
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r1",
-                retract("work", Some("bob"), Some("m1"))
-            )),
-            "not_sender"
-        );
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r2",
-                retract("work", Some("dave"), Some("m1"))
-            )),
-            "sender_not_in_workspace"
-        );
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r3",
-                retract("other", None, Some("m1"))
-            )),
-            "unknown_message",
-            "a message of another workspace is not found there"
-        );
-        assert_eq!(
-            delivered(&mut state, &mut log, "bob", "b1"),
-            ["hello"],
-            "a refused withdrawal changes nothing"
-        );
-        let (_, _, disregard) = retracted(run(
-            &mut state,
-            &mut log,
-            "r4",
-            retract("work", None, Some("m1")),
-        ));
-        assert_eq!(disregard, ["bob"], "the owner may withdraw any message");
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r5",
-                retract("work", None, Some("m1"))
-            )),
-            "already_retracted"
-        );
-        assert_eq!(
-            error_code(run(
-                &mut state,
-                &mut log,
-                "r6",
-                retract("work", None, Some("nope"))
-            )),
-            "unknown_message"
-        );
-    }
-
-    #[test]
-    fn a_withdrawn_handoff_is_not_taken_by_the_next_session() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "h1",
-            Command::Handoff {
-                session_id: "carol".into(),
-                text: "finish the migration".into(),
-                paths: Vec::new(),
-            },
-        );
-        let (_, unread, disregard) = retracted(run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", Some("carol"), None),
-        ));
-        assert!(unread.is_empty() && disregard.is_empty());
-        assert!(delivered(&mut state, &mut log, "bob", "b1").is_empty());
-        assert!(delivered(&mut state, &mut log, "alice", "a1").is_empty());
-    }
-
-    #[test]
-    fn withdrawals_share_the_room_messages_have_in_a_briefing_and_none_is_lost() {
-        let (mut state, mut log) = ready();
-        let text = "\"".repeat(MESSAGE_BYTES);
-        for index in 0..6 {
-            run(
-                &mut state,
-                &mut log,
-                &format!("m{index}"),
-                send(Some("alice"), Some("bob"), &text, &[]),
-            );
-        }
-        let mut read = 0;
-        for round in 0..6 {
-            read += delivered(&mut state, &mut log, "bob", &format!("b{round}")).len();
-        }
-        assert_eq!(read, 6);
-        for index in 0..6 {
-            retracted(run(
-                &mut state,
-                &mut log,
-                &format!("r{index}"),
-                retract("work", Some("alice"), Some(&format!("m{index}"))),
-            ));
-        }
-        run(
-            &mut state,
-            &mut log,
-            "m9",
-            send(Some("alice"), Some("bob"), "new", &[]),
-        );
-        let mut told = Vec::new();
-        for round in 0..8 {
-            let texts = delivered(&mut state, &mut log, "bob", &format!("t{round}"));
-            assert!(texts.len() <= langspan_core::BRIEF_MESSAGES);
-            told.extend(texts);
-        }
-        assert_eq!(told.len(), 7);
-        assert!(told[..6].iter().all(|text| text.contains("withdrew")));
-        assert_eq!(told[6], "new", "a message waits for room, then arrives");
-    }
-
-    #[test]
-    fn replaying_withdrawals_reproduces_the_same_state() {
-        let (mut state, mut log) = ready();
-        run(
-            &mut state,
-            &mut log,
-            "m1",
-            send(Some("alice"), None, "one", &[]),
-        );
-        delivered(&mut state, &mut log, "bob", "b1");
-        run(
-            &mut state,
-            &mut log,
-            "m2",
-            send(None, Some("carol"), "two", &[]),
-        );
-        delivered(&mut state, &mut log, "carol", "c1");
-        run(
-            &mut state,
-            &mut log,
-            "r1",
-            retract("work", Some("alice"), Some("m1")),
-        );
-        run(
-            &mut state,
-            &mut log,
-            "r2",
-            retract("work", None, Some("m2")),
-        );
-        delivered(&mut state, &mut log, "bob", "b2");
-        let mut replayed = State::default();
-        for event in &log {
-            let wire = serde_json::to_string(event).unwrap();
-            assert!(!wire.contains("\"retracted\":false"));
-            let event: Event = serde_json::from_str(&wire).unwrap();
-            apply(&mut replayed, &event).unwrap();
-        }
-        assert_eq!(replayed, state);
-        assert!(log.iter().any(|event| matches!(event, Event::MessageSent { message, .. } if message.message_id == "m1")),
-            "the original stays in the event log");
-        let mut rebuilt = State::default();
-        for (_, record) in langspan_core::status_records(&state, None).unwrap().1 {
-            record.apply(&mut rebuilt).unwrap();
-        }
-        assert_eq!(rebuilt.messages(), state.messages());
-        let mut forged = state.messages()["work"][0].clone();
-        assert!(forged.text.contains("withdrew"), "carol is still owed it");
-        forged.message_id = "forged".into();
-        forged.retracted = true;
-        assert!(
-            apply(
-                &mut replayed,
-                &Event::MessageSent {
-                    message: forged,
-                    at_ms: None,
-                    generation: None,
-                }
-            )
-            .is_err()
-        );
-    }
-}
-
 /// Issue #64: a message keeps where its sender came from, only for a session
 /// sender, and only one of the three known sources.
 #[test]
@@ -1081,7 +531,6 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             text,
             paths,
             to_paths,
-            to_symbol,
             ..
         } => Command::SendMessage {
             workspace_id,
@@ -1090,9 +539,7 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             text,
             paths,
             to_paths,
-            to_symbol,
             sender_source: source.map(str::to_owned),
-            now: false,
         },
         _ => unreachable!(),
     };
@@ -1117,57 +564,32 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
     assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
 }
 
-/// ADR 0048: a message sent with `now` goes to one named session on this
-/// machine. The core answers it as not pushed, which the daemon's push path
-/// changes when it pushes; a message sent without `now` has neither field.
+/// A program of 0.70.0 sends no source. Its message is kept as from
+/// nobody known; what only the owner may do is refused in words.
 #[test]
-fn a_message_sent_now_names_one_session_and_is_not_pushed_until_the_daemon_says() {
+fn without_a_session_only_the_owners_terminal_stands_for_the_owner() {
     let (mut state, mut log) = ready();
-    let now = |to: Option<&str>| {
-        let mut command = send(Some("alice"), to, "stop", &[]);
-        if let Command::SendMessage { now, .. } = &mut command {
-            *now = true;
+    let sources = |state: &State| {
+        let held = state.messages()["work"].clone();
+        BTreeSet::from_iter(held.iter().map(|message| message.sender_source.clone()))
+    };
+    run(&mut state, &mut log, "m1", send(None, None, "old", &[]));
+    assert_eq!(sources(&state), BTreeSet::from([None]));
+    let decide = json!({"op": "decide", "workspace_id": "work", "author": null,
+        "text": "t", "paths": ["a.rs"], "avoid": ["x"]});
+    let forged = json!({"op": "send_message", "workspace_id": "work", "from": "alice",
+        "to": null, "text": "t", "paths": [], "sender_source": OWN_TERMINAL});
+    for (mut old, code) in [(decide, "sender_unknown"), (forged, "invalid_message")] {
+        let command: Command = serde_json::from_value(old.clone()).unwrap();
+        let refused = run(&mut state, &mut log, &format!("old-{code}"), command);
+        assert_eq!(error_code(refused), code, "{old}");
+        old["sender_source"] = json!(OWN_TERMINAL);
+        if let Some(from) = old.get_mut("from") {
+            *from = json!(null);
         }
-        command
-    };
-    let outcome = decide(&state, &now(None), "m-1", 10).outcome;
-    assert!(
-        matches!(&outcome, Outcome::Error { code, .. } if code.as_str() == "invalid_message"),
-        "{outcome:?}"
-    );
-    let push = |outcome: Outcome| match outcome {
-        Outcome::MessageSent { pushed, reason, .. } => (pushed, reason),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(
-        push(run(&mut state, &mut log, "m-2", now(Some("bob")))),
-        (Some(false), Some(langspan_core::PushReason::NotAccepting))
-    );
-    assert_eq!(
-        push(run(
-            &mut state,
-            &mut log,
-            "m-3",
-            send(Some("alice"), Some("bob"), "hi", &[])
-        )),
-        (None, None)
-    );
-}
-
-/// So the store need not search the log for acknowledgements of a message
-/// it neither holds nor finds sent.
-#[test]
-fn acknowledgements_alone_do_not_make_a_message_known() {
-    let (state, _) = ready();
-    let ack = langspan_core::AckRecord {
-        session_id: "alice".into(),
-        via: None,
-        at_ms: Some(1),
-        generation: Some(1),
-    };
-    for (acks, retracted) in [(vec![], false), (vec![ack], true)] {
-        let status =
-            langspan_core::message_status(&state, "work", "gone", None, &acks, retracted, 2);
-        assert_eq!(status, None);
+        let command: Command = serde_json::from_value(old.clone()).unwrap();
+        let done = run(&mut state, &mut log, &format!("new-{code}"), command);
+        assert!(!matches!(done, Outcome::Error { .. }), "{old}: {done:?}");
     }
+    assert!(sources(&state).contains(&Some(OWN_TERMINAL.into())));
 }

@@ -140,7 +140,7 @@ esac
             support::write_new_executable(
                 dir.join("langspan"),
                 format!(
-                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\n[ \"$*\" != setup ] || [ -z \"${{PLAN_REFUSAL:-}}\" ] || {{ echo \"$PLAN_REFUSAL\" >&2; exit 1; }}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n[ \"$* ${{SETUP_STATUS:-0}}\" != 'status silent' ] || {{ echo 'no coordinator' >&2; exit 1; }}\n[ \"$*\" != 'setup --yes' ] || [ \"$SETUP_STATUS\" = silent ] || exit \"${{SETUP_STATUS:-0}}\"\n"
+                    "echo \"$*\" >> \"$HOME/ran\"\necho {stem}\n[ \"$*\" != setup ] || [ -z \"${{PLAN_REFUSAL:-}}\" ] || {{ echo \"$PLAN_REFUSAL\" >&2; exit 1; }}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n[ \"$* ${{SETUP_STATUS:-0}}\" != 'status silent' ] || {{ echo 'no coordinator' >&2; exit 1; }}\n[ \"$*\" != 'setup --yes' ] || [ \"$SETUP_STATUS\" = silent ] || exit \"${{SETUP_STATUS:-0}}\"\n"
                 ),
             );
             fs::write(dir.join("LICENSE"), "licence\n").unwrap();

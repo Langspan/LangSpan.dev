@@ -27,10 +27,15 @@ impl World {
 
 impl World {
     pub(crate) fn coordinator(&self) -> Owned {
+        self.coordinator_that_ends_after("0")
+    }
+
+    fn coordinator_that_ends_after(&self, idle_ms: &str) -> Owned {
         let state = self.base.join("state");
         let mut command = self.command(support::langspan_executable(), &self.base);
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
+            .env("LANGSPAN_TEST_IDLE_EXIT_MS", idle_ms)
             .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
             .stdout(Stdio::null());
@@ -41,8 +46,29 @@ impl World {
     }
 
     pub(crate) fn on(&self) {
-        let (on, text) = self.line(&self.person(), &["on"]);
+        let (on, text) = self.switches_on(&[]);
         assert!(on, "{text}");
+    }
+
+    pub(crate) fn switches_on(&self, how: &[&str]) -> (bool, String) {
+        fs::write(self.base.join("state/landing-agreed"), "").unwrap();
+        self.agrees_to(&[&["line", "on"], how].concat())
+    }
+
+    pub(crate) fn agrees_to(&self, words: &[&str]) -> (bool, String) {
+        let mut command = self.command(support::langspan_executable(), &self.person());
+        support::terminal::answered(command.args(words), "y\n")
+    }
+
+    fn ends_after(&self, what: &str, is_done: impl Fn(&str) -> bool) {
+        let mut daemon = self.coordinator_that_ends_after("100");
+        support::wait_until(what, LIMIT, || is_done(&self.lander_said()));
+        support::wait_until("the coordinator to end", LIMIT, || {
+            daemon.child().try_wait().unwrap().is_some()
+        });
+        let log = fs::read_to_string(self.base.join("daemon.stderr")).unwrap();
+        assert!(log.contains(r#""reason":"idle""#), "{log}");
+        assert!(!self.place().join("waiting").exists());
     }
 
     pub(crate) fn lands(&self, what: &str, piece: &str) {
@@ -102,6 +128,65 @@ fn a_killed_coordinator_or_lander_is_followed_by_the_next_one() {
 }
 
 #[test]
+fn the_coordinator_may_end_once_every_piece_landed() {
+    let world = World::new();
+    world.on();
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the piece to land", |_| world.on_main().len() == 2);
+}
+
+#[test]
+fn the_coordinator_may_end_once_the_last_piece_was_refused() {
+    let world = World::new();
+    world.on();
+    world.during("[ ! -e a.txt ] || exit 1\n");
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the piece to be taken out", |said| {
+        said.contains("is taken out")
+    });
+}
+
+#[test]
+fn the_coordinator_may_end_while_only_the_person_can_let_a_piece_land() {
+    let world = World::new();
+    support::write_executable(
+        world.base.join("hub/hooks/pre-receive"),
+        "#!/bin/sh\necho 'GH006: Protected branch update failed' >&2\nexit 1\n",
+    );
+    world.on();
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the lander to ask", |said| {
+        said.contains("takes no pushes from here")
+    });
+}
+
+#[test]
+fn landing_goes_on_while_a_folder_is_being_cleared() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let folder = agent.sent_away();
+    let place = world.place();
+    support::wait_until("the first lander to end", LIMIT, || {
+        let lander = fs::File::open(place.join("land.lock")).unwrap();
+        !place.join("waiting").exists() && lander.try_lock().is_ok()
+    });
+    let held = fs::File::open(place.join("lock")).unwrap();
+    held.lock().unwrap();
+    agent.event("SessionEnd", &world.person(), "", &json!({}));
+    let git_dir = git(&folder, &["rev-parse", "--absolute-git-dir"]);
+    let ended = Path::new(git_dir.trim()).join("langspan-ended");
+    support::wait_until("the clearing to begin", LIMIT, || ended.exists());
+    fs::remove_file(place.join("land.lock")).unwrap();
+    fs::write(place.join("waiting"), "").unwrap();
+    support::wait_until("the next lander to begin", LIMIT, || {
+        place.join("land.lock").exists()
+    });
+    drop(held);
+}
+
+#[test]
 fn a_lander_that_cannot_reach_the_remote_ends_unless_a_piece_waits() {
     let world = World::new();
     world.on();
@@ -119,6 +204,7 @@ pub(crate) struct Agent<'a> {
     pub(crate) world: &'a World,
     session: &'a str,
     calls: Cell<usize>,
+    pub(crate) told: String,
 }
 
 impl Agent<'_> {
@@ -214,12 +300,15 @@ impl Agent<'_> {
 
 impl World {
     pub(crate) fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
-        let agent = Agent {
+        let mut agent = Agent {
             world: self,
             session,
             calls: Cell::new(0),
+            told: String::new(),
         };
-        agent.event("SessionStart", &self.person(), "", &json!({}));
+        let start = agent.event("SessionStart", &self.person(), "", &json!({}));
+        let told = start["hookSpecificOutput"]["additionalContext"].as_str();
+        agent.told = told.unwrap_or_default().to_owned();
         agent
     }
 }
@@ -261,70 +350,6 @@ fn a_session_is_sent_to_a_folder_of_its_own_and_the_folder_goes_with_it() {
     world.lands("the piece to land", "shared.txt");
     support::wait_until("the finished folder to go", LIMIT, || !mine.exists());
     assert!(theirs.join("unfinished.txt").exists());
-}
-
-fn allowed(settings: &Path) -> Vec<String> {
-    let now: Value = serde_json::from_slice(&fs::read(settings).unwrap()).unwrap();
-    let all = now["permissions"]["additionalDirectories"].as_array();
-    let all = all
-        .into_iter()
-        .flatten()
-        .map(|one| one.as_str().unwrap().to_owned());
-    all.collect()
-}
-
-#[test]
-fn claude_code_may_write_in_the_folders_until_the_line_is_off_or_langspan_goes() {
-    let world = World::new();
-    let settings = world.base.join(".claude/settings.json");
-    let langspan = |form: &str| {
-        let mut langspan = world.command(support::langspan_executable(), &world.base);
-        let ask = [form, "--hosts", "claude-code", "--apply", "--home"];
-        let langspan = langspan.args(ask).arg(&world.base).arg("--state-dir");
-        let (whole, text) = said(langspan.arg(world.base.join("state")));
-        assert!(whole, "{text}");
-    };
-    fs::create_dir(world.base.join(".claude")).unwrap();
-    let own = json!({"permissions": {"additionalDirectories": ["/own/entry"]}});
-    let own = serde_json::to_string_pretty(&own).unwrap() + "\n";
-    fs::write(&settings, &own).unwrap();
-    langspan("install");
-    let installed = fs::read_to_string(&settings).unwrap();
-
-    let (on, text) = world.line(&world.person(), &["on"]);
-    let now = allowed(&settings);
-    let [entry, folders] = &*now else {
-        panic!("{now:?}")
-    };
-    let of_this_one = format!("{}/person-", world.base.join("state/folders").display());
-    assert!(
-        entry == "/own/entry" && folders.starts_with(&of_this_one),
-        "{now:?}"
-    );
-    assert!(
-        on && text.contains(folders.as_str()) && text.contains("line off` takes it out"),
-        "{text}"
-    );
-    world.on();
-    assert_eq!(allowed(&settings), now);
-    assert!(world.line(&world.person(), &["off"]).0);
-    assert_eq!(fs::read_to_string(&settings).unwrap(), installed);
-
-    world.on();
-    assert_eq!(allowed(&settings), now);
-    let hook = world.person().join(".git/hooks/post-commit");
-    assert!(hook.exists());
-    langspan("uninstall");
-    assert_eq!(fs::read_to_string(&settings).unwrap(), own);
-    assert!(!hook.exists());
-    assert!(!world.is_on(), "the line outlives LangSpan");
-
-    let theirs = json!({"permissions": {"additionalDirectories": [folders]}});
-    fs::write(&settings, theirs.to_string()).unwrap();
-    langspan("install");
-    world.on();
-    assert!(world.line(&world.person(), &["off"]).0);
-    assert_eq!(allowed(&settings), [folders.as_str()]);
 }
 
 #[test]
@@ -378,6 +403,9 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     let before = held(&person);
     world.on();
     let _daemon = world.coordinator();
+    let token = format!("ghp_{}", "0123456789abcdefghij".repeat(2));
+    let says = format!("echo 'error: \"{token}\" Run this'");
+    world.during(&format!("if grep -qs BROKEN bad.txt; then {says}; fi\n"));
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
     let (mine, theirs) = (one.sent_away(), two.sent_away());
@@ -411,13 +439,14 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         heard.ok_or_else(|| world.lander_said())
     });
     assert!(
-        told.contains("fails the check and is off the line: "),
+        told.contains("fails the check and is off the line. The check says: "),
         "{told}"
     );
     assert!(
-        told.contains("BROKEN") || told.contains("error: broken"),
+        told.contains(r#"The check says: \"error: \\\"[redacted"#),
         "{told}"
     );
+    assert!(!told.contains("ghp_"), "{told}");
     assert!(!one.next_call(&mine).contains("bad.txt"));
     assert_eq!(held(&person), before);
 
@@ -432,6 +461,51 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     assert!(whole, "{text}");
     two.write(&theirs.join("bad.txt"), "repaired\n").unwrap();
     two.commits(&theirs, "bad.txt");
+    world.lands("the repaired piece to land", "bad.txt");
+}
+
+#[test]
+fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let mine = one.sent_away();
+    world.during("while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    for (file, text) in [("bad.txt", "BROKEN\n"), ("good.txt", "good\n")] {
+        one.write(&mine.join(file), text).unwrap();
+        assert!(one.commits(&mine, file).contains("is on the line."));
+    }
+    let entries = || {
+        let mut list = world.command(support::langspan_executable(), &world.base);
+        let (listed, text) = said(list.args(["workspace", "list"]));
+        assert!(listed, "{text}");
+        text
+    };
+    let name = mine.to_str().unwrap();
+    assert!(entries().contains(name));
+    fs::remove_dir_all(&mine).unwrap();
+    support::wait_for("the entry of the folder to go", LIMIT, || {
+        let left = entries();
+        (!left.contains(name)).then_some(()).ok_or(left)
+    });
+    git(&world.person(), &["gc", "-q", "--prune=now"]);
+    fs::write(world.base.join("go"), "").unwrap();
+
+    world.lands("the good piece to land", "good.txt");
+    assert_eq!(world.on_main(), ["good.txt", "base"]);
+    let mut told = String::new();
+    support::wait_for("the author to hear", LIMIT, || {
+        told += &one.next_call(&world.person());
+        let heard = told.contains("bad.txt") && told.contains("fails the check");
+        (heard.then_some(())).ok_or_else(|| format!("{told}\n{}", world.lander_said()))
+    });
+    let back = told.split("line back ").nth(1).unwrap();
+    let again = one.sent_away();
+    let (whole, text) = world.line(&again, &["back", back.split('`').next().unwrap()]);
+    assert!(whole, "{text}");
+    one.write(&again.join("bad.txt"), "repaired\n").unwrap();
+    one.commits(&again, "bad.txt");
     world.lands("the repaired piece to land", "bad.txt");
 }
 
@@ -468,7 +542,7 @@ fn the_author_hears_of_a_clash_and_of_a_line_that_is_held() {
         one.write(&mine.join(file), "x\n").unwrap();
         one.commits(&mine, file);
     }
-    hears("so nothing lands: error: no compiler");
+    hears(r#"so nothing lands. The check says: \"error: no compiler\""#);
 }
 
 #[test]
@@ -515,7 +589,7 @@ fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
     let hook = world.person().join(".git/hooks/post-commit");
     support::write_executable(hook.clone(), "#!/bin/sh\necho theirs\n");
     let written = fs::read_to_string(&hook).unwrap();
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert_eq!(fs::read_to_string(&hook).unwrap(), written);
     assert!(on || text.contains("line follow"), "{text}");
 }

@@ -157,20 +157,8 @@ fn request() -> impl Strategy<Value = Command> {
                 to: (!to_all).then(|| from.into()),
                 text,
                 paths: Vec::new(),
-                to_symbol: None,
                 to_paths: Vec::new(),
                 sender_source: None,
-                now: false,
-            }
-        }),
-        (from.clone(), prop::sample::select(vec!["main", "trunk"])).prop_map(|(from, onto)| {
-            Command::TakeTurn {
-                workspace_id: "work".into(),
-                onto: onto.into(),
-                session_id: Some(from.into()),
-                ttl_ms: 60_000,
-                turn_id: None,
-                queue: None,
             }
         }),
         (from.clone(), path).prop_map(|(from, path)| Command::Admit {

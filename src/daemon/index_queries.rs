@@ -89,7 +89,6 @@ pub(super) fn graph_context(
         workspace_id,
         names,
         limit,
-        rank,
         session_id,
         qualifiers,
     } = command
@@ -103,23 +102,9 @@ pub(super) fn graph_context(
     let limit = *limit;
     langspan_core::validate_graph_context(names, limit)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
-    langspan_core::validate_rank(session_id.as_deref(), qualifiers)
+    langspan_core::validate_rank(qualifiers)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
-    if !rank && (session_id.is_some() || !qualifiers.is_empty()) {
-        return Err((
-            ErrorCode::InvalidGraphContext,
-            "session_id and qualifiers rank a query: send them with rank set".into(),
-        ));
-    }
-    let inputs = rank.then(|| {
-        langspan_core::rank_inputs(
-            state,
-            workspace_id,
-            session_id.as_deref(),
-            qualifiers,
-            now_ms(),
-        )
-    });
+    let inputs = langspan_core::rank_inputs(state, workspace_id, session_id, qualifiers, now_ms());
     let unavailable = |message: String| (ErrorCode::IndexUnavailable, message);
     let of = Registration::of(state, workspace_id)
         .ok_or_else(|| unavailable("workspace is not registered".into()))?;
@@ -130,41 +115,21 @@ pub(super) fn graph_context(
         .with_coverage(&of, |graph| {
             let mut matches = Vec::new();
             for name in names {
-                if let Some(inputs) = &inputs {
-                    let (definitions, total) =
-                        ranked_definitions(graph, inputs, workspace_id, name, limit)?;
-                    if definitions.is_empty() {
-                        continue;
-                    }
-                    let files = langspan_core::CONTEXT_FILES;
-                    let mut mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
-                    let truncated = total > limit || mentioned_in.len() > files as usize;
-                    mentioned_in.truncate(files as usize);
-                    matches.push(langspan_core::NameContext {
-                        name: name.clone(),
-                        definitions,
-                        mentioned_in,
-                        truncated,
-                        definition_count: Some(total),
-                    });
-                    continue;
-                }
-                let mut definitions = graph.symbol(workspace_id, name, limit)?;
+                let (definitions, total) =
+                    ranked_definitions(graph, &inputs, workspace_id, name, limit)?;
                 if definitions.is_empty() {
                     continue;
                 }
                 let files = langspan_core::CONTEXT_FILES;
                 let mut mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
-                let truncated =
-                    definitions.len() > limit as usize || mentioned_in.len() > files as usize;
-                definitions.truncate(limit as usize);
+                let truncated = total > limit || mentioned_in.len() > files as usize;
                 mentioned_in.truncate(files as usize);
                 matches.push(langspan_core::NameContext {
                     name: name.clone(),
                     definitions,
                     mentioned_in,
                     truncated,
-                    definition_count: None,
+                    definition_count: total,
                 });
             }
             Ok(matches)
@@ -174,74 +139,25 @@ pub(super) fn graph_context(
     Ok(Outcome::GraphContext { matches, coverage })
 }
 
-/// Cut a code-context answer until it fits one response frame (review
-/// comment 4709803050): first the dependents under every definition,
-/// one fewer at a time; then the mentioning files of every name; then
-/// every name's lowest-ranked definitions down to one each; then the
-/// last names. Counts stay as they were, so what is left out is still
-/// counted, and a name that loses a definition or a file is marked
-/// `truncated`. Returns whether anything was cut.
+/// Empty the last names of a code-context answer until it fits one response
+/// frame. Each still says how many definitions it has, and that it was cut.
 fn fit_context(
-    matches: &mut Vec<langspan_core::NameContext>,
+    matches: &mut [langspan_core::NameContext],
     coverage: &langspan_core::GraphCoverage,
-) -> bool {
+) {
     const ROOM: usize = 1024;
-    let fits = |matches: &Vec<langspan_core::NameContext>| {
-        serde_json::to_vec(&(matches, coverage))
-            .is_ok_and(|bytes| bytes.len() + ROOM < MAX_FRAME_BYTES)
-    };
-    if fits(matches) {
-        return false;
-    }
-    fn most(
-        matches: &[langspan_core::NameContext],
-        count: fn(&langspan_core::NameContext) -> usize,
-    ) -> usize {
-        matches.iter().map(count).max().unwrap_or(0)
-    }
-    let dependents = most(matches, |matched| {
-        let lengths = matched.definitions.iter();
-        lengths
-            .map(|symbol| symbol.dependents.as_ref().map_or(0, Vec::len))
-            .max()
-            .unwrap_or(0)
-    });
-    for keep in (0..dependents).rev() {
-        for symbol in matches.iter_mut().flat_map(|m| &mut m.definitions) {
-            if let Some(dependents) = &mut symbol.dependents {
-                dependents.truncate(keep);
-            }
+    for last in (0..matches.len()).rev() {
+        let fits = serde_json::to_vec(&(&*matches, coverage))
+            .is_ok_and(|bytes| bytes.len() + ROOM < MAX_FRAME_BYTES);
+        if fits {
+            return;
         }
-        if fits(matches) {
-            return true;
+        if let Some(cut) = matches.get_mut(last) {
+            cut.definitions.clear();
+            cut.mentioned_in.clear();
+            cut.truncated = true;
         }
     }
-    for keep in (0..most(matches, |matched| matched.mentioned_in.len())).rev() {
-        for matched in matches.iter_mut() {
-            if matched.mentioned_in.len() > keep {
-                matched.mentioned_in.truncate(keep);
-                matched.truncated = true;
-            }
-        }
-        if fits(matches) {
-            return true;
-        }
-    }
-    for keep in (1..most(matches, |matched| matched.definitions.len())).rev() {
-        for matched in matches.iter_mut() {
-            if matched.definitions.len() > keep {
-                matched.definitions.truncate(keep);
-                matched.truncated = true;
-            }
-        }
-        if fits(matches) {
-            return true;
-        }
-    }
-    while !matches.is_empty() && !fits(matches) {
-        matches.pop();
-    }
-    true
 }
 
 /// The first `limit` definitions of `name` in rank order (roadmap C2),
@@ -301,33 +217,12 @@ type InflightAt = (String, crate::graph::InflightRow);
 static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, InflightAt>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// The sessions already told that a worktree's index had no complete scan
-/// (issue #1890): one unfinished worktree had put the same line in every
-/// briefing for hours, which taught agents to skip the whole block.
-static PARTIAL_TOLD: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// Whether `session`'s briefing says the index is partial: only the first
-/// time it is, and again only after a briefing that found every worktree
-/// scanned. Sessions not in `live` are forgotten.
-fn say_partial(
-    told: &mut std::collections::BTreeSet<String>,
-    live: impl Fn(&str) -> bool,
-    session: &str,
-    partial: bool,
-) -> bool {
-    told.retain(|told| live(told));
-    if partial {
-        told.insert(session.to_owned())
-    } else {
-        told.remove(session);
-        false
-    }
-}
-
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
-fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
+pub(super) fn inflight_worktrees<'a>(
+    state: &'a State,
+    workspace_id: &str,
+) -> Vec<(&'a String, Registration)> {
     let Some(git) = state.workspace_git().get(workspace_id) else {
         return Vec::new();
     };
@@ -341,135 +236,17 @@ fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a Stri
         .collect()
 }
 
-/// After a scan of `workspace_id`: its files that the index finds
-/// mention a name changed by a held notice of another worktree of its
-/// repository are added to that notice's `elsewhere` (issue #194). Only
-/// notices of this generation within the briefing horizon are read, and
-/// the notice's own file is left out, as in its own worktree. The index
-/// lags the scan by a pass, so a file is found at a later scan than the
-/// one that saw it change. Nothing is found while the workspace's index
-/// has no complete scan; a failure is logged and the next scan tries
-/// again.
-pub(super) fn observe_elsewhere(
-    store: &mut Store,
-    graph: Option<&crate::graph::Index>,
-    workspace_id: &str,
-    now: u64,
-) {
-    let state = store.state();
-    let (Some(graph), Some(of), Some(git)) = (
-        graph,
-        Registration::of(state, workspace_id),
-        state.workspace_git().get(workspace_id),
-    ) else {
-        return;
-    };
-    let wanted: Vec<&langspan_core::InterfaceNotice> = state
-        .interface_notices()
-        .iter()
-        .filter(|(other, _)| {
-            *other != workspace_id
-                && state
-                    .workspace_git()
-                    .get(*other)
-                    .is_some_and(|other| other.repository_id == git.repository_id)
-        })
-        .flat_map(|(_, notices)| notices)
-        .filter(|notice| {
-            notice.generation == state.generation()
-                && now.saturating_sub(notice.at_ms) <= langspan_core::BRIEF_HORIZON_MS
-                && notice.elsewhere.len() < langspan_core::NOTICE_DEPENDENTS
-        })
-        .collect();
-    if wanted.is_empty() {
-        return;
-    }
-    let looked_up = graph.with_coverage(&of, |graph| {
-        let mut found = Vec::new();
-        for notice in &wanted {
-            let names: Vec<&str> = notice
-                .changes
-                .iter()
-                .filter(|change| change.change != "added")
-                .map(|change| change.name.as_str())
-                .collect();
-            let paths: Vec<String> = graph
-                .dependents(workspace_id, Some(&notice.path), &names)?
-                .into_iter()
-                .filter(|path| {
-                    !notice
-                        .elsewhere
-                        .iter()
-                        .any(|file| file.workspace_id == workspace_id && file.path == *path)
-                })
-                .collect();
-            if !paths.is_empty() {
-                found.push(Command::ObserveInterfaceDependents {
-                    notice_workspace_id: notice.workspace_id.clone(),
-                    notice_id: notice.notice_id.clone(),
-                    workspace_id: workspace_id.to_owned(),
-                    paths,
-                });
-            }
-        }
-        Ok(found)
-    });
-    let commands = match looked_up {
-        Ok((commands, coverage)) if coverage.scanned => commands,
-        Ok(_) => return,
-        Err(failure) => {
-            elsewhere_failed(
-                &mut std::io::stderr().lock(),
-                "elsewhere_dependents_unavailable",
-                workspace_id,
-                &failure.to_string(),
-            );
-            return;
-        }
-    };
-    for command in commands {
-        let Command::ObserveInterfaceDependents {
-            notice_id, paths, ..
-        } = &command
-        else {
-            continue;
-        };
-        let generation_text = store.state().generation().to_string();
-        let mut parts = vec![notice_id.as_str(), workspace_id, generation_text.as_str()];
-        parts.extend(paths.iter().map(String::as_str));
-        let id = super::coordinator_wire_id("interface-elsewhere", &parts);
-        let failure = match store.execute(&id, &command, &command, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { message, .. },
-                ..
-            }) => Some(message),
-            Ok(_) => None,
-            Err(failure) => Some(failure.to_string()),
-        };
-        if let Some(detail) = failure {
-            elsewhere_failed(
-                &mut std::io::stderr().lock(),
-                "elsewhere_dependents_not_recorded",
-                workspace_id,
-                &detail,
-            );
-        }
-    }
-}
-
 /// Up to `budget` in-flight rows of other worktrees after `after`, in
-/// order, whether they run to the last row, and whether a worktree it
-/// came to had no complete scan, so its rows could not be read.
-#[allow(clippy::type_complexity)]
+/// order, and whether they run to the last row. A worktree without a
+/// complete scan has none.
 fn inflight_after(
     graph: &crate::graph::Index,
     state: &State,
     workspace_id: &str,
     after: Option<&InflightAt>,
     budget: usize,
-) -> Result<(Vec<InflightAt>, bool, bool), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(Vec<InflightAt>, bool), Box<dyn std::error::Error + Send + Sync>> {
     let mut rows = Vec::new();
-    let mut unscanned = false;
     for (other, at) in inflight_worktrees(state, workspace_id) {
         if after.is_some_and(|(from, _)| other < from) {
             continue;
@@ -478,17 +255,16 @@ fn inflight_after(
         let left = budget - rows.len();
         let (read, coverage) =
             graph.with_coverage(&at, |graph| graph.inflight_after(other, from, left + 1))?;
-        if !coverage.scanned {
-            unscanned = true;
+        if !coverage.scanned || coverage.scan_running {
             continue;
         }
         let cut = read.len() > left;
         rows.extend(read.into_iter().take(left).map(|row| (other.clone(), row)));
         if cut {
-            return Ok((rows, false, unscanned));
+            return Ok((rows, false));
         }
     }
-    Ok((rows, true, unscanned))
+    Ok((rows, true))
 }
 
 /// What other worktrees have in flight (roadmap C7) that the session's
@@ -498,47 +274,40 @@ fn inflight_after(
 /// the first item offered, or after the last row read when none was, so
 /// an item not told this time is read again first, and rows past it are
 /// reached once what precedes them is told or not mentioned.
-///
-/// The flag says the index had no complete scan of the session's
-/// workspace or of another worktree it came to, so what is in flight
-/// there could not be compared (issue #262): the briefing says so
-/// rather than nothing.
-#[allow(clippy::type_complexity)]
 fn brief_inflight(
     graph: &crate::graph::Index,
     state: &State,
     session_id: &str,
     workspace_id: &str,
     concerned: &std::collections::BTreeSet<String>,
-) -> Result<(Vec<langspan_core::InflightSymbol>, bool), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Vec<langspan_core::InflightSymbol>, Box<dyn std::error::Error + Send + Sync>> {
     let Some(of) = Registration::of(state, workspace_id) else {
-        return Ok((Vec::new(), false));
+        return Ok(Vec::new());
     };
     if inflight_worktrees(state, workspace_id).is_empty() {
-        return Ok((Vec::new(), false));
+        return Ok(Vec::new());
     }
     let mut windows = BRIEF_WINDOWS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     windows.retain(|session, _| state.sessions().contains_key(session));
     let from = windows.get(session_id).cloned();
-    let (mut rows, end, mut unscanned) =
+    let (mut rows, end) =
         inflight_after(graph, state, workspace_id, from.as_ref(), INFLIGHT_OFFERED)?;
     if let Some(from) = from.as_ref().filter(|_| end) {
-        let (first, _, before) = inflight_after(
+        let (first, _) = inflight_after(
             graph,
             state,
             workspace_id,
             None,
             INFLIGHT_OFFERED - rows.len(),
         )?;
-        unscanned |= before;
         rows.extend(first.into_iter().take_while(|row| row <= from));
     }
     let place = |at: usize| at.checked_sub(1).map(|at| rows[at].clone());
     let last = rows.last().cloned();
     let read = rows.len();
-    let (found, coverage) = inflight_mentioned(
+    let (found, _) = inflight_mentioned(
         graph,
         &of,
         workspace_id,
@@ -557,67 +326,11 @@ fn brief_inflight(
         Some(next) => windows.insert(session_id.to_owned(), next),
         None => windows.remove(session_id),
     };
-    let say = say_partial(
-        &mut PARTIAL_TOLD
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-        |told| state.sessions().contains_key(told),
-        session_id,
-        unscanned || !coverage.scanned,
-    );
-    Ok((found.into_iter().map(|(_, item)| item).collect(), say))
-}
-
-#[cfg(test)]
-#[test]
-fn the_partial_index_line_is_said_once_until_a_full_scan_clears_it() {
-    let mut told = std::collections::BTreeSet::new();
-    let live = |session: &str| session != "gone";
-    let said: Vec<bool> = [true, true, true, false, true, true]
-        .into_iter()
-        .map(|partial| say_partial(&mut told, live, "s1", partial))
-        .collect();
-    assert_eq!(said, [true, false, false, false, true, false]);
-    assert!(
-        say_partial(&mut told, live, "s2", true),
-        "each session is told once"
-    );
-    told.insert("gone".into());
-    say_partial(&mut told, live, "s1", true);
-    assert!(!told.contains("gone"), "an ended session is forgotten");
+    Ok(found.into_iter().map(|(_, item)| item).collect())
 }
 
 mod brief;
-pub(super) use brief::prepare_brief;
-
-/// The names of the workspace's anchored notes that one of `concerned`
-/// mentions, as the index finds them (roadmap E1). A name match, as
-/// `langspan_references`. Empty without a scan of the current
-/// registration; at most `MAX_NOTES` names are looked up.
-fn mentioned_anchors(
-    graph: &crate::graph::Index,
-    state: &State,
-    workspace_id: &str,
-    concerned: &std::collections::BTreeSet<String>,
-) -> Result<std::collections::BTreeSet<String>, Box<dyn std::error::Error + Send + Sync>> {
-    let lookups = langspan_core::anchored(state, workspace_id);
-    let Some(of) = Registration::of(state, workspace_id).filter(|_| !lookups.is_empty()) else {
-        return Ok(Default::default());
-    };
-    let (found, _) = graph.with_coverage(&of, |graph| {
-        let mut found = std::collections::BTreeSet::new();
-        for name in lookups.keys() {
-            if !graph
-                .mentioning(workspace_id, ("", name), &[], concerned, 1)?
-                .is_empty()
-            {
-                found.insert(name.clone());
-            }
-        }
-        Ok(found)
-    })?;
-    Ok(found)
-}
+pub(super) use brief::{prepare_admit, prepare_brief};
 
 /// What the index holds of anchored names where `lookups` says to look,
 /// from one snapshot (roadmap E1). Each named file is read in full
@@ -645,7 +358,7 @@ fn anchor_index(
                     workspace_id,
                     Some(path),
                     name,
-                    langspan_graph::MAX_SYMBOLS as u32,
+                    u32::MAX - 1,
                 )?);
                 asked.insert(path.clone());
             }
@@ -961,27 +674,6 @@ fn check_calls(
         return failure;
     }
     answer(checked.outcome(breaks, coverage, true))
-}
-
-fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
-    let _ = crate::text::log_line::write_json_line(
-        out,
-        &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
-    );
-}
-
-#[cfg(test)]
-mod log_line_tests {
-    #[test]
-    fn an_elsewhere_dependents_record_reaches_stderr_in_one_write() {
-        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
-        let detail = "the source index has no scan of the other worktree yet; ".repeat(5);
-        super::elsewhere_failed(&mut out, "elsewhere_dependents_unavailable", "app", &detail);
-        assert_eq!(
-            out.single_line(),
-            serde_json::json!({"level":"warn","event":"elsewhere_dependents_unavailable","workspace_id":"app","detail":detail})
-        );
-    }
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             headless,
             now_ms,
         ),
-        Command::SessionEnd { session_id } => super::decide_session_end(state, session_id, now_ms),
+        Command::SessionEnd { session_id } => super::decide_session_end(state, session_id),
         Command::EndDeadSession {
             session_id,
             ended_by,
@@ -92,19 +92,13 @@ pub(crate) fn idle_session_ends(state: &State, now_ms: u64) -> Vec<Event> {
     if ended.is_empty() {
         return Vec::new();
     }
-    let mut events: Vec<_> = ended
+    ended
         .iter()
         .map(|(_, id)| Event::SessionEnded {
             session_id: (*id).to_owned(),
             ended_by: Some("coordinator".into()),
         })
-        .collect();
-    events.extend(crate::swarm::session_exits(
-        state,
-        now_ms,
-        |workspace, id| ended.contains(&(workspace, id)),
-    ));
-    events
+        .collect()
 }
 
 fn end_dead_session(
@@ -121,7 +115,7 @@ fn end_dead_session(
             "The session has recent activity, a live lease, or a process whose exit has not been verified",
         ));
     }
-    let mut decision = super::decide_session_end(state, id, now_ms)?;
+    let mut decision = super::decide_session_end(state, id)?;
     for event in &mut decision.events {
         if let Event::SessionEnded {
             ended_by: actor, ..

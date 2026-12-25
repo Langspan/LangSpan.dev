@@ -161,6 +161,22 @@ fn the_remote_default_must_resolve_to_a_commit_before_it_outranks_main() {
 }
 
 #[test]
+fn a_change_on_main_is_told_to_a_branch_of_many_other_files() {
+    let f = Fixture::new();
+    let root = f.work();
+    for n in 0..25 {
+        fs::write(root.join(format!("a{n}.txt")), "mine\n").unwrap();
+    }
+    fs::write(root.join("src/lib.rs"), LIB.replace("a: u32", "a: u64")).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "--quiet", "-m", "many files"]);
+    let theirs = LIB.replace("a: u32", "a: i64");
+    f.on_main(&[("src/lib.rs", Some(&theirs))], "change State");
+    let told = f.told();
+    assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+}
+
+#[test]
 fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
     let f = Fixture::new();
     f.write(
@@ -271,7 +287,7 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
         .arg(f.work())
         .args(["-m", "add b"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

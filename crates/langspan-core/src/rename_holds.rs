@@ -2,6 +2,7 @@
 //! them (issue #213).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use crate::{CoreError, Session, State, error, notices::live_session, validate::current_session};
 
@@ -16,7 +17,7 @@ pub struct PeerCallers {
     pub worktree: String,
     /// At most four, in ID order.
     pub sessions: Vec<String>,
-    /// At most `NOTICE_DEPENDENTS`, in path order.
+    /// At most 32, in path order.
     pub paths: Vec<String>,
     /// As the index had them: Git did not confirm in time that they are
     /// still uncommitted.
@@ -93,5 +94,12 @@ pub fn live_sessions(state: &State, workspace_id: &str) -> Vec<String> {
         .filter(|session| live_session(state, &session.session_id))
         .map(|session| session.session_id.clone())
         .take(4)
+        .collect()
+}
+
+pub fn live_workspaces(state: &State) -> BTreeSet<&str> {
+    (state.sessions.values())
+        .filter(|session| live_session(state, &session.session_id))
+        .map(|session| session.workspace_id.as_str())
         .collect()
 }

@@ -4,11 +4,10 @@
 //! as a sequence of records in pages, each resumed after an opaque cursor.
 
 use crate::{
-    Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
-    InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
-    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
-    state::Shared,
+    Adoption, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, Lease,
+    LeaseStatus, LivenessStatus, Message, Note, ScanCoverage, ScanFailure, Session,
+    SessionActivity, SessionId, SessionLiveness, State, UninstalledHost, Workspace, WorkspaceGit,
+    error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -66,12 +65,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         witnessed_hosts: _,
         workspace_git,
         activity,
-        remote_links: _,
-        remote_peers: _,
         checks,
-        landings,
-        turns,
-        turn_queues,
         interface_notices,
         notes,
         decisions,
@@ -81,30 +75,12 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkouts,
         checkout_runs,
         uncoordinated,
-        auto_checks,
-        replaced_sessions: _,
-        swarms: _,
-        wakes: _,
-        check_notices,
-        test_learning,
         uninstalled_hosts,
-        presence,
         adoptions,
-        writes,
         replying: _,
-        _message_history: _,
-        _retracted_notices: _,
-        _dropped_messages: _,
-        remote_sent: _,
-        remote_delivered: _,
-        reservations: _,
         clock_anchor: _,
         refusals: _,
-        path_refusals: _,
         workspace_revisions: _,
-        kept_tests: _,
-        first_writes: _,
-        write_runs: _,
         conflict_waits: _,
         unsettled: _,
     } = state;
@@ -154,9 +130,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         workspace_git: workspace_git.clone(),
         activity: view_activity,
         checks: checks.clone(),
-        landings: landings.clone(),
-        turns: turns.clone(),
-        turn_queues: turn_queues.clone(),
         interface_notices: interface_notices.clone(),
         notes: notes.clone(),
         decisions: decisions.clone(),
@@ -166,14 +139,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkouts: checkouts.clone(),
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
-        auto_checks: auto_checks.clone(),
-        check_notices: keep_keys(check_notices, &shown_sessions),
-        test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
-        presence: keep_keys(presence, &shown_sessions),
         adoptions: keep_adoptions(adoptions, &shown_sessions),
         sessions: shown_sessions,
-        writes: writes.clone(),
         ..State::default()
     };
     (view, summary)
@@ -214,7 +182,6 @@ fn keep_adoptions(
 struct Trim {
     name: &'static str,
     trim: fn(&mut State) -> bool,
-    restore: fn(&mut State, &State),
 }
 
 /// A whole field of the state.
@@ -223,13 +190,11 @@ macro_rules! field {
         Trim {
             name: $name,
             trim: |state| take(&mut state.$field),
-            restore: |view, full| view.$field = full.$field.clone(),
         }
     };
 }
 
-/// One list of every session's activity: only the sessions in the view are
-/// given theirs back.
+/// One list of every session's activity.
 macro_rules! activity {
     ($name:literal, $field:ident) => {
         Trim {
@@ -240,13 +205,6 @@ macro_rules! activity {
                     .values_mut()
                     .fold(false, |any, activity| any | take(&mut activity.$field))
             },
-            restore: |view, full| {
-                for (id, activity) in view.activity.iter_mut() {
-                    if let Some(complete) = full.activity.get(id) {
-                        activity.$field = complete.$field.clone();
-                    }
-                }
-            },
         }
     };
 }
@@ -254,14 +212,12 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 23] = [
+const TRIMS: [Trim; 18] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
-    field!("test_learning", test_learning),
     field!("checks", checks),
-    field!("landings", landings),
     field!("interface_notices", interface_notices),
     field!("checkouts", checkouts),
     field!("checkout_runs", checkout_runs),
@@ -270,48 +226,32 @@ const TRIMS: [Trim; 23] = [
     activity!("activity.touched", touched),
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
-    activity!("activity.looking", looking),
-    Trim {
-        name: "check_notices",
-        trim: |state| take(&mut state.check_notices),
-        restore: |view, full| view.check_notices = keep_keys(&full.check_notices, &view.sessions),
-    },
     Trim {
         name: "adoptions",
         trim: |state| take(&mut state.adoptions),
-        restore: |view, full| view.adoptions = keep_adoptions(&full.adoptions, &view.sessions),
     },
     field!("messages", messages),
     field!("workspace_git", workspace_git),
-    field!("auto_checks", auto_checks),
     field!("scan_failures", scan_failures),
     Trim {
         name: "workspaces",
         trim: trim_unused_workspaces,
-        restore: |view, full| {
-            view.workspaces = full.workspaces.clone();
-            view.writes = full.writes.clone();
-            view.scan_coverage = full.scan_coverage.clone();
-        },
     },
 ];
 
-/// Drop workspaces nothing in `view` refers to, along with their write counts
-/// and scan coverage; returns whether anything was dropped.
+/// Drop workspaces nothing in `view` refers to along with their scan
+/// coverage; returns whether anything was dropped.
 fn trim_unused_workspaces(state: &mut State) -> bool {
     let used: BTreeSet<String> = state
         .sessions
         .values()
         .map(|s| &s.workspace_id)
         .chain(state.leases.values().map(|l| &l.workspace_id))
-        .chain(state.turns.keys())
-        .chain(state.turn_queues.keys())
         .cloned()
         .collect();
-    let count = |s: &State| s.workspaces.len() + s.writes.len() + s.scan_coverage.len();
+    let count = |s: &State| s.workspaces.len() + s.scan_coverage.len();
     let before = count(state);
     state.workspaces.retain(|id, _| used.contains(id.as_str()));
-    state.writes.retain(|id, _| used.contains(id.as_str()));
     state
         .scan_coverage
         .retain(|id, _| used.contains(id.as_str()));
@@ -322,29 +262,11 @@ fn take<T: Default + PartialEq>(value: &mut T) -> bool {
     mem::take(value) != T::default()
 }
 
-/// Put back into `view` each part named in `needed` that the bounded view
-/// left out, from `full`, the complete state read with `status --all`, and
-/// take its name off `summary.omitted`. A caller that decides from one of
-/// these parts reads it complete this way, and only when it was left out.
-pub fn restore_status(
-    view: &mut State,
-    summary: &mut StatusSummary,
-    full: &State,
-    needed: &[&str],
-) {
-    for part in &TRIMS {
-        if needed.contains(&part.name) && summary.omitted.iter().any(|name| name == part.name) {
-            (part.restore)(view, full);
-            summary.omitted.retain(|name| name != part.name);
-        }
-    }
-}
-
 /// Leave parts of the view out until `fits` accepts it, each counted or named
 /// in the summary: the histories in `TRIMS`, then sessions with nothing open,
 /// least recently active first, then per-session counts, and open admissions
 /// only if they alone are larger than a frame, then the sessions that held
-/// them. Links and turns, and the workspaces they are in, are never left out.
+/// them. Links and the workspaces they are in are never left out.
 pub fn shrink_status(
     view: &mut State,
     summary: &mut StatusSummary,
@@ -418,8 +340,6 @@ fn shed_idle_sessions(
             view.intents.remove(&id);
             view.session_liveness.remove(&id);
             view.activity.remove(&id);
-            view.check_notices.remove(&id);
-            view.presence.remove(&id);
             summary.last_hook_age_ms.remove(&id);
             summary.omitted_sessions += 1;
         }
@@ -512,20 +432,13 @@ status_table! {
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
     "activity"         => Activity { activity: SessionActivity }:      map(activity),
     "check"            => Check { check: CheckRecord }:                list(checks),
-    "landing"          => Landing { landing: Landing }:                list(landings),
-    "turn"             => Turn { turn: Turn }:                         map(turns),
-    "turn_waiter"      => TurnWaiter { waiter: TurnWaiter }:           list(turn_queues),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
     "message"          => Message { message: Message }:                mail(messages),
     "scan_failure"     => ScanFailure { failure: ScanFailure }:        map(scan_failures),
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
-    "auto_check"       => AutoCheck { check: AutoCheck }:              map(auto_checks),
-    "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
-    "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),
     /// A command run in workspace `key` that may explain a checkout change.

@@ -1,18 +1,10 @@
-use super::{
-    gate::{self, Config},
-    line::{run, soon},
-};
+use super::line::{run, soon};
 use crate::{
     Error,
     git::{self, landing_policy::CONFIG_PATH},
 };
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
-const FOUND: &str = "found-check.json";
-const INSTALLED: &str = "node_modules";
 const LOCK: &str = "package-lock.json";
 const NPM_INSTALLS_FIRST: [&str; 3] = ["sh", "-c", "npm ci && npm test"];
 
@@ -92,71 +84,32 @@ fn file_for(remote: &str, onto: &str, gate: &[&str]) -> String {
     file.to_string()
 }
 
-pub(super) fn look(
-    root: &Path,
-    own: &Path,
-    main: &str,
-    (remote, onto): (&str, &str),
-) -> Result<String, Error> {
-    if has(root, main, CONFIG_PATH) {
-        return Ok(String::new());
-    }
+pub(super) fn policy_at<'a>(root: &Path, main: &'a str, tip: &'a str) -> Option<&'a str> {
+    [main, tip]
+        .into_iter()
+        .find(|at| has(root, at, CONFIG_PATH))
+}
+
+pub(super) fn is_missing(root: &Path, main: &str, (remote, onto): (&str, &str)) -> String {
     let all = found(root, main);
-    let Some((from, called, argv)) = all.first() else {
-        let example = file_for(remote, onto, &["sh", "check.sh"]);
-        return Err(format!("LangSpan found no check for this project, and nothing lands unchecked. Write the command that tests it as a list of words into {CONFIG_PATH}, commit it to {onto}, and try again:\n{example}").into());
+    let (looks, argv) = match all.first() {
+        Some((from, called, argv)) => (format!("`{called}` looks right, by {from}."), argv.clone()),
+        None => (
+            "No test command was found here.".into(),
+            vec!["sh", "check.sh"],
+        ),
     };
-    let file = file_for(remote, onto, argv);
-    fs::write(own.join(FOUND), &file)?;
     let others: Vec<_> = all
         .iter()
         .skip(1)
-        .map(|(_, called, _)| format!("`{called}`"))
+        .map(|one| format!("`{}`", one.1))
         .collect();
     let others = match others.is_empty() {
         true => String::new(),
-        false => format!(" Not taken: {}.", others.join(", ")),
+        false => format!(" Also here: {}.", others.join(", ")),
     };
-    Ok(format!(
-        "\nEach piece is checked with `{called}`, found by {from}.{others} To change that, commit {CONFIG_PATH} to {onto}: {file}"
-    ))
-}
-
-pub(super) fn check_of(root: &Path, own: &Path, main: &str) -> Result<Config, Error> {
-    match fs::read(own.join(FOUND)) {
-        Ok(found) if !has(root, main, CONFIG_PATH) => gate::parse(&found),
-        _ => gate::read(root, main, soon()),
-    }
-}
-
-pub(super) struct Packages {
-    kept: PathBuf,
-    lock: Option<Vec<u8>>,
-}
-
-impl Packages {
-    pub(super) fn put_back(own: &Path, dir: &Path, argv: &mut Vec<String>) -> Self {
-        let ours = argv.as_slice() == NPM_INSTALLS_FIRST;
-        let lock = ours.then(|| fs::read(dir.join(LOCK)).ok()).flatten();
-        let this = Self {
-            kept: own.join(INSTALLED),
-            lock,
-        };
-        let there = dir.join(INSTALLED);
-        let same = this.lock.is_some() && fs::read(this.kept.join(LOCK)).ok() == this.lock;
-        if same && !there.exists() && fs::rename(this.kept.join(INSTALLED), there).is_ok() {
-            *argv = vec!["npm".into(), "test".into()];
-        }
-        let _ = fs::remove_dir_all(&this.kept);
-        this
-    }
-
-    pub(super) fn keep(self, dir: &Path) -> Result<(), Error> {
-        let (Some(lock), true) = (self.lock, dir.join(INSTALLED).is_dir()) else {
-            return Ok(());
-        };
-        fs::create_dir_all(&self.kept)?;
-        fs::rename(dir.join(INSTALLED), self.kept.join(INSTALLED))?;
-        Ok(fs::write(self.kept.join(LOCK), lock)?)
-    }
+    let file = file_for(remote, onto, &argv);
+    format!(
+        "nothing goes to {onto} until {CONFIG_PATH} names the command that checks this project. {looks}{others} The file to commit:\n{file}"
+    )
 }

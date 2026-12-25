@@ -7,7 +7,7 @@
 //! fence the write that the host performs afterward.
 
 pub use crate::fs::input::MAX_EVENT_BYTES;
-use crate::hook::{LifecycleEvent, TurnKind};
+use crate::hook::{LifecycleEvent, TurnKind, TurnNews};
 use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
 pub use crate::hosts::port::Config;
 use crate::hosts::port::{Identities, Phase, Reply};
@@ -20,8 +20,6 @@ use std::{io::Read, time::Instant};
 pub const SUPPORTED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// A completed `Read` is recorded as the version the session saw; never admitted or denied.
 const READ_TOOL: &str = "Read";
-/// A completed `Grep` shows peers the path it searched (roadmap A13); pattern is never read.
-const SEARCH_TOOL: &str = "Grep";
 
 pub fn identities(host_session: &str, tool_use_id: &str) -> Identities {
     crate::hook::identities_for(SOURCE, host_session, tool_use_id)
@@ -43,9 +41,6 @@ struct HostEvent {
     input_cut: bool,
     #[serde(default, rename = "isBackgrounded")]
     backgrounded: bool,
-    /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
-    /// its message text is never read.
-    notification_type: Option<String>,
 }
 
 fn unsupported(detail: impl Into<String>) -> Reply {
@@ -57,7 +52,7 @@ fn from_grok(event: &mut HostEvent) {
         Some("search_replace") => "Edit",
         Some("write") => "Write",
         Some("read_file" | "hashline_read") => READ_TOOL,
-        Some("grep" | "hashline_grep") => SEARCH_TOOL,
+        Some("grep" | "hashline_grep") => "Grep",
         Some("run_terminal_command") => crate::hook::SHELL_TOOL,
         _ => return,
     };
@@ -139,7 +134,7 @@ fn resolve_file<'a>(
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str))
         .ok_or_else(|| match event.tool_name.as_deref() {
-            Some(READ_TOOL | SEARCH_TOOL) => unsupported("the read names no file"),
+            Some(READ_TOOL) => unsupported("the read names no file"),
             _ => Reply::not_read("tool input names no file"),
         })?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
@@ -212,14 +207,6 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     Ok(kind)
 }
 
-/// In-memory parser entry point. CLI stdin is bounded by `input::read_stdin_until`.
-pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
-    let Some(deadline) = Instant::now().checked_add(config.budget) else {
-        return Reply::none("unknown", "invalid hook deadline");
-    };
-    run_until(input, config, deadline)
-}
-
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let mut reply = dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply);
     reply
@@ -255,20 +242,6 @@ fn dispatch(
     if config.native_grok {
         from_grok(&mut event);
     }
-    if let Some(host_session) = event.session_id.as_deref() {
-        let detail = match event.hook_event_name.as_str() {
-            "Notification" => event.notification_type.as_deref(),
-            _ => event.tool_name.as_deref(),
-        };
-        crate::hook::swarm::observe_now(
-            &config.state_dir,
-            config.source(),
-            host_session,
-            event.agent_id.is_some(),
-            (&event.hook_event_name, detail),
-            deadline,
-        );
-    }
     let worked = match config.native_grok && event.hook_event_name == "PostToolUse" {
         true => grok_worked(&event),
         false => Some(true),
@@ -286,6 +259,12 @@ fn dispatch(
         _ => return Err(unsupported("unsupported hook phase")),
     };
     tool_call(&event, phase, config, deadline, started)
+        .or_else(
+            |reply| match config.native_grok && turn_news(&event) == TurnNews::All {
+                true => tell_waiting(&event, reply, config, deadline),
+                false => Err(reply),
+            },
+        )
         .map(|reply| answered_as(&event.hook_event_name, reply))
         .map(|reply| match reply.coverage {
             "observed" if worked.is_none() => {
@@ -293,6 +272,39 @@ fn dispatch(
             }
             _ => reply,
         })
+}
+
+fn turn_news(event: &HostEvent) -> TurnNews {
+    match event.hook_event_name.as_str() {
+        "PostToolUse" | "PostToolUseFailure" => TurnNews::All,
+        _ => TurnNews::Nothing,
+    }
+}
+
+fn tell_waiting(
+    event: &HostEvent,
+    reply: Reply,
+    config: &Config,
+    deadline: Instant,
+) -> Result<Reply, Reply> {
+    let Ok((host_session, parent, tool_use_id)) = event_identity(event, config.source(), true)
+    else {
+        return Err(reply);
+    };
+    let Ok((config, host_session, parent)) = crate::hook::resolve_and_enter(
+        config,
+        config.source(),
+        event.cwd.as_deref(),
+        None,
+        (host_session, parent),
+        crate::hook_workspace::HookDeadline::new(deadline, false),
+    ) else {
+        return Err(reply);
+    };
+    let ids = crate::hook::identities_for(config.source(), &host_session, tool_use_id);
+    let session =
+        crate::hook::Session::new(&config, deadline, config.source(), parent.as_deref(), false);
+    Ok(session.told_waiting(&ids, reply))
 }
 
 fn answered_as(event_name: &str, mut reply: Reply) -> Reply {
@@ -319,15 +331,18 @@ fn tool_call(
         (Some(crate::hook::SHELL_TOOL), phase) => {
             return shell(event, phase, config, deadline, started);
         }
-        (Some(SEARCH_TOOL), phase) => return grep(event, phase, config, deadline, started),
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
+        (Some("Grep"), _) => return Err(unsupported("a search changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
+        (Some(_), Phase::Post(_)) if config.native_grok => {
+            return Err(unsupported("a tool LangSpan does not follow"));
+        }
         _ => {
             return Err(Reply::none(
                 "unknown_tool",
-                "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
+                "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read and Bash",
             ));
         }
     };
@@ -355,7 +370,7 @@ fn tool_call(
             .map(|edit| vec![(key.clone(), edit)])
             .unwrap_or_default(),
             phase,
-            mid_turn_context: true,
+            turn_news: turn_news(event),
             parent,
             snapshot_unknown: false,
             shell: None,
@@ -363,31 +378,6 @@ fn tool_call(
             pre_tool_context: true,
         },
         &config,
-        deadline,
-    )
-    .timed(started))
-}
-
-/// Records a completed `Grep`'s searched path as presence.
-fn grep(
-    event: &HostEvent,
-    phase: Phase,
-    config: &Config,
-    deadline: Instant,
-    started: Instant,
-) -> Result<Reply, Reply> {
-    if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
-        return Err(unsupported("only a completed Grep is recorded"));
-    }
-    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), false)?;
-    Ok(crate::hook::search(
-        config.source(),
-        &host_session,
-        parent.as_deref(),
-        tool_use_id,
-        crate::hook::search_inputs(event.tool_input.as_ref()),
-        event.cwd.as_deref(),
-        config,
         deadline,
     )
     .timed(started))
@@ -463,7 +453,7 @@ fn shell(
         background,
         &config.root,
         crate::hook::ShellContext {
-            mid_turn_context: true,
+            turn_news: turn_news(event),
             pre_tool_context: true,
         },
     );

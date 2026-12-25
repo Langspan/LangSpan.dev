@@ -2,7 +2,7 @@
 
 **Status:** Withdrawn, 23 December 2026: nobody used it, and `langspan wake`
 and everything below was removed. A message nobody takes waits for the next
-session of its workspace. Old wake events stay readable and change nothing.
+session of its workspace.
 Nothing cleans up `wake-worktrees/` or `langspan/wake/*` branches: the one
 installation has neither, and a branch can hold unmerged work.
 Accepted (29 November 2026, by the owner). Written 28 November

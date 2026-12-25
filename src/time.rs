@@ -1,4 +1,5 @@
 pub(crate) mod clock;
+pub(crate) mod pause;
 
 #[cfg(test)]
 pub(crate) fn dst_seeds(default: u64) -> std::ops::Range<u64> {

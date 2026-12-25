@@ -6,7 +6,9 @@ the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
 **Removed on 24 December 2026:** every query below but `graph references`, which
 now answers with the definitions first, and every index tool in MCP. What the
-index tells a session unasked stays.
+index tells a session unasked stays, but for one: a file that only imports the
+module of a name in flight, and never mentions the name, is no longer told.
+The imports are not stored any more.
 
 ## Context
 
@@ -48,8 +50,8 @@ member calls (`a.f(x)`, `this.f()`, `super.f()`) and constructor calls
 (`new T(x)`, named by the type's last identifier); `this(x)` and `super(x)`
 are not. Tests: the Java tests in `crates/langspan-graph/tests/languages/extract.rs`
 and `calls.rs`, and
-`a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-in `tests/awareness/graph.rs`.
+`a_java_method_call_that_no_longer_fits_is_told_at_the_write` in
+`tests/awareness/break_alerts.rs`.
 
 **C#** (`.cs`, added 26 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Classes,
@@ -80,11 +82,9 @@ calls (`a.F(x)`, `a?.F(x)`, `F<T>(x)`) and constructor calls (`new T(x)`,
 named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
 Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
-and `renames.rs`; in `tests/awareness/graph.rs`,
-`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`,
-`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`; and
-`a_csharp_method_call_that_no_longer_fits_is_told_at_the_write` in
-`tests/awareness/break_alerts.rs`.
+and `renames.rs`, and
+`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged` in
+`tests/awareness/graph.rs`.
 
 **C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function
@@ -114,7 +114,7 @@ a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
 the C tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`,
 `renames.rs` and `resolve.rs`, and
 `a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
-in `tests/awareness/graph.rs`.
+in `tests/awareness/graph.rs`, which stands for every language there.
 
 **Everything is a name match.** Nothing resolves scopes, types, modules or
 imports. A mention of `open` matches every symbol called `open`. Every
@@ -126,26 +126,32 @@ type checker knows, and it over-reports rather than under-reports.
 It is derived: deleting it loses nothing, and a file from another schema
 version is emptied, with its log, and built again before the first request is
 answered. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from, except mentions and
-calls, which are kept once per content (below). Each worktree is
+carry the digest of the exact content they came from, except definitions,
+mentions and calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
-**Mentions and calls once per content (24 December 2026).** `contents` has a
+**Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
 row for each distinct pair of file digest and language, and `files` names the
-content of each file of each workspace. `mentions` has one row for a name in a
+content of each file of each workspace, and the content of its last version
+that parsed cleanly, its baseline. `symbols` has one row for a definition in a
+content. `mentions` has one row for a name in a
 content, with the lines it is mentioned on and the lines it is called on, as
 JSON lists. A second checkout of the same commit therefore adds a row per file
-and nothing more. The views `mentioned` and `called` join them back to
+and nothing more. The views `defined`, `mentioned` and `called` join them back to
 workspace and path, so an answer names only files of the workspace asked
-about. A trigger on `files` deletes a content with its mentions when the last
-file that has it is changed or removed, in the same transaction. The number in
+about. A trigger on `files` deletes a content with its rows when the last
+file that has it, now or as its baseline, is changed or removed, in the same transaction. The number in
 `user_version` (`SCHEMA`) covers the extractor too: raise it when the same
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
 drops the tables it knows, starts its own and leaves `mentions` and `contents`
 unread; the next newer build replaces the file again.
+A new folder of files known from another is neither read nor parsed: what Git
+calls unchanged takes the digest another folder read of the same blob, unless its
+size differs (line endings) or it has a filter or another encoding, and only its
+`files` rows are written. It is read once Git no longer calls it unchanged.
 
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs
@@ -192,7 +198,7 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v10.json`; test
+`fixtures/graph-symbol-detail-*-v11.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
 in `tests/awareness/graph.rs`).
 
@@ -271,7 +277,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v11.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -386,8 +392,8 @@ in `crates/langspan-graph/tests/languages/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
-`fixtures/graph-map-*-v10.json`. Not yet called on a host.
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v11.json` and
+`fixtures/graph-map-*-v11.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
@@ -437,9 +443,7 @@ cursor, so every page follows the same lineage.
 A notice's request ID includes the index pass that found it, so a move or
 content change that repeats an earlier one (`a → b → a → b`) is recorded
 again, and a redelivery of one notice is still a replay.
-`graph symbol OLD --renamed` follows recorded renames of one kind to the
-newest name. A
-rename across files other than such a move is never inferred.
+A rename across files other than such a move is never inferred.
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
@@ -544,7 +548,7 @@ are out of scope, and Git is not read. Tests: the history tests at the end
 of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v10.json`) in `tests/awareness/graph.rs`, with a real daemon,
+(`fixtures/history-request-v11.json`) in `tests/awareness/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and
@@ -576,7 +580,7 @@ has no complete scan or nothing matched, and any failure adds nothing.
 `--code-briefing off` on the hook, or on `hooks install`, turns it off.
 
 **A ranked code briefing (added later, roadmap C2).** The hook sends
-`graph_context` with `rank: true`, its own session ID and up to 12
+`graph_context` with its own session ID and up to 12
 qualifiers from the same 16 KiB of the prompt: relative paths
 (`src/store/upload.rs`), source file names (`upload.rs`) and the leading
 parts of qualified names (`store` in `store::upload` or `store.upload`). The
@@ -622,10 +626,7 @@ as a definition with none does. A line is built from whole parts
 within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
-signatures are capped at 160 bytes each. Without `rank`, `graph_context`
-answers exactly as before. `graph symbol --rank [--session ID]` and
-`langspan_symbol` with `rank` and `session_id` give the same order outside a
-prompt, with up to 200 definitions in one frame. Nothing is resolved: a
+signatures are capped at 160 bytes each. Nothing is resolved: a
 dependent mentions the name and may mean another symbol of it.
 
 **Another worktree's in-flight signatures (added later, roadmap C7).** The
@@ -685,10 +686,9 @@ that only the daemon builds, like `WorkspaceRegisterVerified`. The core names
 the worktree root and the session that last reported editing the file, and
 selects at most 3 within 600 bytes by `inflight_notices_cost`, grouping
 notices from the same worktree into one rendered notice line per delivery
-(issue #952), never more than what an adapter renders. It selects none for a
-briefing that carries a message, a withdrawal, an uncoordinated change or a
-check result: those take the briefing's room and are each delivered once, so
-the in-flight lines wait, counted. A
+(issue #952), never more than what an adapter renders. It selects them
+beside a message too (amended 24 December 2026); one the text had no room for
+is told next. A
 delivered briefing records the keys of the signatures it told
 (`InflightDelivered`), at most 1,024 per session, so each signature is told
 once and a changed one again. A session told more than 1,024 signatures
@@ -697,12 +697,7 @@ the window next reaches it. `graph inflight WORKSPACE` answers the same
 comparison for any file of the workspace, read-only, from the first 128
 symbols of each other worktree and 256 in all. Neither a worktree nor
 an asking workspace without a complete scan contributes anything; an empty
-answer still carries the asking workspace's coverage. A briefing whose
-comparison met such a worktree, or whose own workspace has none, says in one
-line that the index has not finished scanning every worktree yet, instead of
-saying nothing (issue #262); the line is not news by itself, so it rides with
-a briefing delivered for another reason. It is the briefing's
-`inflight_partial`. Its answer keeps the
+answer still carries the asking workspace's coverage. Its answer keeps the
 leading items that fit one response frame and is marked `truncated` when any
 are left out. Tests:
 `another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it`,
@@ -742,56 +737,38 @@ recorded one delivery. The following prompt omitted it. A separate writable
 reader saw the rename on both builds. Repeat the check with
 `cargo test --test awareness graph::inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
 
-**Dependents in other worktrees (added later, issue #194).** A notice's
-`dependents` are files of its own workspace, fixed when the notice is
-recorded. A notice also keeps `elsewhere`: files of other worktrees of the
-same repository, each `{workspace_id, path}`, that mention a changed name
-(other than an addition), the notice's own path left out as in its own
-worktree. After each scan of a worktree, the state owner reads that
-worktree's index for the names of every held notice of the other worktrees
-of its repository from this generation and within the briefing horizon, and
-records the files not yet listed through `observe_interface_dependents`
-(event `interface_dependents_found`), at most 32 per notice. The index
-lags the scan by a pass, so a file written after the notice is listed a scan
-or two later, and one that mentioned the name before the notice is listed at
-the worktree's next scan. A replaced notice gains nothing. The paths are
-relative to the other worktree's root. Nothing of this leaves the machine
-([ADR 0042](0042-semantic-layer.md)). One command, one event, one outcome
-(`interface_dependents_observed`) and the optional `elsewhere` field: a
-store written by this build does not open in an earlier one
-([ADR 0015](0015-version-tolerance.md)), earlier stores open in this one, and
-the protocol stays at version 3. Tests:
-`a_rename_notice_lists_a_caller_written_later_in_another_worktree` in
-`tests/awareness/graph.rs`, and
-`another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap`
-and `files_found_for_a_replaced_notice_change_nothing_when_replayed` in
-`crates/langspan-core/tests/core/elsewhere.rs`. A file written after the change
-was committed on its worktree's branch is listed the same way (issue #217,
-`a_caller_written_after_a_committed_rename_is_listed_on_its_notice`); how
-long such a change alerts at write time is in
-[ADR 0029](0029-break-alerts-at-write-time.md).
+**Who uses a changed name is asked, not stored (24 December 2026).** A
+notice used to keep the files that mention its names: `dependents` in its own
+worktree and `elsewhere` in the others (issue #194), at most 32 of each. In a
+large repository the session working on the 33rd file was never told. The
+lists, the command `observe_interface_dependents` and its event are gone. When
+a session is briefed or asks to write, the daemon asks the index of that
+session's own worktree which of its files mention a name another session
+changed. The question grows with the files the session works on and the names
+changed in the last half hour, not with the repository. Tests:
+`a_rename_reaches_the_one_working_on_the_last_of_forty_callers` in
+`tests/awareness/graph.rs` and `interface_hold.rs` in
+`crates/langspan-core/tests/core/`.
 
 A session in another worktree is also briefed of the change once it has read
-or edited one of the files its worktree's scan listed in `elsewhere` (issue
-#881), through the same briefing as a notice of its
+or edited a file that mentions the name (issue #881), through the same briefing as a notice of its
 own worktree. Before this, only a write that held a call to the changed name
 told it. Test:
-`a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`.
+`a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read`.
 It helps only when the change exists before the dependent file is written. The
 evidence of the live run was removed on 23 December 2026 and is in the Git
 history.
 
 A briefing can still come after the write, and a
 write-time alert reaches the agent with the write it is about. So admission
-holds a host's write to a file that a notice lists (its `dependents`, or its
-`elsewhere` files of the writer's worktree) when the writing session was not
+holds a host's write to a file that mentions a name a notice changed when the writing session was not
 yet told of that notice (issue #881). The refusal carries the notice and
 records it as told, with `via` `admission`, so the retry is admitted and no
 later briefing repeats it. This makes an invariant true by construction
-([C14](../invariants.md)): no write to a listed file is admitted from a
+([C14](../invariants.md)): no write to such a file is admitted from a
 session not yet told of the change. The cost is one refused tool call per
 notice a session had not been told. A write made before the change existed
-is not held: there was nothing to tell. A notice lists files by a name
+is not held: there was nothing to tell. A file is found by a name
 match, not a checked use, so the hold can stop a write to a file that only
 mentions the name; it is refused once.
 

@@ -59,7 +59,7 @@ fn setup_git(root: &Path, args: &[&str]) {
         .arg(root)
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .unwrap();
@@ -111,19 +111,13 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
         .env("LANGSPAN_PROMISOR_TEST_ROOT", &root)
         .env("LANGSPAN_REMOTE_HELPER_MARKER", &marker)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_NO_LAZY_FETCH")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = support::Owned::spawn(&mut command);
-    support::wait_until(
-        "local promisor fixture subprocess to finish",
-        Duration::from_secs(10),
-        || child.child().try_wait().unwrap().is_some(),
-    );
-    let output = child.wait_with_output();
+    let output = support::Owned::spawn(&mut command).wait_with_output();
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),

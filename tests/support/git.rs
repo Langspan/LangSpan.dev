@@ -29,15 +29,18 @@ pub fn asks_for_credentials() -> (String, std::sync::mpsc::Receiver<bool>) {
     (format!("http://{address}/repo.git"), seen)
 }
 
+pub const GIT_SETTINGS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/gitconfig");
+
 fn git_command(root: &std::path::Path, args: &[&str]) -> std::process::Command {
     let mut command = std::process::Command::new("git");
     command
         .arg("-C")
         .arg(root)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        .env("GIT_CONFIG_GLOBAL", GIT_SETTINGS);
     command
 }
 

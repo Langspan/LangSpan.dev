@@ -4,8 +4,8 @@
 //! driver) keep the argument dispatch and help text.
 
 mod codex_hooks;
-pub(crate) mod demo;
 pub mod doctor;
+mod landing_yes;
 pub mod options;
 mod ready;
 pub mod render;
@@ -14,15 +14,8 @@ pub mod setup;
 pub mod skill;
 pub mod task_skills;
 
-use crate::hook;
+pub use landing_yes::line;
 use langspan_core::{Command, Outcome};
-use std::path::Path;
-
-pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
-    crate::cli::demo::run(executable, out, |input, config| {
-        hook::claude_code::run(input, config)
-    })
-}
 
 pub fn ask(
     state_dir: &std::path::Path,

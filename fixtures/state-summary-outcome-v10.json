@@ -1,1 +1,0 @@
-{"version":10,"request_id":"summary-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"state_summary","summary":{"active":2,"waiting":1,"needs_human":1,"total":4,"settled":3,"snoozed":1,"refusals_today":5}}}

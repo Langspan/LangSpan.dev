@@ -126,7 +126,6 @@ fn admit_with(
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now,
     )
@@ -217,7 +216,6 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         "a-alice",
         now + 1,
@@ -273,7 +271,6 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now + 4,
     ) {
@@ -341,7 +338,6 @@ fn a_stale_refusal_is_recorded_once_and_its_retry_is_admitted_without_one() {
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
-                git_ignored: None,
             },
             "stale",
             30,
@@ -586,10 +582,10 @@ fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
 }
 
 #[test]
-fn the_kept_refusals_are_bounded() {
+fn every_refusal_of_a_day_is_counted_in_few_records() {
     let mut state = ready();
     register(&mut state, "alice", "main", None);
-    for n in 0..(langspan_core::MAX_REFUSALS as u64 + 10) {
+    for n in 0..1_100 {
         ok(
             &mut state,
             &format!("held-{n}"),
@@ -603,7 +599,9 @@ fn the_kept_refusals_are_bounded() {
             100 + n,
         );
     }
-    assert_eq!(refusals(&state), langspan_core::MAX_REFUSALS);
+    let today = line(&state, "/repos/app", WALL_AT_ZERO, 2_000);
+    assert_eq!(today.refusals_today, 1_100);
+    assert_eq!(refusals(&state), 1);
     ok(
         &mut state,
         "late",
@@ -647,13 +645,13 @@ fn summary_scopes_sessions_and_refusals_to_linked_worktrees() {
         (Some("/repos/other"), 1),
         (Some("/outside"), 0),
     ] {
-        let summary = state_summary(&state, root, WALL_AT_ZERO, &Default::default(), 10);
+        let summary = state_summary(&state, root, WALL_AT_ZERO, 10);
         assert_eq!(
             (summary.total, summary.refusals_today),
             (count, count),
             "{root:?}"
         );
-        let later = state_summary(&state, root, WALL_AT_ZERO + 11, &Default::default(), 10);
+        let later = state_summary(&state, root, WALL_AT_ZERO + 11, 10);
         assert_eq!(later.refusals_today, 0, "{root:?}");
     }
 }

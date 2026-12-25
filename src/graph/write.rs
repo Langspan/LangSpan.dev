@@ -19,11 +19,9 @@ const MANY_FILES: usize = 100;
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
+    "totals",
     "unread",
     "scan_summary",
-    "symbols",
-    "imports",
-    "baselines",
     "inflight_files",
     "inflight",
     "retries",
@@ -92,24 +90,64 @@ const TABLES: &str = "
 CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-    baseline_digest TEXT, oversize_digest TEXT, dirty INTEGER,
-    content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+    oversize_digest TEXT, dirty INTEGER,
+    content INTEGER, baseline INTEGER,
+    behind INTEGER AS (digest IS NOT scan_digest), blind INTEGER AS (partial OR digest IS NOT scan_digest),
+    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+CREATE TABLE totals (
+    workspace_id TEXT NOT NULL PRIMARY KEY, files INTEGER NOT NULL DEFAULT 0,
+    behind INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0,
+    blind INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TRIGGER file_added AFTER INSERT ON files BEGIN
+    INSERT INTO totals(workspace_id) VALUES (new.workspace_id) ON CONFLICT DO NOTHING;
+    UPDATE totals SET files = files + 1, behind = behind + new.behind,
+        partial = partial + new.partial, blind = blind + new.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+CREATE TRIGGER file_changed AFTER UPDATE OF digest, scan_digest, partial ON files BEGIN
+    UPDATE totals SET behind = behind + new.behind - old.behind,
+        partial = partial + new.partial - old.partial, blind = blind + new.blind - old.blind
+    WHERE workspace_id = new.workspace_id;
+END;
+CREATE TRIGGER file_removed AFTER DELETE ON files BEGIN
+    UPDATE totals SET files = files - 1, behind = behind - old.behind,
+        partial = partial - old.partial, blind = blind - old.blind
+    WHERE workspace_id = old.workspace_id;
+END;
 CREATE INDEX files_by_content ON files(content, workspace_id);
-CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
+CREATE TABLE contents (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, partial INTEGER NOT NULL);
 CREATE TABLE mentions (
     name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
     PRIMARY KEY (name, content)) WITHOUT ROWID;
 CREATE INDEX mentions_by_content ON mentions(content);
-CREATE TRIGGER content_left AFTER DELETE ON files
-WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
-    DELETE FROM mentions WHERE content = old.content;
-    DELETE FROM contents WHERE id = old.content;
+CREATE TABLE symbols (
+    name TEXT NOT NULL, content INTEGER NOT NULL, place INTEGER NOT NULL,
+    kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+    signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL,
+    block_digest TEXT, PRIMARY KEY (name, content, place)) WITHOUT ROWID;
+CREATE INDEX symbols_by_content ON symbols(content);
+CREATE TRIGGER content_left AFTER DELETE ON files BEGIN
+    DELETE FROM contents WHERE id IN (old.content, old.baseline)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE content = id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE baseline = id AND baseline IS NOT content);
 END;
-CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files
-WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
-    DELETE FROM mentions WHERE content = old.content;
-    DELETE FROM contents WHERE id = old.content;
+CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files BEGIN
+    DELETE FROM contents WHERE id IN (old.content, old.baseline)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE content = id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE baseline = id AND baseline IS NOT content);
 END;
+CREATE TRIGGER content_gone AFTER DELETE ON contents BEGIN
+    DELETE FROM mentions WHERE content = old.id;
+    DELETE FROM symbols WHERE content = old.id;
+END;
+CREATE VIEW defined AS
+    SELECT f.workspace_id, f.path, f.digest, s.*
+    FROM symbols s CROSS JOIN files f INDEXED BY files_by_content ON f.content = s.content;
+CREATE VIEW defined_in_files AS
+    SELECT f.workspace_id, f.path, f.digest, s.*
+    FROM files f CROSS JOIN symbols s ON s.content = f.content;
 CREATE VIEW mentioned AS
     SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
     FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;
@@ -118,21 +156,6 @@ CREATE TABLE unread (
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 CREATE TABLE scan_summary (
     workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE symbols (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-    kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-    signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL);
-CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
-CREATE INDEX symbols_by_path ON symbols(workspace_id, path);
-CREATE TABLE imports (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
-    line INTEGER NOT NULL);
-CREATE INDEX imports_by_path ON imports(workspace_id, path);
-CREATE TABLE baselines (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-    kind TEXT NOT NULL, signature TEXT NOT NULL, block_digest TEXT,
-    line INTEGER NOT NULL, end_line INTEGER NOT NULL);
-CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
 CREATE TABLE roots (
     workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
     revision INTEGER NOT NULL) WITHOUT ROWID;
@@ -161,18 +184,49 @@ fn writer(path: &Path) -> Result<Connection, Failure> {
     Ok(connection)
 }
 
+fn content_key(path: &str, digest: &str) -> String {
+    let language = Language::for_path(path).map_or("", Language::name);
+    format!("{digest} {language}")
+}
+
+fn known_content(tx: &Connection, key: &str) -> rusqlite::Result<Option<(i64, bool)>> {
+    tx.prepare_cached("SELECT id, partial FROM contents WHERE key = ?1")?
+        .query_row([key], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+}
+
+pub(super) fn add_file_and_say_if_known(
+    tx: &Connection,
+    workspace_id: &str,
+    path: &str,
+    digest: &str,
+    dirty: bool,
+) -> Result<bool, Failure> {
+    let known = known_content(tx, &content_key(path, digest))?;
+    let (content, partial) = known.unzip();
+    tx.prepare_cached(
+        "INSERT INTO files(workspace_id, path, scan_digest, dirty, digest, partial, content, baseline)
+         VALUES (?1, ?2, ?3, ?4, iif(?5 IS NULL, NULL, ?3), ?6, ?5, iif(?6, NULL, ?5))",
+    )?
+    .execute(params![
+        workspace_id,
+        path,
+        digest,
+        dirty,
+        content,
+        partial.unwrap_or_default()
+    ])?;
+    Ok(known.is_some())
+}
+
 /// The row of `contents` for these bytes read as this language, written with
-/// its mentions when no checkout had it yet.
+/// its definitions and mentions when no checkout had it yet.
 fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
-    let known = tx
-        .prepare_cached("SELECT id FROM contents WHERE key = ?1")?
-        .query_row([key], |r| r.get(0))
-        .optional()?;
-    if let Some(id) = known {
+    if let Some((id, _)) = known_content(tx, key)? {
         return Ok(id);
     }
-    tx.prepare_cached("INSERT INTO contents(key) VALUES (?1)")?
-        .execute([key])?;
+    tx.prepare_cached("INSERT INTO contents(key, partial) VALUES (?1, ?2)")?
+        .execute(params![key, file.graph.partial])?;
     let id = tx.last_insert_rowid();
     let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
@@ -184,6 +238,22 @@ fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Re
     let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3)")?;
     for (name, lines) in names {
         insert.execute(params![name, id, serde_json::to_string(&lines)?])?;
+    }
+    let mut insert =
+        tx.prepare_cached("INSERT INTO symbols VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
+    for (place, (symbol, body)) in (0_u32..).zip(file.graph.symbols.iter().zip(&file.bodies)) {
+        insert.execute(params![
+            symbol.name,
+            id,
+            place,
+            symbol.kind.name(),
+            symbol.line,
+            symbol.end_line,
+            symbol.signature,
+            symbol.exported,
+            body,
+            symbol.block_digest.as_ref().filter(|_| symbol.exported)
+        ])?;
     }
     Ok(id)
 }
@@ -255,6 +325,12 @@ impl Index {
         Ok(Self::on(connection))
     }
 
+    #[cfg(test)]
+    pub(crate) fn read_through(self, by: impl FnOnce(Connection) -> Connection) -> Self {
+        let connection = by(self.connection);
+        Self { connection, ..self }
+    }
+
     fn on(connection: Connection) -> Self {
         Self {
             connection,
@@ -262,6 +338,7 @@ impl Index {
             log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
+            watched: Default::default(),
             unfinished: false,
         }
     }
@@ -299,20 +376,19 @@ impl Index {
         workspace_id: &str,
         path: &str,
     ) -> Result<Option<(String, FileGraph)>, Failure> {
-        let digest: Option<String> = self
-            .query_opt(
-                "SELECT baseline_digest FROM files WHERE workspace_id = ?1 AND path = ?2",
-                params![workspace_id, path],
-                |r| r.get(0),
-            )?
-            .flatten();
-        let Some(digest) = digest else {
+        let clean: Option<(i64, String)> = self.query_opt(
+            "SELECT c.id, c.key FROM files f JOIN contents c ON c.id = f.baseline
+             WHERE f.workspace_id = ?1 AND f.path = ?2",
+            params![workspace_id, path],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let Some((content, key)) = clean else {
             return Ok(None);
         };
         let symbols = self.query_all(
-            "SELECT name, kind, signature, block_digest, line, end_line FROM baselines
-             WHERE workspace_id = ?1 AND path = ?2",
-            params![workspace_id, path],
+            "SELECT name, kind, signature, block_digest, line, end_line FROM symbols
+             WHERE content = ?1 AND exported = 1 ORDER BY place",
+            [content],
             |r| {
                 Ok(Symbol {
                     name: r.get(0)?,
@@ -328,6 +404,7 @@ impl Index {
                 })
             },
         )?;
+        let digest = key.split(' ').next().unwrap_or_default().to_owned();
         Ok(Some((
             digest,
             FileGraph {
@@ -420,7 +497,6 @@ impl Index {
                     private: false,
                 }
             })
-            .take(langspan_core::NOTICE_CHANGES)
             .collect::<Vec<_>>();
         let own = self.unreleased(workspace_id, path)?;
         let changes: Vec<InterfaceChange> = changes
@@ -429,21 +505,17 @@ impl Index {
                 !matches!(c.change.as_str(), "removed" | "renamed")
                     || !own.contains(&(c.name.clone(), c.kind.clone()))
             })
+            .take(langspan_core::NOTICE_CHANGES)
             .collect();
         if changes.is_empty() {
             return Ok(None);
         }
-        let names: Vec<&str> = changes
-            .iter()
-            .flat_map(|c| [Some(c.name.as_str()), c.after_name.as_deref()])
-            .flatten()
-            .collect();
         Ok(Some(Notice {
+            unwatched: false,
             path: path.into(),
             pass: 0,
             before_digest,
             digest,
-            dependents: self.dependents(workspace_id, Some(path), &names)?,
             changes,
         }))
     }
@@ -482,12 +554,12 @@ impl Index {
             let Some((Some(digest), _)) = indexed.get(path) else {
                 continue;
             };
-            let clean: Option<Option<String>> = self.query_opt(
-                "SELECT baseline_digest FROM files WHERE workspace_id = ?1 AND path = ?2",
+            let clean: Option<bool> = self.query_opt(
+                "SELECT content IS NOT NULL AND content IS baseline FROM files WHERE workspace_id = ?1 AND path = ?2",
                 params![workspace_id, path],
                 |r| r.get(0),
             )?;
-            if clean.flatten().as_ref() == Some(digest) {
+            if clean == Some(true) {
                 gone.entry(digest).or_default().push(path);
             }
         }
@@ -530,7 +602,7 @@ impl Index {
                 })
                 .collect()
         } else {
-            self.symbols_in(workspace_id, from, u32::MAX)?
+            self.symbols_in(workspace_id, from)?
                 .into_iter()
                 .filter(|s| {
                     !s.exported
@@ -565,15 +637,10 @@ impl Index {
                 after_count: None,
             })
             .collect();
-        let names: Vec<&str> = changes.iter().map(|c| c.name.as_str()).collect();
         Ok(Some(Notice {
+            unwatched: false,
             path: to.into(),
             pass: 0,
-            dependents: if exports {
-                self.dependents(workspace_id, Some(from), &names)?
-            } else {
-                Vec::new()
-            },
             digest: format!("moved from {from}"),
             before_digest: digest,
             changes,
@@ -644,69 +711,19 @@ pub(super) fn write_file(
     digest: &str,
     file: &super::parse::ParsedFile,
 ) -> Result<(), Failure> {
-    let graph = &file.graph;
-    for table in ["symbols", "imports"] {
-        tx.prepare_cached(&format!(
-            "DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"
-        ))?
-        .execute(params![workspace_id, path])?;
-    }
-    let mut insert = tx.prepare_cached(
-        "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-    )?;
-    for (symbol, body) in graph.symbols.iter().zip(&file.bodies) {
-        insert.execute(params![
-            workspace_id,
-            path,
-            symbol.name,
-            symbol.kind.name(),
-            symbol.line,
-            symbol.end_line,
-            symbol.signature,
-            symbol.exported,
-            body
-        ])?;
-    }
-    let mut insert = tx.prepare_cached(
-        "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    for import in &graph.imports {
-        insert.execute(params![workspace_id, path, import.name, import.line])?;
-    }
-    let language = Language::for_path(path).map_or("", Language::name);
-    let content = content_of(tx, &format!("{digest} {language}"), file)?;
+    let content = content_of(tx, &content_key(path, digest), file)?;
     tx.prepare_cached(
-        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?5
+        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?5,
+             baseline = iif(?4, baseline, ?5)
          WHERE workspace_id = ?1 AND path = ?2",
     )?
-    .execute(params![workspace_id, path, digest, graph.partial, content])?;
-    if graph.partial {
-        return Ok(());
-    }
-    tx.prepare_cached("DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2")?
-        .execute(params![workspace_id, path])?;
-    let mut insert = tx.prepare_cached(
-        "INSERT INTO baselines(workspace_id, path, name, kind, signature,
-            block_digest, line, end_line)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-    )?;
-    for symbol in graph.symbols.iter().filter(|symbol| symbol.exported) {
-        insert.execute(params![
-            workspace_id,
-            path,
-            symbol.name,
-            symbol.kind.name(),
-            symbol.signature,
-            symbol.block_digest,
-            symbol.line,
-            symbol.end_line
-        ])?;
-    }
-    tx.prepare_cached(
-        "UPDATE files SET baseline_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
-    )?
-    .execute(params![workspace_id, path, digest])?;
+    .execute(params![
+        workspace_id,
+        path,
+        digest,
+        file.graph.partial,
+        content
+    ])?;
     Ok(())
 }
 
@@ -734,7 +751,7 @@ pub(super) fn read_exact_version(
 
 /// The indexable part of a complete scan: regular files in a supported
 /// language, with the digest the scan recorded.
-pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
+fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
     snapshot
         .files
         .iter()
@@ -747,7 +764,7 @@ pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, 
 
 /// Unread files kept by path, per workspace. Past this the scan's counts
 /// still hold, but those paths are not named.
-pub const MAX_UNREAD: usize = 4096;
+const MAX_UNREAD: usize = 4096;
 
 /// What the last complete scan listed but the index cannot read.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -767,10 +784,9 @@ pub struct ScanView {
     pub blind: ScanBlind,
     /// Indexable files differing from `HEAD`, each with its `HEAD` blob if any.
     pub dirty: BTreeMap<String, Option<String>>,
-    /// Whether `dirty` came from Git; synthetic scans leave it false.
-    pub vs_head: bool,
     /// Paths gone from the worktree but still in `HEAD` or the Git index.
     pub missing: BTreeSet<String>,
+    pub reads_on: bool,
 }
 
 impl ScanView {
@@ -804,8 +820,8 @@ impl ScanView {
             unobserved: snapshot.unobserved.clone(),
             blind,
             dirty,
-            vs_head: true,
             missing,
+            reads_on: snapshot.coverage.omitted > 0,
         }
     }
 }

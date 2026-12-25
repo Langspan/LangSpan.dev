@@ -1,8 +1,8 @@
 //! The shell hooks: a shell tool call's operation, and the session's steps
 //! before and after the command runs (what it may write, what it changed).
 use super::{
-    BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, add_alert,
-    failure_reply, file_key, file_state, input_fingerprint, looked_key, observed_files, wire_id,
+    BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, TurnNews,
+    add_alert, failure_reply, file_key, file_state, input_fingerprint, observed_files, wire_id,
 };
 use crate::ownership::worktree;
 use crate::protocol::Response;
@@ -12,7 +12,7 @@ use std::{path::Path, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellContext {
-    pub(crate) mid_turn_context: bool,
+    pub(crate) turn_news: TurnNews,
     /// The host gives the model context from the pre-tool reply, so a break
     /// alert can reach it (ADR 0029).
     pub(crate) pre_tool_context: bool,
@@ -20,7 +20,7 @@ pub(crate) struct ShellContext {
 
 impl ShellContext {
     pub(crate) const NONE: Self = Self {
-        mid_turn_context: false,
+        turn_news: TurnNews::Nothing,
         pre_tool_context: false,
     };
 }
@@ -77,7 +77,7 @@ pub(crate) fn shell_operation(
         edits: Vec::new(),
         input_fingerprint: input_fingerprint(SHELL_TOOL, &json!({ "command": command })),
         phase,
-        mid_turn_context: context.mid_turn_context,
+        turn_news: context.turn_news,
         parent,
         snapshot_unknown: false,
         shell: Some(ShellCall {
@@ -91,24 +91,6 @@ pub(crate) fn shell_operation(
 
 /// The hook-facing name of a shell call on both hosts.
 pub const SHELL_TOOL: &str = langspan_core::SHELL_TOOL;
-
-/// The existing paths in this workspace that a shell command named as what
-/// it reads (`shell::looked_at`), at most `PRESENCE_PATHS`. Never the
-/// checkout itself, and nothing inside `.git`.
-pub(crate) fn shell_looked_at(root: &Path, call: &ShellCall) -> Vec<String> {
-    let mut keys = Vec::new();
-    for word in crate::shell::looked_at(&call.command) {
-        if let Some(key) = looked_key(root, call.cwd.as_deref(), &word)
-            && !keys.contains(&key)
-        {
-            keys.push(key);
-        }
-        if keys.len() == langspan_core::PRESENCE_PATHS {
-            break;
-        }
-    }
-    keys
-}
 
 /// The deny reply for a held rewrite, the same on every host (as a held
 /// commit's is).
@@ -363,6 +345,7 @@ impl Session<'_> {
             if let Some(alert) = alert {
                 add_alert(&mut reply, "PreToolUse", alert);
             }
+            super::admit::say_unchecked(&mut reply, &self.unchecked.borrow());
         }
         reply
     }

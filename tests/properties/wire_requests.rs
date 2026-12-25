@@ -2,16 +2,14 @@ use crate::generators as g;
 use langspan::protocol::{Request, encode, read_frame};
 use proptest::prelude::*;
 
-const SEEDS: [&str; 9] = [
-    include_str!("../../fixtures/admit-whole-file-request-v10.json"),
-    include_str!("../../fixtures/adopt-same-task-request-v10.json"),
-    include_str!("../../fixtures/send-message-now-request-v10.json"),
-    include_str!("../../fixtures/swarm-rebind-request-v10.json"),
-    include_str!("../../fixtures/admit-tool-request-v10.json"),
-    include_str!("../../fixtures/admit-regions-request-v10.json"),
-    include_str!("../../fixtures/admit-overwrites-request-v10.json"),
-    include_str!("../../fixtures/brief-request-v10.json"),
-    include_str!("../../fixtures/version-request-v10.json"),
+const SEEDS: [&str; 7] = [
+    include_str!("../../fixtures/admit-whole-file-request-v11.json"),
+    include_str!("../../fixtures/adopt-same-task-request-v11.json"),
+    include_str!("../../fixtures/admit-tool-request-v11.json"),
+    include_str!("../../fixtures/admit-regions-request-v11.json"),
+    include_str!("../../fixtures/admit-overwrites-request-v11.json"),
+    include_str!("../../fixtures/brief-request-v11.json"),
+    include_str!("../../fixtures/version-request-v11.json"),
 ];
 
 fn framed(seed: &str) -> Vec<u8> {

@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Taken by the commands whose help shows it; without it the command makes an ID itself. To retry after an unknown outcome, repeat the command with the ID the error names; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall` and `land`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -48,49 +48,25 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 | 3 | An inactive historical grant. For `commit --mine`: committed, with some of the session's hunks left out. |
 | 4 | Stale source: a file changed since the session read it. |
 | 5 | An inconclusive check. |
-| 6 | Not ready to land: no current passing check. |
-| 7 | The landing didn't get the push turn; nothing was done. |
-| 8 | Pushed, but the landing wasn't recorded. |
-| 9 | Whether a push happened isn't known; read the output. |
 
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
-
-## Tasks
-
-Each task command takes the joined
-agent's `--session SESSION`. Task changes also take `--request-id ID`.
-A successful task command exits 0. A refused change exits 1 and gives the reason.
-
-| Command | What it does |
-| --- | --- |
-| `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
-| `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
-| `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
-| `langspan task verify TASK --evidence TEXT` | Records the evidence for a claimed task. |
-| `langspan task release TASK` | Gives a claimed or blocked task back to the pool and clears its owner. The owner or the lead can do this. |
-| `langspan task done TASK` | Marks a verified task done. Only the lead can do this. |
-| `langspan task reopen TASK` | Returns the task to open and clears its owner. Only the lead can do this. |
-| `langspan task list [--after TASK]` | Lists up to 16 tasks with their owners, reasons and evidence. Use the returned cursor for the next page. |
 
 ## Set up and connect
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan setup` | Shows one plan (hosts, files, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
-| `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
+| `langspan setup` | Shows one plan (hosts, files, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. | [Set up in one command](../usage/set-up-in-one-command.md) |
+| `langspan install` | Installs the hooks, the MCP server, the skill and the status line in each host's user configuration. Dry run unless `--apply`; `--statusline off` leaves the status line out. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
-| `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. The current folder's workspace (or `--root`'s) comes first; the others share one line, and `--all` checks every one. For such a copy it names the `git stash` command that saves the leftover edit and restores `HEAD`. | [Troubleshooting](../troubleshooting.md) |
+| `langspan doctor` | Names what keeps the current folder's checkout (or `--root`'s) from being coordinated, each with the command that fixes it. Reads only; exits 1 when there is a fault. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
-| `langspan guidance` | Prints LangSpan's block for `AGENTS.md`. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook install pre-push` installs the one that [stops an agent's push to the default branch](../usage/checks-and-landing.md#an-agents-push-to-the-default-branch). `langspan git-hook run` is what the hooks call. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
 | `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
-| `langspan demo` | Shows a real refusal with no agent, then removes everything it made. | [Quickstart](../quickstart.md) |
 
 ## Workspaces and sessions
 
@@ -122,26 +98,20 @@ A successful task command exits 0. A refused change exits 1 and gives the reason
 | --- | --- | --- |
 | `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
 | `langspan check --mine -- COMMAND...` | Runs a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leaves the checkout untouched. | [Check only this session's lines](../usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines) |
-| `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land on the integration branch](../concepts/land-and-promote.md) |
-| `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
+| `langspan land COMMIT...` | Lands commits on the integration branch, behind the check the repository declares. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line on [unsigned]`, `langspan line off` | Agents work in folders of their own, and what they commit is checked and lands by itself; `off` ends that, and `off everywhere` ends it on the whole machine. Only from your own terminal. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line folder PATH [SESSION]`, `langspan line follow`, `langspan line back COMMIT` | Makes such a folder, brings it up to the newest state, or puts a commit that did not land back into it. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line land [waiting\|watch]` | Checks and pushes what waits: once, until nothing waits, or until stopped. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
-| `langspan integrate check WORKSPACE --onto BRANCH` | Combines branches outside your checkout and runs a command on the result. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan check status WORKSPACE` | Which recorded results apply to the tree as it is now. | [Checks and landing](../usage/checks-and-landing.md) |
-| `langspan check auto WORKSPACE` | Runs a check after each session's batch of writes, when turned on. | [Automatic checks](../usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes) |
-| `langspan check flaky WORKSPACE` | Tests that flipped on unchanged code. | [Tests that flip on unchanged code](../usage/checks-and-landing.md#tests-that-flip-on-unchanged-code) |
 
 ## Messages, notes and history
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` or `--to-symbol` to the sessions on a file or name. | [Message delivery](../concepts/message-delivery.md) |
+| `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` to the sessions on a file. | [Message delivery](../concepts/message-delivery.md) |
 | `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/notes-and-messages.md) |
-| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/notes-and-messages.md) |
-| `langspan messages status WORKSPACE MESSAGE` | Which sessions a message was delivered to. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/notes-and-messages.md#notes-about-a-definition) |
 | `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/notes-and-messages.md#standing-decisions) |
@@ -164,7 +134,5 @@ A successful task command exits 0. A refused change exits 1 and gives the reason
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan events` | Reads the ordered event log; `events verify` recomputes its hash chain. | [Retries and recovery](../usage/retries-and-recovery.md) |
-| `langspan changes WORKSPACE` | Disk and local-branch observations, and how fresh the scan is. | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan replay` | Rebuilds the state at an event from the store file, without the coordinator, writing nothing. | [Retries and recovery](../usage/retries-and-recovery.md) |
-| `langspan compact` | Deletes events older than N days (default 90) after a snapshot of the state they built. Dry run unless `--apply`. | [Retention](../usage/configuration-and-limits.md#retention) |
 | `langspan request JSON` | Sends one raw protocol request. | [Coordination protocol](../protocol/README.md) |

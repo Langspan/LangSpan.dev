@@ -40,10 +40,6 @@ fn defines(language: Language, source: &str, expected: &str) -> FileGraph {
     graph
 }
 
-fn imports(graph: &FileGraph) -> Vec<&str> {
-    graph.imports.iter().map(|i| i.name.as_str()).collect()
-}
-
 /// What `diff` says of two versions of one file.
 fn changed(language: Language, before: &str, after: &str) -> Vec<SymbolChange> {
     diff(
@@ -72,7 +68,7 @@ fn refers(graph: &FileGraph, name: &str) -> bool {
 }
 
 #[test]
-fn rust_definitions_references_and_imports() {
+fn rust_definitions_and_references() {
     let source = r#"
 use crate::store::Store;
 pub struct Upload { pub path: String }
@@ -107,7 +103,6 @@ pub const LIMIT: usize = 255;
     );
     assert_eq!((upload.line, upload.end_line), (9, 9));
     assert!(refers(&graph, "helper") && refers(&graph, "Store") && refers(&graph, "put"));
-    assert_eq!(graph.imports[0].name, "crate::store::Store");
     assert_eq!(
         graph
             .references
@@ -135,7 +130,6 @@ fn python_typescript_and_go_follow_their_own_export_rules() {
         ]
     );
     assert_eq!(python.symbols[3].signature, "def upload(path, retries=3)");
-    assert_eq!(python.imports[0].name, "app.store");
 
     let typescript = extract(
         Language::TypeScript,
@@ -154,7 +148,6 @@ fn python_typescript_and_go_follow_their_own_export_rules() {
             ("run", SymbolKind::Method, true),
         ]
     );
-    assert_eq!(typescript.imports[0].name, "./store");
     assert!(refers(&typescript, "helper") && refers(&typescript, "Store"));
 
     let go = extract(
@@ -171,7 +164,6 @@ fn python_typescript_and_go_follow_their_own_export_rules() {
             ("Upload2", SymbolKind::Function, true),
         ]
     );
-    assert_eq!(go.imports[0].name, "fmt");
     assert!(Language::for_path("src/app.tsx") == Some(Language::Tsx));
     assert!(Language::for_path("README.md").is_none() && Language::for_path("Makefile").is_none());
 }
@@ -246,7 +238,7 @@ public @interface Audited {
 /// subclasses elsewhere see, and annotation elements, which are public, but
 /// not package-private ones, and no member of an anonymous class.
 #[test]
-fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn java_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::Java,
         ORDERS_JAVA,
@@ -282,14 +274,6 @@ fn java_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
     assert!(
         graph.references.iter().all(|r| r.name != "packagePrivate"),
         "a definition's own name is not a reference to it"
-    );
-    assert_eq!(
-        imports(&graph),
-        [
-            "java.util.List",
-            "java.util.*",
-            "java.util.Objects.requireNonNull"
-        ]
     );
 
     let module = extract(
@@ -587,7 +571,7 @@ public struct Cart
 /// (internal by default) or an explicit implementation, which is reached
 /// through its interface.
 #[test]
-fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn csharp_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::CSharp,
         ORDERS_CS,
@@ -630,15 +614,6 @@ fn csharp_definitions_of_each_kind_with_lines_signatures_references_and_imports(
     assert!(
         !refers(&graph, "Shop"),
         "a namespace's own name is not a mention"
-    );
-    assert_eq!(
-        imports(&graph),
-        [
-            "System",
-            "System.Collections.Generic",
-            "System.Math",
-            "System.Text.Json"
-        ]
     );
     assert_eq!(
         Language::for_path("src/Shop/Orders.cs"),
@@ -789,7 +764,7 @@ int (*picker(void))(int)
 /// In a header everything is exported: every file that includes it can use
 /// it, `static inline` functions and macros included.
 #[test]
-fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn c_header_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::CHeader,
         ORDERS_H,
@@ -808,7 +783,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_references_and_import
         26-29 exported function is_open: static inline int is_open(const struct order *order)
         "#,
     );
-    assert_eq!(imports(&graph), ["<stddef.h>", "cart.h"]);
     assert!(refers(&graph, "cart") && refers(&graph, "id"));
     for own in ["place", "is_open", "order_t", "CLAMP", "OPEN"] {
         assert!(
@@ -853,7 +827,6 @@ fn c_source_exports_what_another_translation_unit_can_reach() {
     let place = &graph.symbols[5];
     assert!(ORDERS_C[place.bytes.clone()].starts_with("struct order *place("));
     assert!(ORDERS_C[place.bytes.clone()].ends_with('}'));
-    assert_eq!(graph.imports[0].name, "orders.h");
 }
 
 #[test]
@@ -985,6 +958,18 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
 }
 
 #[test]
+fn a_long_generated_file_is_read_to_its_last_line() {
+    let line = |n| format!("export function f{n}() {{ g{n}(); }}\n");
+    let many: String = (0..22_000).map(line).collect();
+    let graph = extract(Language::TypeScript, many.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(graph.symbols.len(), 22_000);
+    assert!(graph.references.len() >= 22_000);
+    let calls = langspan_graph::calls(Language::TypeScript, many.as_bytes()).unwrap();
+    assert_eq!(calls.len(), 22_000);
+}
+
+#[test]
 fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
     let broken = extract(Language::Rust, b"pub fn ok() {}\npub fn broken( {{{ \n").unwrap();
     assert!(broken.partial, "a syntax error is reported");
@@ -998,9 +983,15 @@ fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
     );
     let deep = format!("fn f() {{ {} {} }}", "(".repeat(20_000), ")".repeat(20_000));
     extract(Language::Rust, deep.as_bytes()).unwrap();
-    let many: String = (0..30_000).map(|n| format!("a{n};")).collect();
-    let graph = extract(Language::TypeScript, many.as_bytes()).unwrap();
-    assert!(graph.partial && graph.references.len() <= langspan_graph::MAX_REFERENCES + 16);
+    let nested = format!(
+        "{}{}{}",
+        "function f() {".repeat(5_000),
+        "a;".repeat(100_000),
+        "}".repeat(5_000)
+    );
+    let graph = extract(Language::TypeScript, nested.as_bytes()).unwrap();
+    let hashed: usize = graph.symbols.iter().map(|symbol| symbol.bytes.len()).sum();
+    assert!(graph.partial && hashed <= 65 * nested.len(), "{hashed}");
     for language in Language::ALL {
         extract(language, &[0xff, 0xfe, 0x00, b'{', 0x80]).unwrap();
         extract(language, b"").unwrap();
@@ -1126,7 +1117,7 @@ end
 "#;
 
 #[test]
-fn ruby_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn ruby_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::Ruby,
         RUBY,
@@ -1146,7 +1137,6 @@ fn ruby_definitions_of_each_kind_with_lines_signatures_references_and_imports() 
         36-38 exported function helper: def helper(a, b)
         "#,
     );
-    assert_eq!(imports(&graph), ["./cart", "json"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
     assert!(!refers(&graph, "helper"));
 }
@@ -1226,7 +1216,7 @@ enum Suit: string { case Hearts = 'H'; }
 "#;
 
 #[test]
-fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn php_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::Php,
         PHP,
@@ -1245,16 +1235,6 @@ fn php_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
         25-25 exported constant Hearts: case Hearts = 'H'
         25-25 exported type Suit: enum Suit: string
         "#,
-    );
-    assert_eq!(
-        imports(&graph),
-        [
-            "Shop\\Cart",
-            "Shop\\Util\\Money",
-            "Shop\\Util\\Tax",
-            "./helpers.php",
-            "./other.php"
-        ]
     );
     assert!(refers(&graph, "Base") && refers(&graph, "total"));
     assert!(!refers(&graph, "helper") && !refers(&graph, "cart") && !refers(&graph, "a"));
@@ -1283,7 +1263,7 @@ enum class Color { Red };
 /// In a C++ header everything is exported but a class's `private` and
 /// `protected` members: a `class` starts private, a `struct` public.
 #[test]
-fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn cpp_header_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::CppHeader,
         ORDERS_HPP,
@@ -1303,7 +1283,6 @@ fn cpp_header_definitions_of_each_kind_with_lines_signatures_references_and_impo
         17-17 exported constant Red: Red
         "#,
     );
-    assert_eq!(graph.imports[0].name, "cart.hpp");
     assert!(refers(&graph, "Cart") && refers(&graph, "Order"));
     assert!(graph.symbols.iter().all(|symbol| symbol.name != "local"));
     for (path, language) in [
@@ -1430,7 +1409,7 @@ typealias Id = Long
 "#;
 
 #[test]
-fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn kotlin_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::Kotlin,
         KOTLIN,
@@ -1454,8 +1433,11 @@ fn kotlin_definitions_of_each_kind_with_lines_signatures_references_and_imports(
         "#,
     );
     let place = graph.symbols.iter().find(|s| s.name == "place").unwrap();
+    assert_eq!(
+        Language::for_path("build.gradle.kts"),
+        Some(Language::Kotlin)
+    );
     assert!(place.block.is_some());
-    assert_eq!(imports(&graph), ["shop.cart.Cart", "shop.util.*"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
     assert!(!refers(&graph, "helper") && !refers(&graph, "orders") && !refers(&graph, "inner"));
 }
@@ -1493,7 +1475,7 @@ private struct Secret { func peek() {} }
 "#;
 
 #[test]
-fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports() {
+fn swift_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
         Language::Swift,
         SWIFT,
@@ -1522,7 +1504,6 @@ fn swift_definitions_of_each_kind_with_lines_signatures_references_and_imports()
     );
     let place = graph.symbols.iter().find(|s| s.name == "place").unwrap();
     assert!(place.block.is_some());
-    assert_eq!(imports(&graph), ["Foundation", "Shop.Cart"]);
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
     assert!(refers(&graph, "Basket"));
     for own in ["place", "inner", "limit", "red", "Shape", "Id", "area"] {

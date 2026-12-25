@@ -16,19 +16,26 @@ fn a_missing_root_is_not_scanned_and_only_a_removed_one_is_retired() {
         ("unmounted", base.join("volume/worktree")),
         ("z", base.join("z")),
     ];
-    for (step, (id, root)) in roots.iter().enumerate() {
-        let command = Command::WorkspaceRegister {
-            workspace_id: (*id).into(),
-            root: root.to_str().unwrap().into(),
+    for (id, root) in &roots {
+        let workspace_id = (*id).to_owned();
+        let begins = Command::SessionRegister {
+            session_id: format!("in-{id}"),
+            workspace_id: workspace_id.clone(),
+            parent: None,
+            headless: false,
         };
-        let execution = store
-            .execute(&format!("fixture-{step}"), &command, &command, 1)
-            .unwrap();
-        assert!(
-            !matches!(execution.outcome, Outcome::Error { .. }),
-            "{:?}",
-            execution.outcome
-        );
+        let root = root.to_str().unwrap().into();
+        let register = Command::WorkspaceRegister { workspace_id, root };
+        for (step, command) in [register, begins].iter().enumerate() {
+            let execution = store
+                .execute(&format!("fixture-{id}-{step}"), command, command, 1)
+                .unwrap();
+            assert!(
+                !matches!(execution.outcome, Outcome::Error { .. }),
+                "{:?}",
+                execution.outcome
+            );
+        }
     }
     let state = store.state();
     let next = |after: Option<&str>| next_workspace(state, after).map(|(id, _)| id);

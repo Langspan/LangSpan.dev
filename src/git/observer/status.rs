@@ -44,6 +44,13 @@ impl Place {
         if registered != identity.root {
             return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
         }
+        if let Some(plain) = crate::git::own_checkout::checkout(root, within.0) {
+            return Ok(Self {
+                index: plain.git_dir.join("index"),
+                object_length: 40,
+                identity,
+            });
+        }
         let arguments = [
             "rev-parse",
             "--show-object-format",
@@ -119,14 +126,18 @@ impl Status {
 /// Whether this Git is older than 2.41 and refuses `--attr-source`.
 static OLDER: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn ask(place: &Place, at: &Path, deadline: Instant) -> Result<Status, GitError> {
+pub(super) fn ask(
+    place: &Place,
+    filters: &[String],
+    at: &Path,
+    deadline: Instant,
+) -> Result<Status, GitError> {
     let root = &place.identity.root;
     let empty = if place.object_length == 64 {
         "--attr-source=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
     } else {
         "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
     };
-    let filters = crate::git::filter_overrides(root, deadline)?;
     let mut options: Vec<&str> = filters.iter().map(String::as_str).collect();
     if !OLDER.load(Ordering::Relaxed) {
         options.push(empty);
@@ -160,4 +171,30 @@ fn ask_with(
         status.note(record)
     })?;
     Ok(status)
+}
+
+/// The paths whose bytes in the checkout need not be the blob's, other than by
+/// their line endings.
+pub(super) fn rewritten_paths<'a>(
+    root: &Path,
+    paths: impl Iterator<Item = &'a str>,
+    deadline: Instant,
+) -> Result<BTreeSet<String>, GitError> {
+    let encoding = "working-tree-encoding";
+    let arguments = ["check-attr", "-z", "--stdin", "filter", encoding];
+    let paths = paths.flat_map(|path| [path, "\0"]).collect();
+    let (status, told) =
+        crate::git::run_with_input(root, &arguments, &[], paths, deadline, usize::MAX)?;
+    if !status.success() {
+        return Err("Git could not tell which files it rewrites".into());
+    }
+    let told = String::from_utf8_lossy(&told);
+    let mut fields = told.split('\0');
+    let mut rewritten = BTreeSet::new();
+    while let (Some(path), Some(_), Some(value)) = (fields.next(), fields.next(), fields.next()) {
+        if !matches!(value, "unspecified" | "unset") {
+            rewritten.insert(path.to_owned());
+        }
+    }
+    Ok(rewritten)
 }

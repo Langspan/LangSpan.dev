@@ -12,12 +12,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, MAX_KNOWN, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
-    RefusalKind, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId, activity_mut,
-    current_session, error, interface_hold, is_hex_digest, known_session, known_versions,
-    last_peer_edit, lines, look, normalized_files, normalized_paths, policy, presence_setting,
-    recent, status_line, validate::ensure, validate_batch, validate_canonical_paths, validate_id,
-    validate_known_workspace, validate_tool_identity, wrote_since_boundary,
+    Command, CoreError, Decision, Event, Outcome, REFUSAL_PATHS, RefusalKind, SPARE_KNOWN, Session,
+    SessionId, State, ToolIdentity, WorkspaceId, activity_mut, current_session, drop_unowed, error,
+    interface_hold, is_hex_digest, known_session, known_versions, last_peer_edit, lines,
+    normalized_files, normalized_paths, policy, status_line, validate::ensure, validate_batch,
+    validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,16 +42,6 @@ pub struct Lease {
     /// whole, which is also how a lease recorded before regions replays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
-    /// What versioned keys, a removed feature, left on a stored lease: this
-    /// and `rebased_over` load and are kept as they are, and decide nothing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub renamed_to: Vec<UnitKey>,
-    #[serde(
-        rename = "rebased_over",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub rebased: Vec<Rebased>,
 }
 
 /// Part of one file an edit was located in, by the hook, from the file as it
@@ -670,7 +659,6 @@ struct AdmitArgs<'a> {
     called: &'a [String],
     whole_file: &'a [String],
     exclusive_files: bool,
-    git_ignored: Option<&'a [String]>,
 }
 
 fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
@@ -711,21 +699,12 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             whole_file,
             exclusive_files,
             revalidated_from,
-            git_ignored,
         } => {
             validate_tool_identity(operation)?;
             ensure(
-                called.len() <= crate::MAX_CALL_SITES
-                    && called.iter().all(|name| crate::call_name(name)),
+                called.iter().all(|name| crate::call_name(name)),
                 "invalid_called",
-                "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
-            )?;
-            ensure(
-                git_ignored
-                    .as_ref()
-                    .is_none_or(|ignored| ignored.len() <= paths.len()),
-                "invalid_git_ignored",
-                "An admission's git_ignored names no more paths than it requests",
+                "An admission names called names of 1 to 128 bytes without control characters",
             )?;
             Ok(AdmitArgs {
                 session_id,
@@ -739,7 +718,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 whole_file,
                 exclusive_files: *exclusive_files,
                 revalidated_from,
-                git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
         }
@@ -862,7 +840,6 @@ pub(crate) fn decide_admit(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let args = parse_admit(command)?;
-    crate::swarm::check_replaced(state, args.session_id)?;
     let session = current_session(state, args.session_id)?;
     let paths = normalized_paths(args.paths)?;
     let expected = normalized_files(args.expected)?;
@@ -885,12 +862,6 @@ pub(crate) fn decide_admit(
         "lease_id_reused",
         "This lease ID already exists; replay the original request through storage or use a new request ID",
     )?;
-    if let Some(outcome) = crate::swarm::lead_write(state, session, &paths, args.git_ignored) {
-        return Ok(Decision {
-            events: Vec::new(),
-            outcome,
-        });
-    }
     let tool_call = args.operation.is_some();
     let holders = holders_of(
         state,
@@ -957,8 +928,6 @@ pub(crate) fn decide_admit(
         operation: args.operation,
         base_unknown,
         regions,
-        renamed_to: Vec::new(),
-        rebased: Vec::new(),
     };
     let granted = Event::LeaseGranted {
         lease: lease.clone(),
@@ -1000,8 +969,7 @@ fn unseen_whole_files(
         .collect()
 }
 
-/// What a stale-base refusal records: each stale file's version on disk, as
-/// what `session` was told and so its next base.
+/// A stale-base refusal tells `session` each file's version on disk: its next base.
 fn told_stale(state: &State, session: &Session, stale: &[StaleFile], now_ms: u64) -> Event {
     Event::SourceObserved {
         session_id: session.session_id.clone(),
@@ -1088,7 +1056,6 @@ pub(crate) fn decide_observe_tool_batch(
         outcome: Outcome::ToolBatchObserved {
             session_id: session_id.clone(),
             calls: *calls,
-            wrote: wrote_since_boundary(state, session_id),
         },
     })
 }
@@ -1142,7 +1109,6 @@ pub(crate) fn decide_holders(
     regions: &Vec<PathRegions>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    crate::swarm::check_replaced(state, session_id)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let base = normalized_files(base)?;
@@ -1174,7 +1140,7 @@ pub(crate) fn decide_record_refusal(
     ensure(
         kind.reported(),
         "invalid_refusal",
-        "Only a held commit, landing or rename is reported; the coordinator records the other refusals itself",
+        "Only a held commit or rename is reported; the coordinator records the other refusals itself",
     )?;
     if *kind == RefusalKind::RenameHeld {
         crate::rename_holds::validate_held(renamed)?;
@@ -1235,7 +1201,6 @@ pub(crate) fn apply_write_refused(
         "A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest",
     )?;
     status_line::remember(state, workspace_id, *at_ms, *generation);
-    recent::remember_refusal(state, workspace_id, paths, *at_ms, *generation);
     policy::remember_refusal(state, session_id, *kind, paths, *at_ms, *generation);
     Ok(())
 }
@@ -1247,7 +1212,6 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
     if let Some(operation) = &lease.operation {
         validate_tool_identity(operation)?;
     }
-    crate::swarm::check_replaced(state, &lease.session_id)?;
     let session = current_session(state, &lease.session_id)?;
     ensure(
         lease.workspace_id == session.workspace_id
@@ -1289,9 +1253,6 @@ pub(crate) fn apply_tool_batch_observed(
         "invalid_event",
         "A tool batch record must belong to the current daemon generation",
     )?;
-    if let Some(activity) = state.activity.get_mut(session_id) {
-        activity.wrote_since_boundary = false;
-    }
     Ok(())
 }
 
@@ -1299,7 +1260,6 @@ pub(crate) fn apply_source_observed(
     state: &mut State,
     session_id: &String,
     files: &Vec<ObservedFile>,
-    origin: &SourceOrigin,
     at_ms: &u64,
     generation: &u64,
 ) -> Result<(), CoreError> {
@@ -1309,7 +1269,6 @@ pub(crate) fn apply_source_observed(
         "invalid_event",
         "A source observation names sorted, unique files in the current generation",
     )?;
-    let show_presence = *origin == SourceOrigin::Read && presence_setting(state, session_id).shown;
     let activity = activity_mut(state, session_id);
     for file in files.iter().rev() {
         activity.known.retain(|version| version.path != file.path);
@@ -1322,11 +1281,9 @@ pub(crate) fn apply_source_observed(
             },
         );
     }
-    activity.known.truncate(MAX_KNOWN);
-    if show_presence {
-        let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-        look(activity, PresenceKind::Read, &paths, *at_ms);
-    }
+    drop_unowed(&mut activity.known, SPARE_KNOWN, |version| {
+        (0, version.at_ms)
+    });
     Ok(())
 }
 

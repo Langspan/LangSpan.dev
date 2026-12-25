@@ -252,10 +252,12 @@ host shows what those events carry.
   `SessionEnd` hook that runs past 3 seconds; the hook's diagnostic and
   refusal text as Codex received them (the capture keeps hook input only;
   replaying the same input prints them).
-- **Taking a Codex capture.** The owner runs
+- **Taking a Codex capture** (the script and its test were removed on
+  24 December 2026; set `LANGSPAN_CAPTURE_DIR` in a throwaway project's hooks
+  to capture again). The owner ran
   `CODEX_HOME=DIR bash scripts/capture-codex.sh OUT` with a Codex home kept
   for captures. It stops, writing nothing, unless `codex login status`
-  reports a signed-in account (`tests/hosts/capture_codex.rs`). It creates a
+  reports a signed-in account. It creates a
   throwaway repository under `OUT`, installs the project hooks with
   `LANGSPAN_CAPTURE_DIR` set, and waits while the owner trusts the project
   and the hooks in Codex's own `/hooks` review; it passes no trust, approval
@@ -267,8 +269,7 @@ host shows what those events carry.
   after each turn and, at the end, every coordinator event the run recorded:
   it reads the last sequence before writing anything and pages through
   `langspan events --after` from there, so older events in a long-running
-  coordinator neither crowd out nor join the run's own
-  (`tests/hosts/capture_codex.rs`). It also saves `codex --version`, which the hook
+  coordinator neither crowd out nor join the run's own. It also saves `codex --version`, which the hook
   events do not carry.
 - Not observed on a host: `PostToolBatch` delivering a briefing to the model,
   a `StopFailure` other than `model_not_found`, and a resumed subagent.

@@ -8,8 +8,7 @@ daemon answers, what an upgrade changes, and what a restart invalidates.
 
 ## Retry a request safely
 
-Coordination mutations require
-`--request-id`.
+A command that changes something takes `--request-id`.
 
 ```mermaid
 sequenceDiagram
@@ -33,9 +32,9 @@ different command under that ID is refused with `request_id_conflict`.*
 | A path or transport validation failure | Happens before a receipt is recorded. |
 | A lost reply or a timeout | An unknown outcome: retry the original ID and arguments. |
 
-The CLI generates IDs for check and landing records unless `--request-id` is
-given. Running a check command again under a new ID runs the command again; a
-retry under the same ID on the same combined tree returns the recorded result.
+Without `--request-id` the CLI makes an ID itself. When the answer is lost, the
+error names that ID: the same command with it is done once. `check run`, `land`
+and `commit` take no request ID; a second run runs again.
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after
@@ -51,15 +50,12 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 10 and the SQLite schema marker version 5. The daemon answers version 10 only, which every release since
-0.5.0 speaks. After an upgrade restart the daemon: a process of the build
-before that still runs keeps working with it, and a client whose request an
-older daemon cannot read says so and asks for the restart.
+The current wire protocol is version 11 and the SQLite schema marker version 7. The daemon answers version 11 only. A session that began
+before the upgrade still runs the older build's tools: each of its calls says so and asks
+to restart the session.
 
-Each request names, in `capabilities`, the protocol features the client knows
-([ADR 0037](../adr/0037-protocol-capabilities.md)). The daemon sends every
-client the whole answer. A client ignores a field it does not know in a
-response, and reads an event of a type it does not know as an opaque one
+The daemon sends every client the whole answer. A client ignores a field it
+does not know in a response
 ([ADR 0015](../adr/0015-version-tolerance.md)); requests stay strict.
 
 ## Mixed versions after an upgrade
@@ -73,8 +69,8 @@ check.
 | Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
-A build before schema marker 5 stops at a store that a later one opened,
-before it reads or writes anything there. With the same marker, the earlier
+A build stops at a store of another format, older or newer, before it reads or
+writes anything there. With the same format, the earlier
 build reads the store only until the later one records an event
 kind or field it doesn't know, which can happen within minutes. From then on
 an earlier build that has [ADR 0038](../adr/0038-store-rollback.md) refuses
@@ -92,18 +88,17 @@ command that reads it with one line naming that file; move only that file
 aside, or start the later build again.
 [ADR 0038](../adr/0038-store-rollback.md) is the compatibility policy.
 
-### Upgrading from before 0.70.0
+### A store of another format
 
-A store last written by a release before `0.70.0`, or that names no release, is
-refused at startup with one line naming the version that last wrote it and the
-store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. To
-begin again, stop the daemon, move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
-present, out of the state directory, keeping `config.json`, `graph.sqlite3`,
-and landing state intact, and restart.
+A store another format of LangSpan wrote is refused at startup with one line
+that says whether an older or a newer build wrote it and names the store file;
+`state.sqlite3` and `state.sqlite3-wal` stay untouched. For a newer one, start
+that newer build. To begin again instead, stop the daemon, move only
+`state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present,
+out of the state directory, keeping `config.json`, `graph.sqlite3`, and landing
+state intact, and restart.
 
-Each store records its `newest_writer` and `oldest_writer`; `langspan doctor`
-reports them as `Store writers: oldest …, newest ….`, or the refusal reason for
-a store below the floor.
+`langspan doctor` gives the reason when this build refuses the store.
 
 ### Find a coordinator that runs the old binary
 
@@ -114,8 +109,7 @@ installed hook or MCP entry names, without running it:
 
 ```text
 $ langspan doctor --root /work/app
-ok Coordinator version 0.4.0, process 4242.
-FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan, version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
+FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
 ```
 
 A version difference, or an executable that records no version (a build from
@@ -191,10 +185,6 @@ session.
 | `3` | An inactive historical admission, or a partial `commit --mine`. For a partial commit, read the reason for each refused hunk. |
 | `4` | Stale source or unread lines. |
 | `5` | Inconclusive check. |
-| `6` | Not ready to land. |
-| `7` | The landing pushed nothing. The push turn was busy, the line was full or stopped, or the wait timed out or was canceled. If the line stopped, the result says whether your commits were queued. |
-| `8` | Pushed but not recorded. |
-| `9` | Whether a push happened is not known. |
 
 The stale result applies to versioned hook requests, including those sent
 through `request JSON`; the plain `admit` command does not compare versions.

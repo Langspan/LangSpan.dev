@@ -117,7 +117,7 @@ proptest! {
     }
 
     #[test]
-    fn a_breaking_edit_to_a_called_function_names_its_caller(
+    fn a_breaking_edit_to_a_called_function_is_noticed_in_the_index(
         functions in edits(),
         used in any::<prop::sample::Index>(),
     ) {
@@ -137,6 +137,7 @@ proptest! {
                 std::fs::write(dir.join(path), text).unwrap();
             }
             let scan = ScanView {
+                dirty: files.iter().map(|(path, _)| ((*path).into(), Some("1".repeat(40)))).collect(),
                 files: files
                     .iter()
                     .map(|(path, text)| {
@@ -162,11 +163,10 @@ proptest! {
         let edit = functions[used].1;
         let named = notices.iter().any(|notice| {
             notice.changes.iter().any(|change| change.name == name)
-                && notice.dependents.iter().any(|path| path == "src/main.rs")
         });
         prop_assert!(
             named || matches!(edit, Edit::Keep | Edit::Body),
-            "{} after {:?} does not name src/main.rs: {:?}",
+            "{} after {:?} is in no notice: {:?}",
             name,
             edit,
             notices

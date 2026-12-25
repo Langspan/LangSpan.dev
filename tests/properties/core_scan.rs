@@ -95,7 +95,7 @@ fn register(store: &mut Store, scratch: &std::path::Path, workspaces: usize) {
                 },
             ),
         ] {
-            let done = store.execute(&id, &command, &command, 1).unwrap();
+            let done = store.execute(&id, &command, &command, now_ms()).unwrap();
             assert!(!matches!(done.outcome, Outcome::Error { .. }), "{id}");
         }
     }
@@ -124,33 +124,26 @@ fn prompted(
         base: Instant::now(),
         ms: Cell::new(0),
     };
-    let (owner_tx, _owner_rx) = mpsc::sync_channel::<Job>(64);
+    let (owner_tx, _owner_rx) = mpsc::channel::<Job>();
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
-    let check_runs = auto_check::Runs::default();
     let parts = Parts {
-        hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(NoProcesses)).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
         store,
         database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
-        check_sender,
         scan_sender,
         scan_results,
         index_sender,
         asked_to_stop: AskedToStop::default(),
         anchor: StateAnchor::of(&anchor).unwrap(),
         idle_limit: None,
-        slots: Arc::new(Semaphore::new(8)),
-        held: Arc::new(Semaphore::new(MAX_HELD)),
-        max_clients: 8,
+        clients: Default::default(),
         activity: Activity::new(),
-        check_runs,
-        write_counts: auto_check::WriteCounts::default(),
+        is_landing: Arc::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let mut owner = Owner::start(parts, &clock);

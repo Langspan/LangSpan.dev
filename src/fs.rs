@@ -4,7 +4,6 @@ pub(crate) mod identity;
 pub(crate) mod input;
 pub(crate) mod local;
 pub(crate) mod settings_file;
-pub(crate) mod swarm_call;
 
 #[cfg(test)]
 #[path = "../tests/properties/landing_repo.rs"]

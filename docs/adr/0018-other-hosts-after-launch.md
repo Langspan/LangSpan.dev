@@ -6,6 +6,8 @@
 ([ADR 0032](0032-cursor-adapter.md), [ADR 0053](0053-hermes-agent-adapter.md)),
 and with it `langspan guidance --format cursor-rules`.
 
+**Amended 24 December 2026.** `langspan guidance` was removed: nothing called it.
+
 ## Context
 
 The launch hosts were Claude Code, Codex, Gemini CLI and Cursor. Claude Code
@@ -122,6 +124,10 @@ nothing is held or refused through the text.
   calls `langspan_brief` after reading the block.
 
 ### I11, as built
+
+**Removed on 24 December 2026.** It was off by default and never shown to help
+in a real session. `langspan mcp` lists every tool; `install` replaces an entry
+with the old options.
 
 The shorter list and its instructions are smaller than the full ones. The
 evidence of the comparison was removed on 23 December 2026 and is in the Git

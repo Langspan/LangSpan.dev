@@ -17,7 +17,7 @@ langspan workspace move app /path/to/work/app --request-id ws-move-1
 ```
 
 ```text
-Workspace app now at /path/to/work/app. Kept: 6 notes, 2 pending messages, 14 check records, 3 landings.
+Workspace app now at /path/to/work/app. Kept: 6 notes, 2 pending messages, 14 check records.
 Project hooks name the old root; rerun:
   langspan hooks install claude-code --workspace 'app' --root '/path/to/work/app' --state-dir '…' --apply
 ```
@@ -27,7 +27,7 @@ flowchart LR
     Owner["Owner"] -->|"mv checkout"| New["New root"]
     Owner -->|"workspace move ID NEW_ROOT"| Daemon["Coordinator"]
     Daemon -->|"checks, then records the move"| ID["Same workspace ID"]
-    ID -->|"keeps"| Kept["Notes, messages, checks, landings"]
+    ID -->|"keeps"| Kept["Notes, messages, checks"]
     Daemon -->|"prints"| Hooks["hooks install commands to rerun"]
 ```
 
@@ -35,8 +35,8 @@ flowchart LR
 keeps its records.*
 
 `workspace list [--after ID] [--json]` shows every workspace with its root and
-whether it exists, its current sessions, notes, pending messages, check
-records, and whether its automatic check is on. It answers
+whether it exists, its current sessions, notes, pending messages and check
+records. It answers
 a page at a time, in workspace ID order: at most 100 workspaces, and fewer when
 long roots would not fit one frame. When more remain, the page ends with
 `More: langspan workspace list --after ID` (`next` in the JSON); run that for
@@ -55,8 +55,7 @@ being coordinated under the ID.
 
 | Aspect | Detail |
 | --- | --- |
-| Kept | The ID, notes, pending messages, check records, landings and the automatic check. |
-| Canceled | An automatic check waiting or running in the old root; the next writes in NEW_ROOT are checked there. |
+| Kept | The ID, notes, pending messages and check records. |
 | Dropped | File versions sessions read under the old root, so a session's next edit of an existing file has an unknown base until it reads it again. |
 | Restarted | The next scan and the source index start again from NEW_ROOT. |
 | User-level hooks | Need nothing: an event from NEW_ROOT joins the moved ID. |
@@ -104,7 +103,7 @@ checking that both name the same directory (same device and inode).
 ## Remove
 
 `workspace remove ID` is a dry run that lists what would end: sessions,
-intents, notes, pending messages and the automatic check. `workspace remove ID
+intents, notes and pending messages. `workspace remove ID
 --apply --request-id ID` takes the workspace out of `status`,
 `workspace list` and briefings; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
@@ -113,7 +112,7 @@ history. A hook event from that root later registers it again, empty.
 
 | Refusal | Cause and what to do |
 | --- | --- |
-| `workspace_busy` | A session holds an admission there, or a landing holds or waits for its push turn. Wait until it ends. |
+| `workspace_busy` | A session holds an admission there. Wait until it ends. |
 
 A refusal is recorded under its request ID; retry with a new one.
 

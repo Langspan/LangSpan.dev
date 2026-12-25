@@ -3,7 +3,7 @@
 ## 5 December 2026
 
 - Test launcher and hook identity with only the new host installed and an empty coordinator. A second host's matching registration hid the Codex mismatch.
-- Submit a reviewed worker change at acceptance. A producer that exits can lose a process-owned queue entry. The [landing handoff tests](../tests/land/land_gate/submission.rs) interrupt the owner during the gate and after the remote updates its ref, and count the resulting commits.
+- Submit a reviewed worker change at acceptance. A producer that exits can lose a process-owned queue entry. What waits to land is now a commit in the repository and belongs to no process.
 
 ## 24 November 2026
 

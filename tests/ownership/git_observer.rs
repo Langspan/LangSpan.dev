@@ -424,6 +424,9 @@ fn metadata_bounds_reject_the_whole_scan() {
     repo.write("one", b"12345678");
     repo.write("two", b"12345678");
     repo.commit();
+    git(&repo.root, &["checkout", "--quiet", "--detach"]);
+    repo.write("two", b"87654321");
+    repo.commit();
     let limits = Limits {
         max_git_output_bytes: 8,
         ..Limits::default()
@@ -582,7 +585,7 @@ fn git_status(root: &Path, arguments: &[&str]) -> bool {
         ])
         .args(arguments)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()

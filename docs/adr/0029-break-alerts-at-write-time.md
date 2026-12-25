@@ -328,7 +328,7 @@ Any failure is a note in the diagnostic, never a decision.
   renames or removes. The answer's `callers` list, per other worktree of
   the repository whose index has a complete scan, its files that differ
   from its `HEAD` and mention a name (a name match, at most
-  `NOTICE_DEPENDENTS` per worktree and name), with the worktree's live
+  `NAMED_CALLERS` per worktree and name), with the worktree's live
   sessions. Git is asked only in the worktrees where the index names a
   caller; what it does not confirm in time is listed from the index and
   marked `unconfirmed`. `unchecked` counts the worktrees without a complete

@@ -12,7 +12,7 @@ comes first.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+UX-001 to UX-004, UX-006 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
 DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
 frequency model and test matrix.
@@ -50,8 +50,7 @@ frequency model and test matrix.
 
 - `tmux new-session -d`, `tmux send-keys` and `tmux capture-pane -p` to drive
   and capture the real binary at a chosen size.
-- `src/cli/swarm_view/tests.rs`, `tests/setup/guide.rs` and
-  `tests/coordinator/redteam_cli.rs` for automated checks.
+- `tests/setup/guide.rs` and `tests/coordinator/redteam_cli.rs` for automated checks.
 - The [feature map](../../../docs/feature-map.md).
 
 ## Examples
@@ -66,8 +65,7 @@ frequency model and test matrix.
   for a fixed time.
 - Watch a recording before attaching it. One that stops before the intended
   frame proves nothing.
-- The worst-case matrix exercised, in `src/cli/swarm_view/tests.rs` where it
-  can be automated.
+- The worst-case matrix exercised, in a test where it can be automated.
 
 ## Continue, stop or escalate
 

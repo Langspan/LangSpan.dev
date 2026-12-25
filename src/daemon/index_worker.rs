@@ -36,6 +36,7 @@ pub(super) struct PruneJob {
 pub(super) enum IndexWork {
     Update(IndexJob),
     Prune(PruneJob),
+    Unlooked(String),
 }
 
 const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -165,7 +166,7 @@ fn next_work(
     })
 }
 
-fn observe_anchors(sender: &mpsc::SyncSender<Job>, of: &Registration, generation: u64) {
+fn observe_anchors(sender: &mpsc::Sender<Job>, of: &Registration, generation: u64) {
     ask_as(
         sender,
         Some(of.clone()),
@@ -189,7 +190,7 @@ fn observe_anchors(sender: &mpsc::SyncSender<Job>, of: &Registration, generation
 /// the state owner, like any other client's.
 pub(super) fn index_worker(
     jobs: mpsc::Receiver<IndexWork>,
-    sender: mpsc::SyncSender<Job>,
+    sender: mpsc::Sender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
 ) {
@@ -217,6 +218,13 @@ pub(super) fn index_worker(
             IndexWork::Prune(prune) => {
                 unfinished.clear();
                 run_prune(&mut index, &mut next_retain, prune);
+                continue;
+            }
+            IndexWork::Unlooked(id) => {
+                unfinished.retain(|(of, _)| of.workspace_id != id);
+                if let Err(error) = index.unlook(&id) {
+                    unavailable(&mut std::io::stderr().lock(), &error.to_string());
+                }
                 continue;
             }
             IndexWork::Update(job) => job,
@@ -259,7 +267,7 @@ pub(super) fn index_worker(
                             workspace_id: of.workspace_id.clone(),
                             path: notice.path,
                             changes: notice.changes,
-                            dependents: notice.dependents,
+                            unwatched: notice.unwatched,
                         },
                     );
                 }
@@ -329,7 +337,7 @@ mod tests {
         assert!(index.deferred(), "the reader holds the log");
 
         let (jobs, received) = mpsc::sync_channel(0);
-        let (sender, asked) = mpsc::sync_channel(64);
+        let (sender, asked) = mpsc::channel();
         let worker = std::thread::spawn(move || index_worker(received, sender, Ok(index), 1));
         for id in ["second", "third"] {
             let of = Registration {

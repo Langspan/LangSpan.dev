@@ -1,8 +1,8 @@
 use super::engine::{Finding, RemovedFunction, TEST_PATH};
 use super::git::{self, Fail, R};
-use super::json::J;
 use super::literals::Production;
 use crate::ws::{dirname, join_rel};
+use serde_json::{Value as J, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -15,12 +15,7 @@ pub(super) struct Cleared {
 impl Cleared {
     pub(super) fn json(&self) -> J {
         let f = &self.finding;
-        J::Obj(vec![
-            ("kind".into(), J::str(&f.kind)),
-            ("path".into(), J::str(&f.path)),
-            ("detail".into(), J::str(&f.detail)),
-            ("reason".into(), J::str(&self.reason)),
-        ])
+        json!({"kind": &f.kind, "path": &f.path, "detail": &f.detail, "reason": &self.reason})
     }
 
     pub(super) fn line(&self) -> String {

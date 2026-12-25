@@ -36,23 +36,6 @@ pub fn contains_secret(text: &str) -> bool {
     redact_with_home(text, None) != text
 }
 
-/// Why `command` is refused before anything of it is recorded: a field that
-/// names something, which redaction cannot rewrite without naming another
-/// thing, looks like a secret. `None` for every other command.
-pub(crate) fn refuse_secret(command: &Command) -> Option<langspan_core::Outcome> {
-    match command {
-        Command::ForgetFlakyTest { name, test, .. }
-            if contains_secret(test) || name.as_deref().is_some_and(contains_secret) =>
-        {
-            Some(langspan_core::Outcome::Error {
-                code: langspan_core::ErrorCode::SecretInTestName.into(),
-                message: "The test or check name looks like a secret, so it was not recorded; a test whose name looks like a secret is never learned about, so there is nothing to forget".into(),
-            })
-        }
-        _ => None,
-    }
-}
-
 /// Redact every field of `command` that carries owner or agent text.
 pub fn redact_command(command: &mut Command) {
     match command {
@@ -65,38 +48,8 @@ pub fn redact_command(command: &mut Command) {
         Command::Remember { text, .. }
         | Command::SendMessage { text, .. }
         | Command::Handoff { text, .. } => *text = redact(text),
-        Command::RecordCheck {
-            command,
-            tests,
-            rerun,
-            symbol_findings,
-            ..
-        } => {
+        Command::RecordCheck { command, .. } => {
             *command = redact_bounded(command, langspan_core::MAX_CHECK_COMMAND_BYTES);
-            for finding in symbol_findings.iter_mut().flat_map(|f| &mut f.findings) {
-                for text in [
-                    &mut finding.name,
-                    &mut finding.path,
-                    &mut finding.before,
-                    &mut finding.other_path,
-                ]
-                .into_iter()
-                .chain(&mut finding.after)
-                .chain(&mut finding.renamed_to)
-                .chain(&mut finding.other_after)
-                {
-                    *text = redact_bounded(text, langspan_core::MAX_SYMBOL_FINDING_TEXT);
-                }
-            }
-            for results in tests.iter_mut().chain(rerun.iter_mut()) {
-                for list in [
-                    &mut results.failed,
-                    &mut results.passed,
-                    &mut results.skipped,
-                ] {
-                    list.retain(|name| !contains_secret(name));
-                }
-            }
         }
         Command::ObserveCheckoutRun {
             command: Some(command),
@@ -644,9 +597,7 @@ mod tests {
             text: text.into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
-            now: false,
         }
     }
 
@@ -684,44 +635,6 @@ mod tests {
             redact_command(command);
             let json = serde_json::to_string(command).unwrap();
             assert!(json.contains("token=[redacted]"), "{json}");
-        }
-    }
-
-    #[test]
-    fn a_secret_looking_test_name_is_left_out_of_every_list_of_a_record() {
-        let secret = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
-        let results = || langspan_core::TestResults {
-            failed: vec![secret.clone(), "net::times_out".into()],
-            passed: vec![secret.clone(), "parser::keeps_order".into()],
-            skipped: vec![secret.clone(), "needs_net".into()],
-            all_passed: false,
-            more_failed: false,
-        };
-        let mut command = Command::RecordCheck {
-            workspace_id: "w".into(),
-            name: "tests".into(),
-            command: "cargo test".into(),
-            command_id: Some("a".repeat(64)),
-            tree_oid: "a".repeat(40),
-            head_oid: None,
-            inputs: vec![],
-            result: langspan_core::CheckResult::Failed { exit_code: 101 },
-            duration_ms: 1,
-            symbol_findings: None,
-            report: None,
-            tests: Some(results()),
-            rerun: Some(results()),
-            writes_before: Some(0),
-        };
-        redact_command(&mut command);
-        let Command::RecordCheck { tests, rerun, .. } = &command else {
-            unreachable!()
-        };
-        for results in [tests, rerun] {
-            let results = results.as_ref().unwrap();
-            assert_eq!(results.failed, ["net::times_out"]);
-            assert_eq!(results.passed, ["parser::keeps_order"]);
-            assert_eq!(results.skipped, ["needs_net"]);
         }
     }
 

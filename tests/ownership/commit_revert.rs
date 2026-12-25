@@ -74,7 +74,7 @@ impl Fixture {
             .arg(self.work())
             .args(["-m", message])
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {

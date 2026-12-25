@@ -5,7 +5,7 @@ use crate::records;
 use langspan_core::{
     Briefing, Command, Event, NoticeVia, Outcome, State, ToolResult, apply, decide,
 };
-use records::{Brief, Change};
+use records::{BriefPrepared, Change};
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> (Outcome, Vec<Event>) {
     let (outcome, events) = records::run_events(state, id, command, now);
@@ -34,8 +34,8 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     );
 }
 
-/// Bob changes `save` in `src/store.rs`, which `dependents` mention.
-fn notice(state: &mut State, id: &str, dependents: &[&str], now: u64) {
+/// Bob changes `save` in `src/store.rs`, which Alice's `src/api.rs` uses.
+fn notice(state: &mut State, id: &str, now: u64) {
     let path = "src/store.rs";
     edited(state, "bob", path, now - 1);
     run(
@@ -52,7 +52,7 @@ fn notice(state: &mut State, id: &str, dependents: &[&str], now: u64) {
                 }
                 .of("save", "function", "signature_changed"),
             ],
-            dependents: dependents.iter().map(|path| (*path).into()).collect(),
+            unwatched: false,
         },
         now,
     );
@@ -63,11 +63,12 @@ fn brief(state: &mut State, id: &str, now: u64) -> Briefing {
     let (outcome, events) = run(
         state,
         id,
-        Brief {
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            ..Brief::default()
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
+            ..BriefPrepared::default()
         }
         .of("alice"),
         now,
@@ -108,24 +109,22 @@ fn told(events: &[Event]) -> Vec<(Vec<String>, NoticeVia)> {
         .collect()
 }
 
-/// By a hold, or by the watcher of an earlier build that wrote the log.
 #[test]
 fn a_notice_told_outside_a_briefing_is_left_out_of_the_next_one() {
-    for via in [NoticeVia::Admission, NoticeVia::BetweenSteps] {
-        let mut state = ready();
-        edited(&mut state, "alice", "src/api.rs", 1_000);
-        notice(&mut state, "n1", &["src/api.rs"], 2_000);
-        let mut untold = state.clone();
-        let event = Event::InterfaceNoticesTold {
-            session_id: "alice".into(),
-            notice_ids: vec!["n1".into()],
-            via,
-        };
-        apply(&mut state, &event).unwrap();
-        let briefing = brief(&mut state, "b1", 4_000);
-        assert!(briefing.interface_changes.is_empty(), "{briefing:?}");
-        assert_eq!(brief(&mut untold, "b1", 4_000).interface_changes.len(), 1);
-    }
+    let via = NoticeVia::Admission;
+    let mut state = ready();
+    edited(&mut state, "alice", "src/api.rs", 1_000);
+    notice(&mut state, "n1", 2_000);
+    let mut untold = state.clone();
+    let event = Event::InterfaceNoticesTold {
+        session_id: "alice".into(),
+        notice_ids: vec!["n1".into()],
+        via,
+    };
+    apply(&mut state, &event).unwrap();
+    let briefing = brief(&mut state, "b1", 4_000);
+    assert!(briefing.interface_changes.is_empty(), "{briefing:?}");
+    assert_eq!(brief(&mut untold, "b1", 4_000).interface_changes.len(), 1);
 }
 
 #[test]
@@ -161,14 +160,15 @@ fn a_shown_report_names_one_to_four_valid_notices_of_a_current_session() {
 fn a_briefing_asked_for_through_mcp_records_the_notices_it_told() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
-    notice(&mut state, "n1", &["src/api.rs"], 2_000);
+    notice(&mut state, "n1", 2_000);
     let decision = decide(
         &state,
-        &Brief {
+        &BriefPrepared {
             max_peers: 8,
             deliver: true,
             mcp: true,
-            ..Brief::default()
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
+            ..BriefPrepared::default()
         }
         .of("alice"),
         "b1",
@@ -185,7 +185,7 @@ fn a_briefing_asked_for_through_mcp_records_the_notices_it_told() {
 fn a_prompt_after_claiming_a_dependent_file_records_one_delivery() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
-    notice(&mut state, "n1", &["src/api.rs"], 2_000);
+    notice(&mut state, "n1", 2_000);
     let briefing = brief(&mut state, "b1", 3_000);
     let ids = briefing.interface_notice_ids.clone();
     assert_eq!(ids.len(), 1, "{briefing:?}");

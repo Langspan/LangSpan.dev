@@ -2,8 +2,8 @@
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
-pub(crate) mod demo_daemon;
 pub(crate) mod exit_signals;
+pub(crate) mod git;
 pub(crate) mod group;
 #[cfg(test)]
 #[path = "../tests/properties/terminal/scratch.rs"]
@@ -434,21 +434,36 @@ mod host_name_tests {
 /// explicitly through the CLI. Other processes' arguments and environment are
 /// never inspected. A test names the host it simulates in
 /// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
-/// a real host's session does not find that host (issue #1145).
-pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
-    parent_named(8, |name| is_host(source, name))
+/// a real host's session does not find that host (issue #1145). `None`: no table.
+pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
+    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
+        let Ok(pid) = pid.parse() else {
+            return Some(None);
+        };
+        return identify(pid).ok().map(Some);
+    }
+    let mut above = ancestors(8, LISTING_TIMEOUT)?.0.into_iter();
+    Some(above.find_map(|(process, name)| is_host(source, &name).then_some(process)))
 }
 
 /// What an agent's host sets for every command it runs.
-pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
+const HOSTS: [(&str, &[&str]); 4] = [
+    ("claude-code", &["CLAUDECODE", "AI_AGENT"]),
+    ("codex", &["CODEX_THREAD_ID"]),
+    ("antigravity", &[]),
+    ("grok", &["GROK_AGENT"]),
+];
+
+pub(crate) fn markers() -> impl Iterator<Item = &'static str> {
+    HOSTS.iter().flat_map(|(_, marks)| marks.iter().copied())
+}
 
 pub(crate) fn marker() -> bool {
-    MARKERS.iter().any(|name| std::env::var_os(name).is_some())
+    markers().any(|name| std::env::var_os(name).is_some())
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
-    let mut hosts = ["claude-code", "codex", "antigravity", "grok"].iter();
-    hosts.any(|host| is_host(host, name))
+    HOSTS.iter().any(|(host, _)| is_host(host, name))
 }
 
 /// Whether an agent's host is among this process's ancestors, if known.
@@ -456,7 +471,7 @@ pub(crate) fn started_by_agent() -> Option<bool> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return Some(!pid.is_empty());
     }
-    let above = ancestors(64, LISTING_TIMEOUT)?;
+    let (above, _) = ancestors(64, LISTING_TIMEOUT)?;
     Some(above.iter().any(|(_, name)| is_agent(name)))
 }
 
@@ -468,15 +483,39 @@ pub(crate) fn marked() -> bool {
     marker() && !std::io::stderr().is_terminal()
 }
 
-fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
-    if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
-        return identify(pid.parse().ok()?).ok();
+/// Whether what a person has to agree to must be refused: an agent started
+/// this, or nobody can tell who did, as for a command that outlived its shell.
+pub(crate) fn may_be_an_agents() -> bool {
+    if marker() || crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID").is_ok() {
+        return marker() || started_by_agent() != Some(false);
     }
-    let mut above = ancestors(depth, LISTING_TIMEOUT)?.into_iter();
-    above.find_map(|(process, name)| wanted(&name).then_some(process))
+    ancestors(64, LISTING_TIMEOUT).is_none_or(|(above, start)| {
+        let is_left = |top: Option<&(_, String)>| top.is_none_or(|(_, top)| is_shell_wrapper(top));
+        above.iter().any(|(_, name)| is_agent(name)) || start == 1 && is_left(above.last())
+    })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn host_asks_the_person() -> bool {
+    if let Ok(chain) = crate::text::test_setting::var("LANGSPAN_TEST_PARENTS") {
+        return is_the_persons_host(chain.split(','));
+    }
+    let above = ancestors(64, LISTING_TIMEOUT);
+    above.is_some_and(|(above, _)| is_the_persons_host(above.iter().map(|(_, name)| name.as_str())))
+}
+
+fn is_the_persons_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
+    let mut above = above.map(|name| HOSTS.iter().find(|(host, _)| is_host(host, name)));
+    let Some(Some((host, _))) = above.next() else {
+        return false;
+    };
+    let is_same = |one: &Option<&(&str, &[&str])>| one.is_some_and(|(one, _)| one == host);
+    let is_marked = |marks: &[&str]| marks.iter().any(|name| std::env::var_os(name).is_some());
+    above.skip_while(is_same).all(|one| one.is_none())
+        && !HOSTS
+            .iter()
+            .any(|(one, marks)| one != host && is_marked(marks))
+}
+
 fn is_shell_wrapper(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
     matches!(
@@ -599,13 +638,14 @@ pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, Stri
     }
 }
 
-/// Up to `max_depth` live ancestors of the current process, nearest first.
+/// Up to `max_depth` live ancestors of the current process, nearest first,
+/// and the parent of the last one.
 /// Returns `None` when the process table cannot be read (for example, a sandbox
 /// that blocks `/bin/ps` on macOS).
 pub(crate) fn ancestors(
     max_depth: usize,
     timeout: Duration,
-) -> Option<Vec<(ProcessIdentity, String)>> {
+) -> Option<(Vec<(ProcessIdentity, String)>, u32)> {
     #[cfg(not(target_os = "macos"))]
     let _ = timeout;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -629,12 +669,13 @@ pub(crate) fn ancestors(
                 let name = if real { sample.name } else { String::new() };
                 chain.push((sample.identity, name));
             }
-            if sample.parent <= 1 || sample.parent == pid {
+            let is_top = sample.parent <= 1 || sample.parent == pid;
+            pid = sample.parent;
+            if is_top {
                 break;
             }
-            pid = sample.parent;
         }
-        Some(chain)
+        Some((chain, pid))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {

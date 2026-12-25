@@ -1,12 +1,11 @@
 name: Nightly DST
-# The deterministic simulations at 100,000 seeds each, and the stateright
-# landing model with three landings, every night on main or when started by
+# The deterministic simulations at 100,000 seeds each, and the writer of the
+# landing line killed at every step, every night on main or when started by
 # hand. The simulations are the lib's `sim_tests` (src/store/sim_tests.rs,
 # src/daemon/unix/owner_sim_tests.rs, src/daemon/liveness_worker/sim_tests.rs);
 # the landing gate and the full lane run each at its default 16 to 24 seeds.
-# A pull request that changes the landing code or the model runs the model
-# with two landings, since the fast lane never builds langspan-models (the
-# owner's decision, 9 Dec). Not a required check.
+# A pull request that changes the landing line runs the killed writer.
+# Not a required check.
 on:
   schedule:
     - cron: "41 4 * * *"
@@ -18,12 +17,8 @@ on:
         default: "100000"
   pull_request:
     paths:
-      - crates/langspan-models/**
-      - crates/langspan-core/src/checks.rs
-      - crates/langspan-core/src/checks/**
-      - src/checks/landing.rs
       - src/checks/landing/**
-      - src/checks/integrate/transport.rs
+      - tests/land/line_writer.rs
       - .github/workflows/dst-nightly.yml
 # No token permission unless a job asks for it; only nightly-report writes,
 # and only issues.
@@ -144,12 +139,8 @@ jobs:
           path: target/nextest/dst/junit.xml
           if-no-files-found: warn
           retention-days: 14
-  # The stateright model of the landing turn (crates/langspan-models/README.md):
-  # two landings explore every reachable state in about 1 s, three in about
-  # 23 s (1.56M states, Apple M5 Max debug build). Nightly and manual runs
-  # check three; a pull request checks the default two.
-  models:
-    name: Landing model
+  killed-writer:
+    name: Killed writer of the line
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -177,16 +168,14 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      - name: Check the landing model
-        env:
-          LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}
-        run: cargo nextest run --locked -p langspan-models --profile ci --no-capture
+      - name: Kill the line's writer at every step
+        run: cargo nextest run --locked -p langspan --test land --profile dst --ignore-default-filter --run-ignored only --no-capture a_writer_killed_at_every_step_loses_nothing
   # A failed nightly run opens one issue, or comments on it while it is open.
   # Only this job can write, and only issues; it checks out nothing and runs
   # no repository code. The body is only the commit and the run's link.
   nightly-report:
     name: Nightly DST report
-    needs: [build, sims, models]
+    needs: [build, sims, killed-writer]
     if: github.event_name == 'schedule' && failure()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -201,7 +190,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
         run: |
-          body=$(printf 'The nightly DST run failed on main at %s: a simulation seed or the landing model failed, or the build did not finish.\n\nRun: %s\n\nA failing seed prints the command that reruns it alone (LANGSPAN_DST_SEED_START=N LANGSPAN_DST_SEEDS=1). Keep the seed as a regression and fix it the same day (docs/development-process.md).' "$SHA" "$RUN_URL")
+          body=$(printf 'The nightly DST run failed on main at %s: a simulation seed or the test that kills the writer of the line failed, or the build did not finish.\n\nRun: %s\n\nA failing seed prints the command that reruns it alone (LANGSPAN_DST_SEED_START=N LANGSPAN_DST_SEEDS=1). Keep the seed as a regression and fix it the same day (docs/development-process.md).' "$SHA" "$RUN_URL")
           number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
             --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then

@@ -104,7 +104,7 @@ exec /usr/bin/git "$@"
             )
             .env("HOME", &self.root)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("LANGSPAN_GATE_BASE", base)
             .env("FAKE_GH_LOG", &log)
             .env(
@@ -339,21 +339,6 @@ fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while
             .iter()
             .any(|call| call.starts_with("run list -R acme/widgets --branch main ")),
         "{calls:?}"
-    );
-}
-
-#[test]
-fn tier1_still_takes_the_fixes_trunk_red_trailer_on_an_exact_revert() {
-    let fx = Red::new();
-    let root = &fx.gate.root;
-    support::git(root, &["revert", "--no-commit", &fx.broke]);
-    let message = Red::revert_message(&fx.broke).replace("Fixes-main-red", "Fixes-trunk-red");
-    support::git(root, &["commit", "-qm", &message]);
-    let (output, _) = fx.land();
-    assert!(output.status.success(), "{output:?}");
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("land-gate: MAIN-RED REPAIR: "),
-        "{output:?}"
     );
 }
 

@@ -3,9 +3,7 @@
 use super::unix::{self, LIVENESS_COALESCE_MS, now_ms};
 use crate::process::ProcessTable;
 use crate::store::{Execution, Store};
-use langspan_core::{
-    Command, ErrorCode, LivenessStatus, Outcome, ProcessIdentity, SessionLiveness, State,
-};
+use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity, SessionLiveness, State};
 use std::{
     ops::Bound,
     sync::{Arc, mpsc},
@@ -28,7 +26,7 @@ enum Work {
 }
 
 pub(super) struct Worker {
-    sender: mpsc::SyncSender<Work>,
+    sender: mpsc::Sender<Work>,
     periodic: mpsc::Receiver<Vec<(SessionLiveness, LivenessStatus)>>,
     periodic_pending: bool,
     confirmed: Confirmed,
@@ -41,10 +39,10 @@ type Confirmed = std::cell::RefCell<std::collections::HashMap<String, (ProcessId
 
 impl Worker {
     pub(super) fn start(
-        owner: mpsc::SyncSender<unix::Job>,
+        owner: mpsc::Sender<unix::Job>,
         table: Arc<dyn ProcessTable>,
     ) -> std::io::Result<Self> {
-        let (sender, jobs) = mpsc::sync_channel::<Work>(16);
+        let (sender, jobs) = mpsc::channel::<Work>();
         let (periodic_tx, periodic) =
             mpsc::sync_channel::<Vec<(SessionLiveness, LivenessStatus)>>(1);
         std::thread::Builder::new()
@@ -154,20 +152,13 @@ impl Worker {
         };
         let prior = state.session_liveness().get(&session).cloned();
         let generation = state.generation();
-        match self.sender.try_send(Work::Request {
+        let sent = self.sender.send(Work::Request {
             job: Box::new(job),
             prior,
             generation,
-        }) {
-            Ok(()) => {}
-            Err(mpsc::TrySendError::Full(Work::Request { job, .. })) => {
-                refuse(*job, "liveness worker busy");
-            }
-            Err(mpsc::TrySendError::Disconnected(Work::Request { job, .. })) => {
-                refuse(*job, "liveness worker unavailable");
-            }
-            Err(mpsc::TrySendError::Full(Work::Periodic(_)))
-            | Err(mpsc::TrySendError::Disconnected(Work::Periodic(_))) => {}
+        });
+        if let Err(mpsc::SendError(Work::Request { job, .. })) = sent {
+            refuse(*job, "liveness worker unavailable");
         }
         None
     }
@@ -182,7 +173,7 @@ impl Worker {
         let Some(last) = observations.last().map(|item| item.session_id.clone()) else {
             return;
         };
-        if self.sender.try_send(Work::Periodic(observations)).is_ok() {
+        if self.sender.send(Work::Periodic(observations)).is_ok() {
             *after = Some(last);
             self.periodic_pending = true;
         }
@@ -231,7 +222,7 @@ fn coalesced_alive(
 
 fn run_worker(
     jobs: mpsc::Receiver<Work>,
-    owner: mpsc::SyncSender<unix::Job>,
+    owner: mpsc::Sender<unix::Job>,
     periodic_tx: mpsc::SyncSender<Vec<(SessionLiveness, LivenessStatus)>>,
     table: &dyn ProcessTable,
 ) {
@@ -264,10 +255,8 @@ fn run_worker(
                     generation,
                     prepared,
                 });
-                if let Err(mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job)) =
-                    owner.try_send(*job)
-                {
-                    refuse(job, "state owner request queue unavailable");
+                if let Err(mpsc::SendError(job)) = owner.send(*job) {
+                    refuse(job, "the coordinator is stopping");
                 }
             }
         }
@@ -339,12 +328,9 @@ fn probe_command(
 }
 
 fn refuse(job: unix::Job, message: &str) {
-    let _ = job.reply.send(unix::error(
-        job.request.request_id,
-        0,
-        ErrorCode::CoordinationUnavailable,
-        format!("{message}; retry the identical request ID"),
-    ));
+    let question = unix::is_question(&job.request.command);
+    let id = job.request.request_id;
+    let _ = job.reply.send(unix::too_busy(id, question, message));
 }
 
 fn select_batch(state: &State, after: Option<&str>) -> Vec<SessionLiveness> {
@@ -505,7 +491,7 @@ mod tests {
         let proc_id = process(4243, "tok-4243");
         seed_session(&mut fixture.store, "session", &proc_id, 1);
         let prior = fixture.store.state().session_liveness()["session"].clone();
-        let (sender, _work_rx) = mpsc::sync_channel(4);
+        let (sender, _work_rx) = mpsc::channel();
         let (periodic_tx, periodic) = mpsc::sync_channel(1);
         let mut worker = Worker {
             sender,
@@ -557,7 +543,7 @@ mod tests {
             LivenessStatus::Exited
         );
 
-        let (sender, _work_rx) = mpsc::sync_channel(4);
+        let (sender, _work_rx) = mpsc::channel();
         let (periodic_tx, periodic) = mpsc::sync_channel(1);
         let mut worker = Worker {
             sender,
@@ -606,7 +592,7 @@ mod tests {
             .get("session")
             .cloned();
 
-        let (sender, work_rx) = mpsc::sync_channel(4);
+        let (sender, work_rx) = mpsc::channel();
         let (_periodic_tx, periodic) = mpsc::sync_channel(1);
         let worker = Worker {
             sender,
@@ -724,13 +710,12 @@ mod tests {
     }
 
     #[test]
-    fn poll_periodic_keeps_cursor_when_queue_is_full() {
-        let mut fixture = TempStore::new("full-queue");
+    fn poll_periodic_keeps_cursor_when_nobody_probes() {
+        let mut fixture = TempStore::new("no-prober");
         seed_session(&mut fixture.store, "s1", &process(6001, "tok-6001"), 1);
         seed_session(&mut fixture.store, "s2", &process(6002, "tok-6002"), 1);
 
-        let (sender, _work_rx) = mpsc::sync_channel(1);
-        sender.try_send(Work::Periodic(Vec::new())).unwrap();
+        let (sender, _) = mpsc::channel();
         let (_periodic_tx, periodic) = mpsc::sync_channel(1);
         let mut worker = Worker {
             sender,
@@ -743,7 +728,7 @@ mod tests {
         worker.poll_periodic(fixture.store.state(), &mut after);
         assert!(
             after.is_none(),
-            "cursor advanced despite full queue: {after:?}"
+            "cursor advanced past what was not probed: {after:?}"
         );
         assert!(!worker.periodic_pending);
     }

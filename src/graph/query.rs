@@ -2,53 +2,55 @@
 
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
-use langspan_graph::Language;
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Every project's contents that mention a name, counted up to 256.
 pub(super) const CONTENTS_WITH_NAME: &str =
     "SELECT COUNT(*) FROM (SELECT 1 FROM mentions WHERE name = ?1 LIMIT 256)";
+const CONTENTS_DEFINING_NAME: &str =
+    "SELECT COUNT(*) FROM (SELECT 1 FROM symbols WHERE name = ?1 LIMIT 256)";
 pub(super) const MENTIONING_BY_NAME: &str = "SELECT f.path FROM mentions m
      CROSS JOIN files f INDEXED BY files_by_content
      ON f.content = m.content AND f.workspace_id = ?1
-     WHERE m.name = ?2 AND m.lines != '[]' LIMIT ?3";
+     WHERE m.name = ?2 LIMIT ?3";
 pub(super) const MENTIONING_BY_FILE: &str = "SELECT f.path FROM files f
      CROSS JOIN mentions m ON m.name = ?2 AND m.content = f.content
-     WHERE f.workspace_id = ?1 AND m.lines != '[]' LIMIT ?3";
+     WHERE f.workspace_id = ?1 LIMIT ?3";
 
-const SYMBOL_SELECT: &str =
-    "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
-     FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
+const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported, digest";
 
 /// The index holds no planner statistics, so to avoid a sort SQLite will walk every
 /// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
 /// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
-    /// Files of `workspace_id` mentioning any of `names`, other than `except`,
-    /// in path order, at most `NOTICE_DEPENDENTS` (issue #194).
-    pub(crate) fn dependents(
+    /// Which of the files `among` mention which of `names`.
+    pub(crate) fn mentioned_among(
         &self,
-        workspace_id: &str,
-        except: Option<&str>,
-        names: &[&str],
-    ) -> Result<Vec<String>, Failure> {
-        if names.is_empty() {
-            return Ok(Vec::new());
+        of: &crate::ids::registration::Registration,
+        names: &BTreeSet<String>,
+        among: &[String],
+    ) -> Result<langspan_core::Mentioned, Failure> {
+        if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
+            return Ok(langspan_core::Mentioned::new());
         }
-        self.query_all(
-            "SELECT DISTINCT path FROM mentioned
-             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
-               AND (?3 IS NULL OR path != ?3)
-             ORDER BY path LIMIT ?4",
+        let rows: Vec<(String, String)> = self.query_all(
+            "SELECT m.name, f.path FROM json_each(?3) d
+             CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
+             CROSS JOIN mentions m INDEXED BY mentions_by_content ON m.content = f.content
+             WHERE +m.name IN (SELECT value FROM json_each(?2))",
             params![
-                workspace_id,
+                of.workspace_id,
                 serde_json::to_string(names)?,
-                except,
-                langspan_core::NOTICE_DEPENDENTS as i64
+                serde_json::to_string(among)?
             ],
-            |r| r.get(0),
-        )
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let mut found = langspan_core::Mentioned::new();
+        for (name, path) in rows {
+            found.entry(name).or_default().insert(path);
+        }
+        Ok(found)
     }
 
     pub(crate) fn inflight_callers(
@@ -69,25 +71,28 @@ impl Index {
              CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
              WHERE i.workspace_id = ?1
              AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value
-             AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
+             AND m.content = f.content) ORDER BY f.path",
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map(|callers| (callers, scanned))
     }
 
-    pub(crate) fn caller_candidates(
+    /// Of the files `among`, those that mention `name`, each with its digest,
+    /// in path order.
+    pub(crate) fn mentioning<'a>(
         &self,
-        of: &crate::ids::registration::Registration,
+        workspace_id: &str,
         name: &str,
-        dirty: &[&String],
+        among: impl IntoIterator<Item = &'a String>,
     ) -> Result<Vec<(String, String)>, Failure> {
+        let among = serde_json::to_string(&among.into_iter().collect::<Vec<_>>())?;
         self.query_all(
             "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
              WHERE f.workspace_id = ?1 AND f.path = d.value
              AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
-                         AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
-            params![of.workspace_id, name, serde_json::to_string(dirty)?],
+                         AND m.content = f.content) ORDER BY f.path",
+            params![workspace_id, name, among],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
@@ -117,45 +122,6 @@ impl Index {
         )
     }
 
-    /// Files mentioning `name` or importing `name` or `module_name(path)`,
-    /// restricted to `among`, in path order, at most `limit`.
-    pub(crate) fn mentioning(
-        &self,
-        workspace_id: &str,
-        (path, name): (&str, &str),
-        imports: &[(String, String)],
-        among: &BTreeSet<String>,
-        limit: usize,
-    ) -> Result<Vec<String>, Failure> {
-        let module = module_name(path);
-        let mut found: BTreeSet<String> =
-            BTreeSet::from_iter(self.files_mentioning(workspace_id, name, 4096)?);
-        for (file, target) in imports {
-            if import_tail(target).is_some_and(|last| last == name || Some(last) == module) {
-                found.insert(file.clone());
-            }
-        }
-        Ok(found
-            .into_iter()
-            .filter(|file| among.contains(file))
-            .take(limit)
-            .collect())
-    }
-
-    /// Import targets of files in `among`, as `(path, target)`.
-    pub(crate) fn imports_of(
-        &self,
-        workspace_id: &str,
-        among: &BTreeSet<String>,
-    ) -> Result<Vec<(String, String)>, Failure> {
-        self.query_all(
-            "SELECT path, target FROM imports
-             WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
-            params![workspace_id, serde_json::to_string(among)?],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-    }
-
     /// Run `reads` and measure coverage from one WAL read snapshot for `of`.
     /// Returns default values when the index has not started `of` yet.
     pub(crate) fn with_coverage<T: Default>(
@@ -175,21 +141,22 @@ impl Index {
     }
 
     fn coverage(&self, workspace_id: &str) -> Result<GraphCoverage, Failure> {
-        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self.query_one(
-            "SELECT count(*), coalesce(sum(digest IS scan_digest), 0), coalesce(sum(partial), 0),
-                    coalesce(sum((partial = 1 OR digest IS NOT scan_digest) AND NOT EXISTS (
-                        SELECT 1 FROM unread u WHERE u.workspace_id = f.workspace_id
-                        AND u.path = f.path)), 0)
-             FROM files f WHERE workspace_id = ?1",
-            [workspace_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
+        let (indexable, current, partial, blind_indexed): (u32, u32, u32, u32) = self
+            .query_opt(
+                "SELECT files, files - behind, partial, blind - (
+                        SELECT count(*) FROM unread u CROSS JOIN files f USING (workspace_id, path)
+                        WHERE u.workspace_id = ?1 AND f.blind)
+                 FROM totals WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?
+            .unwrap_or_default();
         let unread: Option<u32> = self.query_opt(
             "SELECT unread FROM scan_summary WHERE workspace_id = ?1",
             [workspace_id],
             |r| r.get(0),
         )?;
-        // `Index::open` clears the summaries, so none means no scan yet.
+        // `Index::open` and `unlook` clear the summary, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,
@@ -201,18 +168,15 @@ impl Index {
         })
     }
 
-    fn symbols_where(
-        &self,
-        clause: &str,
-        workspace_id: &str,
-        value: &str,
-        limit: u32,
-    ) -> Result<Vec<SymbolRef>, Failure> {
-        self.query_all(
-            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND {clause} ORDER BY +s.path, s.line LIMIT ?3"),
-            params![workspace_id, value, limit],
-            symbol_row,
-        )
+    /// The definitions, read so that those of a name are found soonest, as
+    /// `mentioning_query` does for its mentions.
+    pub(super) fn defining(&self, name: &str) -> Result<&'static str, Failure> {
+        let contents: i64 = self.query_one(CONTENTS_DEFINING_NAME, [name], |r| r.get(0))?;
+        Ok(if contents < 256 {
+            "defined"
+        } else {
+            "defined_in_files"
+        })
     }
 
     /// Definitions named `name` with body digests, in `path` or across the
@@ -225,17 +189,13 @@ impl Index {
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        let sql = match path {
-            Some(_) => {
-                "SELECT path, name, kind, line, end_line, body_digest FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2 AND path = ?4 ORDER BY line LIMIT ?3"
-            }
-            None => {
-                "SELECT path, name, kind, line, end_line, body_digest FROM symbols
-                 WHERE workspace_id = ?1 AND name = ?2 AND ?4 IS NULL ORDER BY +path, line LIMIT ?3"
-            }
-        };
-        self.query_all(sql, params![workspace_id, name, limit + 1, path], |r| {
+        let sql = format!(
+            "SELECT path, name, kind, line, end_line, body_digest FROM {}
+             WHERE workspace_id = ?1 AND name = ?2 AND (?4 IS NULL OR path = ?4)
+             ORDER BY path, line, place LIMIT ?3",
+            self.defining(name)?
+        );
+        self.query_all(&sql, params![workspace_id, name, limit + 1, path], |r| {
             Ok(SymbolRef {
                 path: r.get(0)?,
                 name: r.get(1)?,
@@ -302,20 +262,33 @@ impl Index {
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        self.symbols_where("s.name = ?2", workspace_id, name, limit + 1)
+        self.query_all(
+            &format!(
+                "SELECT {SYMBOL} FROM {} WHERE workspace_id = ?1 AND name = ?2
+                 ORDER BY path, line, place LIMIT ?3",
+                self.defining(name)?
+            ),
+            params![workspace_id, name, limit + 1],
+            symbol_row,
+        )
     }
 
-    /// Definitions in `path`, in line order, at most `limit`.
     pub(crate) fn symbols_in(
         &self,
         workspace_id: &str,
         path: &str,
-        limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
-        self.symbols_where("s.path = ?2", workspace_id, path, limit)
+        self.query_all(
+            &format!(
+                "SELECT {SYMBOL} FROM files f CROSS JOIN symbols s INDEXED BY symbols_by_content
+                 ON s.content = f.content
+                 WHERE workspace_id = ?1 AND path = ?2 ORDER BY line, place"
+            ),
+            params![workspace_id, path],
+            symbol_row,
+        )
     }
 
-    /// Mentions of `name`.
     pub(crate) fn references(
         &self,
         workspace_id: &str,
@@ -368,18 +341,19 @@ impl Index {
             name,
             langspan_core::RANK_CANDIDATES.saturating_sub(1),
         )?;
+        let defining = self.defining(name)?;
         let own: Vec<&String> = inputs.own.keys().collect();
         let peers: Vec<&String> = inputs.peers.keys().collect();
         let asked = serde_json::json!({"name": name, "own": own, "peers": peers}).to_string();
         let more: Vec<SymbolRef> = self.query_all(
             &format!(
-                "{SYMBOL_SELECT}
-                 WHERE s.workspace_id = ?1 AND s.name = json_extract(?2, '$.name')
-                 AND (s.path IN (SELECT value FROM json_each(?2, '$.own'))
-                      OR s.path IN (SELECT value FROM json_each(?2, '$.peers')))
-                 ORDER BY s.path IN (SELECT value FROM json_each(?2, '$.own')) DESC,
-                          s.path IN (SELECT value FROM json_each(?2, '$.peers')) DESC,
-                          s.exported DESC, s.path, s.line
+                "SELECT {SYMBOL} FROM {defining}
+                 WHERE workspace_id = ?1 AND name = json_extract(?2, '$.name')
+                 AND (path IN (SELECT value FROM json_each(?2, '$.own'))
+                      OR path IN (SELECT value FROM json_each(?2, '$.peers')))
+                 ORDER BY path IN (SELECT value FROM json_each(?2, '$.own')) DESC,
+                          path IN (SELECT value FROM json_each(?2, '$.peers')) DESC,
+                          exported DESC, path, line, place
                  LIMIT ?3"
             ),
             params![workspace_id, asked, langspan_core::RANK_CANDIDATES],
@@ -397,7 +371,7 @@ impl Index {
         });
         found.dedup();
         let total = self.query_one(
-            "SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND name = ?2",
+            &format!("SELECT count(*) FROM {defining} WHERE workspace_id = ?1 AND name = ?2"),
             params![workspace_id, name],
             |r| r.get(0),
         )?;
@@ -449,47 +423,12 @@ fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
     })
 }
 
-/// The module name a file is imported by: its stem, or its directory for Go
-/// and index/root files (`mod`, `lib`, `main`, `index`, `__init__`).
-fn module_name(path: &str) -> Option<&str> {
-    let mut parts = path.rsplit('/');
-    let file = parts.next()?;
-    let stem = file.split_once('.').map_or(file, |(s, _)| s);
-    let by_directory = matches!(stem, "mod" | "lib" | "main" | "index" | "__init__")
-        || Language::for_path(path) == Some(Language::Go);
-    if by_directory {
-        parts.next().filter(|d| !d.is_empty())
-    } else {
-        Some(stem).filter(|s| !s.is_empty())
-    }
-}
-
-/// The last part of an import target as written (stripping quotes and source
-/// extensions).
-fn import_tail(target: &str) -> Option<&str> {
-    const SOURCE: &[&str] = &[
-        "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "py", "go", "rs",
-    ];
-    let target = target.trim().trim_matches(['"', '\'', '`']);
-    let parts: Vec<&str> = target
-        .split(['/', ':', '.', '\\'])
-        .filter(|p| !p.is_empty())
-        .collect();
-    match parts.as_slice() {
-        [.., last, ext] if SOURCE.contains(ext) && target.ends_with(&format!(".{ext}")) => {
-            Some(last)
-        }
-        [.., last] => Some(last),
-        [] => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::Index;
 
     #[test]
-    fn dependents_accepts_none_or_some_excluded_path() {
+    fn only_an_asked_file_that_mentions_an_asked_name_is_found() {
         let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -500,16 +439,27 @@ mod tests {
             .execute_batch(
                 "INSERT INTO files(workspace_id, path, scan_digest, content)
                     VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
-                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');",
+                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');
+                 INSERT INTO roots(workspace_id, root, revision) VALUES ('w', '/w', 0);",
             )
             .unwrap();
+        let names = ["bar", "foo"].map(str::to_owned).into();
+        let asked = ["b.rs".into(), "c.rs".into()];
+        let mut of = crate::ids::registration::Registration {
+            workspace_id: "w".into(),
+            root: "/w".into(),
+            revision: 0,
+        };
         assert_eq!(
-            index.dependents("w", None, &["foo"]).unwrap(),
-            vec!["a.rs", "b.rs"]
+            index.mentioned_among(&of, &names, &asked).unwrap(),
+            [("foo".to_owned(), ["b.rs".to_owned()].into())].into()
         );
-        assert_eq!(
-            index.dependents("w", Some("a.rs"), &["foo"]).unwrap(),
-            vec!["b.rs"]
+        of.revision = 1;
+        assert!(
+            index
+                .mentioned_among(&of, &names, &asked)
+                .unwrap()
+                .is_empty()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

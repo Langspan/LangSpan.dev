@@ -271,15 +271,10 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
     assert_eq!(view.leases().len(), 16);
     assert_eq!(summary.omitted_open, 0);
     assert_eq!(view.workspaces().keys().collect::<Vec<_>>(), ["w"]);
-    assert!(view.writes().is_empty() && view.scan_coverage().is_empty());
+    assert!(view.scan_coverage().is_empty());
     for part in ["activity.inflight_told", "workspaces"] {
         assert!(summary.omitted.iter().any(|name| name == part), "{part}");
     }
-
-    langspan_core::restore_status(&mut view, &mut summary, &state, &["workspaces"]);
-    assert_eq!(view.workspaces().len(), 301);
-    assert_eq!(view.writes().len(), 300);
-    assert!(!summary.omitted.iter().any(|name| name == "workspaces"));
 }
 
 #[test]
@@ -343,32 +338,12 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
             .unwrap();
         }
     }
-    let mut learning = langspan_core::TestLearning::default();
-    learning.tests.insert(
-        "tests".into(),
-        [(
-            "net::times_out".into(),
-            langspan_core::TestHistory {
-                runs: vec![true, false, true],
-                flaky: true,
-                last_flip_ms: NOW,
-            },
-        )]
-        .into_iter()
-        .collect(),
-    );
-    langspan_core::StatusRecord::TestLearning {
-        key: "w".into(),
-        learning,
-    }
-    .apply(&mut state)
-    .unwrap();
     let all: Vec<(String, StatusRecord)> = status_records(&state, None)
         .unwrap()
         .1
         .map(|(position, record)| (position.after(), record))
         .collect();
-    assert_eq!(all.len(), 1 + 5 + 5 + 5 + 9 + 1);
+    assert_eq!(all.len(), 1 + 5 + 5 + 5 + 9);
     for split in 0..all.len() {
         let rest: Vec<StatusRecord> = status_records(&state, Some(&all[split].0))
             .unwrap()
@@ -460,20 +435,6 @@ fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     assert!(size(&view, &summary) <= 48 * 1024);
     assert!(summary.omitted.iter().any(|part| part == "adoptions"));
     assert!(view.sessions().contains_key("adopter"));
-
-    let mut json = serde_json::to_value(&view).unwrap();
-    json["sessions"].as_object_mut().unwrap().remove("adopter");
-    let mut view: State = serde_json::from_value(json).unwrap();
-    session(&mut view, "other", Some(NOW));
-    StatusRecord::Adoption {
-        key: "ended-other".into(),
-        adoption: adoption("ended-other", "other"),
-    }
-    .apply(&mut state)
-    .unwrap();
-    langspan_core::restore_status(&mut view, &mut summary, &state, &["adoptions"]);
-    assert_eq!(view.adoptions().keys().collect::<Vec<_>>(), ["ended-other"]);
-    assert!(!summary.omitted.iter().any(|part| part == "adoptions"));
 }
 
 #[test]
@@ -490,7 +451,7 @@ fn a_cursor_this_coordinator_did_not_give_is_refused() {
 /// Issue #888: on the dogfood store the live view alone was 64 KB of scan
 /// failures, which nothing left out, so `status` could not answer.
 #[test]
-fn scan_failures_past_a_frame_are_left_out_and_restored_on_request() {
+fn scan_failures_past_a_frame_are_left_out_and_named() {
     let mut state = base();
     session(&mut state, "a", Some(NOW));
     for index in 0..300 {
@@ -520,9 +481,6 @@ fn scan_failures_past_a_frame_are_left_out_and_restored_on_request() {
     assert!(size(&view, &summary) <= 48 * 1024);
     assert!(summary.omitted.iter().any(|name| name == "scan_failures"));
     assert!(view.scan_failures().is_empty());
-
-    langspan_core::restore_status(&mut view, &mut summary, &state, &["scan_failures"]);
-    assert_eq!(view.scan_failures().len(), 300);
 }
 
 use crate::status_projection;

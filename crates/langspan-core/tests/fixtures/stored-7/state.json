@@ -1,0 +1,511 @@
+{
+  "clock_anchor": {
+    "clock_ms": 0,
+    "generation": 2,
+    "wall_ms": 1795000100000
+  },
+  "conflict_waits": {
+    "work": 400
+  },
+  "refusals": [
+    {
+      "more": 1,
+      "wall_ms": 1795000000045,
+      "workspace_id": "work"
+    }
+  ],
+  "state": {
+    "activity": {
+      "alice": {
+        "edits_observed_unadmitted": 0,
+        "ended": true,
+        "generation": 1,
+        "known": [
+          {
+            "at_ms": 0,
+            "path": "src/api.rs",
+            "state": {
+              "digest": "2222222222222222222222222222222222222222222222222222222222222222",
+              "type": "present"
+            }
+          }
+        ],
+        "last_hook_ms": 22,
+        "last_ms": 50,
+        "prompt_targets": {
+          "at_ms": 32,
+          "paths": [
+            "src/api.rs"
+          ]
+        },
+        "session_id": "alice",
+        "summary": "change upload to take a stream",
+        "told": [
+          7669026786054045521,
+          1607817576259546831,
+          4740437054453460583
+        ],
+        "told_at_ms": 134,
+        "touched": [
+          {
+            "at_ms": 50,
+            "path": "src/api.rs"
+          }
+        ]
+      },
+      "bob": {
+        "edits_observed_unadmitted": 0,
+        "failed": "rate_limit",
+        "generation": 2,
+        "known": [
+          {
+            "at_ms": 0,
+            "path": "src/client.rs",
+            "state": {
+              "digest": "5555555555555555555555555555555555555555555555555555555555555555",
+              "type": "present"
+            }
+          }
+        ],
+        "last_hook_ms": 11,
+        "last_ms": 0,
+        "session_id": "bob"
+      },
+      "codex.0198c0de-0000-7000-8000-000000000001": {
+        "edits_observed_unadmitted": 0,
+        "generation": 1,
+        "last_ms": 0,
+        "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
+        "told": [
+          7669026786054045521,
+          1607817576259546831,
+          4740437054453460583,
+          9637209271403916208,
+          11118726503870403764,
+          8433694078030019342,
+          2398305748137872996
+        ],
+        "told_at_ms": 10205
+      },
+      "dana": {
+        "edits_observed_unadmitted": 0,
+        "generation": 1,
+        "last_ms": 0,
+        "session_id": "dana",
+        "told": [
+          7669026786054045521,
+          11362358401314979109,
+          4740437054453460583,
+          12163789538057641963,
+          10021502573866829698,
+          6902036971279486190,
+          16092222621797301036,
+          2398305748137872996
+        ],
+        "told_at_ms": 10305
+      },
+      "erin": {
+        "alerted": [
+          "iface"
+        ],
+        "edits_observed_unadmitted": 0,
+        "generation": 1,
+        "inflight_told": [
+          "d9fe8ae0e686acb5"
+        ],
+        "last_ms": 0,
+        "notices_told": [
+          {
+            "notice_id": "iface",
+            "via": "briefing"
+          }
+        ],
+        "session_id": "erin"
+      }
+    },
+    "adoptions": {
+      "alice": {
+        "at_ms": 10303,
+        "from": "alice",
+        "generation": 1,
+        "reason": {
+          "kind": "handoff",
+          "message_id": "msg-1"
+        },
+        "session_id": "bob",
+        "workspace_id": "work"
+      }
+    },
+    "checkout_runs": {
+      "work": [
+        {
+          "command": "git pull",
+          "finished_ms": 10203,
+          "generation": 1,
+          "run_id": "checkout-run",
+          "session_id": "alice",
+          "started_ms": 10193,
+          "to_branch": "refs/heads/main",
+          "to_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "checkouts": {
+      "work": [
+        {
+          "at_ms": 10202,
+          "change_id": "checkout",
+          "files": 2,
+          "from_branch": "refs/heads/main",
+          "from_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 1,
+          "to_branch": "refs/heads/main",
+          "to_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "checks": {
+      "work": [
+        {
+          "check_id": "auto-1",
+          "command": "cargo test",
+          "duration_ms": 900,
+          "generation": 1,
+          "head_oid": null,
+          "name": "fast",
+          "recorded_ms": 132,
+          "result": {
+            "exit_code": 101,
+            "type": "failed"
+          },
+          "tree_oid": "1111111111111111111111111111111111111111",
+          "workspace_id": "work"
+        },
+        {
+          "check_id": "check-1",
+          "command": "cargo test",
+          "duration_ms": 900,
+          "generation": 1,
+          "head_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "tests",
+          "recorded_ms": 130,
+          "result": {
+            "type": "passed"
+          },
+          "tree_oid": "1111111111111111111111111111111111111111",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "decisions": {
+      "work": [
+        {
+          "author": "alice",
+          "avoid": [
+            "  uploadId: string,"
+          ],
+          "decision_id": "dec-1",
+          "paths": [
+            "src/api.rs"
+          ],
+          "recorded_ms": 120,
+          "text": "The field is upload_id.",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "generation": 2,
+    "intents": {},
+    "interface_notices": {
+      "work": [
+        {
+          "at_ms": 80,
+          "by_session": null,
+          "changes": [
+            {
+              "after": "fn send()",
+              "after_name": "transmit",
+              "before": "fn send()",
+              "before_name": "send",
+              "change": "renamed",
+              "evidence": "same_body",
+              "kind": "function",
+              "name": "send"
+            }
+          ],
+          "generation": 1,
+          "notice_id": "iface-rename",
+          "path": "src/net.rs",
+          "workspace_id": "work"
+        },
+        {
+          "at_ms": 80,
+          "by_session": "alice",
+          "changes": [
+            {
+              "after": "fn upload(stream: Stream)",
+              "before": "fn upload(bytes: &[u8])",
+              "change": "signature_changed",
+              "kind": "function",
+              "name": "upload"
+            }
+          ],
+          "generation": 1,
+          "notice_id": "iface",
+          "path": "src/api.rs",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "leases": {
+      "lease-alice": {
+        "expires_at_ms": 30040,
+        "generation": 1,
+        "lease_id": "lease-alice",
+        "operation": {
+          "input_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "operation_id": "op-a1",
+          "source": "test",
+          "tool": "Edit"
+        },
+        "paths": [
+          "src/api.rs"
+        ],
+        "session_id": "alice",
+        "status": "completed",
+        "workspace_id": "work"
+      },
+      "short-lease": {
+        "expires_at_ms": 66,
+        "generation": 1,
+        "lease_id": "short-lease",
+        "paths": [
+          "src/other.rs"
+        ],
+        "session_id": "bob",
+        "status": "expired",
+        "workspace_id": "work"
+      }
+    },
+    "messages": {
+      "quiet": [
+        {
+          "from": "woken",
+          "message_id": "wake-1-done",
+          "paths": [],
+          "sender_source": "wake",
+          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
+          "to": {
+            "kind": "next_session"
+          },
+          "workspace_id": "quiet"
+        },
+        {
+          "acknowledged": [
+            "#0:quiet"
+          ],
+          "from": null,
+          "message_id": "m-quiet-2",
+          "paths": [],
+          "text": "Then update the changelog",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "quiet"
+        }
+      ],
+      "work": [
+        {
+          "from": "woken",
+          "message_id": "handoff-output",
+          "paths": [],
+          "text": "Review the hook output",
+          "to": {
+            "kind": "next_session",
+            "reserved_for": "bob"
+          },
+          "workspace_id": "work"
+        },
+        {
+          "acknowledged": [
+            "#0:repo",
+            "?codex.0198c0de-0000-7000-8000-000000000001",
+            "?dana",
+            "?erin"
+          ],
+          "from": null,
+          "message_id": "m-remote",
+          "paths": [],
+          "text": "Changing the upload API.",
+          "to": {
+            "kind": "everyone"
+          },
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "notes": {
+      "work": [
+        {
+          "anchor": {
+            "body_digest": "6666666666666666666666666666666666666666666666666666666666666666",
+            "kind": "function",
+            "line": 10,
+            "name": "upload",
+            "path": "src/api.rs"
+          },
+          "anchor_state": "current",
+          "author": "alice",
+          "note_id": "note-1",
+          "paths": [
+            "src/api.rs"
+          ],
+          "text": "upload streams; callers must not buffer",
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "scan_coverage": {
+      "work": {
+        "omitted": 0,
+        "skip_worktree": 0,
+        "submodules": 0,
+        "too_large": 1,
+        "too_large_paths": [
+          "assets/big.bin"
+        ]
+      }
+    },
+    "session_liveness": {
+      "alice": {
+        "generation": 1,
+        "observed_at_ms": 21,
+        "process": {
+          "pid": 4,
+          "start_token": "t"
+        },
+        "session_id": "alice",
+        "status": "unknown"
+      },
+      "bob": {
+        "generation": 2,
+        "observed_at_ms": 60408,
+        "process": {
+          "pid": 4,
+          "start_token": "new"
+        },
+        "session_id": "bob",
+        "status": "alive"
+      }
+    },
+    "sessions": {
+      "alice": {
+        "generation": 1,
+        "last_contact_wall_ms": 1795000000050,
+        "session_id": "alice",
+        "workspace_id": "work"
+      },
+      "bob": {
+        "generation": 2,
+        "last_contact_wall_ms": 1795000100010,
+        "session_id": "bob",
+        "workspace_id": "work"
+      },
+      "codex.0198c0de-0000-7000-8000-000000000001": {
+        "generation": 1,
+        "last_contact_wall_ms": 1795000000020,
+        "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
+        "workspace_id": "work"
+      },
+      "codex.worker": {
+        "generation": 2,
+        "headless": true,
+        "last_contact_wall_ms": 1795000160420,
+        "session_id": "codex.worker",
+        "workspace_id": "work"
+      },
+      "dana": {
+        "generation": 1,
+        "last_contact_wall_ms": 1795000010304,
+        "session_id": "dana",
+        "workspace_id": "work"
+      },
+      "erin": {
+        "generation": 1,
+        "last_contact_wall_ms": 1795000000020,
+        "session_id": "erin",
+        "workspace_id": "tree"
+      },
+      "woken": {
+        "generation": 2,
+        "headless": true,
+        "last_contact_wall_ms": 1795000160130,
+        "session_id": "woken",
+        "workspace_id": "work"
+      }
+    },
+    "uncoordinated": {
+      "work": [
+        {
+          "at_ms": 10204,
+          "change_id": "unreported",
+          "delivered": [
+            "codex.0198c0de-0000-7000-8000-000000000001",
+            "dana"
+          ],
+          "files": [
+            {
+              "path": "src/upload.rs",
+              "state": {
+                "digest": "4444444444444444444444444444444444444444444444444444444444444444",
+                "type": "present"
+              }
+            }
+          ],
+          "generation": 1,
+          "sessions": [
+            "codex.0198c0de-0000-7000-8000-000000000001"
+          ],
+          "workspace_id": "work"
+        }
+      ]
+    },
+    "workspace_git": {
+      "tree": {
+        "branch_ref": "refs/heads/feature",
+        "repository_id": "repo",
+        "workspace_id": "tree"
+      },
+      "work": {
+        "branch_ref": "refs/heads/main",
+        "repository_id": "repo",
+        "workspace_id": "work"
+      }
+    },
+    "workspaces": {
+      "quiet": {
+        "root": "/repos/quiet",
+        "workspace_id": "quiet"
+      },
+      "tree": {
+        "root": "/repos/tree",
+        "workspace_id": "tree"
+      },
+      "work": {
+        "root": "/repos/work",
+        "workspace_id": "work"
+      }
+    }
+  },
+  "witnessed_hosts": {
+    "alice": {
+      "pid": 4,
+      "start_token": "t"
+    }
+  },
+  "workspace_revisions": {
+    "spare": 2
+  }
+}

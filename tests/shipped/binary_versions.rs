@@ -80,7 +80,7 @@ impl Fixture {
         );
         let deadline = Instant::now() + support::DAEMON_START_HANG;
         while !self.state_dir().join("daemon.sock").exists()
-            || langspan::ipc::client::status_from(&self.state_dir(), &[]).is_err()
+            || langspan::ipc::client::full_state(&self.state_dir()).is_err()
         {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -162,7 +162,7 @@ fn older() -> String {
 }
 
 fn version_line<'a>(findings: &'a [(bool, String)], binary: &Path) -> &'a (bool, String) {
-    let named = format!("{}, version", binary.display());
+    let named = format!("{} version", binary.display());
     findings
         .iter()
         .find(|(_, text)| text.starts_with("Hooks (claude-code)") && text.contains(&named))
@@ -197,13 +197,9 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
 
     let (_, findings) = fixture.doctor(&root);
     assert!(
-        findings.iter().any(|(ok, text)| *ok
-            && text.starts_with(&format!("Coordinator version {VERSION}, process "))),
+        findings.iter().all(|(_, text)| !text.contains("version")),
         "{findings:#?}"
     );
-    let (ok, text) = version_line(&findings, &keg);
-    assert!(ok, "{text}");
-    assert!(text.contains(&format!("version {VERSION}")), "{text}");
 
     let newer = newer();
     rewrite_version(&keg, &newer);
@@ -311,7 +307,7 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
 
     let (code, findings) = fixture.doctor(&root);
     assert_eq!(code, Some(1), "{findings:#?}");
-    let named = format!("{}, version {older}", old.display());
+    let named = format!("{} version {older}", old.display());
     let stale = findings
         .iter()
         .find(|(_, text)| text.contains(&named))
@@ -321,13 +317,9 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
         assert!(stale.1.contains(label), "{label}: {}", stale.1);
     }
     assert!(stale.1.contains("is newer than this binary"), "{}", stale.1);
-    let current = format!("{}, version {VERSION}, as the coordinator's", keg.display());
-    assert_eq!(
-        findings
-            .iter()
-            .filter(|(ok, text)| *ok && text.contains(&current))
-            .count(),
-        1,
+    let current = keg.display().to_string();
+    assert!(
+        findings.iter().all(|(_, text)| !text.contains(&current)),
         "{findings:#?}"
     );
 }
@@ -404,13 +396,13 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
     assert!(unread.1.contains("not a regular file"), "{}", unread.1);
     let project = findings
         .iter()
-        .find(|(_, text)| text.starts_with("claude-code hooks installed for"))
+        .find(|(_, text)| text.starts_with("claude-code hooks in "))
         .unwrap_or_else(|| panic!("{findings:#?}"));
     assert!(!project.0, "{}", project.1);
     assert!(project.1.contains("no longer exists"), "{}", project.1);
     let user = findings
         .iter()
-        .find(|(_, text)| text.starts_with("claude-code: user-level hooks installed"))
+        .find(|(_, text)| text.starts_with("claude-code: ") && text.contains("settings.json: "))
         .unwrap_or_else(|| panic!("{findings:#?}"));
     assert!(!user.0, "{}", user.1);
     assert!(user.1.contains("no longer exists"), "{}", user.1);
@@ -442,10 +434,12 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     assert!(installed.status.success(), "{installed:?}");
     fixture.start();
     let mut bytes = fs::read(&keg).unwrap();
-    let at = bytes
-        .windows(PREFIX.len())
-        .position(|window| window == PREFIX)
-        .unwrap();
+    let mut after = &bytes[..];
+    while !bytes[..bytes.len() - after.len()].ends_with(PREFIX) {
+        let passed = std::io::BufRead::skip_until(&mut after, b'=').unwrap();
+        assert!(passed > 0, "this build records no version");
+    }
+    let at = bytes.len() - after.len() - PREFIX.len();
     bytes[at] = b'L';
     support::write_new_executable(&keg, bytes);
     let (code, findings) = fixture.doctor(&root);

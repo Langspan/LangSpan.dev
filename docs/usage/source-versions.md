@@ -132,7 +132,7 @@ The reply is `stale_base`, with the version on disk now. `changed_by` is
 `null` because no session's recorded write produced that version:
 
 ```json
-{"version":10,"request_id":"a1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"stale_base","stale":[{"path":"src/notes.txt","read":{"type":"present","digest":"2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806"},"current":{"type":"present","digest":"27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"},"changed_by":null}]}}
+{"version":11,"request_id":"a1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"stale_base","stale":[{"path":"src/notes.txt","read":{"type":"present","digest":"2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806"},"current":{"type":"present","digest":"27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"},"changed_by":null}]}}
 ```
 
 The same call with a new `request_id` (`a2`) is admitted, because the session
@@ -144,7 +144,7 @@ version it wrote:
 ```
 
 ```json
-{"version":10,"request_id":"c2","replayed":false,"generation":1,"lease_valid":false,"outcome":{"type":"completed","lease_id":"a2"}}
+{"version":11,"request_id":"c2","replayed":false,"generation":1,"lease_valid":false,"outcome":{"type":"completed","lease_id":"a2"}}
 ```
 
 A later `langspan_admit` whose `expected` names that digest is `admitted`.

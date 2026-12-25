@@ -1,8 +1,7 @@
 use crate::records;
 
 use langspan_core::{
-    Command, FileState, LineRange, ObservedFile, Outcome, PathRegions, Region, State,
-    SwarmReservation, WrittenLines,
+    FileState, LineRange, ObservedFile, Outcome, PathRegions, Region, State, WrittenLines,
 };
 use records::{AdmitTool, run};
 
@@ -100,60 +99,4 @@ fn lines_sharing_one_line_with_a_peers_held_lines_are_refused() {
     assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
     let outcome = admit(&mut state, "bob", Vec::new(), lines(1, 6));
     assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
-}
-
-#[test]
-fn a_leads_admitted_write_to_a_tracked_file_is_handed_to_its_swarm() {
-    let mut state = records::booted();
-    records::run_ok(
-        &mut state,
-        "w",
-        records::workspace("work", "/repos/work"),
-        0,
-    );
-    let reserve = |name: &str, lead: bool| SwarmReservation {
-        name: name.into(),
-        host: "claude-code".into(),
-        session_id: format!("claude-code.{name}"),
-        lead,
-    };
-    records::run_ok(
-        &mut state,
-        "swarm",
-        Command::SwarmStart {
-            swarm_id: "s1".into(),
-            workspace_id: "work".into(),
-            members: vec![reserve("lead", true), reserve("w", false)],
-        },
-        1,
-    );
-    records::run_ok(
-        &mut state,
-        "s-lead",
-        records::session("claude-code.lead", "work"),
-        2,
-    );
-    let mut command = AdmitTool {
-        base: ["a.rs", "notes.md"]
-            .into_iter()
-            .map(|path| ObservedFile {
-                path: path.into(),
-                state: version(2),
-            })
-            .collect(),
-        ..AdmitTool::default()
-    }
-    .of(
-        "claude-code.lead",
-        vec!["a.rs".into(), "notes.md".into()],
-        1_000,
-        records::tool("op-lead", "test", "Edit", "a".repeat(64)),
-    );
-    if let Command::AdmitTool { git_ignored, .. } = &mut command {
-        *git_ignored = Some(vec!["notes.md".into()]);
-    }
-    match run(&mut state, "lead-1", command, 10) {
-        Outcome::LeadWrite { paths, .. } => assert_eq!(paths, ["a.rs"]),
-        other => panic!("expected a lead write, got {other:?}"),
-    }
 }

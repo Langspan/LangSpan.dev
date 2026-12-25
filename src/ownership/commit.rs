@@ -48,7 +48,6 @@ pub mod git_hook {
 pub use super::check_mine::check_mine;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 use super::commit_mine::{git_in, is_below};
-pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog, shared_reflog};
 pub use super::commit_notice::hand_off;
 use super::git_hook::COMMITTER;
 use super::liveness::{Live, live_in};
@@ -1053,8 +1052,6 @@ mod tests {
             budget: Duration::from_millis(1500),
             share_prompt: false,
             code_briefing: false,
-            presence: false,
-            presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
             native_grok: false,
@@ -1127,8 +1124,6 @@ mod tests {
             budget: Duration::from_millis(1500),
             share_prompt: false,
             code_briefing: false,
-            presence: false,
-            presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
             native_grok: false,

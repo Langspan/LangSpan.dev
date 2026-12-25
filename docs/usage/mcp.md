@@ -3,7 +3,7 @@
 **For:** developers who connect an MCP client to LangSpan, and agents that call
 its tools.
 **Covers:** launching `langspan mcp`, the tool table, what mutation tools
-require, example calls and the shorter tool list on hooked hosts.
+require and example calls.
 **Before you start:** a built or installed `langspan` and a coordinator on the
 same state directory ([start the coordinator](start-the-coordinator.md)).
 
@@ -37,12 +37,12 @@ only. The official Rust SDK handles initialization and stdio transport.
 | --- | --- |
 | `langspan_admit` | Request an entire file set or inspect conflicts |
 | `langspan_adopt` | Take over an ended session's uncommitted lines in the same workspace; refused for a live session or another workspace's |
+| `langspan_ask_to_land` | Have LangSpan ask the person, in the tool's own dialog, whether finished work may be checked and pushed in this repository; only the person can answer it |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |
 | `langspan_complete` | Complete a currently valid held admission |
 | `langspan_intent_end` | End advisory work independently of admission |
 | `langspan_intent_set` | Declare/update advisory work and file scope |
-| `langspan_land` | Dry run, or with `apply` take the push turn (waiting in line for up to `wait_s`, default 240) and push a combined result that has a passing check, retrying a moved target up to 3 attempts; conflicts come with their hunks |
 | `langspan_my_changes` | List this session's own uncommitted files and hunks in a shared checkout, as `langspan_commit_mine` would split them; changes nothing |
 | `langspan_send_message` | Send a local message to one session or every other session at work in the repository |
 | `langspan_session_register` | Register or reattach a logical participant |
@@ -62,12 +62,9 @@ only. The official Rust SDK handles initialization and stdio transport.
 | Briefing | The MCP briefing tool counts as delivery; the terminal `brief` command is a peek. |
 | Limits | No tool launches agents, reads credentials, or changes workspace files. |
 
-Two tools act as you. Deny any of them in your host's permission settings if
-agents should not do this.
-
-- `langspan_land` with `apply` pushes as you, and needs your `session_id`. The
-  check it relies on is recorded first, with `langspan integrate check`.
-- `langspan_commit_mine` commits as you, running your Git hooks.
+`langspan_commit_mine` commits as you, running your Git hooks. Deny it in your
+host's permission settings if agents should not do this. Landing has no tool: an
+agent runs `langspan land COMMIT...`, as a check can outlast a tool call.
 
 ## Example calls
 
@@ -82,7 +79,7 @@ A message to the sessions concerned with a file, with `langspan_send_message`.
 ```
 
 ```json
-{"version":10,"request_id":"m5","replayed":false,"generation":3,"lease_valid":null,"outcome":{"type":"message_sent","message":{"message_id":"m5","workspace_id":"demo","from":"claude-code.carol","to":{"kind":"paths","paths":["src/net.rs"],"at_ms":2318081789,"generation":3},"text":"net.rs changes shape.","paths":[],"sender_source":"mcp"},"now_concerned":[]}}
+{"version":11,"request_id":"m5","replayed":false,"generation":3,"lease_valid":null,"outcome":{"type":"message_sent","message":{"message_id":"m5","workspace_id":"demo","from":"claude-code.carol","to":{"kind":"paths","paths":["src/net.rs"],"at_ms":2318081789,"generation":3},"text":"net.rs changes shape.","paths":[],"sender_source":"mcp"},"now_concerned":[]}}
 ```
 
 ## Everything else is a command
@@ -93,44 +90,9 @@ notes and decisions, message status, checks, the landing line and
 installs, removes or enables anything, or changes host configuration
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
 
-## A shorter list on hooked hosts
-
-`langspan mcp` lists every tool by default (`--tools all`). With
-`--tools hooked --host claude-code` (or `--host codex`, the hosts whose hooks
-report reliably), it leaves out `langspan_admit`, `langspan_complete`,
-`langspan_session_register` and `langspan_workspace_register`, which the hooks
-call for the agent, but only while that host's hooks report:
-
-- The server asks the daemon's status when the client is initialized and then
-  every 6 seconds, each with the client's bounded IPC deadline.
-- It shortens the list once a session of that host (told by its ID prefix,
-  `claude-code.` or `codex.`), in the registered workspace whose root is the
-  deepest one holding the server's working directory, has hook activity in
-  the daemon's current generation within the last 10 minutes.
-- When that stops being true (10 minutes without a hook event, a new daemon
-  generation, or the daemon not answering), every tool is listed again.
-- Each change sends `notifications/tools/list_changed`; the server declares
-  the `listChanged` capability only in this mode.
-- Every tool answers when called by name, listed or not. The server
-  instructions name the hidden tools and say the hooks call them.
-
-Nothing new is stored: the decision is made from `status`. A server started
-outside any registered workspace, or before any hook event, lists every tool.
-
-```mermaid
-flowchart LR
-    Status["Daemon status, every 6 s"] -->|"hook activity within 10 minutes"| Short["Shorter tool list"]
-    Short -->|"10 minutes quiet, new generation or daemon down"| All["Every tool listed"]
-    All -->|"hook activity again"| Short
-    Short -->|"each change"| Notice["notifications/tools/list_changed"]
-```
-
-*Figure 2. With `--tools hooked`, the list shortens while the host's hooks
-report and grows again when they stop.*
-
 ## Check that it worked
 
-Ask the client for its tool list: with `--tools all` it includes
+Ask the client for its tool list: it includes
 `langspan_status`, which answers when the coordinator runs.
 
 ## Next steps

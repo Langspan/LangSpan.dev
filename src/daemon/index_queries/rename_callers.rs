@@ -4,13 +4,13 @@
 
 use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
-use langspan_core::NOTICE_DEPENDENTS;
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
 use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// Bytes of JSON one answer's callers take at most, a quarter of a frame.
 const CALLER_BYTES: usize = 16 * 1024;
+const NAMED_CALLERS: usize = 32;
 
 /// A `CheckCalls` answer: the break check of its calls (`check_calls`)
 /// with the peers' callers of its `renamed` names. With renamed names
@@ -44,6 +44,10 @@ pub(in crate::daemon) fn checked_calls(
     let (standings, callers) = inputs.into_call_check();
     let ready = callers.is_some();
     let checked = callers.unwrap_or_default();
+    let coverage = langspan_core::GraphCoverage {
+        scan_running: checked.to_come,
+        ..Default::default()
+    };
     if !calls.is_empty() || renamed.is_empty() {
         return check_calls(
             store, graph, request_id, session_id, calls, checked, &standings,
@@ -55,7 +59,7 @@ pub(in crate::daemon) fn checked_calls(
         replayed: false,
         generation,
         lease_valid: None,
-        outcome: checked.outcome(Vec::new(), Default::default(), ready),
+        outcome: checked.outcome(Vec::new(), coverage, ready),
     }
 }
 
@@ -63,6 +67,7 @@ pub(in crate::daemon) fn checked_calls(
 pub(in crate::daemon) struct RenameCallers {
     pub(in crate::daemon) callers: Vec<PeerCallers>,
     pub(in crate::daemon) unchecked: u32,
+    pub(in crate::daemon) to_come: bool,
 }
 
 impl RenameCallers {
@@ -84,7 +89,7 @@ impl RenameCallers {
 
 /// The files of each other worktree of `workspace_id`'s repository that
 /// differ from that worktree's `HEAD` and mention a name of `renamed`, at
-/// most `NOTICE_DEPENDENTS` per worktree and name, in workspace order. The
+/// most `NAMED_CALLERS` per worktree and name, in workspace order. The
 /// index proposes files, and Git is asked only where it proposes one; each
 /// is read on disk before it is named. What Git and the disk have not
 /// answered by `deadline` is named as the index has it, `unconfirmed`. A
@@ -97,7 +102,7 @@ pub(in crate::daemon) fn peer_callers(
     deadline: Instant,
 ) -> Result<RenameCallers, crate::Error> {
     let mut callers = Vec::new();
-    let mut unchecked = 0;
+    let (mut unchecked, mut to_come) = (0, false);
     let Some(repo) = state.workspace_git().get(workspace_id) else {
         return Ok(RenameCallers::default());
     };
@@ -110,6 +115,7 @@ pub(in crate::daemon) fn peer_callers(
     {
         let (indexed, scanned) = graph.inflight_callers(&registration, renamed)?;
         unchecked += u32::from(!scanned);
+        to_come |= !scanned;
         if indexed.is_empty() {
             continue;
         }
@@ -132,27 +138,28 @@ pub(in crate::daemon) fn peer_callers(
         let mut by_name = vec![Vec::new(); renamed.len()];
         let mut remaining = dirty.iter();
         'batches: while Instant::now() < deadline
-            && by_name.iter().any(|paths| paths.len() < NOTICE_DEPENDENTS)
+            && by_name.iter().any(|paths| paths.len() < NAMED_CALLERS)
         {
-            let batch: Vec<_> = remaining.by_ref().take(NOTICE_DEPENDENTS).collect();
+            let batch: Vec<_> = remaining.by_ref().take(NAMED_CALLERS).collect();
             if batch.is_empty() {
                 break;
             }
             for (name, paths) in renamed.iter().zip(&mut by_name) {
-                if paths.len() == NOTICE_DEPENDENTS {
+                if paths.len() == NAMED_CALLERS {
                     continue;
                 }
                 if Instant::now() >= deadline {
                     break 'batches;
                 }
-                let files = graph.caller_candidates(&registration, name, &batch)?;
+                let files =
+                    graph.mentioning(&registration.workspace_id, name, batch.iter().copied())?;
                 for (path, digest) in files {
                     if Instant::now() >= deadline {
                         break 'batches;
                     }
                     if still_mentions(&registration.root, &path, &digest, name, deadline) {
                         paths.push(path);
-                        if paths.len() == NOTICE_DEPENDENTS {
+                        if paths.len() == NAMED_CALLERS {
                             break;
                         }
                     } else if !late(deadline) {
@@ -183,6 +190,7 @@ pub(in crate::daemon) fn peer_callers(
     Ok(RenameCallers {
         callers: within_budget(callers),
         unchecked,
+        to_come,
     })
 }
 
@@ -199,7 +207,7 @@ fn last_seen(
         .map(|(_, path)| path)
         .filter(|path| changed.as_ref().is_none_or(|now| now.contains(*path)))
         .filter(|path| root.join(path).is_file())
-        .take(NOTICE_DEPENDENTS)
+        .take(NAMED_CALLERS)
         .cloned()
         .collect()
 }
@@ -404,7 +412,7 @@ mod tests {
             name: format!("name_{name}"),
             worktree: format!("/work/tree-{worktree}"),
             sessions: vec!["claude-code.bob".into()],
-            paths: (0..NOTICE_DEPENDENTS)
+            paths: (0..NAMED_CALLERS)
                 .map(|n| format!("src/{}/{n}.rs", "d".repeat(400)))
                 .collect(),
             unconfirmed: false,
@@ -470,7 +478,7 @@ mod tests {
         let database = scratch.0.join("graph.sqlite3");
         let mut index = crate::graph::Index::open(&database).unwrap();
         let state = state(&[("main", &main), ("tree", &tree)]);
-        let paths: Vec<_> = (0..=NOTICE_DEPENDENTS)
+        let paths: Vec<_> = (0..=NAMED_CALLERS)
             .map(|n| format!("src/caller_{n:03}.rs"))
             .collect();
         let dirty: Vec<_> = paths.iter().map(String::as_str).collect();
@@ -487,7 +495,7 @@ mod tests {
         );
         let callers = in_time(&state, &index, &["parse_config".into()]).unwrap();
         assert_eq!(callers.len(), 1);
-        assert_eq!(callers[0].paths, paths[..NOTICE_DEPENDENTS]);
+        assert_eq!(callers[0].paths, paths[..NAMED_CALLERS]);
 
         db.execute(
             "UPDATE files SET digest = scan_digest WHERE workspace_id = 'tree' AND path = ?1",
@@ -512,6 +520,7 @@ mod tests {
         let unscanned = RenameCallers {
             callers: Vec::new(),
             unchecked: 1,
+            to_come: true,
         };
         assert_eq!(found(&index, "parse_config", ENOUGH), unscanned);
         let dirty = ["src/caller.rs"];
@@ -554,6 +563,7 @@ mod tests {
         let unchecked = RenameCallers {
             callers: Vec::new(),
             unchecked: 1,
+            to_come: false,
         };
         assert_eq!(found(&index, ENOUGH), unchecked);
     }

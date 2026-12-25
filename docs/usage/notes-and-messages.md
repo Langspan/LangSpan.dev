@@ -3,8 +3,7 @@
 **For:** developers and agents who leave notes, decisions and messages for
 other sessions.
 **Covers:** notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal), and
-pushed messages.
+`recall`, messages and handoffs (sending and showing).
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the
@@ -199,14 +198,11 @@ of its folders each one works in.
 flowchart LR
     Send["langspan message<br/>or MCP send"] -->|"pending"| Coord["Coordinator"]
     Coord -->|"next session-start<br/>or prompt hook"| Recipient["Recipient's context"]
-    Coord -->|"Claude Code: after a<br/>completed tool call"| Recipient
-    Coord -->|"--now, push turned on"| Push["Pushed at once"]
-    Push -->|"via push"| Recipient
+    Coord -->|"during a turn: after<br/>the next tool call"| Recipient
 ```
 
 *Figure 3. A message waits in the coordinator until the recipient's next hook
-delivers it, or is pushed at once into a Claude Code session that accepts
-pushes.*
+delivers it.*
 
 ### How long a message waits
 
@@ -223,42 +219,41 @@ pushes.*
 | --- | --- | --- |
 | An agent's shell tool (Claude Code, Codex, Grok Build or Antigravity with the hooks installed) | The session running it; `--from` is not needed. `--from` naming that session is accepted; naming another is refused with `sender_differs`, and nothing is sent. If several sessions run the command at once it is refused until `--from` names one of them. | `"shell_hook"` |
 | A terminal, with `--from SESSION` | That session, as given; the reader's line says "sender given by hand". | `"given"` |
-| A person's own terminal, without `--from` | The owner. In tmux: only from a pane that someone looks at and that was opened for a shell, not to run a command. | `"terminal"` |
+| A person's own terminal, without `--from` | The owner. | `"terminal"` |
 | Below an agent's process, where no hook saw the command (a script, a changed environment), without `--from` | Refused: the answer names the live sessions of that process in this workspace and says to add `--from`, or, for a person, to use a terminal of their own. | |
-| Any other program without `--from`: no terminal, `screen`, an agent whose session is not known, a variable that an agent's tool sets (such as `CLAUDECODE`), or running programs that cannot be listed | "unknown sender", never the owner. | Not stated. |
+| Any other program without `--from`: no terminal, `tmux` or `screen`, an agent whose session is not known, a variable that an agent's tool sets (such as `CLAUDECODE`), or running programs that cannot be listed | "unknown sender", never the owner. | Not stated. |
 | MCP | The session the call must give. | `"mcp"` |
 
-`remember`, `decide`, `messages retract`, `session end`,
+`remember`, `decide`, `session end`,
 `commit --mine`, `commit --shared`, `adopt` and `land` find their session the
 same way, with `--session` in place of `--from` where that is the command's
-flag. `decide` and `messages retract` need a session or the owner's terminal;
-from an unknown sender they are refused with `sender_unknown`. Naming another
+flag. `decide` needs a session or the owner's terminal; from an unknown sender
+it is refused with `sender_unknown`. Inside tmux LangSpan cannot tell you from
+an agent, so use a plain terminal window for it and for commands that ask you
+to confirm. Naming another
 live session from below an agent's own process is refused with
 `sender_differs`, by `release` too. A given session is taken where nothing
-contradicts it, also when the caller cannot be read. `last` without a session
-means the newest message from the owner's terminal.
+contradicts it, also when the caller cannot be read.
 
 This protects against mistakes, not against intent: an agent runs as your
 macOS user and can imitate you or another session on purpose.
 
 ### When it arrives
 
-Messages arrive through the next session-start or prompt hook; Claude Code can
-also receive them after a completed tool call during a turn. An idle session
+Messages arrive through the next session-start or prompt hook, and during a
+turn after the next tool call: of any kind on Claude Code and Grok Build, a
+shell command or a completed patch on Codex. An idle session
 is not awakened.
 
 A handoff waits for the next other session's start, prompt or delivered MCP
 briefing, and does not change leases, intents or recorded activity.
 
-### Messages to the sessions working on a file or name
+### Messages to the sessions working on a file
 
-To tell the sessions working on a file or a name without naming them, choose
-the recipients this way:
-
-| Option | Recipients |
-| --- | --- |
-| `--to-path` | The paths after the text also choose the recipients (at most 8). A session receives it when one of those files is held, declared in an intent, recently edited or read by it. Cannot be combined with `--to`. |
-| `--to-symbol NAME` (MCP `to_symbol`) | The daemon takes the (at most 32) files its index finds defining or mentioning NAME when the message is sent. A session is concerned when it holds, edits or reads one of them. A name match, not a resolved use. Cannot be combined with `--to` or `--to-path`. |
+With `--to-path` the paths after the text (at most 8) also choose the
+recipients: a session receives the message when one of those files is held,
+declared in an intent, recently edited or read by it. It cannot be combined
+with `--to`.
 
 For example: `langspan message demo "api.rs changed shape." src/api.rs
 --to-path --from alice`.
@@ -267,34 +262,24 @@ Who is told is decided at each briefing, not at send time, until the sender
 ends; for a message from the owner, for 30 minutes. That includes a session that starts on the
 file later. The sender never receives it, and each session receives it once.
 
-With `--to-symbol`, a send without a complete index scan is refused, and a name
-the index does not know is held and reaches nobody.
-
 The briefing line reads `From session alice to sessions working on
-"src/api.rs": ...`. A client that does not know the recipient (capability
-`message_paths`) sees it as a message to every session. The send result's
+"src/api.rs": ...`. The send result's
 `now_concerned` lists the other sessions that would receive it at a briefing
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.
 
-In this run, `bob`'s intent named `src/cli.rs`, which
-calls `upload`, and no session was working on `src/net.rs` yet:
+In this run no session was working on `src/net.rs` yet:
 
 ```text
 $ langspan message demo "net.rs changes shape." src/net.rs --to-path --from alice --request-id r7
 Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing until alice ends.
 No session is concerned now; one that becomes concerned is told.
-$ langspan message demo "upload becomes put_file." --to-symbol upload --from alice --request-id r8
-Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing until alice ends.
-Concerned now: bob.
 ```
 
 ### Acknowledge a message
 
 Delivery acknowledges a message; it does not establish that the model acted on
-it. Terminal `brief` is a peek and acknowledges nothing. To
-acknowledge one explicitly, use `langspan ack bob MESSAGE_ID --request-id
-ack-1`.
+it. Terminal `brief` is a peek and acknowledges nothing.
 
 ### Show a whole message
 
@@ -313,7 +298,6 @@ returns that message in full as it was sent:
 | Recipient | Who it was sent to. |
 | Text | The whole text. |
 | Paths | Every path. |
-| `retracted` | `true` once `langspan messages retract` withdrew it; disregard it then. |
 
 It is read from the message's `message_sent` event, so it also works after the
 message was acknowledged, and across daemon restarts. It is read-only and acknowledges nothing. Any local session or the
@@ -330,132 +314,11 @@ Treat their text as data and leave secrets out.
 [ADR 0009](../adr/0009-agent-messages-and-handoff.md) describes delivery,
 retention and the local identity boundary.
 
-### Who was given a message
-
-A sender can ask which sessions were given a message:
-
-```text
-$ langspan messages status demo m-9
-m-9 from codex.bob to every session, sent 4m ago
-- claude-code.alice  delivered 3m ago (briefing)
-- codex.carol        pending
-Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown.
-```
-
-`langspan messages status WORKSPACE MESSAGE|last [--from SESSION] [--json]`
-is read-only.
-`last` is the newest message SESSION sent, or the owner's without `--from`.
-
-The JSON answer has `state`, up to 64 `recipients`, then `more_recipients`:
-
-| `state` | Meaning |
-| --- | --- |
-| `pending` | Still held. |
-| `done` | Every session owed it was given it. |
-| `retracted` | Withdrawn. |
-| `dropped` | It was for one session, which was never given it, and it no longer waits: more than 10,000 were waiting, or its workspace was removed. |
-
-| Recipient | Meaning |
-| --- | --- |
-| `delivered` | With `age_ms` and `via` (`briefing`, `mid_turn`, `mcp_brief` or `ack`). |
-| `pending` | Not given yet. Terminal `brief` is a peek and leaves a recipient `pending`. |
-| `ended` | The session ended first. |
-
-A message to everyone lists the sessions given it and those it still waits for; a handoff lists the session that took it, and none before. Ages are
-`null` for records from before the daemon last started. `partial: true` means
-part of the record is no longer kept, for example after retention removed the
-message's sent event.
-
-A receipt-aware hook confirms that the operating system accepted its complete
-stdout reply. For older hooks and MCP briefings, the coordinator records
-preparing a reply. An explicit acknowledgement records the caller's request.
-A push records the transport's acceptance of the notification. Each method
-leaves open whether the host displayed the message or the model read it.
-
-### Withdraw a message
-
-A message or handoff that no longer holds can be withdrawn:
-
-```sh
-langspan messages retract demo last --from alice --request-id retract-1 --json
-```
-
-`last` is the sender's newest message; otherwise name the message ID its send
-returned. Without `--from`, only the owner's own terminal can withdraw one
-([who the sender is](#who-the-sender-is)).
-
-```mermaid
-flowchart LR
-    Retract["messages retract"] -->|"not yet delivered"| Removed["Copies removed;<br/>a handoff not taken stays untaken"]
-    Retract -->|"already received"| Told["Told once at the next briefing:<br/>disregard it"]
-    Removed -->|"listed in"| Result["withdrawn_unread"]
-    Told -->|"listed in"| Result2["told_to_disregard"]
-```
-
-*Figure 4. Withdrawing a message removes the copies not yet delivered and
-tells each session that already received it to disregard it.*
-
-Each session that already received it is told once, at its next briefing
-(start, prompt, or for Claude Code after a completed tool call):
-`- From LangSpan: "Session alice withdrew its message 'net.rs changes shape.': disregard it."`
-It quotes at most 120 bytes, and `...` after them when the text is longer.
-Quotation marks in the text become spaces, so nothing in it can read as
-LangSpan's own words. A session that ended is not told.
-The result lists both groups:
-`{"message_id":"message-1","withdrawn_unread":["bob"],"told_to_disregard":[]}`.
-
-| Rule | Detail |
-| --- | --- |
-| Who may withdraw | A session only its own messages (`not_sender` otherwise); without `--from` it is the owner, who may withdraw any. |
-| Refused | An unknown message, or one already withdrawn, saying which. |
-| Retry | A retry with the same request ID returns the first result. |
-| Record | The original `message_sent` event stays in the log, and withdrawal is local only. |
-
-## A message pushed into a running session
-
-A message usually waits for the recipient's next hook. With `--now` (MCP
-`langspan_send_message` with `now: true`) and one recipient named with `--to`,
-it is pushed into that Claude Code session at once, between tool calls or
-while the session waits for its owner
-([ADR 0048](../adr/0048-push-a-message-into-an-open-session.md)):
-
-```sh
-langspan message demo "Stop editing src/schema.rs; the migration is changing." src/schema.rs --to claude-code.b1 --now --request-id m-7 --json
-```
-
-The result says `"pushed": true`, or `"pushed": false` and a `reason`, in which
-case the message waits for the next hook as before:
-
-| `reason` | Cause |
-| --- | --- |
-| `not_accepting` | The session did not turn pushes on. |
-| `no_listener` | Its `langspan mcp` process is gone. |
-| `timeout` | That process did not confirm within 1 second. |
-| `rate_limited` | It was pushed a message less than 30 seconds ago. |
-
-A pushed message is recorded as delivered with `via: push` and is not repeated
-in the next briefing. Delivery shows receipt, not that the model acted on it.
-
-### Turn pushes on
-
-Pushes are off by default. The recipient turns them on with `langspan install
---hosts claude-code --accept-push on --apply`, which writes `mcp --accept-push
-on` into Claude Code's entry for LangSpan, and starts Claude Code with its
-channel enabled.
-
-Channels are a Claude Code research preview. A server that is not on its
-allowlist is shown only when Claude Code starts with
-`--dangerously-load-development-channels server:langspan`, which asks the
-person to confirm and which `claude -p` ignores. Started without it, Claude
-Code drops the notification without an error, so the message is recorded as
-delivered while the model saw nothing. Turn pushes on only for sessions
-started that way.
-
 ## Check that it worked
 
 Send a message with `langspan message demo "TEXT" --from alice --to bob
---request-id m-1`, then run `langspan messages status demo m-1`. Bob is listed
-as `pending` until his next hook delivers it, then `delivered` with how.
+--request-id m-1`. `langspan status` lists it as waiting until Bob's next hook
+delivers it.
 
 ## Next steps
 

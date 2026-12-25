@@ -2,7 +2,6 @@
 //! included: the request each builds, its reply printed, and the exit code.
 
 use crate::flags::number;
-use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
 use langspan::{
@@ -12,12 +11,9 @@ use langspan::{
 use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
-#[path = "task.rs"]
-mod task;
-
 pub(crate) mod owner_confirm {
     use langspan::protocol::{Request, Response};
-    use langspan::shell::sender::Sender;
+    use langspan::shell::sender::owner_asks;
     use langspan_core::{Command, ErrorCode, Outcome};
     use std::io::{BufRead, IsTerminal, Write};
 
@@ -29,10 +25,9 @@ pub(crate) mod owner_confirm {
         send: impl FnOnce() -> Result<Response, langspan::Error>,
     ) -> Result<Response, langspan::Error> {
         let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
-        let owner = || Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner());
         if refused
             && at_terminal()
-            && owner()
+            && owner_asks(state_dir)?
             && ask(
                 &request.command,
                 words,
@@ -148,16 +143,25 @@ fn admit(
     })
 }
 
-fn request_id(
-    options: &mut BTreeMap<String, String>,
-    optional: bool,
-) -> Result<String, langspan::Error> {
-    match options.remove("--request-id") {
-        Some(id) => Ok(id),
-        None if optional => Ok("read".into()),
-        None => {
-            Err("mutation requires --request-id ID; reuse it only for an identical retry".into())
-        }
+const READ: &str = "read";
+
+fn made_id(command: &Command, words: &[&str]) -> String {
+    let reads = matches!(
+        command,
+        Command::Status
+            | Command::StatusRecords { .. }
+            | Command::Events { .. }
+            | Command::GraphReferences { .. }
+            | Command::ShowMessage { .. }
+            | Command::Recall { .. }
+            | Command::Decisions { .. }
+            | Command::Policy { .. }
+            | Command::WorkspaceList { .. }
+            | Command::WorkspaceRemove { apply: false, .. }
+    );
+    match words.first() {
+        Some(kind) if !reads => crate::check::unique(kind, words),
+        _ => READ.into(),
     }
 }
 
@@ -167,20 +171,18 @@ pub(crate) fn request(
     state_dir: PathBuf,
     words: Vec<&str>,
     mut options: BTreeMap<String, String>,
-    symbols: Vec<String>,
-    tags: Vec<String>,
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
+    let given = options.remove("--request-id");
+    let made = given.is_none() && words.first() != Some(&"request");
     let mut request = if let ["request", body] = words.as_slice() {
-        no_unused_options(&options)?;
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
             return Err("request exceeds 64 KiB".into());
         }
         serde_json::from_str::<Request>(body)?
     } else {
         let command = match words.as_slice() {
-            ["task", rest @ ..] => task::command(rest, &mut options)?,
             ["workspace", "add", id, root] => Command::WorkspaceRegister {
                 workspace_id: (*id).into(),
                 root: (*root).into(),
@@ -234,8 +236,7 @@ pub(crate) fn request(
                 deliver: false,
                 mid_turn: false,
                 left: Vec::new(),
-                recent: options.remove("--recent").is_some(),
-                recent_window_ms: None,
+                recent: true,
                 mcp: false,
                 changes_only: false,
                 confirm: false,
@@ -292,7 +293,7 @@ pub(crate) fn request(
                     .transpose()?,
             },
             ["remember", workspace, text, paths @ ..] => {
-                remember_command(workspace, text, paths, (&symbols, &tags), &mut options)
+                remember_command(workspace, text, paths, &mut options)
             }
             ["decide", workspace, text, paths @ ..] if !paths.is_empty() => {
                 decide_command(workspace, text, paths, &mut options)?
@@ -312,42 +313,15 @@ pub(crate) fn request(
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
             },
-            ["ack", session, message] => Command::AckMessage {
-                session_id: (*session).into(),
-                message_id: (*message).into(),
-                pushed: false,
-            },
             ["messages", "show", workspace, message] => Command::ShowMessage {
                 workspace_id: (*workspace).into(),
                 message_id: (*message).into(),
-            },
-            ["messages", "status", workspace, message] => Command::MessageStatus {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                message_id: (*message != "last").then(|| (*message).into()),
-            },
-            ["messages", "retract", workspace, message] => Command::RetractMessage {
-                workspace_id: (*workspace).into(),
-                from: options.remove("--from"),
-                message_id: (*message != "last").then(|| (*message).into()),
-                sender_source: None,
             },
             ["status"] if options.remove("--all").is_some() => Command::StatusRecords {
                 after: options.remove("--after"),
                 page_bytes: None,
             },
             ["status"] => Command::Status,
-            ["changes", workspace] => Command::Changes {
-                workspace_id: (*workspace).into(),
-                after: number(&mut options, "--after", 0)?,
-                limit: u32::try_from(number(&mut options, "--limit", 100)?)
-                    .map_err(|_| "--limit is too large")?,
-            },
-            ["compact"] => Command::Compact {
-                keep_days: u32::try_from(number(&mut options, "--keep-days", 90)?)
-                    .map_err(|_| "--keep-days is too large")?,
-                apply,
-            },
             ["events"] => Command::Events {
                 after: options
                     .remove("--after")
@@ -362,57 +336,25 @@ pub(crate) fn request(
                     .parse()
                     .map_err(|_| "--limit must be an integer")?,
             },
-            _ => return Err("unknown or incomplete command; run `langspan --help`".into()),
+            _ => return Err(crate::flags::UNKNOWN_COMMAND.into()),
         };
-        let optional_id = matches!(
-            command,
-            Command::Status
-                | Command::StatusRecords { .. }
-                | Command::Events { .. }
-                | Command::Changes { .. }
-                | Command::GraphReferences { .. }
-                | Command::ShowMessage { .. }
-                | Command::MessageStatus { .. }
-                | Command::Recall { .. }
-                | Command::Decisions { .. }
-                | Command::Compact { .. }
-                | Command::Policy { .. }
-                | Command::WorkspaceList { .. }
-                | Command::TaskList { .. }
-                | Command::WorkspaceRemove { apply: false, .. }
-        );
-        let request_id = request_id(&mut options, optional_id)?;
-        no_unused_options(&options)?;
+        let request_id = given.unwrap_or_else(|| made_id(&command, &words));
         Request::new(request_id, command)
     };
     let here = std::env::current_dir()?;
     sign(&state_dir, Some(&here), &mut request)?;
-    let mut response = call(&state_dir, &request)?;
+    let mut response = call(&state_dir, &request).map_err(|error| -> langspan::Error {
+        if !made || request.request_id == READ {
+            return error;
+        }
+        let id = &request.request_id;
+        format!("{error}; the same command again with --request-id {id} is done once").into()
+    })?;
     if words.first() != Some(&"request") {
         response =
             owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
                 call(&state_dir, &request)
             })?;
-    }
-    if let (
-        Command::Brief { session_id, .. },
-        Outcome::Briefing {
-            briefing:
-                langspan_core::Briefing {
-                    recent: recent @ Some(_),
-                    ..
-                },
-        },
-    ) = (&request.command, &mut response.outcome)
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        if let Some(found) = recent.as_mut()
-            && let Err(reason) =
-                langspan::briefing::recent::confirm_left(&state_dir, session_id, found, deadline)
-        {
-            eprintln!("langspan: what changed recently is left out: {reason}");
-            *recent = None;
-        }
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
@@ -436,7 +378,7 @@ pub(crate) fn request(
         Outcome::Error { .. } => 1,
         Outcome::Conflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
-        Outcome::InterfaceHeld { .. } | Outcome::LeadWrite { .. } => 4,
+        Outcome::InterfaceHeld { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
@@ -488,10 +430,14 @@ fn message_command(
         } else {
             Vec::new()
         },
-        to_symbol: options
-            .remove("--to-symbol")
-            .map(langspan_core::ToSymbol::named),
-        now: options.remove("--now").is_some(),
+    })
+}
+
+/// A repeated option's values, which the parser joins with a line break.
+fn lines(options: &mut BTreeMap<String, String>, name: &str) -> Vec<String> {
+    let joined = options.remove(name);
+    joined.map_or_else(Vec::new, |joined| {
+        joined.split('\n').map(str::to_owned).collect()
     })
 }
 
@@ -499,16 +445,16 @@ fn remember_command(
     workspace: &str,
     text: &str,
     paths: &[&str],
-    (symbols, tags): (&[String], &[String]),
     options: &mut BTreeMap<String, String>,
 ) -> Command {
+    let tags = lines(options, "--tag");
     Command::Remember {
         workspace_id: workspace.into(),
         author: options.remove("--session"),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
-        symbol: symbols.first().cloned(),
-        tags: with_tripwire(tags, options.remove("--tripwire").is_some()),
+        symbol: options.remove("--symbol"),
+        tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
     }
 }
 
@@ -518,13 +464,7 @@ fn decide_command(
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
 ) -> Result<Command, langspan::Error> {
-    let mut lines = |name: &str| -> Vec<String> {
-        options
-            .remove(name)
-            .map(|joined| joined.split('\n').map(str::to_owned).collect())
-            .unwrap_or_default()
-    };
-    let (keep, avoid) = (lines("--keep"), lines("--avoid"));
+    let (keep, avoid) = (lines(options, "--keep"), lines(options, "--avoid"));
     Ok(Command::Decide {
         workspace_id: workspace.into(),
         author: options.remove("--session"),

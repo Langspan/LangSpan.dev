@@ -1,0 +1,1 @@
+Have LangSpan ask the person, in the tool's own dialog, whether finished work may be checked and pushed in this repository; only the person can answer it

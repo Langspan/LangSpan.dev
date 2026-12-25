@@ -4,10 +4,10 @@
 use crate::records;
 
 use langspan_core::{
-    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, PresenceKind, State,
-    ToolResult, apply, briefing_keys, decide,
+    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, State, ToolResult,
+    apply, briefing_keys, decide,
 };
-use records::{Brief, ok, run};
+use records::{Brief, BriefPrepared, ok, run};
 
 /// One checkout with three sessions in it.
 fn ready() -> State {
@@ -32,6 +32,17 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     ));
 }
 
+/// What the files of these tests use of what others change.
+fn used() -> langspan_core::Mentioned {
+    let api: &[&str] = &["src/api.rs"];
+    records::BriefPrepared::mentioned(&[
+        ("save", api),
+        ("load", api),
+        ("new", api),
+        ("open", &["src/cli.rs"]),
+    ])
+}
+
 fn brief_as(
     state: &mut State,
     session: &str,
@@ -42,12 +53,13 @@ fn brief_as(
     match ok(run(
         state,
         &format!("b-{session}-{now}-{changes_only}-{mid_turn}"),
-        Brief {
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
             mid_turn,
             changes_only,
-            ..Brief::default()
+            mentioned: used(),
+            ..BriefPrepared::default()
         }
         .of(session),
         now,
@@ -63,12 +75,13 @@ fn hook_brief(state: &mut State, session: &str, now: u64, changes_only: bool) ->
     match ok(run(
         state,
         &format!("hb-{session}-{now}-{changes_only}"),
-        Brief {
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
             changes_only,
             confirm: true,
-            ..Brief::default()
+            mentioned: used(),
+            ..BriefPrepared::default()
         }
         .of(session),
         now,
@@ -171,7 +184,7 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         1_001,
     ));
@@ -183,33 +196,6 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
     assert_eq!(again.interface_changes.len(), 1, "{again:?}");
     assert_eq!(again.interface_changes[0].affected, ["src/api.rs"]);
     assert!(!prompt(&mut state, "alice", 6_000).changed);
-}
-
-#[test]
-fn where_a_peer_looks_waits_untold_mid_turn_and_is_told_at_the_next_prompt() {
-    let mut state = ready();
-    edited(&mut state, "bob", "src/a.rs", 1_000);
-    assert_eq!(names(&prompt(&mut state, "alice", 2_000)), ["bob"]);
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        3_000,
-    ));
-    let mid = brief_as(&mut state, "alice", 4_000, true, true);
-    assert!(!mid.changed, "{mid:?}");
-    let next = prompt(&mut state, "alice", 5_000);
-    assert!(next.changed);
-    let looking: Vec<&str> = next.peers[0]
-        .looking
-        .iter()
-        .map(|looked| looked.path.as_str())
-        .collect();
-    assert_eq!(looking, ["src/z.rs"]);
 }
 
 #[test]
@@ -238,16 +224,15 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
 }
 
 #[test]
-fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_view() {
+fn a_delivery_that_names_nothing_told_leaves_the_next_briefing_the_full_view() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
-    let older: Event = serde_json::from_value(serde_json::json!({
+    let empty: Event = serde_json::from_value(serde_json::json!({
         "type": "briefing_delivered",
         "session_id": "alice",
-        "signature": "0123456789abcdef",
     }))
     .unwrap();
-    apply(&mut state, &older).unwrap();
+    apply(&mut state, &empty).unwrap();
     assert!(state.activity()["alice"].told.is_empty());
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
@@ -368,14 +353,12 @@ fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
 }
 
 #[test]
-fn a_delivery_remembers_at_most_max_told_keys() {
+fn a_delivery_names_at_most_max_told_keys() {
     let mut state = ready();
     let delivered = |told: usize| Event::BriefingDelivered {
         session_id: "alice".into(),
-        signature: "0123456789abcdef".into(),
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
-        paths: Vec::new(),
     };
     apply(&mut state, &delivered(MAX_TOLD)).unwrap();
     assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
@@ -520,7 +503,7 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         1_001,
     ));
@@ -537,31 +520,17 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
         },
         1_002,
     ));
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        1_003,
-    ));
     let first = brief_as(&mut state, "alice", 2_000, false, false);
     assert_eq!(first.interface_changes.len(), 1, "{first:?}");
     assert_eq!(first.notes.len(), 1, "{first:?}");
-    assert_eq!(first.peers[0].looking.len(), 1, "{first:?}");
     let mut placed = first.clone();
     placed.interface_changes.clear();
     placed.notes.clear();
-    placed.peers[0].looking.clear();
     ok(forget_unplaced(&mut state, "alice", &first, &placed, 2_000));
     let next = prompt(&mut state, "alice", 3_000);
     assert_eq!(next.interface_changes.len(), 1, "{next:?}");
     assert_eq!(next.notes.len(), 1, "{next:?}");
-    assert_eq!(next.peers.len(), 1, "{next:?}");
-    assert_eq!(next.peers[0].looking.len(), 1, "{next:?}");
-    assert!(next.peers[0].recent.is_empty(), "Bob's file stays told");
+    assert!(next.peers.is_empty(), "Bob's file stays told: {next:?}");
 }
 
 /// Forgetting is bounded, for a current session only, and a retry, or a
@@ -622,7 +591,7 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         1_001,
     ));
@@ -638,7 +607,7 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("load")],
-            dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         1_600,
     ));
@@ -712,7 +681,13 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     assert!(unbriefed.events.is_empty(), "{unbriefed:?}");
     let many: Vec<u64> = (0..MAX_TOLD as u64).collect();
     ok(run(&mut state, "c6", confirm_keys(many, "alice"), 3_000));
-    assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
+    assert!(state.activity()["alice"].told.len() > MAX_TOLD);
+    hook_brief(&mut state, "alice", 3_500, true);
+    assert_eq!(
+        state.activity()["alice"].told,
+        keys,
+        "what names no current item goes"
+    );
 
     edited(&mut state, "carol", "src/b.rs", 4_000);
     let plain = prompt(&mut state, "bob", 5_000);
@@ -752,7 +727,7 @@ fn a_change_differing_only_in_a_removed_signature_or_its_counts_is_told() {
                 workspace_id: "main".into(),
                 path: "src/store.rs".into(),
                 changes: vec![next],
-                dependents: vec!["src/api.rs".into()],
+                unwatched: false,
             },
             now,
         ));
@@ -773,21 +748,21 @@ fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
     edited(&mut state, "alice", "src/api.rs", 1_000);
     edited(&mut state, "bob", "src/store.rs", 1_000);
     edited(&mut state, "bob", "src/queue.rs", 1_000);
-    let observe = |state: &mut State, id: &str, path: &str, dependent: &str, now: u64| {
+    let observe = |state: &mut State, id: &str, path: &str, name: &str, now: u64| {
         ok(run(
             state,
             id,
             Command::ObserveInterface {
                 workspace_id: "main".into(),
                 path: path.into(),
-                changes: vec![signature_change("save")],
-                dependents: vec![dependent.into()],
+                changes: vec![signature_change(name)],
+                unwatched: false,
             },
             now,
         ));
     };
-    observe(&mut state, "n1", "src/store.rs", "src/cli.rs", 1_001);
-    observe(&mut state, "n2", "src/queue.rs", "src/api.rs", 1_002);
+    observe(&mut state, "n1", "src/store.rs", "open", 1_001);
+    observe(&mut state, "n2", "src/queue.rs", "save", 1_002);
     assert_eq!(
         prompt(&mut state, "alice", 2_000).interface_notice_ids,
         ["n2"]

@@ -2,18 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "response.schema.json",
   "title": "LangSpan protocol 1: response frame",
-  "description": "The one answer to a request, on one line. docs/protocol/README.md, 'Responses'. A client ignores fields it does not know (tolerant_responses); this schema lists the fields of protocol 1.",
+  "description": "The one answer to a request, on one line. docs/protocol/README.md, 'Responses'. A client ignores fields it does not know; this schema lists the fields of protocol 1.",
   "type": "object",
   "required": ["version", "request_id", "replayed", "generation", "lease_valid", "outcome"],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": 10},
+    "version": {"const": 11},
     "request_id": {"type": "string"},
     "replayed": {"type": "boolean"},
     "generation": {"$ref": "common.schema.json#/$defs/count"},
     "lease_valid": {"type": ["boolean", "null"]},
-    "outcome": {"$ref": "#/$defs/outcome"},
-    "capabilities": {"type": "array", "items": {"type": "string"}}
+    "outcome": {"$ref": "#/$defs/outcome"}
   },
   "$defs": {
     "outcome": {

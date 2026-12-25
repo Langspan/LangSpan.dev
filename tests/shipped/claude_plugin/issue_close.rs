@@ -94,7 +94,7 @@ exec /usr/bin/git "$@"
             .env("FAKE_GH_LOG", &log)
             .envs(env.iter().map(|(k, v)| (k, v)))
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

@@ -79,12 +79,8 @@ pub(super) fn print_workspaces(workspaces: &[WorkspaceSummary], next: &Option<St
         println!("No workspaces are registered.");
     }
     for workspace in workspaces {
-        let mut extras = Vec::new();
-        if workspace.auto_check {
-            extras.push(", automatic check on");
-        }
         println!(
-            "{} {:?}{}: {} current sessions, {} notes, {} pending messages, {} check records{}",
+            "{} {:?}{}: {} current sessions, {} notes, {} pending messages, {} check records",
             workspace.workspace_id,
             workspace.root,
             if workspace.root_exists {
@@ -96,7 +92,6 @@ pub(super) fn print_workspaces(workspaces: &[WorkspaceSummary], next: &Option<St
             workspace.notes,
             workspace.messages_pending,
             workspace.checks,
-            extras.concat()
         );
     }
     if let Some(next) = next {
@@ -113,13 +108,8 @@ pub(super) fn print_workspace_removal(
     if ending.more_sessions > 0 {
         sessions.push_str(&format!(" and {} more", ending.more_sessions));
     }
-    let check = ending
-        .auto_check
-        .as_ref()
-        .map(|name| format!(", the automatic check {name:?}"))
-        .unwrap_or_default();
     let ends = format!(
-        "{} sessions{}, {} intents, {} notes, {} pending messages{check}",
+        "{} sessions{}, {} intents, {} notes, {} pending messages",
         ending.sessions.len() + ending.more_sessions as usize,
         if sessions.is_empty() {
             String::new()

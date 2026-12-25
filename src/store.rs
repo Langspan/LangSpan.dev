@@ -14,6 +14,12 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
             Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
+            Command::SessionRegister { .. } => match &decision.outcome {
+                Outcome::Error { code, .. } => {
+                    code == langspan_core::ErrorCode::SessionConflict.as_str()
+                }
+                _ => true,
+            },
             _ => matches!(&decision.outcome, Outcome::Error { code, .. }
                 if code == langspan_core::ErrorCode::StaleSession.as_str()),
         }
@@ -23,10 +29,10 @@ use crate::time::clock::UnixMs;
 use langspan_core::{
     ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events, shrink_status,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types::Value};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const LOG_BYTES: i64 = 64 * 1024 * 1024;
 
@@ -51,14 +57,12 @@ pub const MIN_PAGE_BYTES: usize = 1024;
 
 /// A history's answer stops before this many bytes: the MCP result carries
 /// it twice, once escaped again as text, inside one 64 KiB frame.
-pub const RECALL_BUDGET_BYTES: usize = 28 * 1024;
+pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
 mod baseline;
 pub mod chain;
-mod collisions;
-mod event_reader;
 pub(crate) mod faults;
 mod fit;
 pub(crate) mod fixture_gate;
@@ -78,149 +82,76 @@ mod sim_tests;
 pub(crate) mod work;
 
 pub(crate) use baseline::{Previous, VerifiedBaseline};
-pub(crate) use event_reader::{Committed, EventReader};
 pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::bound_scan_coverage;
-use sql::{GENERATION_MARKER_INDEX, RETRACTED_INDEX};
+use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
-/// The SQLite schema marker this build writes.
-const SCHEMA_VERSION: i64 = 5;
-
-/// The oldest release whose stores this build opens.
-const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
-const MIN_COMPATIBLE_STORE_TEXT: &str = "0.70.0";
+/// The one store format this build reads and writes.
+const SCHEMA_VERSION: i64 = 7;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
 /// the store names the build that can.
-const NEWEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS newest_writer (
+const NEWEST_WRITER: &str = "CREATE TABLE newest_writer (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     version TEXT NOT NULL
 )";
 
-const OLDEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS oldest_writer (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    version TEXT NOT NULL
-)";
-
-pub(crate) enum StoreWriters {
-    Compatible {
-        oldest: Option<String>,
-        newest: String,
-    },
-    Unsupported(String),
-}
-
-fn value_label(value: Value) -> String {
-    match value {
-        Value::Text(text) => text,
-        Value::Null => "NULL".into(),
-        Value::Integer(n) => n.to_string(),
-        Value::Real(f) => f.to_string(),
-        Value::Blob(bytes) => format!("blob({} bytes)", bytes.len()),
-    }
-}
-
-pub(crate) fn inspect_store_writers(path: &Path) -> StoreResult<Option<StoreWriters>> {
+/// Why this build refuses the store at `path`, if it does.
+pub(crate) fn unsupported_store(path: &Path) -> StoreResult<Option<String>> {
     chain::read_only(path, |connection| {
-        let newest = match check_existing_store(connection, path) {
-            Ok(Some(newest)) => newest,
-            Ok(None) => return Ok(None),
-            Err(reason) => return Ok(Some(StoreWriters::Unsupported(reason.to_string()))),
-        };
-        let has_oldest = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'oldest_writer'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_some();
-        let oldest = if has_oldest {
-            connection
-                .query_row("SELECT version FROM oldest_writer", [], |row| {
-                    row.get::<_, Value>(0)
-                })
-                .optional()?
-                .map(value_label)
-        } else {
-            None
-        };
-        Ok(Some(StoreWriters::Compatible { oldest, newest }))
+        Ok(check_existing_store(connection, path)
+            .err()
+            .map(|reason| reason.to_string()))
     })
 }
 
-fn store_file_name(path: &Path) -> &str {
-    path.file_name()
+fn move_aside(path: &Path) -> String {
+    let name = path
+        .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("state.sqlite3")
-}
-
-fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
-    let name = store_file_name(path);
+        .unwrap_or("state.sqlite3");
     format!(
-        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart",
+        "stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store (this discards coordination history)",
         path.display()
     )
-    .into()
 }
 
-fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<String> {
-    let has_table = connection
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'newest_writer'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some();
-    let recorded: Option<Value> = if has_table {
-        connection
-            .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
-            .optional()?
-    } else {
-        None
-    };
-    let written = match recorded {
-        Some(Value::Text(text)) => match release(&text) {
-            Some(written) if written >= MIN_COMPATIBLE_STORE => return Ok(text),
-            Some(_) => format!("LangSpan {text}"),
-            None => format!("an unrecognized LangSpan version ({text:?})"),
-        },
-        Some(other) => format!("an unrecognized LangSpan version ({})", value_label(other)),
-        None => "an unknown LangSpan version (none recorded)".into(),
-    };
-    Err(refuse_older_store(&written, path))
-}
-
-fn readable_schema(connection: &Connection) -> StoreResult<i64> {
+/// Whether the file holds a store: `false` for one not written yet. A store
+/// of any other format is refused as it is.
+fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<bool> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(0..=SCHEMA_VERSION).contains(&version) {
-        return Err(format!(
-            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}: a newer LangSpan wrote {}. Start that newer LangSpan, or stop it and put back a copy of the store made before it ran",
-            connection.path().unwrap_or_default()
-        )
-        .into());
-    }
-    Ok(version)
-}
-
-fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
-    if readable_schema(connection)? == 0 {
-        let tables: i64 = connection.query_row(
-            "SELECT count(*) FROM sqlite_schema
-             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-            [],
-            |row| row.get(0),
-        )?;
-        if tables != 0 {
-            return Err("unversioned database contains tables; refusing to reset history".into());
+    match version {
+        SCHEMA_VERSION => Ok(true),
+        0 => {
+            let tables: i64 = connection.query_row(
+                "SELECT count(*) FROM sqlite_schema
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )?;
+            if tables != 0 {
+                return Err(
+                    "unversioned database contains tables; refusing to reset history".into(),
+                );
+            }
+            Ok(false)
         }
-        return Ok(None);
+        _ => {
+            let (writer, first) = if version > SCHEMA_VERSION {
+                ("a newer", "start that newer LangSpan, or ")
+            } else {
+                ("an older", "")
+            };
+            Err(format!(
+                "unsupported SQLite schema version {version}; expected {SCHEMA_VERSION}: {writer} LangSpan wrote this store; {first}{}",
+                move_aside(path)
+            )
+            .into())
+        }
     }
-    check_upgrade_floor(connection, path).map(Some)
 }
 
 fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> StoreResult<()> {
@@ -230,18 +161,21 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
             seq INTEGER PRIMARY KEY AUTOINCREMENT,
             event_json TEXT NOT NULL,
             recorded_at_ms INTEGER,
-            digest TEXT
+            digest TEXT NOT NULL DEFAULT ''
          );
          CREATE TABLE receipts (
             request_id TEXT PRIMARY KEY NOT NULL,
             command_json TEXT NOT NULL,
             outcome_json TEXT NOT NULL,
-            recorded_at_ms INTEGER
+            recorded_at_ms INTEGER,
+            prepared_json TEXT,
+            before_seq INTEGER,
+            decided_at_ms INTEGER,
+            event_count INTEGER
          );
          CREATE TABLE git_snapshots (
             workspace_id TEXT PRIMARY KEY NOT NULL,
-            snapshot_json TEXT NOT NULL,
-            summary_json TEXT NOT NULL
+            snapshot_json TEXT NOT NULL
          );
          CREATE TABLE snapshots (
             seq INTEGER PRIMARY KEY NOT NULL,
@@ -259,18 +193,12 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
          );",
     )?;
     transaction.execute_batch(NEWEST_WRITER)?;
-    transaction.execute_batch(OLDEST_WRITER)?;
     transaction.execute(
         "INSERT INTO newest_writer (id, version) VALUES (1, ?1)",
         [build_version],
     )?;
-    transaction.execute(
-        "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
-        [build_version],
-    )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
-    transaction.execute_batch(collisions::COLLISION_INDEX)?;
-    transaction.execute_batch(RETRACTED_INDEX)?;
+    transaction.execute_batch(SENT_INDEX)?;
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
@@ -336,9 +264,6 @@ pub struct Store {
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     compaction_gate: Option<std::path::PathBuf>,
-    /// When each workspace was last found as its stored scan has it: its scan
-    /// summary, newer than the stored one only in its time.
-    rescans: std::collections::HashMap<String, String>,
     scans: std::collections::HashMap<String, baseline::Previous>,
     /// The files no scan got to since a switch of the checkout they are in.
     behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
@@ -346,7 +271,7 @@ pub struct Store {
     deleting: Option<retention::Deleting>,
     /// The digest the next event chains from, or the rows still to chain
     /// (`chain`).
-    head: chain::Head,
+    head: String,
 }
 
 /// A check record written before check commands were redacted can still
@@ -463,13 +388,7 @@ impl Store {
 
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
-        if (1..SCHEMA_VERSION).contains(&version) {
-            retention::update(&mut connection, SCHEMA_VERSION)?;
-        }
         let compacted_seq = retention::compacted_seq(&connection)?;
-        connection.execute_batch(sql::DROP_INDEXES_OF_REMOVED)?;
-        connection.execute_batch(sql::SENT_INDEX)?;
-        replay::add_settlement_columns(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -484,7 +403,6 @@ impl Store {
             replayed_at_open,
             wall_ms,
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
-            rescans: Default::default(),
             scans: Default::default(),
             behind: Default::default(),
             deleting: None,
@@ -534,57 +452,6 @@ impl Store {
         Ok(())
     }
 
-    /// The coordinator's work between requests: [`Self::refresh`], then one
-    /// batch of the rows that wait to be chained, if any.
-    pub fn maintain(&mut self, now_ms: u64) -> StoreResult<()> {
-        self.refresh(now_ms)?;
-        self.chain_step().map(drop)
-    }
-
-    /// How long the coordinator may wait for a request before it calls
-    /// [`Self::maintain`] again: not at all while rows wait to be chained,
-    /// unless the last batch failed, briefly while a compaction is applied, so
-    /// that requests come between its slices, and `idle` otherwise.
-    pub(crate) fn maintenance_wait(&self, idle: Duration) -> Duration {
-        match &self.head {
-            chain::Head::Pending(backfill) if !backfill.failed => Duration::ZERO,
-            _ if self.deleting.is_some() => idle.min(Duration::from_millis(5)),
-            _ => idle,
-        }
-    }
-
-    /// Whether rows wait to be chained.
-    pub(crate) fn chain_pending(&self) -> bool {
-        self.head.chained().is_none()
-    }
-
-    /// Whether the daily compaction scheduled at `at` runs now: once its
-    /// time has come and no row waits to be chained, since a compaction
-    /// would first chain them all at once (#700).
-    pub(crate) fn compaction_due(&self, at: Instant, now: Instant) -> bool {
-        now >= at && !self.chain_pending()
-    }
-
-    /// Chain one batch of the rows that wait; whether any still waits.
-    fn chain_step(&mut self) -> StoreResult<bool> {
-        let chain::Head::Pending(backfill) = &mut self.head else {
-            return Ok(false);
-        };
-        let stepped = chain::step(&self.connection, backfill);
-        backfill.failed = stepped.is_err();
-        if let Some(head) = stepped? {
-            self.head = chain::Head::Chained(head);
-        }
-        Ok(self.chain_pending())
-    }
-
-    /// Chain every row that waits, now: before a compaction, whose gaps
-    /// need the digests of the rows it deletes.
-    fn chain_all(&mut self) -> StoreResult<()> {
-        while self.chain_step()? {}
-        Ok(())
-    }
-
     pub fn execute(
         &mut self,
         request_id: &str,
@@ -592,9 +459,6 @@ impl Store {
         prepared: &Command,
         now_ms: u64,
     ) -> StoreResult<Execution> {
-        if let Some(refused) = crate::text::redact::refuse_secret(original) {
-            return Ok(self.execution(refused, false, now_ms));
-        }
         if let Some(replayed) = self.replay(request_id, original, now_ms)? {
             return Ok(replayed);
         }
@@ -612,11 +476,6 @@ impl Store {
                             state,
                             summary: Some(summary),
                         }
-                    }
-                    Outcome::Dashboard { mut dashboard } => {
-                        dashboard.denials = Some(self.denials(now_ms)?);
-                        dashboard.collisions = self.collisions()?;
-                        Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
                     // Within the daemon's frame. The MCP result carries the
@@ -678,7 +537,6 @@ impl Store {
                 self.status_page(after.as_deref(), *page_bytes)
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
-            Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,
@@ -691,26 +549,6 @@ impl Store {
                 )?;
                 decision.outcome
             }
-            Command::RetractMessage { .. } => {
-                let decision = self.retract_decision(command, request_id, now_ms)?;
-                self.commit(
-                    &decision.events,
-                    Some((request_id, command, &decision.outcome)),
-                )?;
-                decision.outcome
-            }
-            Command::MessageStatus {
-                workspace_id,
-                from,
-                message_id,
-            } => {
-                self.message_status(workspace_id, from.as_deref(), message_id.as_deref(), now_ms)?
-            }
-            Command::Changes {
-                workspace_id,
-                after,
-                limit,
-            } => self.changes(workspace_id, *after, *limit)?,
             _ => decide(&self.state, prepared, request_id, now_ms).outcome,
         })
     }
@@ -736,7 +574,7 @@ impl Store {
         &mut self,
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         self.commit_receipted(events, receipt, None, snapshot)
     }
@@ -746,7 +584,7 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
         settlement: Option<replay::Settlement<'_>>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = Arc::clone(&self.state);
@@ -761,9 +599,9 @@ impl Store {
             (Some(_), Some(_)) => Some(replay::last_seq(&transaction)?),
             _ => None,
         };
-        let mut head = self.head.chained().map(str::to_owned);
+        let mut head = self.head.clone();
         for (event, json) in events.iter().zip(&encoded) {
-            head = head.map(|head| chain::link(&head, json));
+            head = chain::link(&head, json);
             transaction.execute(
                 "INSERT INTO events(event_json, recorded_at_ms, digest) VALUES (?1, ?2, ?3)",
                 params![json, recorded_at, head],
@@ -774,7 +612,6 @@ impl Store {
             }
             | Event::WorkspaceRemoved { workspace_id } = event
             {
-                self.rescans.remove(workspace_id.as_str());
                 self.scans.remove(workspace_id.as_str());
                 self.behind.remove(workspace_id.as_str());
                 transaction.execute(
@@ -812,25 +649,22 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, rows, summary_json)) = snapshot {
-            self.rescans.remove(workspace_id);
+        if let Some((workspace_id, rows)) = snapshot {
             if rows.afresh {
                 transaction.execute(FORGET_PARTS, [workspace_id])?;
             }
             let mut write = transaction.prepare_cached(
-                "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
-                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
+                "INSERT INTO git_snapshots(workspace_id,snapshot_json) VALUES (?1,?2)
+                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json",
             )?;
-            write.execute(params![workspace_id, rows.row, summary_json])?;
+            write.execute(params![workspace_id, rows.row])?;
             for (part, files) in &rows.parts {
-                write.execute(params![format!("{workspace_id}/{part}"), files, ""])?;
+                write.execute(params![format!("{workspace_id}/{part}"), files])?;
             }
         }
         transaction.commit()?;
         self.state = next_state;
-        if let Some(head) = head {
-            self.head = chain::Head::Chained(head);
-        }
+        self.head = head;
         self.since_snapshot = self
             .since_snapshot
             .saturating_add(u64::try_from(events.len()).unwrap_or(u64::MAX));
@@ -867,11 +701,10 @@ impl Store {
             (Some(newer), Some(this)) if newer > this => {
                 let [major, minor, patch] = newer;
                 let newer = format!("{major}.{minor}.{patch}");
-                let name = store_file_name(path);
                 format!(
-                    "this store was last written by LangSpan {newer} and holds records this build ({}) cannot read; start LangSpan {newer} or later, or stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store (this discards coordination history)",
+                    "this store was last written by LangSpan {newer} and holds records this build ({}) cannot read; start LangSpan {newer} or later, or {}",
                     build_version,
-                    path.display()
+                    move_aside(path)
                 )
                 .into()
             }
@@ -884,13 +717,7 @@ impl Store {
                 [build_version],
             )?;
         }
-        faults.at(FaultPoint::BetweenWriters)?;
-        let oldest: Option<String> = connection
-            .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
-            .optional()?;
-        if this < oldest.as_deref().and_then(release) {
-            connection.execute("UPDATE oldest_writer SET version = ?1", [build_version])?;
-        }
+        faults.at(FaultPoint::AfterNewestWriter)?;
         Ok(recovered)
     }
 
@@ -977,38 +804,6 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
     }
 
-    /// Issue #700: while rows wait to be chained, the coordinator maintains
-    /// the store again without waiting for a request, and holds the daily
-    /// compaction back; once they are chained, both return to normal. A
-    /// real file: the rows an earlier build left are set up on disk.
-    #[test]
-    fn the_owner_keeps_chaining_and_holds_compaction_while_rows_wait() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-chain-wait-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("state.sqlite");
-        drop(Store::open(&path).unwrap());
-        Connection::open(&path)
-            .unwrap()
-            .execute("UPDATE events SET digest = NULL", [])
-            .unwrap();
-        let idle = Duration::from_millis(100);
-        let mut store = Store::open(&path).unwrap();
-        assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
-        assert!(!store.compaction_due(Instant::now(), Instant::now()));
-        store.maintain(1).unwrap();
-        assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
-        store.maintain(1).unwrap();
-        assert_eq!(store.maintenance_wait(idle), idle);
-        assert!(store.compaction_due(Instant::now(), Instant::now()));
-        drop(store);
-        assert!(chain::verify(&path).unwrap().ok);
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
-
     /// The lookups of one message, made in the daemon's request handler,
     /// use their partial indexes.
     #[test]
@@ -1032,20 +827,15 @@ mod tests {
         };
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
         let newest = plan(SENT_WHERE, &[&"work", &"$.message.from", &"alice"]);
-        let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [
-            (&sent, "events_sent"),
-            (&newest, "events_sent"),
-            (&retracted, "events_retracted"),
-        ] {
+        for (steps, index) in [(&sent, "events_sent"), (&newest, "events_sent")] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }
 
     #[test]
-    fn fresh_schema_creation_records_both_writers_in_the_same_transaction() {
+    fn fresh_schema_creation_records_its_writer_in_the_same_transaction() {
         let directory = std::env::temp_dir().join(format!(
             "langspan-b2-fresh-{}-{}",
             std::process::id(),
@@ -1063,12 +853,7 @@ mod tests {
                 .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
                 .optional()
                 .unwrap();
-            let oldest: Option<String> = conn
-                .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
-                .optional()
-                .unwrap();
             assert_eq!(newest.as_deref(), Some(env!("CARGO_PKG_VERSION")));
-            assert_eq!(oldest.as_deref(), Some(env!("CARGO_PKG_VERSION")));
         }
         let store = Store::open(&path).expect("store created by create_fresh_schema must reopen");
         assert_eq!(store.state().generation(), 1);
@@ -1090,20 +875,14 @@ mod tests {
             let _: String = conn
                 .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
                 .unwrap();
-            conn.execute_batch(
-                "CREATE TABLE IF NOT EXISTS oldest_writer (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    version TEXT NOT NULL
-                 );
-                 CREATE TRIGGER fail_oldest BEFORE INSERT ON oldest_writer
-                 BEGIN
-                     SELECT RAISE(ABORT, 'simulated crash');
-                 END;",
-            )
-            .unwrap();
+            conn.execute_batch("CREATE TABLE newest_writer (id INTEGER)")
+                .unwrap();
             let err = create_fresh_schema(&mut conn, env!("CARGO_PKG_VERSION"))
-                .expect_err("create_fresh_schema must fail when oldest_writer insert aborts");
-            assert!(err.to_string().contains("simulated crash"), "{err}");
+                .expect_err("create_fresh_schema must fail when a table is already there");
+            assert!(
+                err.to_string().contains("newest_writer already exists"),
+                "{err}"
+            );
             let version: i64 = conn
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
@@ -1118,16 +897,6 @@ mod tests {
                 .unwrap()
                 .is_some();
             assert!(!events_exists, "events table must roll back");
-            let newest_exists = conn
-                .query_row(
-                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'newest_writer'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .optional()
-                .unwrap()
-                .is_some();
-            assert!(!newest_exists, "newest_writer table must roll back");
         }
         std::fs::remove_dir_all(&directory).unwrap();
     }

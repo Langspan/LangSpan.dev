@@ -30,7 +30,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
     };
     loop {
         memo.begin(crate::store::wall_now_ms() + 3_600_000, true);
-        let part = scan_with_memo(root, far(), &mut memo, true).unwrap();
+        let part = scan_with_memo(root, far(), &mut memo, true, &[]).unwrap();
         if part.files.len() == files {
             return Arc::unwrap_or_clone(part);
         }
@@ -130,16 +130,22 @@ impl Repo {
     fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
         memo.begin(crate::store::wall_now_ms(), true);
         let ask = memo.glance() != before;
-        let scanned = scan_with_memo(&self.root, far(), memo, ask).unwrap();
+        let scanned = scan_with_memo(&self.root, far(), memo, ask, &[]).unwrap();
         Arc::unwrap_or_clone(scanned)
     }
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms(), true);
-        scan_with_memo(&self.root, far(), memo, true).map(Arc::unwrap_or_clone)
+        scan_with_memo(&self.root, far(), memo, true, &[]).map(Arc::unwrap_or_clone)
     }
 
     /// Scan until Git's listing and every file are remembered.
+    fn borrowing(&self, memo: &mut Memo, known: &Memo) -> Snapshot {
+        memo.begin(crate::store::wall_now_ms(), true);
+        let found = scan_with_memo(&self.root, far(), memo, true, &[known]).unwrap();
+        Arc::unwrap_or_clone(found)
+    }
+
     fn warm(&self, memo: &mut Memo) {
         for _ in 0..100 {
             std::thread::sleep(Duration::from_millis(15));
@@ -614,6 +620,13 @@ fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
         scan(&repo.root, far()).is_err(),
         "a new scan did not miss it"
     );
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let other = repo.beside("w");
+    let mut new = other.quick();
+    new.begin(crate::store::wall_now_ms(), true);
+    let found = scan_with_memo(&other.root, far(), &mut new, true, &[&memo]);
+    let error = found.map(drop).map_err(String::from);
+    assert_eq!(error, Ok(()), "it opened what another folder had seen");
 }
 
 #[test]
@@ -924,8 +937,8 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     repo.write("src/a.rs", "pub fn edited() {}\n");
     std::thread::sleep(Duration::from_millis(15));
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
-    assert!(memo.read(far()).unwrap().is_some());
+    memo.look(&repo.root, far(), &[]).unwrap();
+    assert!(memo.read(far(), &[]).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
@@ -1005,8 +1018,8 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
         ..repo.quick()
     };
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
-    let read = memo.read(Instant::now()).map(Option::unwrap);
+    memo.look(&repo.root, far(), &[]).unwrap();
+    let read = memo.read(Instant::now(), &[]).map(Option::unwrap);
     assert_eq!(read.map_err(String::from), Ok(repo.fresh()));
 }
 
@@ -1015,8 +1028,8 @@ fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
-    let nothing = memo.read(Instant::now() + Duration::from_micros(1));
+    memo.look(&repo.root, far(), &[]).unwrap();
+    let nothing = memo.read(Instant::now() + Duration::from_micros(1), &[]);
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
 }
 
@@ -1373,12 +1386,12 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {
-        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo, true);
+        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo, true, &[]);
         return format!("scan for {given:?}");
     }
     if way == 1 {
         memo.slice = Some(Duration::ZERO);
-        let _ = scan_with_memo(&repo.root, far(), memo, true);
+        let _ = scan_with_memo(&repo.root, far(), memo, true, &[]);
         memo.slice = None;
         return "scan and read one file".into();
     }
@@ -1386,11 +1399,11 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     if way == 2 {
         met = random_step(repo, dice);
     }
-    if memo.look(&repo.root, far()).is_ok() {
+    if memo.look(&repo.root, far(), &[]).is_ok() {
         if way == 3 {
             met = random_step(repo, dice);
         }
-        let read = memo.read(far());
+        let read = memo.read(far(), &[]);
         if way == 4 {
             met = random_step(repo, dice);
         }
@@ -1510,4 +1523,174 @@ fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
 #[test]
 fn a_remembering_scan_equals_a_fresh_one_through_another_random_history() {
     random_history(0x5ca9_0001);
+}
+
+fn first_scan_and_reads_of_new_worktree(
+    repo: &Repo,
+    known: &Memo,
+    name: &str,
+    with: &[&str],
+) -> (Repo, Snapshot, usize) {
+    let other = repo.beside(name);
+    let path = other.root.to_str().unwrap();
+    repo.git(&[with, &["worktree", "add", "-q", "--detach", path]].concat());
+    let index_is_newer_than_its_files = [with, &["update-index", "--force-write-index"]].concat();
+    next_second();
+    other.git(&index_is_newer_than_its_files);
+    std::thread::sleep(Duration::from_millis(15));
+    let mut memo = other.quick();
+    memo.meanwhile = Some(|root| {
+        if root.ends_with("edited") {
+            fs::write(root.join("src/a.rs"), "pub fn z() {}\n").unwrap();
+        }
+    });
+    let found = other.borrowing(&mut memo, known);
+    (other, found, memo.reads)
+}
+
+#[test]
+fn a_new_folder_reads_only_what_no_other_folder_has_read() {
+    let repo = Repo::new("lent");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "same", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(reads, 1, "only the symbolic link is read");
+
+    repo.write("src/a.rs", "pub fn a(x: u8) {}\n");
+    repo.git(&["add", "."]);
+    repo.commit("two");
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "ahead", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(reads, 2, "the link and the file that differs");
+}
+
+#[test]
+fn a_clone_that_shares_objects_borrows_like_a_worktree() {
+    let repo = Repo::new("lent-clone");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.git(&["clone", "-q", "--shared", ".", "../clone"]);
+    let clone = repo.beside("clone");
+    std::thread::sleep(Duration::from_millis(15));
+    let mut memo = clone.quick();
+    let found = clone.borrowing(&mut memo, &known);
+    assert_eq!(found, clone.fresh());
+    assert_eq!(memo.reads, 1, "only the symbolic link is read");
+}
+
+#[test]
+fn a_checkout_with_other_bytes_than_the_blob_is_read() {
+    let repo = Repo::new("lent-other-bytes");
+    repo.write(".gitattributes", "*.rs filter=shift\n");
+    repo.git(&["add", "."]);
+    repo.commit("a filter nobody configured");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let digest = |bytes: &[u8]| Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(bytes)));
+
+    let (other, found, _) =
+        first_scan_and_reads_of_new_worktree(&repo, &known, "crlf", &["-c", "core.autocrlf=true"]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(found.files["src/a.rs"].digest, digest(b"pub fn a() {}\r\n"));
+
+    repo.git(&["config", "filter.shift.smudge", "tr a-y b-z"]);
+    repo.git(&["config", "filter.shift.clean", "tr b-z a-y"]);
+    let (other, found, _) = first_scan_and_reads_of_new_worktree(&repo, &known, "filter", &[]);
+    assert_eq!(found, other.fresh());
+    assert_eq!(found.files["src/a.rs"].digest, digest(b"qvc go b() {}\n"));
+}
+
+#[test]
+fn a_checkout_in_another_encoding_of_the_same_size_is_read() {
+    let repo = Repo::new("lent-encoding");
+    repo.write("src/a.rs", "// \u{434}\u{430}\n");
+    repo.git(&["add", "."]);
+    repo.commit("two letters of two bytes in UTF-8 and in GBK");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.write(
+        ".git/info/attributes",
+        "src/a.rs working-tree-encoding=GBK\n",
+    );
+    let (other, found, _) = first_scan_and_reads_of_new_worktree(&repo, &known, "gbk", &[]);
+    assert_eq!(
+        fs::read(other.root.join("src/a.rs")).unwrap(),
+        b"// \xa7\xd5\xa7\xd1\n"
+    );
+    assert_eq!(found, other.fresh());
+}
+
+#[test]
+fn a_file_written_after_git_was_asked_is_read() {
+    let repo = Repo::new("lent-late");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "edited", &[]);
+    assert_eq!(
+        found.files["src/a.rs"].digest,
+        other.fresh().files["src/a.rs"].digest
+    );
+    assert_eq!(reads, 2, "the link and the file written meanwhile");
+}
+
+#[test]
+fn a_file_git_was_told_not_to_look_at_is_not_borrowed() {
+    let repo = Repo::new("lent-assumed");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let other = repo.beside("w");
+    other.git(&["update-index", "--assume-unchanged", "src/a.rs"]);
+    other.write("src/a.rs", "pub fn z() {}\n");
+    std::thread::sleep(Duration::from_millis(15));
+    let found = other.borrowing(&mut other.quick(), &known);
+    assert_eq!(found, other.fresh());
+}
+
+#[test]
+fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
+    let repo = Repo::new("lent-wrongly");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    for step in ["git reports it", "the index holds another blob"] {
+        repo.git(&["worktree", "add", "-q", "-f", "--detach", "../w"]);
+        let other = repo.beside("w");
+        next_second();
+        other.git(&["update-index", "--force-write-index"]);
+        std::thread::sleep(Duration::from_millis(15));
+        let mut memo = other.quick();
+        other.borrowing(&mut memo, &known);
+        let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content else {
+            panic!("it was not read");
+        };
+        borrowed.digest = [7; 32];
+        other.write("new.rs", "fn new() {}\n");
+        let wrong = other.borrowing(&mut memo, &known);
+        assert_ne!(wrong, other.fresh(), "nothing shows it yet");
+        if step == "git reports it" {
+            other.git(&["update-index", "--chmod=+x", "src/a.rs"]);
+        } else if let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content
+        {
+            borrowed.blob = Some("0".repeat(40).into());
+        }
+        let found = other.borrowing(&mut memo, &known);
+        assert_eq!(found, other.fresh(), "{step}");
+    }
+}
+
+#[test]
+fn the_copy_of_the_index_is_as_old_as_the_index() {
+    let repo = Repo::new("copy-age");
+    let mut memo = repo.quick();
+    let modified = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
+    for _ in 0..2 {
+        next_second();
+        repo.remembering(&mut memo);
+        assert_eq!(
+            modified(&repo.root.with_extension("index")),
+            modified(&repo.root.join(".git/index")),
+            "Git reads a file as young as its index again"
+        );
+    }
 }

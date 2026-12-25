@@ -142,7 +142,7 @@ impl Coordinator {
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
                 .args(args)
                 .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
                 .status()
                 .unwrap();
             assert!(status.success(), "git {args:?}");
@@ -199,28 +199,7 @@ impl Coordinator {
 }
 
 pub fn request(id: &str, command: Value) -> Value {
-    json!({"version":10,"request_id":id,"command":command})
-}
-
-/// A `subscribe` request naming the `subscriptions` capability.
-pub fn subscribe(
-    id: &str,
-    workspace: &str,
-    session: &str,
-    keys: Value,
-    after_seq: Option<u64>,
-) -> Value {
-    let mut command =
-        json!({"op":"subscribe","workspace_id":workspace,"session_id":session,"keys":keys});
-    if let Some(after) = after_seq {
-        command["after_seq"] = after.into();
-    }
-    json!({"version":10,"request_id":id,"capabilities":["subscriptions"],"command":command})
-}
-
-/// A file key with every key below it.
-pub fn whole(path: &str) -> Value {
-    json!([{"key":{"type":"file","path":path},"below":true}])
+    json!({"version":11,"request_id":id,"command":command})
 }
 
 /// A client holding one connection open.

@@ -109,7 +109,6 @@ fn the_default_table_refuses_a_holder_and_fixes_every_other_case() {
             (PolicyCase::StaleBase, Policy::Refuse, false, 0),
             (PolicyCase::UnreadLines, Policy::Refuse, false, 0),
             (PolicyCase::CommitHeld, Policy::Refuse, false, 0),
-            (PolicyCase::LandingNotReady, Policy::Refuse, false, 0),
         ]
     );
 }
@@ -122,7 +121,6 @@ fn only_the_conflict_policy_can_be_set_and_within_its_bounds() {
         PolicyCase::StaleBase,
         PolicyCase::UnreadLines,
         PolicyCase::CommitHeld,
-        PolicyCase::LandingNotReady,
     ] {
         for policy in [Policy::Advisory, Policy::Wait, Policy::Refuse] {
             let outcome = set(&mut state, "x", case, policy, None);
@@ -311,7 +309,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         1_400,
     );

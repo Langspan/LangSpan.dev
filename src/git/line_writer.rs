@@ -14,7 +14,11 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Seek, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -95,6 +99,7 @@ pub struct LineWriter {
     root: PathBuf,
     git: PathBuf,
     main: String,
+    state: PathBuf,
     /// Git runs here, and so writes nothing into the person's checkout.
     own: PathBuf,
     unsigned: bool,
@@ -116,13 +121,17 @@ fn sync(path: &Path) -> io::Result<()> {
 
 impl LineWriter {
     pub fn open(root: &Path, main: &str, state: &Path) -> Result<Self, crate::Error> {
+        static IS_NEW_ENOUGH: AtomicBool = AtomicBool::new(false);
         let deadline = Instant::now() + GIT_LIMIT;
-        let version = super::output(root, &["version"], deadline, 1024)?;
-        let version = String::from_utf8_lossy(&version);
-        let numbers = version.split(|sign: char| !sign.is_ascii_digit());
-        let numbers = numbers.filter_map(|number| number.parse::<u32>().ok());
-        if numbers.take(2).lt([2, 45]) {
-            return Err(format!("this needs Git 2.45 or later, not {}", version.trim()).into());
+        if !IS_NEW_ENOUGH.load(Ordering::Relaxed) {
+            let version = super::output(root, &["version"], deadline, 1024)?;
+            let version = String::from_utf8_lossy(&version);
+            let numbers = version.split(|sign: char| !sign.is_ascii_digit());
+            let numbers = numbers.filter_map(|number| number.parse::<u32>().ok());
+            if numbers.take(2).lt([2, 45]) {
+                return Err(format!("this needs Git 2.45 or later, not {}", version.trim()).into());
+            }
+            IS_NEW_ENOUGH.store(true, Ordering::Relaxed);
         }
         let git = identity(root, deadline)?.common_dir;
         fs::create_dir_all(state)?;
@@ -143,6 +152,7 @@ impl LineWriter {
             root: root.to_owned(),
             git,
             main: main.to_owned(),
+            state,
             own,
             unsigned: false,
             waiting: Mutex::default(),
@@ -481,7 +491,7 @@ impl<'a> Git<'a> {
         }
         git.signing.wanted &= !writer.unsigned;
         if !writer.unsigned {
-            for (name, value) in git.signing.scripts_that_never_ask(&writer.own)? {
+            for (name, value) in git.signing.scripts_that_never_ask(&writer.state)? {
                 let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
                 git.settings.push(format!("--config-env={name}={at}"));
                 git.environment.push((at, value.into()));

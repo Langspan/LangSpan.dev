@@ -303,7 +303,7 @@ disturbing the edits sessions have in progress:
 
 ```sh
 langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
-                  [--upstream-wins] [--timeout-s N] [--json]
+                  [--timeout-s N] [--json]
 ```
 
 In this run, a teammate had pushed a new file and a line
@@ -355,8 +355,7 @@ integration branch changed, and a reset would drop the edit.
 
 Any of these changes nothing at all and is listed (exit 1):
 
-- the branch's own commits conflict with the incoming ones (without
-  `--upstream-wins`, below);
+- the branch's own commits conflict with the incoming ones;
 - the incoming change conflicts with an uncommitted edit, deletes an edited
   file or changes a deleted one;
 - it adds a file that is untracked here with other content;
@@ -374,16 +373,6 @@ what to do. They are found from the
 One round may take `--timeout-s` seconds in all, the fetch included (default
 600, at most 3600). A large repository on a busy disk can take minutes to fetch
 and merge; a round that runs out of time changes nothing.
-
-### Settle a conflict with the branch's own commits
-
-In a checkout many agents share, nobody may run `git merge`, so a round
-that waits on the branch's own commits would wait for ever. With
-`--upstream-wins`, where the branch's own commits conflict with the incoming
-ones, in content or as a change against a deletion, the incoming side wins.
-Use it when those commits reach the integration branch through
-`langspan land`, which carries them as they landed. A conflict of another
-kind, such as a rename against a rename, still waits.
 
 A conflict with an uncommitted edit always waits, and the session is told.
 Keeping either side's whole hunk would undo the other side's lines in the
@@ -512,14 +501,14 @@ lines are committed, so they don't commit them again.
 It is refused (result `held`, exit 1) while another session is writing a
 named file, so a half-finished edit is never taken; `--wait-s` waits for
 the write to end. When the repository declares a gate in
-`.langspan/land.json`, the gate runs on exactly the commit before the branch
+`.langspan/land.json` and you
+[agreed to it](checks-and-landing.md#your-yes-once-per-repository), the gate runs on exactly the commit before the branch
 moves, with the policy read from `HEAD`; if it fails or runs out of time,
 nothing is committed (result `gate_failed`, exit 1), and the report gives
 the log. Without a declared gate only the repository's commit hooks run.
 
-The gate runs in a temporary checkout of the commit. `LANGSPAN_GATE_CHECKOUT`
-names your checkout, so a gate script can copy a build or import cache from
-it (copy, don't share it). The repository's commit hooks still run first, on
+The gate runs in a temporary checkout of the commit and sees nothing else, as
+it does under `land`. The repository's commit hooks still run first, on
 the same tree; when a gate is declared they get
 `LANGSPAN_COMMIT_GATE=declared`, so a hook can skip the checks the gate runs
 again. Skip only those: keep every check the gate doesn't run, above all a

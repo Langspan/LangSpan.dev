@@ -1,2 +1,0 @@
-# Shrink-only allowlist of src/lib.rs compatibility aliases kept for frozen #1297 modules.
-# Tab-separated: STATEMENT	FROZEN_CONSUMERS

@@ -23,7 +23,7 @@ fn git_command(root: &Path) -> Process {
         .arg(root)
         .env("LANGSPAN_AUTOSTART", "off")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
     command
 }
 
@@ -65,7 +65,7 @@ impl Fixture {
             .args(["-c", command])
             .current_dir(self.work())
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         self.claude_bash(session, "PostToolUse", call, command);

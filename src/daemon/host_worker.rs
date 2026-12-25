@@ -32,7 +32,7 @@ pub(super) fn panic_in_thread_for_test() {}
 /// own entries in host files, never writes them; what it finds reaches
 /// the state owner as one request naming the uncovered hosts.
 pub(super) fn host_worker(
-    sender: mpsc::SyncSender<Job>,
+    sender: mpsc::Sender<Job>,
     directory: PathBuf,
     generation: u64,
     every: Duration,
@@ -91,7 +91,8 @@ pub(super) fn host_worker(
 fn known_hosts(
     read: impl FnMut(Command) -> Result<Outcome, crate::ipc::client::ClientError>,
 ) -> Option<(Vec<PathBuf>, Vec<String>)> {
-    let (state, _) = crate::ipc::client::status_with(read, &["workspaces"]).ok()?;
+    let kinds = ["workspace", "uninstalled_host"];
+    let state = crate::ipc::client::read_kinds(Default::default(), &kinds, read).ok()?;
     Some((
         state
             .workspaces()

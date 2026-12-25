@@ -847,9 +847,8 @@ fn bounded_action_sequences_preserve_exclusive_current_authority() {
 
 #[test]
 fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
-    // Found by the scenario benchmark: a refused permission prompt leaves
-    // a pre-tool admission without a post event, and the session's next tool
-    // call on the same file was denied as if another session held it.
+    // A refused permission prompt leaves an admission without a post event: the
+    // next call on that file was denied as if another session held it.
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
     for (id, command) in [
@@ -903,7 +902,6 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
-                git_ignored: None,
             },
             id,
             10,

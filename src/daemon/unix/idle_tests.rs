@@ -1,7 +1,9 @@
+use super::Job;
 use super::owner::{Flow, Parts};
 use super::prune_tests::Harness;
+use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
-use std::time::Duration;
+use std::{sync::atomic::Ordering, time::Duration};
 
 const LIMIT_MS: u64 = 20_000;
 
@@ -21,8 +23,9 @@ impl Idle {
     }
 
     fn says(&mut self, id: &str, command: Command) -> Outcome {
+        let now = self.0.clock.now_ms();
         let store = &mut self.parts().store;
-        let said = store.execute(id, &command, &command, 1_000_000).unwrap();
+        let said = store.execute(id, &command, &command, now).unwrap();
         assert!(
             !matches!(said.outcome, Outcome::Error { .. }),
             "{:?}",
@@ -84,17 +87,20 @@ async fn it_stays_while_an_agents_process_lives() {
 }
 
 #[tokio::test]
-async fn it_stays_while_a_client_is_connected() {
-    let mut one = Idle::new("client");
-    let client = one.parts().slots.clone().try_acquire_owned().unwrap();
-    one.stays_until(|_| drop(client));
+async fn it_stays_while_work_waits_to_land() {
+    let mut one = Idle::new("landing");
+    let is_landing = one.parts().is_landing.clone();
+    is_landing.store(true, Ordering::Relaxed);
+    one.stays_until(|_| is_landing.store(false, Ordering::Relaxed));
 }
 
 #[tokio::test]
-async fn it_stays_while_a_client_listens() {
-    let mut one = Idle::new("listener");
-    let listener = one.parts().held.clone().try_acquire_owned().unwrap();
-    one.stays_until(|_| drop(listener));
+async fn it_stays_while_a_client_is_connected() {
+    let mut one = Idle::new("client");
+    let accepting = std::sync::Arc::new(());
+    one.parts().clients = std::sync::Arc::downgrade(&accepting);
+    let client = accepting.clone();
+    one.stays_until(|_| drop(client));
 }
 
 #[tokio::test]
@@ -115,4 +121,41 @@ async fn it_stays_while_a_command_holds_a_file() {
     one.stays_until(|one| {
         one.says("done", done);
     });
+}
+
+#[tokio::test]
+async fn an_edit_whose_caller_left_the_queue_is_not_admitted_but_its_report_is_recorded() {
+    let mut one = Idle::with_agent("gone", LivenessStatus::Alive);
+    let operation = langspan_core::ToolIdentity {
+        operation_id: "op-1".into(),
+        source: "claude-code".into(),
+        tool: "Edit".into(),
+        input_digest: "0".repeat(64),
+    };
+    let admit = Command::AdmitTool {
+        session_id: "agent".into(),
+        paths: vec!["src/lib.rs".into()],
+        ttl_ms: LIMIT_MS,
+        operation,
+        base: Vec::new(),
+        regions: Vec::new(),
+        overwrites: Vec::new(),
+        called: Vec::new(),
+        whole_file: Vec::new(),
+        exclusive_files: false,
+        revalidated_from: Vec::new(),
+    };
+    let ended = Command::SessionEnd {
+        session_id: "agent".into(),
+    };
+    for (id, command) in [("admit", admit), ("end", ended)] {
+        let (reply, caller) = tokio::sync::oneshot::channel();
+        drop(caller);
+        let job = Job::new(crate::protocol::Request::new(id, command), reply);
+        let owner = one.0.owner.as_mut().unwrap();
+        owner.step(&one.0.clock, Some(job));
+    }
+    let state = one.parts().store.state();
+    assert!(state.leases().is_empty());
+    assert!(state.activity()["agent"].ended);
 }

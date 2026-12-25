@@ -113,7 +113,7 @@ model's "Usage from a host transcript" section is that review. Decided:
   read with the same query as `langspan usage` and adds no transcript read.
   No billing kind or cost reaches the recap; that stays with `prices.json`
   in `langspan usage`.
-- *Built for J11 (issue #93).* A Claude Code `StopFailure` whose error type is `rate_limit` appends `session_limited` (capability `session_limits`) and marks the session limited. A peer's briefing line names it once; `recap` and `today` list it under the session and under open items; the session's next prompt clears the mark. Its intent stays set and nothing is held or refused.
+- *Built for J11 (issue #93), removed 24 December 2026: the tool that started the agent hears of the limit itself.* A Claude Code `StopFailure` whose error type is `rate_limit` appends `session_limited` (capability `session_limits`) and marks the session limited. A peer's briefing line names it once; `recap` and `today` list it under the session and under open items; the session's next prompt clears the mark. Its intent stays set and nothing is held or refused.
 - *Not built.* Reading a limit notice from the transcript for other hosts or other error types, which needs J10 and its accepted STRIDE review. No real Claude Code run that reached a limit has been captured; the evidence is the hook's recorded `StopFailure` event through a real daemon.
 
 **Desktop notices (H3), built 25 November 2026, removed 24 December 2026.**
@@ -457,7 +457,7 @@ inherited times, the range of the setting, the list bounds and the cut),
 `src/since.rs` (the section's byte bound at every limit, quoting, the full
 form), `tests/awareness/briefing.rs` (a real daemon and real `SessionStart` events)
 and `tests/quick/protocol.rs` (the capability's vectors in
-`fixtures/recap-since-response-v10.json`). Not yet run on a host after an
+`fixtures/recap-since-response-v11.json`). Not yet run on a host after an
 overnight gap.
 
 **Status line (row H2), amended 25 November 2026.** H2 is built
@@ -465,11 +465,10 @@ overnight gap.
 Code only, the one launch host with a status-line command:
 
 - `langspan statusline [--root DIR] [--json] [--deadline-ms N]` prints
-  `langspan · 3 sessions here · 1 refusal today`. Sessions here are the
-  conversations (not host subagents) of the asked directory's repository,
-  linked worktrees included, of the current generation, not ended or known to
-  have exited, and active within `BRIEF_HORIZON_MS`. It is a read
-  (`status_line`): no receipt, no event, answered from memory.
+  `◆ langspan  3 working · 1 waiting · 1 refusal today` for the asked
+  directory's repository, linked worktrees included, and with `--json` the
+  same counts as `summary` beside `coordinator`. It is a read
+  (`state_summary`): no receipt, no event, answered from memory.
 - Every refusal appends one `write_refused` event (session, workspace, kind
   `conflict`, `stale_base`, `unread_lines` or `commit_held`, at most 8 paths,
   the peer it names, time and generation). The core records the first three
@@ -495,7 +494,7 @@ Code only, the one launch host with a status-line command:
   checkout (the `today` read), so a workspace with no checks shows nothing. It never starts the coordinator, uses no network and writes
   nothing. The line shows counts only, never paths, and nothing reaches the
   model.
-- `langspan install --statusline on` sets `statusLine` in
+- `langspan install` (since 24 December 2026 without `--statusline on`) sets `statusLine` in
   `~/.claude/settings.json` only when none is set, with a marked command, and
   says so in the dry run when one is; `--statusline off` and
   `uninstall --apply` remove only LangSpan's.
