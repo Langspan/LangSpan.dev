@@ -489,6 +489,17 @@ pub(crate) fn new_private_directory(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
 }
 
+pub(crate) const PROGRAMS: &str = "hooks";
+
+pub(crate) fn programs_of(state_dir: &Path) -> Result<PathBuf, crate::Error> {
+    let programs = state_dir.join(PROGRAMS);
+    match new_private_directory(&programs) {
+        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => return Err(why.into()),
+        _ => check_private_directory(&programs)?,
+    }
+    Ok(programs)
+}
+
 /// `path` and any missing parents, each created owner-only. One that exists
 /// is accepted unchecked; `private_directory` checks its own path.
 pub(crate) fn private_directories(path: &Path) -> io::Result<()> {

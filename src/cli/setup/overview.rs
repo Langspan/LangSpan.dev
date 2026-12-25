@@ -1,4 +1,4 @@
-//! Bare `langspan`: `langspan status` once a tool is connected, else
+//! Bare `langspan`: who is at work once a tool is connected, else
 //! what `langspan setup` would do. It asks nothing and changes no file.
 use super::UserHome;
 use crate::install::{self, Vendor, grok, user_install::detect};
@@ -6,27 +6,34 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The command line to go on with when a tool is connected.
-pub(crate) fn overview(home_option: Option<&String>) -> Result<Option<Vec<String>>, crate::Error> {
+pub(crate) fn overview(home_option: Option<&String>) -> Result<(), crate::Error> {
     let home = UserHome::new(home_option.map(PathBuf::from))?;
     let state = std::path::absolute(home.state_dir(None))?;
     let (connected, missing) = tools(&home, &state);
     if connected.is_empty() {
-        return plan(&home, &missing).map(|()| None);
+        return plan(&home, &missing);
     }
     super::start_for(Some(&home), &state, Instant::now() + Duration::from_secs(5));
-    let mut head = format!("Connected: {}\n", connected.join(", "));
+    let asked = crate::protocol::Request::new("read", langspan_core::Command::Status);
+    match crate::ipc::client::call(&state, &asked)?.outcome {
+        langspan_core::Outcome::Status {
+            summary: Some(summary),
+            ..
+        } => crate::cli::render::print_at_work(&summary, &state),
+        langspan_core::Outcome::Error { code, message } => {
+            return Err(format!("{code}: {message}").into());
+        }
+        _ => return Err("The coordinator did not return a status summary.".into()),
+    }
+    let mut tools = format!("Connected: {}\n", connected.join(", "));
     if !missing.is_empty() {
-        head.push_str(&format!(
+        tools.push_str(&format!(
             "Not connected: {}. Run `langspan setup`.\n",
             missing.join(", ")
         ));
     }
-    head.push_str("Every command: `langspan --help`\n\n");
-    print(&mut std::io::stdout(), &head)?;
-    let state = state.into_os_string().into_string();
-    let state = state.map_err(|_| "The state directory's path is not valid UTF-8.")?;
-    Ok(Some(vec!["--state-dir".into(), state, "status".into()]))
+    print(&mut std::io::stdout(), &tools)?;
+    Ok(())
 }
 
 fn print(out: &mut impl Write, text: &str) -> Result<bool, crate::Error> {

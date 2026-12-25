@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Teams](#teams) | 1 | 1 | 0 | 0 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 5 | 5 | 0 | 0 |
+| [Verified delivery](#verified-delivery) | 4 | 4 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -266,17 +266,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/land/line_commits.rs`
 - **Verify:** langspan land COMMIT says for each commit whether it is on the branch
-
-### Catch up
-
-`catch-up`: Bring your checkout up to date file by file.
-
-- **Status:** released
-- **Where you meet it:** `langspan catch-up`
-- **Code:** `src/checks/integrate/catch_up.rs`
-- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
-- **Tests:** `tests/ownership/catch_up.rs`
-- **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict
 
 ### Releases
 

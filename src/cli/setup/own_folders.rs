@@ -3,9 +3,9 @@ use crate::{
     install::user_install::Leftover,
     ownership::{
         commit::git_hook::HookChange,
-        own_folder::{
-            HOOK, HOOK_IS_SET_IN, LINE_LOCK, ON, agrees_no_more, all_folders, places, unfinished,
-        },
+        left_by_0_71,
+        nothing_lost::{self, unfinished, without_notes},
+        own_folder::{LINE_LOCK, ON, agrees_no_more, all_folders, places},
     },
     process::bounded::poll_until,
 };
@@ -23,26 +23,33 @@ pub(super) fn leftover(
     purge: bool,
     (install, every_host): (bool, bool),
 ) -> Result<Option<Leftover>, Error> {
-    let unfinished = || unfinished(all_folders(state_dir));
-    Leftover::check(home, state_dir, purge, install, every_host, unfinished)
+    let hold_work = || hold_work(state_dir);
+    Leftover::check(home, state_dir, purge, install, every_host, hold_work)
 }
 
-fn hook_not_set(own: &Path, apply: bool) -> Result<Option<PathBuf>, Error> {
-    let note = own.join(HOOK_IS_SET_IN);
-    let Ok(root) = fs::read_to_string(&note).map(PathBuf::from) else {
-        return Ok(None);
-    };
-    if apply {
-        if root.is_dir() {
-            let ask = ["config", "--local", "--remove-section", HOOK];
-            let until = Instant::now() + Duration::from_secs(10);
-            crate::git::run_with_env(&root, &ask, &[], until, 4096)?;
+fn hold_work(state_dir: &Path) -> Vec<PathBuf> {
+    [
+        unfinished(all_folders(state_dir)),
+        without_notes(state_dir),
+        left_by_0_71::unfinished(state_dir),
+    ]
+    .concat()
+}
+
+pub(super) fn end(
+    leftover: &Leftover,
+    state_dir: &Path,
+    purge: bool,
+    executable: &Path,
+    apply: bool,
+) -> Result<(usize, Vec<String>), Error> {
+    if purge && apply {
+        if let Some(folder) = hold_work(state_dir).first() {
+            return Err(format!("{} has work again that is not on main", folder.display()).into());
         }
-        fs::remove_file(note)?;
+        nothing_lost::let_all_go(state_dir)?;
     }
-    Ok(Some(
-        format!("{HOOK} in {}", root.join(".git/config").display()).into(),
-    ))
+    leftover.finish(executable, apply)
 }
 
 fn locked(own: &Path) -> Option<fs::File> {
@@ -62,6 +69,11 @@ pub(super) fn landing_ends(state_dir: &Path, apply: bool) -> Result<Vec<HookChan
     };
     let mut changes = Vec::new();
     changes.extend(agrees_no_more(state_dir, apply)?.map(change));
+    changes.extend(
+        left_by_0_71::hooks_go(state_dir, apply)?
+            .into_iter()
+            .map(change),
+    );
     for own in places(state_dir) {
         let _no_one_switches_it_on = apply.then(|| locked(&own));
         let on = own.join(ON);
@@ -71,7 +83,6 @@ pub(super) fn landing_ends(state_dir: &Path, apply: bool) -> Result<Vec<HookChan
             }
             changes.push(change(format!("the landing line of {root}").into()));
         }
-        changes.extend(hook_not_set(&own, apply)?.map(change));
     }
     Ok(changes)
 }

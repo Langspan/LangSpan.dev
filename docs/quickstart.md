@@ -60,12 +60,11 @@ explains each problem.
    open before the setup doesn't use LangSpan yet.
 2. Open a second session, in the same tool or another, and ask for a different
    change.
-3. Run `langspan`. It shows who is working and what was refused.
+3. Run `langspan`. It shows who is working, where and on what.
 
-After your yes to `langspan setup`, in a project with a Git remote and at least
-one commit, each session in Claude Code, Grok Build and Antigravity gets its own
-copy of the project at its first edit: that edit is refused once, and the agent
-goes on in its copy. Your own folder stays yours. Codex works in your folder.
+After your yes to `langspan setup`, each session gets its own copy of the
+project at its first edit: that edit is refused once, and the agent goes on in
+its copy. Your own folder stays yours.
 
 Each agent is told what the others are changing. When one changes a function,
 the agents that work on files that name it hear about it.
@@ -75,8 +74,7 @@ the agents that work on files that name it hear about it.
 When an agent has finished a piece, it commits. LangSpan puts the commit on the
 newest version of your main branch, runs your check on exactly that and pushes
 it if the check passes. If it fails, or clashes with other work, the agent is
-told and repairs it. In Codex the agent runs `langspan land` with its commits
-for the same steps.
+told and repairs it.
 
 Run `git fetch` and `git log origin/main` to see it.
 [Checks and landing](usage/checks-and-landing.md) covers every option, and how

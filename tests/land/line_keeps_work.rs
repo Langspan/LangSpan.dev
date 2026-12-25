@@ -2,7 +2,6 @@
 
 use crate::{
     line_by_itself::{Agent, LIMIT, number},
-    line_rests::HOLDS,
     own_folders::{World, held, said},
     support::{self, git},
 };
@@ -24,7 +23,7 @@ impl World {
     }
 
     pub(crate) fn is_on(&self) -> bool {
-        self.place().join("on").exists()
+        self.place().join("on").exists() && !self.place().join("off").exists()
     }
 
     fn ignores(&self, what: &str) {
@@ -82,8 +81,12 @@ fn a_file_that_git_ignores_outlives_its_session() {
     support::wait_until("the caches to go", LIMIT, || {
         !folder.join("target").exists() && !folder.join("web/node_modules").exists()
     });
-    let ended = git_dir(&folder).join("langspan-ended");
+    let ended = world.notes(&folder).join("langspan-ended");
     support::wait_until("the end to be noted", LIMIT, || ended.exists());
+    let two = world.agent(TWO);
+    let goes = two.sent_away();
+    two.ends();
+    support::wait_until("an empty folder to go", LIMIT, || !goes.exists());
     assert!(folder.join("out/report.csv").exists() && theirs.join("b.js").exists());
 
     let long_ago = SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);
@@ -119,8 +122,10 @@ fn a_kept_folder_is_looked_at_again_only_when_it_changed() {
     fs::write(kept.join("unfinished.txt"), "x\n").unwrap();
     let tries = || {
         let log = fs::read_to_string(&log).unwrap_or_default();
-        let remove = format!("worktree remove {}", kept.display());
-        log.lines().filter(|line| line.contains(&remove)).count()
+        let look = |line: &&str| {
+            line.contains(kept.to_str().unwrap()) && line.contains("status --porcelain --untracked")
+        };
+        log.lines().filter(look).count()
     };
     one.ends();
     support::wait_until("the first look", LIMIT, || tries() == 1);
@@ -141,22 +146,21 @@ fn the_line_does_not_follow_the_branch_the_person_has_checked_out() {
     world.on();
     let _daemon = world.coordinator();
     let person = world.person();
+    let agent = world.agent(ONE);
+    let (folder, next) = (agent.sent_away(), world.agent(TWO).sent_away());
     git(&person, &["checkout", "-q", "-b", "other"]);
     let config = person.join(".langspan/land.json");
     let text = fs::read_to_string(&config).unwrap();
     fs::write(&config, text.replace("main", "other")).unwrap();
     git(&person, &["commit", "-q", "-am", "lands elsewhere"]);
     git(&person, &["push", "-q", "origin", "other"]);
-    let agent = world.agent(ONE);
-    let folder = agent.sent_away();
     agent.write(&folder.join("a.txt"), "a\n").unwrap();
     agent.commits(&folder, "a.txt");
     world.lands("the piece to land on main", "a.txt");
 
     git(&person, &["rm", "-q", "-r", ".langspan"]);
     git(&person, &["commit", "-q", "-m", "older"]);
-    let folder = world.agent(TWO).sent_away();
-    world.piece(&folder, "b.txt");
+    world.piece(&next, "b.txt");
     world.lands("the next piece to land on main", "b.txt");
     let (off, text) = world.line(&person, &["off"]);
     assert!(off && !world.is_on(), "{text}");
@@ -175,9 +179,10 @@ fn an_agent_takes_nobodys_stash() {
     let folder = own.display();
     for command in [
         "git stash --all".to_owned(),
-        format!("git -C {folder} stash pop"),
-        format!("cd {folder} && git stash"),
-        format!("cd {folder} && ls && git stash push -m list"),
+        format!(
+            "cd {folder} && ls && git -C {} stash push -m list",
+            person.display()
+        ),
         format!("cd {folder} && cd $PLACE && git stash pop"),
     ] {
         for _ in 0..2 {
@@ -191,7 +196,16 @@ fn an_agent_takes_nobodys_stash() {
         .runs(&format!("cd {folder} && git stash list"))
         .unwrap();
     agent.runs("git stash show -p").unwrap();
-    assert!(git(&person, &["stash", "list"]).contains("stash@{0}"));
+    fs::write(own.join("shared.txt"), "the agent's own\n").unwrap();
+    for command in ["push", "pop"] {
+        let text = format!("cd {folder} && git stash {command}");
+        agent.runs(&text).unwrap();
+        git(&own, &["stash", command]);
+    }
+    let kept = fs::read_to_string(own.join("shared.txt")).unwrap();
+    assert_eq!(kept, "the agent's own\n");
+    let theirs = git(&person, &["stash", "show", "-p"]);
+    assert!(theirs.contains("+the person's own"), "{theirs}");
 }
 
 #[test]
@@ -199,7 +213,7 @@ fn a_purge_leaves_unfinished_work_alone() {
     let world = World::new();
     world.ignores("out/\n");
     world.on();
-    let folder = world.base.join("state/folders/person-1/claude-code-1");
+    let folder = world.base.join("state/folders/.person-1/claude-code-1");
     let name = folder.to_str().unwrap().to_owned();
     let (made, text) = world.line(&world.person(), &["folder", &name]);
     assert!(made, "{text}");
@@ -215,21 +229,23 @@ fn a_purge_leaves_unfinished_work_alone() {
         assert!(file.exists() && world.is_on(), "{text}");
         fs::remove_file(file).unwrap();
     }
-    git(&folder, &["config", "core.hooksPath", "/dev/null"]);
     put(folder.join("mine.txt"), "x\n");
     git(&folder, &["add", "mine.txt"]);
     git(&folder, &["commit", "-q", "-m", "nowhere else"]);
     let (purged, text) = world.uninstall(true);
     assert!(!purged && text.contains(&name), "{text}");
 
+    let person = world.person();
+    let mine = git(&folder, &["rev-parse", "HEAD"]);
     let commit = |message: &str, parents: &[&str]| {
         let mut args = vec!["commit-tree", "HEAD^{tree}", "-m", message];
         args.extend(parents.iter().flat_map(|parent| ["-p", *parent]));
-        git(&folder, &args).trim().to_owned()
+        git(&person, &args).trim().to_owned()
     };
-    let (main, list) = (commit("main", &["HEAD^"]), commit("taken out", &["HEAD"]));
-    let line = commit("line", &["HEAD^", &main, &list]);
-    git(&folder, &["update-ref", "refs/langspan/line", &line]);
+    let main = commit("main", &["HEAD"]);
+    let list = commit("taken out", &[mine.trim()]);
+    let line = commit("line", &["HEAD", &main, &list]);
+    git(&person, &["update-ref", "refs/langspan/line", &line]);
     let (purged, text) = world.uninstall(true);
     assert!(!purged && text.contains(&name), "off the line: {text}");
 
@@ -249,7 +265,8 @@ fn a_lander_ends_with_the_line_and_pushes_nothing_more() {
     world.on();
     let _daemon = world.coordinator();
     let folder = world.agent(ONE).sent_away();
-    world.during(&format!("echo $PPID > \"$HOME/lander\"; {HOLDS}"));
+    let holds = support::until_there("$HOME/go");
+    world.during(&format!("echo $PPID > \"$HOME/lander\"; {holds}"));
     world.piece(&folder, "a.txt");
     let lander = number(&world.base.join("lander"));
     let (off, text) = world.line(&world.person(), &["off"]);
@@ -282,10 +299,10 @@ fn after_line_off_nobody_is_told_that_all_is_well() {
     fs::write(one.join("a.txt"), "a\n").unwrap();
     let said = world.commit(&one, "a.txt", "a.txt");
     assert!(
-        said.contains("the line is off: this commit stays here and does not go to main"),
+        said.contains("the line is off") && said.contains("langspan line land"),
         "{said}"
     );
-    assert!(!said.contains("is on the line."), "{said}");
+    assert!(world.has("a.txt") && world.on_main() == ["base"], "{said}");
     world.on();
     world.piece(&one, "b.txt");
     world.lands("both pieces to land", "b.txt");
@@ -413,7 +430,8 @@ fn a_lander_ends_when_the_line_goes_somewhere_else() {
     world.on();
     release_checked_out(&world);
     let folder = world.folder("one");
-    world.during(&format!("echo $PPID > \"$HOME/lander\"; {HOLDS}"));
+    let holds = support::until_there("$HOME/go");
+    world.during(&format!("echo $PPID > \"$HOME/lander\"; {holds}"));
     world.piece(&folder, "a.txt");
     let _daemon = world.coordinator();
     let lander = number(&world.base.join("lander"));
@@ -437,7 +455,7 @@ fn new_files_that_a_setting_hides_are_unfinished_work() {
     let agent = world.agent(ONE);
     let folder = agent.sent_away();
     fs::write(folder.join("new.txt"), "x\n").unwrap();
-    let ended = git_dir(&folder).join("langspan-ended");
+    let ended = world.notes(&folder).join("langspan-ended");
     agent.ends();
     support::wait_until("the end to be noted", LIMIT, || {
         ended.exists() || !folder.exists()
@@ -466,7 +484,7 @@ fn a_kept_folder_goes_also_when_nobody_remembers_its_session() {
     let folder = agent.sent_away();
     put(folder.join("out/report.csv"), "a,b\n");
     agent.ends();
-    let ended = git_dir(&folder).join("langspan-ended");
+    let ended = world.notes(&folder).join("langspan-ended");
     support::wait_until("the end to be noted", LIMIT, || ended.exists());
     drop(daemon);
     let two_hours = 2 * 60 * 60 * 1000;
@@ -502,7 +520,6 @@ fn a_piece_that_landed_under_another_commit_id_is_finished() {
     let (off, text) = world.line(&world.person(), &["off"]);
     assert!(off && !text.contains("Unfinished"), "{text}");
 
-    git(&folder, &["config", "core.hooksPath", "/dev/null"]);
     let landed = git(&folder, &["rev-parse", "HEAD"]);
     fs::write(folder.join("a.txt"), "changed\n").unwrap();
     git(&folder, &["commit", "-qa", "--amend", "--no-edit"]);
@@ -528,7 +545,7 @@ fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
     world.piece(&world.folder("first"), "first.txt");
     world.lands("main to go on", "first.txt");
 
-    let onto = "refs/worktree/langspan/base";
+    let onto = "origin/main";
     let ways: [(&str, &[&[&str]]); 8] = [
         ("checkout", &[&["checkout", "-q", "--detach", "feature"]]),
         ("switch", &[&["checkout", "-q", "-b", "mine", "feature"]]),
@@ -590,7 +607,7 @@ fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
         );
     }
 
-    let folder = world.base.join("checkout");
+    let folder = world.place_for("checkout");
     let text = world.line(&folder, &["follow"]).1;
     let mut told = text.split('`').skip(1).step_by(2);
     let picks = |step: &str| {
@@ -619,29 +636,12 @@ fn what_an_agent_made_in_any_way_goes_to_main() {
     );
     world.on();
     let _daemon = world.coordinator();
-    let off = |folder: &Path| {
-        git(
-            folder,
-            &["config", "--worktree", "core.hooksPath", "/dev/null"],
-        )
-    };
-    let on = |folder: &Path| {
-        git(
-            folder,
-            &["config", "--worktree", "--unset", "core.hooksPath"],
-        )
-    };
-    git(
-        &world.person(),
-        &["config", "extensions.worktreeConfig", "true"],
-    );
     let folder = world.folder("one");
     let makes = |file: &str| {
         put(folder.join(file), "x\n");
         git(&folder, &["add", "."]);
         git(&folder, &["commit", "-q", "-m", file]);
     };
-    off(&folder);
     git(&folder, &["checkout", "-q", "-b", "side"]);
     makes("a.txt");
     git(&folder, &["commit", "-q", "--amend", "-m", "amended"]);
@@ -652,7 +652,6 @@ fn what_an_agent_made_in_any_way_goes_to_main() {
     git(&folder, &["checkout", "-q", "-b", "other", "HEAD~"]);
     makes("c.txt");
     git(&folder, &["merge", "-q", "--no-edit", "HEAD@{2}"]);
-    on(&folder);
     let (_, text) = world.line(&folder, &["follow"]);
     assert_eq!(text.matches("is on the line.").count(), 3, "{text}");
     world.lands("all to land", "c.txt");
@@ -672,10 +671,37 @@ fn what_an_agent_made_in_any_way_goes_to_main() {
     }
 
     let log = git_dir(&folder).join("logs/HEAD");
-    off(&folder);
     makes("d.txt");
     fs::write(&log, "").unwrap();
     let (given, text) = world.line(&folder, &["follow"]);
     assert!(!given && text.contains("not in Git's log"), "{text}");
     assert!(!world.has("d.txt") && folder.join("d.txt").exists());
+}
+
+#[test]
+fn first_stash_names_the_work_left_in_the_persons_checkout() {
+    let world = World::new();
+    let agent = world.agent(ONE);
+    let person = world.person();
+    let file = format!("{}.txt", "draft".repeat(27));
+    agent.write(&person.join(&file), "unfinished\n").unwrap();
+    let before = held(&person);
+    world.on();
+    let refusal = agent.runs("git stash").unwrap_err();
+    for part in [
+        "shared with the person",
+        &person.display().to_string(),
+        &file,
+        "write it again here",
+    ] {
+        assert!(refusal.contains(part), "{refusal}");
+    }
+    let folder = agent.sent_away();
+    assert!(refusal.contains(folder.to_str().unwrap()));
+    assert!(!folder.join(&file).exists());
+    assert_eq!(held(&person), before);
+    assert_eq!(
+        fs::read_to_string(person.join(file)).unwrap(),
+        "unfinished\n"
+    );
 }

@@ -218,11 +218,46 @@ pub fn names_changed_for(
 /// Bytes, more than a text shows.
 const SHOWN_BYTES: usize = 2048;
 
+fn names_function(task: &str, name: &str) -> bool {
+    let word = |c: char| c == '_' || c.is_alphanumeric();
+    let distinctive = name.chars().count() >= 4 && !name.chars().skip(1).all(char::is_lowercase);
+    task.match_indices(name).any(|(at, _)| {
+        let (before, rest) = task.split_at(at);
+        let (_, after) = rest.split_at(name.len());
+        !before.ends_with(word)
+            && !after.starts_with(word)
+            && (distinctive
+                || after.starts_with('(')
+                || before.ends_with('`') && after.starts_with('`'))
+    })
+}
+
+fn task_rename(
+    state: &State,
+    me: &Session,
+    notice: &InterfaceNotice,
+    change: &InterfaceChange,
+    now_ms: u64,
+) -> bool {
+    let id = &me.session_id;
+    let summary = || state.activity.get(id).and_then(|a| a.summary.as_deref());
+    change
+        .after_name
+        .as_ref()
+        .is_some_and(|to| *to != change.name)
+        && matches!(change.kind.as_str(), "function" | "method")
+        && (me.parent.is_none() || me.parent != notice.by_session)
+        && !told_notices(state, id).any(|t| t.tells(notice, change))
+        && live_session(state, id)
+        && current_task(state, id, summary(), now_ms)
+            .is_some_and(|task| names_function(task, &change.name))
+}
+
 /// The interface notices that touch `concerned` (the files `me` works on or
 /// has read), by what the index finds each name `mentioned` in, or by the
 /// `called` names (issue #917): each notice's ID, the names it touches them
 /// by, and what is shown of it. One rule for the briefing and for the hold
-/// (issue #214), but a briefing repeats what no hold told.
+/// (issue #214). Only a briefing can also tell an unheard task rename.
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
     me: &'a Session,
@@ -247,7 +282,8 @@ pub(crate) fn interface_impacts<'a>(
                 .collect();
             if called.contains(&change.name) {
                 affected.extend(concerned.paths());
-            } else if files.is_empty() {
+            } else if files.is_empty() && (holds || !task_rename(state, me, notice, change, now_ms))
+            {
                 continue;
             }
             affected.extend(files);

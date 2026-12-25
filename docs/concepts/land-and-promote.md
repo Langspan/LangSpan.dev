@@ -4,9 +4,13 @@
 shared branch without a broken build in between.
 **Covers:** `langspan land` and the check it runs.
 
-Agents don't push to the integration branch themselves. What an agent commits in
-its own folder lands by itself. From your checkout, as in Codex, an agent lands
-its commits with `langspan land`. Both run the same check. The branch can be the default branch, and
+Agents don't push to the integration branch themselves. An agent's commits wait on the project line. Without a remote or your
+agreement to push, or when automatic landing is off, use `langspan line land`
+to fast-forward your checkout without running a check or pushing.
+
+With automatic landing on and your agreement to push, LangSpan checks and
+pushes the waiting commits. From your checkout an agent can submit named
+commits with `langspan land`. Both routes use the same check. The branch can be the default branch, and
 usually is. The repository declares the branch, the check and the remote in
 `.langspan/land.json`
 ([ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md)).

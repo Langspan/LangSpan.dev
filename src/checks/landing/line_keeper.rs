@@ -1,6 +1,11 @@
-use super::line::{CHECK, LAND_AS_LONG_AS};
+use super::line::{CHECK, LAND_AS_LONG_AS, saved};
 use super::own_folder::{DAY, clear};
-use crate::ownership::own_folder::{CALLED, ENDED, HELD, lines, made_for, warn};
+use crate::git::agents::{self, BUSY};
+use crate::ownership::left_by_0_71::hooks_go;
+use crate::ownership::own_folder::{
+    CALLED, ENDED, FOLLOWED, HELD, last_writer, lines, local_only, made_for, parent_of, places,
+    turn_is_over, warn,
+};
 use crate::process::group::{GroupCommand, noted};
 use langspan_core::{LivenessStatus, State};
 use std::{
@@ -17,28 +22,48 @@ const AFTER_AN_ERROR: Duration = Duration::from_secs(5);
 const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
 const LOOK_FOR_MAIN: Duration = Duration::from_secs(60);
 const LOOK_AT_MOST: Duration = Duration::from_secs(15 * 60);
+const FOLLOW_AGAIN: Duration = Duration::from_secs(1);
 
 pub(crate) struct Keeper {
     state_dir: PathBuf,
     landers: BTreeMap<PathBuf, Lander>,
     looks: BTreeMap<PathBuf, (Instant, Duration)>,
+    unseen: BTreeMap<PathBuf, Unseen>,
+}
+
+struct Unseen {
+    head: String,
+    at: Instant,
+    wait: Duration,
+    follow: Option<Child>,
+}
+
+fn unseen_head(ours: &Path, folder: &Path) -> Option<String> {
+    let agents = agents::of(folder).ok()??;
+    let head = agents.head().ok()?;
+    let is_seen = fs::read_to_string(ours.join(FOLLOWED)).is_ok_and(|seen| seen == head);
+    let is_busy = || BUSY.into_iter().any(|name| agents.has(name));
+    (!is_seen && !is_busy()).then_some(head)
 }
 
 pub(crate) struct Clearer {
     state_dir: PathBuf,
     clear_at: Instant,
-    kept: BTreeMap<PathBuf, (Stamp, Instant)>,
+    kept: BTreeMap<PathBuf, ((Stamp, bool), Instant)>,
+    said: BTreeMap<PathBuf, String>,
 }
 
-type Stamp = [Option<SystemTime>; 5];
+type Stamp = [Option<SystemTime>; 6];
 
-fn stamp(git: &Path, folder: &Path) -> Stamp {
+fn stamp(notes: &Path, folder: &Path, main: &Path) -> Stamp {
+    let git = folder.join(".git");
     let all = [
-        git,
+        main,
         folder,
+        &git,
         &git.join("index"),
         &git.join("logs/HEAD"),
-        &git.join(ENDED),
+        &notes.join(ENDED),
     ];
     all.map(|one| one.metadata().ok()?.modified().ok())
 }
@@ -73,8 +98,14 @@ fn clear_every() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_CLEAR_FOLDERS_MS", CLEAR_EVERY)
 }
 
-fn folders((own, root): (PathBuf, PathBuf)) -> Vec<((PathBuf, PathBuf, String), PathBuf)> {
-    made_for(&root).map(|made| (made, own.clone())).collect()
+type Made = (PathBuf, PathBuf, String);
+
+fn folders((own, root): (PathBuf, PathBuf)) -> Vec<(Made, (PathBuf, PathBuf))> {
+    let (remote, onto) = saved(&own).unwrap_or_default();
+    let main = root.join(".git/refs/langspan/land").join(remote).join(onto);
+    made_for(&root, &own)
+        .map(|made| (made, (own.clone(), main.clone())))
+        .collect()
 }
 
 impl Keeper {
@@ -82,16 +113,28 @@ impl Keeper {
         for (own, _) in lines(&state_dir) {
             let _ = fs::write(own.join(CALLED), "");
         }
+        let script_in = state_dir.clone();
+        std::thread::spawn(move || {
+            if let Err(why) = hooks_go(&script_in, true) {
+                warn("old_hook_not_removed", &script_in, &why);
+            }
+            crate::git::line_writer::signing::write_usual_scripts(&crate::fs::local::programs_of(
+                &script_in,
+            )?)
+        });
         Self {
             state_dir,
             landers: BTreeMap::new(),
             looks: BTreeMap::new(),
+            unseen: BTreeMap::new(),
         }
     }
 
     pub(crate) fn look(&mut self) -> bool {
         let mut is_landing = false;
-        for (own, root) in lines(&self.state_dir) {
+        let lines: Vec<_> = lines(&self.state_dir).collect();
+        for (own, root) in lines {
+            is_landing |= self.follows(&own, &root);
             let waits = own.join(CALLED).exists();
             let again = match self.landers.get_mut(&own) {
                 Some(Lander::Runs(child)) => match child.try_wait() {
@@ -105,10 +148,16 @@ impl Keeper {
                 Some(Lander::NotBefore(again)) => *again,
                 None => Instant::now(),
             };
+            if local_only(&self.state_dir, &own) {
+                if waits {
+                    let _ = fs::remove_file(own.join(CALLED));
+                }
+                continue;
+            }
             is_landing |= waits;
             let is_free = Instant::now() >= again;
             let lander = match is_free && (waits || is_time_to_look(&mut self.looks, &own)) {
-                true => self.start(&own, &root).map(Lander::Runs),
+                true => self.start(&own, &root, &LAND_AS_LONG_AS).map(Lander::Runs),
                 false => Ok(Lander::NotBefore(again)),
             };
             let lander = lander.unwrap_or_else(|why| {
@@ -120,7 +169,47 @@ impl Keeper {
         is_landing
     }
 
-    fn start(&self, own: &Path, root: &Path) -> Result<Child, crate::Error> {
+    fn follows(&mut self, own: &Path, root: &Path) -> bool {
+        let mut is_new = false;
+        for (ours, folder, session) in made_for(root, own) {
+            let is_gone = folder.join(".git").symlink_metadata().is_err();
+            let head = match is_gone {
+                true => (!ours.join(ENDED).exists()).then(|| "gone".to_owned()),
+                false => unseen_head(&ours, &folder),
+            };
+            let mut unseen = match (self.unseen.remove(&folder), &head) {
+                (Some(unseen), Some(head)) if unseen.head == *head => unseen,
+                (Some(unseen), None) if unseen.follow.is_none() => continue,
+                (None, None) => continue,
+                (earlier, head) => Unseen {
+                    head: head.clone().unwrap_or_default(),
+                    at: Instant::now(),
+                    wait: FOLLOW_AGAIN,
+                    follow: earlier.and_then(|earlier| earlier.follow),
+                },
+            };
+            let ended = |follow: &mut Child| !matches!(follow.try_wait(), Ok(None));
+            unseen.follow = unseen.follow.take_if(|follow| !ended(follow));
+            is_new |= unseen.follow.is_some() || unseen.wait == FOLLOW_AGAIN;
+            if head.is_some() && unseen.follow.is_none() && Instant::now() >= unseen.at {
+                unseen.wait = LOOK_AT_MOST.min(unseen.wait * 4);
+                unseen.at = Instant::now() + unseen.wait;
+                let place = folder.to_string_lossy();
+                let started = match is_gone {
+                    true => self.start(own, root, &["line", "folder", &place, &session]),
+                    false => self.start(own, &folder, &["line", "follow", "unseen"]),
+                };
+                match started {
+                    Ok(follow) => unseen.follow = Some(follow),
+                    Err(why) => warn("commit_not_followed", &folder, &why),
+                }
+            }
+            self.unseen.insert(folder, unseen);
+        }
+        is_new
+    }
+
+    fn start(&self, own: &Path, at: &Path, form: &[&str]) -> Result<Child, crate::Error> {
         let program = crate::install::installed_executable(&std::env::current_exe()?)?;
         let log = own.join("lander.log");
         let full = fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT);
@@ -135,8 +224,8 @@ impl Keeper {
             command
                 .arg("--state-dir")
                 .arg(&self.state_dir)
-                .args(LAND_AS_LONG_AS)
-                .current_dir(root)
+                .args(form)
+                .current_dir(at)
                 .stdin(Stdio::null())
                 .stdout(log)
                 .stderr(errors);
@@ -151,6 +240,7 @@ impl Clearer {
             state_dir,
             clear_at: Instant::now() + clear_every(),
             kept: BTreeMap::new(),
+            said: BTreeMap::new(),
         }
     }
 
@@ -160,17 +250,34 @@ impl Clearer {
         }
         self.clear_at = Instant::now() + clear_every();
         let folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
-        let sessions = folders
-            .iter()
-            .map(|((_, _, session), _)| &**session)
-            .collect();
-        let Some(state) = (!folders.is_empty()).then(|| state(&sessions)).flatten() else {
+        let writers = places(&self.state_dir)
+            .into_iter()
+            .filter_map(|own| Some((last_writer(&own)?, own)));
+        let writers: Vec<_> = writers.collect();
+        let known = folders.iter().map(|((_, _, session), _)| &**session);
+        let known = known.chain(writers.iter().map(|(session, _)| &**session));
+        let sessions = known.flat_map(|one| [Some(one), parent_of(one)]);
+        let sessions: BTreeSet<_> = sessions.flatten().collect();
+        let Some(state) = (!sessions.is_empty()).then(|| state(&sessions)).flatten() else {
             return;
         };
-        for ((git, folder, session), own) in folders {
-            let known = state.activity().get(&*session).map(|one| one.ended);
-            let exited = (state.session_liveness().get(&*session))
-                .is_some_and(|one| one.status == LivenessStatus::Exited);
+        let known = |of: &str| state.activity().get(of).map(|one| one.ended);
+        let exited = |of: &str| {
+            let seen = state.session_liveness().get(of);
+            seen.is_some_and(|one| one.status == LivenessStatus::Exited)
+        };
+        let is_over = |of: &str| known(of) != Some(false) || exited(of);
+        for (writer, own) in writers {
+            if is_over(&writer) || parent_of(&writer).is_some_and(is_over) {
+                turn_is_over(&own, &writer);
+            }
+        }
+        for ((git, folder, session), (own, main)) in folders {
+            let parent = parent_of(&session);
+            let goes = parent.is_none_or(is_over);
+            let gone = parent.is_some_and(|parent| exited(parent) || known(parent) == Some(true));
+            let known = known(&session).map(|ended| ended || gone);
+            let exited = exited(&session) || gone;
             let note = git.join(ENDED);
             if known == Some(false) && !exited {
                 self.kept.remove(&folder);
@@ -180,19 +287,19 @@ impl Clearer {
             if !note.exists() && (known.is_none() && !exited || fs::write(&note, "").is_err()) {
                 continue;
             }
-            let now = stamp(&git, &folder);
+            let now = (stamp(&git, &folder, &main), goes);
             let seen = self.kept.get(&folder);
             let is_same = seen.is_some_and(|(seen, until)| *seen == now && Instant::now() < *until);
             if is_same || own.join(CALLED).exists() {
                 continue;
             }
-            let cleared = clear(&self.state_dir, &folder);
+            let cleared = clear(&self.state_dir, (&folder, &session), goes);
             let again = if cleared.is_ok() {
                 DAY
             } else {
                 CLEAR_AFTER_AN_ERROR
             };
-            let kept = (stamp(&git, &folder), Instant::now() + again);
+            let kept = ((stamp(&git, &folder, &main), goes), Instant::now() + again);
             self.kept.insert(folder.clone(), kept);
             match cleared {
                 Ok(true) => {
@@ -201,7 +308,12 @@ impl Clearer {
                     let _ = fs::remove_file(own.join(format!("{name}.told")));
                 }
                 Ok(false) => {}
-                Err(why) => warn("folder_not_cleared", &folder, &why),
+                Err(why) => {
+                    let said = self.said.insert(folder.clone(), why.to_string());
+                    if said != Some(why.to_string()) {
+                        warn("folder_not_cleared", &folder, &why);
+                    }
+                }
             }
         }
     }

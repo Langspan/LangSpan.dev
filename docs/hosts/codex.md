@@ -53,7 +53,7 @@ Setup writes these files:
 | File | What LangSpan adds |
 | --- | --- |
 | `~/.codex/hooks.json` | Hooks for 9 events |
-| `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
+| `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table, and the folder for Codex's copies as one more place its sandbox may write to |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
 | `~/.codex/langspan.config.toml` | On macOS, a read-only profile for `codex -p langspan` that may reach LangSpan's coordinator |
 | `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a team, shared with the other tools that read this folder |

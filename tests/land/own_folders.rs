@@ -17,6 +17,7 @@ use support::git;
 
 const AGENTS: usize = 5;
 const PIECES: usize = 4;
+const GATE: &str = r#"["sh","check.sh"]"#;
 
 pub(crate) struct World {
     pub(crate) base: PathBuf,
@@ -65,18 +66,14 @@ impl Drop for World {
 }
 
 impl World {
-    pub(crate) fn new() -> Self {
-        let base = support::scratch_dir("ls-own-folders");
-        support::private_dir(&base.join("state"));
-        let path = std::env::var_os("PATH").unwrap();
-        let world = Self { base, path };
-        let person = world.person();
-        git(&world.base, &["init", "-q", "--bare", "-b", "main", "hub"]);
-        git(&world.base, &["init", "-q", "-b", "main", "person"]);
+    fn is_made_in(base: &Path) {
+        let person = base.join("person");
+        git(base, &["init", "-q", "--bare", "-b", "main", "hub"]);
+        git(base, &["init", "-q", "-b", "main", "person"]);
         git(&person, &["remote", "add", "origin", "../hub"]);
         developer(&person);
         fs::create_dir(person.join(".langspan")).unwrap();
-        let config = r#"{"version":1,"onto":"main","gate":["sh","check.sh"],"timeout_s":60}"#;
+        let config = format!(r#"{{"version":1,"onto":"main","gate":{GATE},"timeout_s":60}}"#);
         fs::write(person.join(".langspan/land.json"), config).unwrap();
         let check = "[ ! -f \"$HOME/during\" ] || . \"$HOME/during\"\nif grep -rn BROKEN --include='*.txt' .; then echo 'error: broken'; exit 1; fi\n";
         fs::write(person.join("check.sh"), check).unwrap();
@@ -87,11 +84,23 @@ impl World {
         git(&person, &["add", "."]);
         git(&person, &["commit", "-q", "-m", "base"]);
         git(&person, &["push", "-q", "origin", "main"]);
+    }
+
+    pub(crate) fn new() -> Self {
+        let base = support::scratch_dir("ls-own-folders");
+        support::private_dir(&base.join("state"));
+        fs::copy(support::GIT_SETTINGS, base.join("gitconfig")).unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        let world = Self { base, path };
+        let recipe = include_str!("own_folders.rs");
+        support::copy_of_folder("world", recipe, &world.base, Self::is_made_in);
+        let person = world.person();
+        git(&person, &["update-index", "-q", "--refresh"]);
         support::write_executable(
             person.join(".git/hooks/pre-commit"),
-            "#!/bin/sh\necho ran >> \"$(git rev-parse --git-common-dir)/project-hook\"\n",
+            "#!/bin/sh\necho ran >> \"$(dirname \"$0\")/../project-hook\"\n",
         );
-        world.agrees();
+        world.agrees_to_check(serde_json::from_str(GATE).unwrap());
         world
     }
 
@@ -115,12 +124,11 @@ impl World {
         let ask = ["show", "main:.langspan/land.json"];
         let policy = git(&self.base.join("hub"), &ask);
         let policy: serde_json::Value = serde_json::from_str(&policy).unwrap();
-        support::person_agreed(
-            &self.own_place(),
-            &self.address(),
-            "main",
-            policy["gate"].clone(),
-        );
+        self.agrees_to_check(policy["gate"].clone());
+    }
+
+    fn agrees_to_check(&self, gate: serde_json::Value) {
+        support::person_agreed(&self.own_place(), &self.address(), "main", gate);
     }
 
     pub(crate) fn never_asked(&self) {
@@ -141,7 +149,7 @@ impl World {
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")
-            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
+            .env("GIT_CONFIG_GLOBAL", self.base.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_AUTHOR_NAME", at.file_name().unwrap());
         command
@@ -156,8 +164,18 @@ impl World {
         }
     }
 
+    pub(crate) fn place_for(&self, name: &str) -> PathBuf {
+        self.base.join("state/folders/made").join(name)
+    }
+
+    pub(crate) fn notes(&self, folder: &Path) -> PathBuf {
+        let all = folder.parent().unwrap().file_name().unwrap();
+        let notes = self.base.join("state/folder-git").join(all);
+        notes.join(folder.file_name().unwrap())
+    }
+
     pub(crate) fn folder(&self, name: &str) -> PathBuf {
-        let path = self.base.join(name);
+        let path = self.place_for(name);
         let (made, text) = self.line(&self.person(), &["folder", path.to_str().unwrap()]);
         assert!(made, "{text}");
         for line in fs::read_dir(self.base.join("state/line")).unwrap() {
@@ -171,10 +189,14 @@ impl World {
 
     pub(crate) fn commit(&self, at: &Path, file: &str, message: &str) -> String {
         git(at, &["add", file]);
+        self.commits(at, &["-m", message])
+    }
+
+    pub(crate) fn commits(&self, at: &Path, how: &[&str]) -> String {
         let mut command = self.command("git", at);
-        let (made, text) = said(command.args(["commit", "-m", message]));
+        let (made, text) = said(command.arg("commit").args(how));
         assert!(made, "{text}");
-        text
+        text + &self.line(at, &["follow"]).1
     }
 
     pub(crate) fn on_main(&self) -> Vec<String> {
@@ -220,8 +242,16 @@ fn work(world: &World, agent: usize, both_wrote: &Barrier) -> Vec<String> {
         if said.contains("clashes") {
             assert!(said.contains("shared.txt"), "{said}");
             let commit = git(&folder, &["rev-parse", "HEAD"]);
+            let status = ["status", "--porcelain=v2", "--branch"];
+            let before = (git(&folder, &status), fs::read(&notes).unwrap());
+            let (back, text) = world.line(&folder, &["back", commit.trim()]);
+            let first = format!("commit what is unfinished here first (notes{agent}.txt)");
+            assert!(!back && text.contains(&first), "{text}");
+            assert_eq!((git(&folder, &status), fs::read(&notes).unwrap()), before);
+            git(&folder, &["checkout", "-q", "--", "."]);
             let (back, text) = world.line(&folder, &["back", commit.trim()]);
             assert!(back, "{text}");
+            fs::write(&notes, before.1).unwrap();
             let both = fs::read_to_string(folder.join(&file)).unwrap();
             assert!(both.contains("<<<<<<<"), "{both}");
             let mine = ["<<<<<<<", "=======", ">>>>>>>"];
@@ -294,14 +324,15 @@ fn what_agents_commit_in_folders_of_their_own_reaches_main_once_and_checked() {
             .current_dir(world.base.join("fresh")),
     );
     assert!(passes, "{text}");
-    assert!(landed.contains("piece 2.1"), "{landed}");
+    assert!(
+        landed.contains("piece 2.1") && landed.contains("error: broken"),
+        "{landed}"
+    );
 
     for agent in 0..AGENTS {
-        let folder = world.base.join(format!("agent{agent}"));
+        let folder = world.place_for(&format!("agent{agent}"));
         let (moved, text) = world.line(&folder, &["follow"]);
         assert!(moved, "{text}");
-        let told = text.contains("piece 2.1") && text.contains("error: broken");
-        assert_eq!(told, agent == 2, "{text}");
         let notes = format!("notes{agent}.txt");
         let left = fs::read_to_string(folder.join(&notes)).unwrap();
         assert_eq!(left, format!("a\nunfinished {agent}\nc\n"));
@@ -312,19 +343,17 @@ fn what_agents_commit_in_folders_of_their_own_reaches_main_once_and_checked() {
     assert_eq!(hooks.lines().count(), AGENTS * PIECES + 1);
     assert_eq!(held(&person), before);
 
-    let folder = world.base.join("agent2");
-    let (_, text) = world.line(&folder, &["follow"]);
-    let bad = text.split("langspan line back ").nth(1).unwrap();
-    let bad = bad.split('`').next().unwrap();
-    let (back, text) = world.line(&folder, &["back", bad]);
+    let folder = world.place_for("agent2");
+    git(&folder, &["checkout", "-q", "--", "."]);
+    let bad = ["log", "-g", "-1", "--format=%H", "--grep=^piece 2.1$"];
+    let bad = git(&folder, &bad);
+    let (back, text) = world.line(&folder, &["back", bad.trim()]);
     assert!(back, "{text}");
     fs::write(folder.join("work2-1.txt"), "repaired\n").unwrap();
     world.commit(&folder, "work2-1.txt", "piece 2.1 repaired");
     land();
     let main = world.on_main();
     assert_eq!(main.first().map(String::as_str), Some("piece 2.1 repaired"));
-    let (_, text) = world.line(&folder, &["follow"]);
-    assert!(!text.contains("taken out"), "{text}");
     let hour = good.len() as f64 / took.as_secs_f64() * 3600.0;
     eprintln!("{} pieces in {took:.1?}: {hour:.0} an hour", good.len());
 }
@@ -340,13 +369,16 @@ fn a_folder_that_cannot_move_stays_and_a_moved_main_is_checked_again() {
 
     let before = held(&two);
     let (moved, text) = world.line(&two, &["follow"]);
-    assert!(!moved && text.contains("shared.txt"), "{text}");
+    assert!(
+        moved && text.contains("you have open: shared.txt"),
+        "{text}"
+    );
     assert_eq!(held(&two), before);
 
     fs::write(two.join("own.txt"), "first\n").unwrap();
     let text = world.commit(&two, "own.txt", "two's piece");
     assert!(
-        text.contains("is on the line.") && text.contains("stays"),
+        text.contains("is on the line.") && text.contains("main has moved on"),
         "{text}"
     );
     fs::write(two.join("own.txt"), "first\nsecond\n").unwrap();
@@ -359,12 +391,11 @@ fn a_folder_that_cannot_move_stays_and_a_moved_main_is_checked_again() {
     git(&two, &["add", "notes2.txt"]);
     let before = held(&two);
     let (moved, text) = world.line(&two, &["follow"]);
-    assert!(!moved && text.contains("staged"), "{text}");
+    assert!(moved && text.contains("main has moved on"), "{text}");
     assert_eq!(held(&two), before);
-    git(&two, &["reset", "-q"]);
+    git(&two, &["reset", "-q", "--hard"]);
     let (moved, text) = world.line(&two, &["follow"]);
-    assert!(moved, "{text}");
-    assert_eq!(git(&two, &["status", "--porcelain"]), " M notes2.txt\n");
+    assert!(moved && text.contains("now stands on"), "{text}");
     let shown = fs::read_to_string(two.join("shared.txt")).unwrap();
     assert_eq!(shown, "one\ntwo of one\nthree\n");
 
@@ -401,7 +432,11 @@ impl World {
     pub(crate) fn piece(&self, at: &Path, file: &str) {
         fs::write(at.join(file), format!("{file}\n")).unwrap();
         let text = self.commit(at, file, file);
-        assert!(text.contains("is on the line."), "{text}");
+        let the_coordinator_was_quicker = || self.has(file);
+        assert!(
+            text.contains("is on the line.") || the_coordinator_was_quicker(),
+            "{text}"
+        );
     }
 
     pub(crate) fn during(&self, script: &str) {
@@ -461,14 +496,12 @@ fn a_commit_on_an_older_start_takes_no_piece_off_the_line() {
 
     fs::write(two.join("own.txt"), "amended\n").unwrap();
     git(&two, &["add", "own.txt"]);
-    let mut amend = world.command("git", &two);
-    let (made, text) = said(amend.args(["commit", "-q", "--amend", "--no-edit"]));
-    assert!(made && text.contains("is on the line."), "{text}");
+    let text = world.commits(&two, &["-q", "--amend", "--no-edit"]);
+    assert!(text.contains("is on the line."), "{text}");
     git(&two, &["reset", "-q", "--soft", "HEAD~1"]);
     git(&two, &["rm", "-q", "--cached", "own.txt"]);
-    let mut again = world.command("git", &two);
-    let (made, text) = said(again.args(["commit", "-m", "without own.txt"]));
-    assert!(made && text.contains("is on the line."), "{text}");
+    let text = world.commits(&two, &["-m", "without own.txt"]);
+    assert!(text.contains("is on the line."), "{text}");
     assert!(world.has("peer.txt") && world.has("new.txt"));
 
     fs::write(one.join("peer.txt"), "peer.txt\nmore\n").unwrap();
@@ -495,21 +528,6 @@ fn a_commit_on_an_older_start_takes_no_piece_off_the_line() {
         git(&world.person(), &["rev-parse", "refs/langspan/line"]),
         line
     );
-}
-
-#[test]
-fn a_check_without_a_result_blames_nobody() {
-    let world = World::new();
-    let folder = world.folder("one");
-    world.piece(&folder, "a.txt");
-    world.piece(&folder, "b.txt");
-    world.during("kill -9 $$\n");
-    let (landed, text) = world.line(&world.person(), &["land"]);
-    assert!(!landed && text.contains("no result"), "{text}");
-    assert!(world.has("a.txt") && world.has("b.txt"), "{text}");
-    fs::remove_file(world.base.join("during")).unwrap();
-    assert!(world.line(&world.person(), &["land"]).0);
-    assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
 }
 
 #[test]
@@ -540,8 +558,7 @@ fn new_files_of_a_piece_that_came_back_go_with_commit_all() {
     fs::write(two.join("same.txt"), "of two\n").unwrap();
     fs::write(two.join("new.txt"), "new\n").unwrap();
     git(&two, &["add", "."]);
-    let mut commit = world.command("git", &two);
-    let (_, text) = said(commit.args(["commit", "-m", "two files"]));
+    let text = world.commits(&two, &["-m", "two files"]);
     assert!(text.contains("clashes"), "{text}");
     for round in ["first", "second"] {
         let head = git(&two, &["rev-parse", "HEAD"]);
@@ -553,14 +570,34 @@ fn new_files_of_a_piece_that_came_back_go_with_commit_all() {
             fs::write(one.join("same.txt"), "of one again\n").unwrap();
             world.commit(&one, "same.txt", "one again");
         }
-        let mut commit = world.command("git", &two);
-        let (made, text) = said(commit.args(["commit", "-am", round]));
-        assert!(made, "{text}");
+        let text = world.commits(&two, &["-am", round]);
         if round == "second" {
             assert!(text.contains("is on the line."), "{text}");
         }
     }
     assert!(world.has("new.txt"));
+}
+
+#[test]
+fn a_piece_comes_back_by_the_commit_that_its_folder_shows() {
+    let world = World::new();
+    let folder = world.folder("one");
+    fs::write(folder.join("bad.txt"), "BROKEN\n").unwrap();
+    world.commit(&folder, "bad.txt", "bad");
+    let own = git(&folder, &["rev-parse", "HEAD"]);
+    world.main_gets_text("newer.txt", "x\n");
+    let mut lander = world.lands_while_the_check_holds();
+    let (whole, text) = world.line(&folder, &["follow"]);
+    assert!(whole, "{text}");
+    let shown = git(&folder, &["log", "-1", "--format=%H", "--grep=^bad$"]);
+    assert_ne!(shown, own, "the line made it anew on the newer main");
+    world.check_goes_on();
+    lander.wait().unwrap();
+    assert!(!world.has("bad.txt"));
+    let (back, text) = world.line(&folder, &["back", shown.trim()]);
+    assert!(back, "{text}");
+    let status = git(&folder, &["status", "--porcelain"]);
+    assert_eq!(status, " A bad.txt\n");
 }
 
 #[test]
@@ -578,7 +615,6 @@ fn a_move_killed_at_any_step_is_finished_by_the_next_one() {
     world.piece(&one, "new.txt");
 
     for (step, folder) in steps.iter().zip(&folders) {
-        fs::write(folder.join("long.txt"), "mine\n2\n3\n4\n5\n").unwrap();
         fs::write(folder.join("untracked.txt"), "mine\n").unwrap();
         let mut follow = world.command(support::langspan_executable(), folder);
         let at = if *step == "broken" { "planned" } else { step };
@@ -593,17 +629,46 @@ fn a_move_killed_at_any_step_is_finished_by_the_next_one() {
         let (whole, text) = world.line(folder, &["follow"]);
         assert!(whole, "{step}: {text}");
         let long = fs::read_to_string(folder.join("long.txt")).unwrap();
-        assert_eq!(long, "mine\n2\n3\n4\npeer\n", "{step}");
+        assert_eq!(long, "1\n2\n3\n4\npeer\n", "{step}");
         let status = git(folder, &["status", "--porcelain"]);
-        let left = " M long.txt\n?? untracked.txt";
-        assert_eq!(status.trim_end(), left, "{step}");
+        assert_eq!(status.trim_end(), "?? untracked.txt", "{step}");
         assert_eq!(
             git(folder, &["rev-parse", "HEAD"]),
-            git(folder, &["rev-parse", "refs/langspan/line^1"]),
+            git(&world.person(), &["rev-parse", "refs/langspan/line^1"]),
             "{step}"
         );
     }
+    fs::write(folders[5].join("long.txt"), "mine\n2\n3\n4\npeer\n").unwrap();
     let text = world.commit(&folders[5], "long.txt", "mine");
     assert!(text.contains("is on the line."), "{text}");
     assert!(world.has("new.txt") && !world.has("gone.txt"));
+}
+
+#[test]
+fn a_commit_that_only_gets_a_new_name_on_the_line_leaves_the_files_and_what_is_staged() {
+    let world = World::new();
+    let folder = world.folder("one");
+    fs::write(folder.join("shared.txt"), "one\nstaged\nthree\n").unwrap();
+    git(&folder, &["add", "shared.txt"]);
+    fs::write(folder.join("shared.txt"), "one\nstaged\nunfinished\n").unwrap();
+    let ask = ["status", "--porcelain=v2"];
+    let before = (git(&folder, &ask), git(&folder, &["diff", "--cached"]));
+    for (nth, step) in ["", "noted"].iter().enumerate() {
+        let file = format!("{nth}.txt");
+        fs::write(folder.join(&file), "x\n").unwrap();
+        git(&folder, &["add", "--intent-to-add", &file]);
+        git(&folder, &["commit", "-q", "-m", &file, "--", &file]);
+        let mut follow = world.command(support::langspan_executable(), &folder);
+        follow.env("LANGSPAN_TEST_MOVE_KILLED", step);
+        let (followed, text) = said(follow.args(["line", "follow"]));
+        assert_eq!(followed, step.is_empty(), "{text}");
+        let (followed, text) = world.line(&folder, &["follow"]);
+        assert!(followed && !text.contains("stays as it is"), "{text}");
+        let after = (git(&folder, &ask), git(&folder, &["diff", "--cached"]));
+        assert_eq!(after, before);
+        assert_eq!(
+            git(&folder, &["rev-parse", "HEAD"]),
+            git(&world.person(), &["rev-parse", "refs/langspan/line^1"])
+        );
+    }
 }

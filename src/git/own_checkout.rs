@@ -1,7 +1,9 @@
 //! The two checkout layouts whose place needs no Git process: an ordinary
 //! repository of this user, with nothing in its settings that could move the
-//! checkout, and a worktree `git worktree add` linked to one. Anything else is
-//! `None`, and Git is asked. Read again for every event; nothing is kept.
+//! checkout, and a worktree `git worktree add` linked to one. A clone that
+//! LangSpan made of one for an agent counts as that one, with LangSpan's own
+//! Git directory for it. Anything else is `None`, and Git is asked. Read again
+//! for every event; nothing is kept.
 
 use super::Identity;
 use std::{
@@ -13,7 +15,7 @@ use std::{
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
-const MOVE_NO_CHECKOUT: [&str; 14] = [
+const MOVE_NO_CHECKOUT: [&str; 17] = [
     "GIT_ASKPASS",
     "GIT_AUTHOR_DATE",
     "GIT_AUTHOR_EMAIL",
@@ -25,9 +27,12 @@ const MOVE_NO_CHECKOUT: [&str; 14] = [
     "GIT_CONFIG_NOSYSTEM",
     "GIT_CONFIG_SYSTEM",
     "GIT_EDITOR",
+    "GIT_EXEC_PATH",
     "GIT_PAGER",
     "GIT_TERMINAL_PROMPT",
     "GIT_TRACE2_EVENT",
+    "GIT_TRACE2_PARENT_NAME",
+    "GIT_TRACE2_PARENT_SID",
 ];
 
 pub(crate) struct Checkout {
@@ -37,6 +42,10 @@ pub(crate) struct Checkout {
 }
 
 pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
+    match super::agents::of(cwd) {
+        Ok(None) => {}
+        found => return found.ok()??.identity().ok(),
+    }
     checkout(cwd, deadline).map(|found| Identity {
         root: found.root,
         common_dir: found.common_dir,
@@ -44,6 +53,19 @@ pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
 }
 
 pub(crate) fn checkout(cwd: &Path, deadline: Instant) -> Option<Checkout> {
+    match super::agents::of(cwd) {
+        Ok(None) => {}
+        found => {
+            let agents = found.ok()??;
+            agents.follow(deadline).ok()?;
+            let Identity { root, common_dir } = agents.identity().ok()?;
+            return Some(Checkout {
+                root,
+                git_dir: agents.ours,
+                common_dir,
+            });
+        }
+    }
     if is_redirected() || Instant::now() >= deadline {
         return None;
     }
@@ -63,7 +85,11 @@ pub(crate) fn own_and_shared_git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)>
         return None;
     }
     if fs::symlink_metadata(&dot_git).ok()?.is_dir() {
-        return Some((dot_git.clone(), dot_git));
+        let theirs = super::agents::of(root).ok()?;
+        let common = theirs.map_or(Some(dot_git.clone()), |agents| {
+            Some(agents.identity().ok()?.common_dir)
+        })?;
+        return Some((dot_git, common));
     }
     let own = root.join(small_text(&dot_git)?.strip_prefix("gitdir: ")?.trim_end());
     let common = small_text(&own.join("commondir")).map(|to| own.join(to.trim_end()));

@@ -80,6 +80,14 @@ tree, so a peer's later edit of one, or an interface change to a name one of
 them uses, reaches S at its next tool call. A peer's side is unchanged: S
 appears in P's briefing only for what S did within the 30 minutes above.
 
+A live session can also hear a function or method rename once before it
+opens any files. At delivery, the old name must occur as a whole identifier
+in its unexpired intent or, absent that, its recorded prompt summary.
+Short names under four characters and plain lowercase words need backticks
+or an immediate opening parenthesis. A rename within the same 30 minutes
+can predate the task because the old name disappeared. A file move that
+kept the name does not qualify. This rule never holds a write.
+
 **Not twice.** The core stores a 64-bit fingerprint of the last briefing
 delivered to each session, computed without ages. A prompt delivers only when
 it changed. The fingerprint also leaves out the branch of a peer in S's own

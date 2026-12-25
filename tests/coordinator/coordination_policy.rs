@@ -474,7 +474,10 @@ fn two_hooks_at_once_wait_together_and_give_one_answer() {
         (Some(true), "denied_stale"),
         (None, "denied"),
     ] {
-        let f = Fixture::with_long_wait();
+        let f = match alice_wrote {
+            Some(_) => Fixture::with_long_wait(),
+            None => Fixture::new(),
+        };
         f.wait_policy(&[]);
         f.alice_holds("alice-1");
         let budget = answer.eq("denied").then_some(1500).or(Some(4000));

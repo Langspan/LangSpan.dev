@@ -54,6 +54,10 @@ same_clock_only!(UnixMs);
 same_clock_only!(BootMs);
 
 impl UnixMs {
+    pub(crate) fn now() -> Self {
+        Self::from_system_time(SystemTime::now())
+    }
+
     pub(crate) fn from_system_time(time: SystemTime) -> Self {
         time.duration_since(UNIX_EPOCH)
             .map(|elapsed| Self(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)))

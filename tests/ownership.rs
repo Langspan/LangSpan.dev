@@ -4,8 +4,6 @@
 mod fixture_name;
 mod support;
 
-#[path = "ownership/catch_up.rs"]
-mod catch_up;
 #[path = "ownership/check_mine.rs"]
 mod check_mine;
 #[path = "ownership/commit_guard.rs"]

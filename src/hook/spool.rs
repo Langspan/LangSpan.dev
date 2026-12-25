@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const MAX_ENTRIES: usize = 200;
@@ -113,10 +112,8 @@ pub(crate) fn directory(state_dir: &Path) -> PathBuf {
 
 /// Both clocks now.
 pub(crate) fn clocks() -> (u64, u64) {
-    let wall = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    (crate::time::clock::now_ms(), wall)
+    use crate::time::clock::{UnixMs, now_ms};
+    (now_ms(), UnixMs::now().as_millis())
 }
 
 /// Too old to send, by either clock, or from before a reboot.

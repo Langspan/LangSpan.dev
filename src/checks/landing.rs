@@ -1,8 +1,9 @@
 #[cfg(unix)]
 mod authors;
 mod checkout;
-pub mod commit_gate;
 #[cfg(unix)]
+mod clone;
+pub mod commit_gate;
 mod commits;
 #[cfg(unix)]
 pub(crate) mod consent;
@@ -22,10 +23,11 @@ mod line;
 mod line_keeper;
 #[cfg(unix)]
 mod own_folder;
+mod share;
 #[cfg(unix)]
 pub use commits::land_commits;
 #[cfg(unix)]
-pub(crate) use line::line;
+pub(crate) use line::{line, waiting_here};
 #[cfg(unix)]
 pub(crate) use line_keeper::{Clearer, Keeper};
 

@@ -64,6 +64,9 @@ impl McpAdapter {
             "",
             move |state_dir| {
                 let root = landing::workspace_root(&state_dir, &args.workspace_id)?;
+                if let Some(agents) = crate::git::agents::of(&root)? {
+                    return Err(agents.not_here().into());
+                }
                 let report = crate::ownership::commit::commit_mine(
                     &state_dir,
                     &root,

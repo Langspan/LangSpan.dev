@@ -46,10 +46,10 @@ mod unix {
     use super::{Copy, Listing};
     use crate::{
         fs::local::{new_private_directory, private_directory},
+        git::index_times::settled,
         git::{GitError, Locks, oid::Oid, run_locking},
         ids::wire_id,
         process::bounded::poll_until,
-        shell::index_times::settled,
     };
     use std::{
         collections::BTreeSet,

@@ -50,6 +50,12 @@ pub(crate) fn resolve_workspace(
     deadline: impl Into<HookDeadline>,
 ) -> Result<Config, Reply> {
     let deadline = deadline.into();
+    let folder = cwd.map(|cwd| crate::git::agents::of(Path::new(cwd)));
+    if let (Some(Err(why)), true) = (folder, deadline.pre_tool) {
+        let why = ("Stop, and tell the person:", &*why.to_string());
+        let gone = "a folder without its repository";
+        return Err(Reply::deny("denied_no_repository", why, gone));
+    }
     let root = event_root(cwd, deadline.by)?;
     let mut resolved = config.clone();
     let adopted = adopted_workspace_id(config, &root, deadline.first());

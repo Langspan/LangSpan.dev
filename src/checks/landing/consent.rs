@@ -1,6 +1,6 @@
 use super::{
     found_check,
-    line::{LINE_TIP, Place, commit_at, from_head, run, soon},
+    line::{LINE_TIP, Place, commit_at, run, soon},
 };
 use crate::{
     Error,
@@ -139,7 +139,6 @@ fn server_and_path(address: &str) -> (String, &str) {
     (server.to_ascii_lowercase(), path)
 }
 
-/// Where Git goes, read once: LangSpan pushes to this very address.
 fn target(root: &Path, remote: &str) -> Result<(Vec<String>, String), Error> {
     let ask = ["config", "-z", "--get-regexp", r"^(remote|url)\."];
     let config = run(root, &ask)?;
@@ -322,13 +321,13 @@ impl Place {
             Ok::<_, Error>(policy.map(|policy| Agreed { policy, from }))
         };
         let mut found = read(main.to_owned());
-        for from in waiting
-            .iter()
-            .filter_map(|name| commit_at(&self.root, name))
-        {
+        for name in waiting {
             if matches!(found, Ok(Some(_))) {
                 break;
             }
+            let Some(from) = commit_at(&self.root, name) else {
+                continue;
+            };
             found = read(from);
             if found.is_err() {
                 break;
@@ -411,11 +410,12 @@ impl Place {
 const WAITING: [&str; 2] = [LINE_TIP, "HEAD"];
 
 fn agreement(state_dir: &Path, cwd: &Path) -> Option<Result<Agreed, Missing>> {
-    crate::git::identity(cwd, soon())
-        .ok()
-        .filter(|found| found_check::has(&found.root, "HEAD", CONFIG_PATH))?;
-    let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
-    let main = place.mains().next()?;
+    let place = Place::seen(state_dir, cwd, |_, root| {
+        let policy = Policy::find(root, "HEAD", soon())?.ok_or(CONFIG_PATH)?;
+        Ok((policy.remote, policy.onto))
+    })
+    .ok()?;
+    let main = place.mains().ok()?.into_iter().next()?;
     (!is_off(state_dir, &place.own)).then(|| place.agreed(&main, &[]).ok())?
 }
 

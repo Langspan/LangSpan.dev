@@ -1221,8 +1221,8 @@ fn a_second_post_hook_run_takes_no_line_written_since() {
 
 fn bob_waits_for_alice_and_each_commits_their_own(his_hooks: usize, one_runs_again: bool) {
     let f = Fixture::new();
-    let long = "while [ ! -f never ]; do sleep 1; done";
-    let carol = |phase| f.claude_bash(CAROL, phase, "c", long);
+    let long = support::until_there("./never");
+    let carol = |phase| f.claude_bash(CAROL, phase, "c", &long);
     assert_eq!(carol("PreToolUse").coverage, "shell_observing");
     let path = f.work().join("shared.txt");
     let edits = [

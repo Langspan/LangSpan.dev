@@ -12,7 +12,6 @@ use crate::ownership::journal;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -250,40 +249,6 @@ pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
     write_push_file(&path, &command, state_dir).is_ok()
 }
 
-pub(crate) fn follow_file(
-    dir: &Path,
-    state_dir: &Path,
-    command: &str,
-    until: Instant,
-) -> Result<Option<PathBuf>, crate::Error> {
-    let place = crate::git::hook_place(dir, "post-commit", until)?;
-    let (path, inside) = place.ok_or("this is not a Git repository")?;
-    let content = format!(
-        "#!/bin/sh\n{MARKER}\n# Written by `langspan line on`; `langspan uninstall` removes it.\n{command}\n"
-    );
-    match fs::read_to_string(&path) {
-        Ok(text) if text.contains(command) => Ok(None),
-        Ok(text) if !text.contains(MARKER) => Ok(Some(path)),
-        Err(_) if !inside || path.exists() || path.is_symlink() => Ok(Some(path)),
-        _ => {
-            remember(state_dir, &path)?;
-            write_hook(&path, &content)?;
-            is_examined_before_the_first_commit(&path);
-            Ok(None)
-        }
-    }
-}
-
-fn is_examined_before_the_first_commit(hook: &Path) {
-    let once = crate::process::group::GroupCommand::configured(hook, |hook| {
-        hook.current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-    });
-    drop(once.spawn_detached());
-}
-
 fn write_push_file(path: &Path, command: &str, state_dir: &Path) -> Result<(), crate::Error> {
     remember(state_dir, path)?;
     let file = command.strip_suffix(ENTRY).unwrap_or(command);
@@ -343,7 +308,6 @@ fn remember(state_dir: &Path, path: &Path) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Remove every `pre-push` file LangSpan wrote and still owns.
 pub(crate) fn remove_push_files(
     state_dir: &Path,
     apply: bool,
@@ -363,11 +327,30 @@ pub(crate) fn remove_push_files(
     if apply && state_dir.join(WRITTEN).exists() {
         fs::remove_file(state_dir.join(WRITTEN))?;
     }
+    let shared = state_dir.join(crate::fs::local::PROGRAMS);
+    if apply && shared.exists() {
+        fs::remove_dir_all(shared)?;
+    }
     Ok(changes)
 }
 
 fn ours(path: &Path) -> bool {
-    fs::read_to_string(path).is_ok_and(|text| text.contains(MARKER))
+    path.ends_with(PRE_PUSH) && fs::read_to_string(path).is_ok_and(|text| text.contains(MARKER))
+}
+
+pub(super) fn follow_files_go(state_dir: &Path, apply: bool) -> Result<Vec<PathBuf>, crate::Error> {
+    let is_as_written = |path: &PathBuf| {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        let begins = text.starts_with(&format!("#!/bin/sh\n{MARKER}\n"));
+        let command = text.lines().nth(3).unwrap_or_default();
+        begins && text.lines().count() == 4 && super::left_by_0_71::is_our_command(command)
+    };
+    let mut files = written(state_dir);
+    files.retain(|path| path.ends_with("post-commit") && is_as_written(path));
+    for path in files.iter().filter(|_| apply) {
+        fs::remove_file(path)?;
+    }
+    Ok(files)
 }
 
 /// Git's answer to `git config` for the person's settings, or for `file`.

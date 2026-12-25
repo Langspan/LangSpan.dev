@@ -66,7 +66,6 @@ host path lacks verified coverage. Cursor CLI has evidence for specific events
 (support removed 23 December 2026, [ADR 0032](0032-cursor-adapter.md)).
 Revisit if a warned command loses peer work, a host gains coverage, or measured
 repair cost changes the checkout choice.
-[Catch up](../feature-map.md#catch-up)
 [ADR 0032](0032-cursor-adapter.md)
 
 ## Decision

@@ -978,6 +978,39 @@ fn a_codex_session_is_told_both_names_of_a_rename_a_claude_session_made() {
     assert!(!context.contains("removed or renamed"), "{context}");
 }
 
+#[test]
+fn a_session_hears_that_the_function_its_task_names_was_renamed() {
+    let mut f = Fixture::new();
+    let root = f.root();
+    let before = "def fetch_user(id):\n    return id + 1\n";
+    fs::write(root.join("src/users.py"), before).unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "users"]);
+    f.start();
+    f.prompt("claude-code", ALICE, "Rename the user loader", &[]);
+    let task = "Let fetch_user take a list";
+    f.prompt("claude-code", BOB, task, &[]);
+    indexed(&f, "fetch_user", "src/users.py");
+    let after = "def load_user(id):\n    return id + 1\n";
+    claude_writes(&f, ALICE, "alice-1", "src/users.py", after);
+    let mut calls = 0;
+    let context = support::wait_for("bob to be told", Duration::from_secs(60), || {
+        calls += 1;
+        let read = json!({"file_path": root.join("src/api.py")});
+        claude_tool(&f, "PostToolUse", "Read", BOB, &calls.to_string(), read)
+            .context
+            .filter(|context| context.contains("Interface change"))
+            .ok_or_else(|| "not yet".into())
+    });
+    assert!(
+        context.contains(r#""fetch_user" was renamed to "load_user""#),
+        "{context}"
+    );
+    assert!(!context.contains("Your files"), "{context}");
+    let again = f.prompt("claude-code", BOB, task, &[]).context;
+    assert!(!again.unwrap_or_default().contains("Interface change"));
+}
+
 fn assert_append_only_briefing_stdout(stdout: &str, expected_event: &str) -> String {
     let reply: Value = serde_json::from_str(stdout).unwrap_or_else(|error| {
         panic!(

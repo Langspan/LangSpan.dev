@@ -8,7 +8,7 @@
 //! sandbox blocks a loopback connection a plain process can make.
 //!
 //! Not run here: `remote`, which exists to reach a Git remote, and `land`,
-//! `catch-up`, which fetches.
+//! which fetches and pushes.
 
 use crate::support;
 

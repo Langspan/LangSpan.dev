@@ -539,8 +539,7 @@ A check that is killed, takes too long or cannot be prepared counts as a
 failure in all of this. A full disk does not: then nothing is checked and
 nobody is blamed.
 
-The test `what_comes_meets_every_state_of_main_as_the_table_of_adr_0054_says`
-walks through every cell and counts the checks.
+The tests `what_comes_meets_*` walk through every cell and count the checks.
 
 A bad piece in front of the repair still holds everything, because no start of
 the line passes. Main has to be repaired elsewhere, or the bad piece repaired

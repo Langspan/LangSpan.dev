@@ -19,7 +19,7 @@ the address, the branch and the check
 | Path | Trigger | What is sent | Where | Stop it |
 | --- | --- | --- | --- | --- |
 | Landing by itself | An agent's finished commit, in a repository where landing is on | Git fetches the main branch. After your yes there it also pushes the commits that passed the check, without force | Your Git remote, with Git's own sign-in; pushes go only to the address you agreed to | `langspan line off` in the repository, or `langspan line off everywhere` |
-| Landing by hand | `langspan land` or `catch-up` | Git fetches; `land` also pushes the commits you named, after the same yes | The same remote | Don't run the command |
+| Landing by hand | `langspan land` | Git fetches and pushes the commits you named, after the same yes | The same remote | Don't run the command |
 
 The `langspan` binary makes no network request of its own: it reaches the
 network only by running `git`, `gh` or a command you configured. It never

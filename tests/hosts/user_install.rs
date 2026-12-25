@@ -846,7 +846,7 @@ fn a_slow_git_is_told_as_slow_and_a_git_that_fails_later_still_as_failing() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let run = |event: &Value| {
         let command = format!(
-            "GIT_CEILING_DIRECTORIES=/ PATH='{path}' '{}' hook claude-code --state-dir '{}'",
+            "GIT_FLUSH=1 PATH='{path}' '{}' hook claude-code --state-dir '{}'",
             env!("CARGO_BIN_EXE_langspan"),
             home.state_dir().display()
         );
@@ -871,7 +871,7 @@ fn a_slow_git_is_told_as_slow_and_a_git_that_fails_later_still_as_failing() {
     let doctor = doctor
         .current_dir(&repo)
         .env("PATH", &path)
-        .env("GIT_CEILING_DIRECTORIES", "/");
+        .env("GIT_FLUSH", "1");
     let said = String::from_utf8(doctor.output().unwrap().stdout).unwrap();
     let line = said.lines().find(|line| line.contains("longer than 1 s"));
     let line = line.unwrap_or_else(|| panic!("{said}"));

@@ -11,7 +11,7 @@ const SPLIT: &[u8] = b"link";
 /// the modification time is put back; unless that is no earlier than the
 /// index, when Git looks again. `None` when there is no untracked cache or
 /// something here is not as Git writes it.
-pub(super) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
+pub(crate) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
     let noted = |stat: &mut Bytes<'_>| {
         let changed = stat.number()?;
         stat.take(4)?;
@@ -26,16 +26,7 @@ pub(super) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
         let mut entry = Bytes(rest.take(40)?);
         all &= noted(&mut entry)?;
         rest.take(hash)?;
-        let extended = rest.take(2)?.first()? & 0x40 != 0;
-        let fixed = 40 + hash + if extended { 4 } else { 2 };
-        rest.take(fixed - 42 - hash)?;
-        if version == 4 {
-            rest.varint()?;
-            rest.name()?;
-        } else {
-            let length = fixed + rest.name()?;
-            rest.take(7 - length % 8)?;
-        }
+        rest.rest_of_entry(version, hash)?;
     }
     while rest.0.len() > hash {
         let kind = rest.take(4)?;
@@ -72,6 +63,29 @@ pub(super) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
     None
 }
 
+pub(crate) fn is_plain(index: &[u8], hash: usize) -> bool {
+    let read = || {
+        let mut rest = Bytes(index);
+        (rest.take(4)? == b"DIRC").then_some(())?;
+        let version = rest.number()?;
+        for _ in 0..rest.number()? {
+            let stat = rest.take(40)?;
+            let is_repository = stat.get(26)? & 0xf0 == 0xe0;
+            (!is_repository).then_some(())?;
+            rest.take(hash)?;
+            rest.rest_of_entry(version, hash)?;
+        }
+        let mut whole = true;
+        while rest.0.len() > hash {
+            whole &= rest.take(4)? != SPLIT;
+            let size = usize::try_from(rest.number()?).ok()?;
+            rest.take(size)?;
+        }
+        Some(whole)
+    };
+    read() == Some(true)
+}
+
 struct Bytes<'a>(&'a [u8]);
 
 impl<'a> Bytes<'a> {
@@ -83,6 +97,20 @@ impl<'a> Bytes<'a> {
 
     fn number(&mut self) -> Option<u32> {
         self.take(4)?.try_into().ok().map(u32::from_be_bytes)
+    }
+
+    fn rest_of_entry(&mut self, version: u32, hash: usize) -> Option<()> {
+        let extended = self.take(2)?.first()? & 0x40 != 0;
+        let fixed = 40 + hash + if extended { 4 } else { 2 };
+        self.take(fixed - 42 - hash)?;
+        if version == 4 {
+            self.varint()?;
+            self.name()?;
+        } else {
+            let length = fixed + self.name()?;
+            self.take(7 - length % 8)?;
+        }
+        Some(())
     }
 
     /// The length of the text before the next NUL, both taken.
@@ -118,5 +146,27 @@ impl<'a> Bytes<'a> {
             }
         }
         Some(set)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_plain;
+
+    #[test]
+    fn git_takes_any_bits_below_the_type_of_a_repository_for_one() {
+        let index = |mode: u32| {
+            let mut index = [&b"DIRC"[..], &2_u32.to_be_bytes(), &1_u32.to_be_bytes()].concat();
+            index.extend([0; 24]);
+            index.extend(mode.to_be_bytes());
+            index.extend([0; 12 + 20]);
+            index.extend([0, 1, b'a', 0]);
+            index.extend([0; 20]);
+            index
+        };
+        assert!(is_plain(&index(0o100_644), 20));
+        assert!(is_plain(&index(0o120_000), 20));
+        assert!(!is_plain(&index(0o160_000), 20));
+        assert!(!is_plain(&index(0o160_001), 20));
     }
 }

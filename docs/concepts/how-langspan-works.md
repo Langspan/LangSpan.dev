@@ -19,7 +19,7 @@ These words mean one thing each throughout the docs.
 | Hold | A session's claim on a whole file while one edit runs. Another session's edit of that file in the same folder waits or is refused until the hold ends. |
 | Briefing | The short summary of related work a hook gives an agent at session start and at each prompt. |
 | Coordinator | The local process that decides every hold and keeps the state. |
-| Own folder | The copy of the project, a Git worktree, that LangSpan makes for a session once you have agreed to landing. Codex works in your checkout instead. |
+| Own folder | The copy of the project, a small Git clone, that LangSpan makes for an agent after you say yes to `langspan setup`. Codex gets one after setup has allowed its sandbox to write there. |
 
 ## The parts
 
@@ -103,12 +103,13 @@ is asked to make it again, for at most 30 seconds.
 
 ## From a commit to the main branch
 
-Once you have agreed to landing, each Claude Code, Grok Build and Antigravity
-session works in its own folder. What an agent commits there waits in one line
-per project. LangSpan puts what waits on the newest version of the main branch,
+After setup, each agent works in its own folder. Commits wait in one line
+per project. Without a remote or your agreement to push, or with automatic
+landing off, bring them into your checkout with `langspan line land`.
+
+With automatic landing enabled and agreed, LangSpan puts what waits on the newest version of the main branch,
 runs your check on it and pushes it if it passes. If it fails, LangSpan finds
-the commit that breaks it, lands the others and tells its agent. A Codex session
-hands in its commits with `langspan land`, which goes through the same line.
+the commit that breaks it, lands the others and tells its agent.
 [Land on the integration branch](land-and-promote.md) shows the steps.
 
 ## What an agent sees

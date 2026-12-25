@@ -44,7 +44,7 @@ pub const IDENTITY_CHANGED: &str =
 
 /// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
 pub fn wall_now_ms() -> u64 {
-    UnixMs::from_system_time(std::time::SystemTime::now()).as_millis()
+    UnixMs::now().as_millis()
 }
 
 /// A read answer's body stops before this many bytes, leaving the rest of
@@ -493,9 +493,17 @@ impl Store {
                         mut state,
                         summary: Some(mut summary),
                     } => {
+                        let overview = summary.at_work.take();
                         shrink_status(&mut state, &mut summary, |state, summary| {
                             fits(&(state, summary), PAGE_BUDGET_BYTES)
                         });
+                        summary.at_work = overview;
+                        if let Some((rows, more, _)) = &mut summary.at_work {
+                            while !fits(rows, 12 * 1024) {
+                                rows.pop();
+                                *more += 1;
+                            }
+                        }
                         Outcome::Status {
                             state,
                             summary: Some(summary),

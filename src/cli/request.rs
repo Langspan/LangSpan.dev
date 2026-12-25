@@ -352,7 +352,7 @@ pub(crate) fn request(
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
-            crate::person::status_line::status_json(&state_dir, &response)?
+            status_json(&state_dir, &mut response)?
         } else {
             response_json(&response)?
         };
@@ -368,6 +368,20 @@ pub(crate) fn request(
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
+}
+
+fn status_json(
+    state_dir: &std::path::Path,
+    response: &mut crate::protocol::Response,
+) -> Result<String, crate::Error> {
+    if let Outcome::Status {
+        summary: Some(summary),
+        ..
+    } = &mut response.outcome
+    {
+        summary.at_work = None;
+    }
+    crate::person::status_line::status_json(state_dir, response)
 }
 
 fn response_json(response: &crate::protocol::Response) -> Result<String, crate::Error> {

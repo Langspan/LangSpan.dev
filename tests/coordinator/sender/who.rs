@@ -398,7 +398,7 @@ fn a_named_session_is_taken_where_the_callers_above_cannot_be_read() {
     let mine = format!("message work 'mine' --from {} --json", id(ALICE));
     let said = f.work().join("said.json");
     let detached = format!(
-        "(while [ \"$(ps -o ppid= -p $$)\" ] ; do sleep 0.05; done; exec {} --request-id d) > '{}' 2>&1 &",
+        "(n=0; while [ $n -lt 400 ] && [ \"$(ps -o ppid= -p $$)\" ] ; do n=$((n+1)); sleep 0.05; done; exec {} --request-id d) > '{}' 2>&1 &",
         f.command(&mine),
         said.display()
     );

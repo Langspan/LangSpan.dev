@@ -67,7 +67,7 @@ That's what LangSpan looks like: your own tool, with an agent that knows what's 
 
 ## Finished work goes in by itself
 
-The agents above shared one folder. Normally, after your yes to the setup, each Claude Code, Grok Build and Antigravity session works in its own copy of your project. Your own folder stays yours.
+The agents above shared one folder. Normally, after your yes to the setup, each session works in its own copy of your project. Your own folder stays yours.
 
 When an agent finishes a piece, it commits. LangSpan puts it on top of your newest main branch and runs your tests on exactly that.
 
@@ -79,8 +79,6 @@ flowchart LR
 ```
 
 If one of several pieces breaks the tests, only that one goes back. Your own folder doesn't change until you pull.
-
-Codex normally writes only in the folder you open it in, so it works in yours. It hands in finished work with `langspan land`, and the same steps follow.
 
 ### You say yes first
 
@@ -97,7 +95,7 @@ From then on, work that passes goes in without waiting for you to read it, so pi
 
 Your yes covers exactly this project, address, branch and check. If one of them changes, you're asked again. Your agents can't answer for you, and LangSpan never forces a push.
 
-Would you rather read everything first, or merge only through pull requests? Run `langspan line off` in the project to turn the pushing off. Your agents then work in your folder and still hear about each other. [More about checks and pushing](docs/usage/checks-and-landing.md)
+Would you rather read everything first, or merge only through pull requests? Run `langspan line off` in the project to turn the pushing off. Your agents keep their copies and still hear about each other. When you want their work, `langspan line land` brings it into your folder. [More about checks and pushing](docs/usage/checks-and-landing.md)
 
 ## Try it with two agents
 
@@ -124,7 +122,7 @@ For something bigger, tell your agent in Claude Code, Codex or Antigravity: "Sta
 ## FAQ
 
 **I already give each agent its own worktree. Why would I need this?**<br>
-Worktrees keep agents out of each other's files, but the surprise comes when you merge. LangSpan tells each agent what the others are working on before it gets that far. It also makes the worktrees for you.
+Worktrees keep agents out of each other's files, but the surprise comes when you merge. LangSpan tells each agent what the others are working on before it gets that far. It also makes a copy of the project for each agent.
 
 **Can't Claude Code do this by itself?**<br>
 Partly. Its sessions can send each other messages. LangSpan also connects your other tools, tells agents about each other without anyone writing a message, and tests and pushes what they finish.
@@ -136,7 +134,7 @@ The time before that. CI finds a clash once the work is done. LangSpan tells the
 In their own copies, both can work, and a clash comes back to the one that commits second. In a shared folder, one waits a moment or is told who has the file.
 
 **Where do the copies live, and what about my `.env` files?**<br>
-In `~/.local/state/langspan/folders`. Each one is a Git worktree. Name your `.env` in a file called `.worktreeinclude`, and LangSpan copies it along. Your agent installs the dependencies there, as after a fresh clone.
+In `~/.local/state/langspan/folders`. Each one is a Git clone that shares your project's history on disk. Name your `.env` in a file called `.worktreeinclude`, and LangSpan copies it along. Your agent installs the dependencies there, as after a fresh clone.
 
 **Does my code leave my machine?**<br>
 LangSpan pushes only to your own Git remote, after your yes. If you ask Codex for something, Claude Code may see a short line about it, and so does its AI provider. [More](docs/reference/what-leaves-your-machine.md)

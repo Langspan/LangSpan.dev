@@ -1,4 +1,7 @@
-use super::line::{run, soon};
+use super::{
+    line::{run, soon},
+    share::above,
+};
 use crate::{Error, git};
 use std::{
     collections::BTreeSet,
@@ -8,14 +11,6 @@ use std::{
 
 pub(super) const NAMES: &str = ".worktreeinclude";
 const LISTED: usize = 64 << 20;
-
-pub(super) fn persons(at: &Path) -> Result<PathBuf, Error> {
-    let git = git::identity(at, soon())?.common_dir;
-    Ok(git
-        .parent()
-        .ok_or("this repository has no checkout")?
-        .into())
-}
 
 fn ignored(at: &Path, names: &BTreeSet<String>) -> Result<BTreeSet<String>, Error> {
     let mut asked: Vec<_> = names.iter().map(String::as_str).collect();
@@ -31,10 +26,6 @@ fn ignored(at: &Path, names: &BTreeSet<String>) -> Result<BTreeSet<String>, Erro
     }
     let said = String::from_utf8(said)?;
     Ok(said.split_terminator('\0').map(str::to_owned).collect())
-}
-
-fn above(name: &str) -> impl Iterator<Item = &str> {
-    name.match_indices('/').filter_map(|(at, _)| name.get(..at))
 }
 
 fn named(person: &Path) -> Result<BTreeSet<String>, Error> {
@@ -125,4 +116,22 @@ pub(super) fn commit_checks_left_out(person: &Path) -> Result<Option<String>, Er
     Ok(Some(format!(
         "\nYour commit checks do not run in the agents' folders, because Git ignores {below}. A line `{below}/` in {NAMES} changes that."
     )))
+}
+
+pub(super) fn checks_need_packages(person: &Path, folder: &Path) -> Result<Option<String>, Error> {
+    const PACKAGES: &str = "node_modules";
+    if !person.join(PACKAGES).is_dir() || folder.join(PACKAGES).exists() {
+        return Ok(None);
+    }
+    let ask = ["rev-parse", "--path-format=absolute", "--git-path", "hooks"];
+    let mut hooks = fs::read_dir(run(person, &ask)?)
+        .into_iter()
+        .flatten()
+        .flatten();
+    let needs = |hook: fs::DirEntry| {
+        fs::read_to_string(hook.path()).is_ok_and(|hook| hook.contains(PACKAGES))
+    };
+    Ok(hooks.any(needs).then(|| {
+        format!(" The commit checks here need {PACKAGES}, which is missing: install the packages before you commit, or they do not run. The line runs the agreed check only.")
+    }))
 }

@@ -1,11 +1,14 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
+pub(crate) mod agents;
 #[cfg(test)]
 mod identity_tests;
+pub(crate) mod index_times;
 pub(crate) mod landing_policy;
 pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;
 pub(crate) mod own_checkout;
+pub(crate) mod program;
 pub mod remote;
 pub(crate) mod sha1;
 use std::{
@@ -236,7 +239,7 @@ pub fn output(
 
 /// As `output`, with extra environment for the Git process. Used only by the
 /// paths that write LangSpan's own objects and refs.
-pub fn output_with_env(
+pub(crate) fn output_with_env(
     cwd: &Path,
     args: &[&str],
     env: &[(&str, &std::ffi::OsStr)],
@@ -304,21 +307,29 @@ pub(crate) fn run_with_input(
     deadline: Instant,
     limit: usize,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
+    run_holding(cwd, args, env, fed(input)?, (deadline, limit))
+        .map(|(status, output, _)| (status, output))
+}
+
+/// Git holds `input` open for as long as it lives, also when this process is killed.
+pub(crate) fn run_holding(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    input: std::process::Stdio,
+    limits: (Instant, usize),
+) -> Result<Ran, GitError> {
+    agents::run(cwd, args, env, input, limits, Locks::None)
+}
+
+fn fed(input: String) -> Result<std::process::Stdio, GitError> {
     use std::io::Write;
     let io = |error: io::Error| GitError::Io(error.to_string());
     let (reader, mut writer) = io::pipe().map_err(io)?;
     std::thread::Builder::new()
         .spawn(move || writer.write_all(input.as_bytes()))
         .map_err(io)?;
-    run_fed(
-        cwd,
-        args,
-        env,
-        reader.into(),
-        (deadline, limit),
-        Locks::None,
-    )
-    .map(|(status, output, _)| (status, output))
+    Ok(reader.into())
 }
 
 /// What `each` makes of every one of `blobs`, one at a time in memory, and
@@ -394,13 +405,12 @@ pub(crate) fn hook_place(
     name: &str,
     deadline: Instant,
 ) -> Result<Option<(PathBuf, bool)>, GitError> {
-    let hook = format!("hooks/{name}");
     let args = [
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",
         "--git-path",
-        &hook,
+        "hooks",
     ];
     let (status, places) = run_with_env(dir, &args, &[], deadline, 64 * 1024)?;
     let places = String::from_utf8_lossy(&places);
@@ -411,7 +421,7 @@ pub(crate) fn hook_place(
     else {
         return Ok(None);
     };
-    let path = PathBuf::from(path);
+    let path = Path::new(path).join(name);
     let real = path
         .ancestors()
         .skip(1)
@@ -469,6 +479,10 @@ pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// command that fails, so Git gives up at once. Credential helpers are asked
 /// before it and still answer.
 pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
+
+pub fn run_as_the_agent() {
+    agents::run_as_the_agent();
+}
 
 pub(crate) fn is_on(value: Option<&str>) -> bool {
     let off = ["false", "no", "off", "0", ""];
@@ -891,10 +905,10 @@ pub(crate) fn run_locking(
     locks: Locks,
 ) -> Result<Ran, GitError> {
     let input = std::process::Stdio::null();
-    run_fed(cwd, args, env, input, (deadline, limit), locks)
+    agents::run(cwd, args, env, input, (deadline, limit), locks)
 }
 
-fn run_fed(
+fn start(
     cwd: &Path,
     args: &[&str],
     env: &[(&str, &std::ffi::OsStr)],

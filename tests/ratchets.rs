@@ -231,7 +231,7 @@ impl Builder {
         fs::create_dir_all(dir.join("fake")).unwrap();
         support::write_prewarmed_executable(
             dir.join("fake/cargo"),
-            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nif [ -n \"${FAKE_CARGO_EDITS:-}\" ]; then cp \"$FAKE_CARGO_EDITS\" was; echo >> \"$FAKE_CARGO_EDITS\"; ${FAKE_CARGO_UNDOES:-:} was \"$FAKE_CARGO_EDITS\"; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
+            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid.new\"\nmv \"$FAKE_CARGO_DIR/pid.new\" \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nif [ -n \"${FAKE_CARGO_EDITS:-}\" ]; then cp \"$FAKE_CARGO_EDITS\" was; echo >> \"$FAKE_CARGO_EDITS\"; ${FAKE_CARGO_UNDOES:-:} was \"$FAKE_CARGO_EDITS\"; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
         );
         let main = tool.join("src/main.rs");
         let source = fs::read_to_string(&main).unwrap();
@@ -508,7 +508,10 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     // machine is; the seconds the script would have waited are kept.
     support::write_prewarmed_executable(
         builder.dir.join("fake/sleep"),
-        "#!/bin/sh\nuntil [ -s \"$FAKE_CARGO_DIR/pid\" ]; do /bin/sleep 0.01; done\necho \"$1\" > \"$FAKE_CARGO_DIR/slept\"\n",
+        format!(
+            "#!/bin/sh\nPATH=/bin:/usr/bin\n{}\necho \"$1\" > \"$FAKE_CARGO_DIR/slept\"\n",
+            support::until_there("$FAKE_CARGO_DIR/pid")
+        ),
     );
     let output = builder
         .command(500, true)

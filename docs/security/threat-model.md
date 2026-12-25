@@ -489,22 +489,6 @@ the call: until 23 December 2026 the PreToolUse hook ran `git push --dry-run`
 with the agent's words first. Reading the text runs `git hook list` and `git
 config` in the command's directory and nothing the command names.
 
-### Bringing a shared checkout up to date
-
-`langspan catch-up` (issue #728) is the one integration command that writes
-the owner's working tree, index and branch, because the owner runs it for
-that purpose. It merges the fetched integration branch into the checkout's
-branch file by file, so that sessions' uncommitted edits stay in place.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The messages it sends name LangSpan as the sender. The sessions it tells are the writers the line journal names for a file, which are cooperative identifiers, as for `commit --mine`. |
-| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Each file is compared once more directly before its own rename or removal; one that changed is left alone and named, the branch stays, and files written before it hold the new versions, which the next round finds current. Remaining: a session that saves one of those files between that comparison and the rename, or that saves through a file it opened before the rename, loses that write; the commit guard and admission do not cover catch-up's own writes. |
-| Repudiation | The branch move is in the reflog (`langspan catch-up`); each message is an event in the coordinator's log. |
-| Information disclosure | Paths are repository text, printed with control characters replaced. Messages name at most 10 paths and stay on this machine. |
-| Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
-| Elevation of privilege | It writes only inside the checkout, as the owner, with the owner's Git configuration (its clean filters run when files are hashed, as for `git status`). It fetches with the owner's credentials and no prompt, as for `land`, and never pushes. |
-
 ### Landing commits
 
 `langspan land COMMIT...` ([ADR 0054](../adr/0054-landing-gate-declared-in-the-repository.md))
@@ -521,7 +505,38 @@ answered setup's yes.
 | Repudiation | The landed commits are in Git, and each check's output is in an owner-only log. |
 | Information disclosure | The answer and the message to a commit's author carry the end of the check's output, with secrets redacted and lines cut. Raw output stays in the private log. |
 | Denial of service | One landing runs at a time per repository, held by a file lock that ends with its process. The check is killed with its process group at `timeout_s` (default 1800 s, at most 3600 s). It does not start on an almost full disk. A same-user process can hold the lock; that blocks landing through LangSpan, never a plain `git push`. |
-| Elevation of privilege | Landing by itself starts only after a yes given by a person: typed at a terminal or answered in the host's dialog, never by a flag. Setup, `line on` and `line off` refuse, or leave landing out, when an agent's process started them or nobody can tell, as for a command that outlived the shell that started it. The question before the first check and push can also come through the agent's tool: LangSpan alone writes it, the host shows it in its own dialog, and only an accepted form with the field filled in counts. The last answer counts, a no ends an earlier yes; a closed dialog, a timeout or an answer within a second, which nobody can have read, is no answer. It is asked only when a known host started LangSpan directly, announces that it can ask, and has no other agent above it or its marker in the environment. **Your yes protects against mistakes and against agents that keep to the rules. It does not protect against a program with your user rights that sets out to forge it.** Such a program has these ways, all with the owner's own rights: a process of the same user can write the record; a setting of the host that answers dialogs, such as Claude Code's `Elicitation` hook, can answer this one; an agent can write a program that pretends to be a host, down to its name, start its own `claude` directly beneath `claude` and answer there for the person, which LangSpan can't tell from the host's own processes, or open a terminal or a host that no longer has the agent above it, for example in tmux. `line off`, for a repository or with `everywhere` for the machine, outlives updates and another setup. The plan before the yes names the folder that Claude Code may then write in (`permissions.additionalDirectories`). The check runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced, and sends only the exact commits the check passed on. |
+| Elevation of privilege | Landing by itself starts only after a yes given by a person: typed at a terminal or answered in the host's dialog, never by a flag. Setup, `line on` and `line off` refuse, or leave landing out, when an agent's process started them or nobody can tell, as for a command that outlived the shell that started it. The question before the first check and push can also come through the agent's tool: LangSpan alone writes it, the host shows it in its own dialog, and only an accepted form with the field filled in counts. The last answer counts, a no ends an earlier yes; a closed dialog, a timeout or an answer within a second, which nobody can have read, is no answer. It is asked only when a known host started LangSpan directly, announces that it can ask, and has no other agent above it or its marker in the environment. **Your yes protects against mistakes and against agents that keep to the rules. It does not protect against a program with your user rights that sets out to forge it.** Such a program has these ways, all with the owner's own rights: a process of the same user can write the record; a setting of the host that answers dialogs, such as Claude Code's `Elicitation` hook, can answer this one; an agent can write a program that pretends to be a host, down to its name, start its own `claude` directly beneath `claude` and answer there for the person, which LangSpan can't tell from the host's own processes, or open a terminal or a host that no longer has the agent above it, for example in tmux. `line off`, for a repository or with `everywhere` for the machine, outlives updates and another setup. The plan before the yes names the folder that Claude Code (`permissions.additionalDirectories`) and Codex (`sandbox_workspace_write.writable_roots`) may then write in; it is the only one Codex gets, and an uninstall takes it out again. A file is copied into an agent's folder only if it is as committed, so untracked and ignored files, which can hold secrets, stay out unless the project's own list names them. The check runs with the owner's privileges and environment, as the repository's tests do when the owner runs them; a repository whose integration branch is not trusted should not be landed with this command. The push uses the owner's Git credentials and pre-push hooks, never forced, and sends only the exact commits the check passed on. |
+
+### Folders of agents
+
+**The boundary: an agent may write everything in its folder, `.git` included,
+also from Codex's sandbox, and LangSpan's coordinator is outside that sandbox.**
+Git runs programs that its settings name (`core.fsmonitor`, `core.hooksPath`,
+filters), so a Git that believed the folder would run the agent's program with
+the owner's rights.
+
+- LangSpan's Git calls for a folder use a Git directory in the owner's
+  repository that only LangSpan writes, and run no hook and no file monitor.
+  `HEAD`, refs, logs and the index of the folder are read as data: links are not
+  followed, only ordinary files are read, up to 1 GiB each. Commits come over
+  with `unpack-objects --strict`. What cannot be read counts as work that is
+  only there, so the folder stays.
+- This is needed although landing starts only after the owner's yes, and the
+  check then runs the project's code outside the sandbox anyway. Codex's
+  writable folder is one setting for all projects: a Codex session in a project
+  the owner does not trust could plant a program in the folder of one they do.
+- Codex's folders have a parent of their own, `codex-folders`. Its sandbox can
+  write neither to the folders of other tools nor to LangSpan's Git directories.
+
+What remains:
+
+- One Codex session can write into the folder of another.
+- Git that a person runs by hand in an agent's folder reads that folder's
+  settings and hooks, and runs what they name.
+- A filter or a merge driver that the owner configured as a program of the
+  project, such as `node tools/clean.js`, runs from the agent's folder. That is accepted: a
+  folder exists only where the owner agreed to run the project's check on what
+  agents commit.
 
 ### Hosted policy: the changes that wait for the owner
 

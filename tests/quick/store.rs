@@ -70,6 +70,55 @@ fn register(store: &mut Store) {
 }
 
 #[test]
+fn the_overview_of_42_sessions_does_not_displace_status_records() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    let workspace = Command::WorkspaceRegister {
+        workspace_id: "shop".into(),
+        root: format!("/{}shop", "folder/".repeat(480)),
+    };
+    assert!(matches!(
+        execute(&mut store, "shop", workspace, 0),
+        Outcome::Workspace { .. }
+    ));
+    for n in 1..=42 {
+        let session_id = format!("codex.{n}");
+        let start = Command::SessionRegister {
+            session_id: session_id.clone(),
+            workspace_id: "shop".into(),
+            parent: None,
+            headless: false,
+        };
+        let prompt = Command::SessionPrompt {
+            session_id,
+            summary: "Check the page".into(),
+            line_digests: vec![],
+        };
+        assert!(matches!(
+            execute(&mut store, &format!("s{n}"), start, n),
+            Outcome::Session { .. }
+        ));
+        assert!(matches!(
+            execute(&mut store, &format!("p{n}"), prompt, n),
+            Outcome::SessionPrompted { .. }
+        ));
+    }
+    let outcome = execute(&mut store, "read", Command::Status, 43);
+    let Outcome::Status {
+        state,
+        summary: Some(summary),
+    } = &outcome
+    else {
+        panic!()
+    };
+    assert_eq!(state.sessions().len(), 42);
+    let (rows, more, idle) = summary.at_work.as_ref().unwrap();
+    assert_eq!((rows.len(), *more, *idle), (12, 30, 0));
+    assert_eq!(rows[0].0, "codex.42");
+    assert!(langspan::protocol::encode(&outcome).is_ok());
+}
+
+#[test]
 fn semantic_tool_input_is_part_of_durable_retry_identity() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();

@@ -111,12 +111,14 @@ impl Folder {
     fn of_named_commits(place: Place) -> Result<Self, Error> {
         let git = place.own.join("named");
         local::private_directory(&git)?;
-        let root = place.root.clone();
+        let root = place.here.clone();
+        let agents = git::agents::of(&root)?;
         Ok(Self {
             made_by: reverts::mine_commits(&root, soon())?,
             place,
             root,
             git,
+            agents,
         })
     }
 
@@ -131,7 +133,7 @@ impl Folder {
         };
         let chain = commits.iter().map(|name| {
             let own = self.commit(name)?;
-            let from = self.commit(&format!("{own}^"))?;
+            let from = self.commit(&format!("{own}^")).map_err(|_| format!("{own:.10} has no commit before it here. If this clone was made with --depth, run `git fetch --unshallow`, then land it again"))?;
             Ok((own, from))
         });
         let chain = chain.collect::<Result<Vec<_>, Error>>()?;
@@ -142,6 +144,9 @@ impl Folder {
             self.place.call()?;
         }
         for (own, from) in chain {
+            if let Some(agents) = &self.agents {
+                agents.hand_over(&own, soon())?;
+            }
             let why = match self.finish(&turn.writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {
                     given.own.push(own);
@@ -167,7 +172,7 @@ impl Folder {
 
     fn report(&self, given: &Given, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
         let off = self.off_the_line()?;
-        let sent = sent_from(&self.place.own, &self.root.canonicalize()?);
+        let sent = sent_from(&self.place.own, &self.root.canonicalize()?)?;
         let mut all = given.all;
         for own in &given.own {
             let piece = named(&self.root, own);

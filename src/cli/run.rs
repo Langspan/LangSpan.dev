@@ -77,16 +77,14 @@ fn bare(input: &[String]) -> bool {
         && std::io::stdout().is_terminal()
 }
 
-pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, crate::Error> {
+pub(crate) async fn run(input: Vec<String>) -> Result<u8, crate::Error> {
     if bare(&input) {
         if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
             print!("{HELP}");
             return Ok(0);
         }
-        let Some(status) = crate::cli::setup::overview(input.get(1))? else {
-            return Ok(0);
-        };
-        input = status;
+        crate::cli::setup::overview(input.get(1))?;
+        return Ok(0);
     }
     if let Some(code) = entry(&input)? {
         return Ok(code);
@@ -169,7 +167,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, crate::Error> {
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
-        ["catch-up"] => return crate::cli::land::catch_up(&state_dir, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }

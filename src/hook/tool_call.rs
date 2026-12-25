@@ -79,7 +79,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(reply) = not_here(&operation, config, &ids, deadline) {
         return reply;
     }
-    let followed = super::own_folder::after(&operation, config, deadline);
+    let stays = super::own_folder::after(&operation, config);
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: operation.source,
@@ -232,11 +232,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             Err(error) => format!("{}; could not be kept to send again: {error}", reply.detail),
         };
     }
-    say_resent(&mut reply, &resent);
+    say_resent(&mut reply, &resent, stays);
     if operation.turn_news != TurnNews::Nothing && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, operation.turn_news, &mut reply);
     }
-    followed.inspect(|said| super::own_folder::tell(&mut reply, "PostToolUse", said));
     session.record_context(
         wire_id(
             "context-tool",
@@ -254,7 +253,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     reply
 }
 
-fn say_resent(reply: &mut Reply, resent: &super::spool::Pass) {
+fn say_resent(reply: &mut Reply, resent: &super::spool::Pass, stays: Option<&str>) {
+    if let Some(stays) = stays {
+        super::own_folder::tell(reply, "PostToolUse", stays);
+    }
     if let Some(said) = resent.describe() {
         reply.detail = format!("{}; {said}", reply.detail);
     }

@@ -14,6 +14,22 @@ fn task<'a>(intent: Option<&'a str>, summary: Option<&'a str>) -> Option<&'a str
         .filter(|task| !task.is_empty())
 }
 
+pub(crate) fn current_task<'a>(
+    state: &'a State,
+    id: &str,
+    summary: Option<&'a str>,
+    now_ms: u64,
+) -> Option<&'a str> {
+    task(
+        state
+            .intents
+            .get(id)
+            .filter(|i| i.unexpired(now_ms))
+            .map(|intent| intent.summary.as_str()),
+        summary,
+    )
+}
+
 fn peer_task_key(session: &(impl Borrow<str> + ?Sized), line: &str) -> u64 {
     super::peer_item_key(session, "task", line)
 }
@@ -46,14 +62,8 @@ pub(super) fn keep_told(
         if id == session_id || peer.generation != state.generation || ended {
             continue;
         }
-        let line = task(
-            state
-                .intents
-                .get(id)
-                .filter(|i| i.unexpired(now_ms))
-                .map(|intent| intent.summary.as_str()),
-            activity.and_then(|activity| activity.summary.as_deref()),
-        );
+        let summary = activity.and_then(|a| a.summary.as_deref());
+        let line = current_task(state, id, summary, now_ms);
         let line = line.map(|line| peer_task_key(&peer.session_id, line));
         keys.extend(line.filter(|key| told.contains(key) && !keys.contains(key)));
     }

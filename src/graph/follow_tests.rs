@@ -538,7 +538,7 @@ fn of_two_files_alike_the_one_that_moved_keeps_its_notes_and_two_that_moved_are_
 fn removals_told_of_deleting(path: &str, text: &str) -> [Vec<String>; 2] {
     [false, true].map(|while_a_moved_folder_is_read| {
         let committed = [&FOLDER[..], &[("kept.rs", "pub fn kept() {}\n")]].concat();
-        let mut sliced = Sliced::of("deleted", &committed);
+        let mut sliced = Sliced::of(&format!("deleted-{path}"), &committed);
         sliced.write(path, text);
         sliced.read(|_, _| {});
         fs::remove_file(sliced.root.join(path)).unwrap();

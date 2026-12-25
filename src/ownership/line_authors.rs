@@ -1,9 +1,9 @@
-use crate::Error;
+use crate::{Error, git::agents};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
@@ -41,18 +41,24 @@ pub(crate) fn note_told(own: &Path, piece: &str) -> Result<(), Error> {
     note(own, &Note::Told(piece.into()))
 }
 
-fn notes(own: &Path) -> Vec<Note> {
-    let notes = fs::read_to_string(own.join(AUTHORS)).unwrap_or_default();
-    let notes = notes.lines().map(serde_json::from_str);
-    notes.filter_map(Result::ok).collect()
+fn notes(own: &Path) -> Result<Vec<Note>, Error> {
+    let notes = match fs::read(own.join(AUTHORS)) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        notes => notes.map_err(|why| format!("LangSpan's list of who sent what: {why}"))?,
+    };
+    let notes = notes.split(|byte| *byte == b'\n');
+    Ok(notes
+        .filter_map(|one| serde_json::from_slice(one).ok())
+        .collect())
 }
 
-pub(crate) fn sent_from(own: &Path, folder: &Path) -> Vec<(String, String)> {
+pub(crate) fn sent_from(own: &Path, folder: &Path) -> Result<Vec<(String, String)>, Error> {
+    let folder = agents::real(folder);
     let of = |note| match note {
         Note::Sent(sent) if sent.folder == folder => Some((sent.piece, sent.commit)),
         _ => None,
     };
-    notes(own).into_iter().filter_map(of).collect()
+    Ok(notes(own)?.into_iter().filter_map(of).collect())
 }
 
 #[derive(Default)]
@@ -62,9 +68,9 @@ pub(crate) struct Authors {
 }
 
 impl Authors {
-    pub(crate) fn read(own: &Path) -> Self {
+    pub(crate) fn read(own: &Path) -> Result<Self, Error> {
         let mut all = Self::default();
-        for note in notes(own) {
+        for note in notes(own)? {
             match note {
                 Note::Sent(sent) => {
                     all.told.remove(&sent.piece);
@@ -73,7 +79,7 @@ impl Authors {
                 Note::Told(piece) => drop(all.told.insert(piece)),
             }
         }
-        all
+        Ok(all)
     }
 
     pub(crate) fn of(&self, piece: &str) -> Option<&Sent> {
@@ -87,10 +93,14 @@ impl Authors {
 
 pub(crate) fn tidy(own: &Path, is_off_the_line: impl Fn(&str) -> bool) -> Result<(), Error> {
     let stays = |note: &Note| match note {
-        Note::Sent(sent) => sent.folder.exists() || is_off_the_line(&sent.piece),
+        Note::Sent(sent) => {
+            agents::known_as(&sent.folder).is_ok()
+                || sent.folder.exists()
+                || is_off_the_line(&sent.piece)
+        }
         Note::Told(piece) => is_off_the_line(piece),
     };
-    let all = notes(own);
+    let all = notes(own)?;
     let (stay, go): (Vec<_>, Vec<_>) = all.into_iter().partition(stays);
     if go.is_empty() {
         return Ok(());

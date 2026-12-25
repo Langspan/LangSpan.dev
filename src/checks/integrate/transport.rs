@@ -31,9 +31,6 @@ pub(crate) fn remote_tip(
             text(root, &ask, deadline)?.into()
         }
     };
-    if common.join("shallow").try_exists()? {
-        return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
-    }
     let lock = local::private_file(&common.join("langspan-fetch.lock"), true)?;
     crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
         match lock.try_lock() {

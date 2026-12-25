@@ -159,11 +159,12 @@ pub fn line_place(state: &std::path::Path, root: &std::path::Path) -> std::path:
         id.extend_from_slice(&(field.len() as u64).to_be_bytes());
         id.extend_from_slice(field.as_bytes());
     }
-    let file = root.join(".git/line-id");
-    std::fs::write(&file, id).unwrap();
-    let mut sum = std::process::Command::new("shasum");
-    let sum = sum.args(["-a", "256"]).arg(&file).output().unwrap();
-    let id = String::from_utf8(sum.stdout).unwrap()[..32].to_owned();
+    let sum = <sha2::Sha256 as sha2::Digest>::digest(id);
+    let id: String = sum
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     state.join("line").join(format!("lsh1-line-{id}"))
 }
 

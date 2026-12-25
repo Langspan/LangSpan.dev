@@ -598,6 +598,7 @@ pub fn own_session(
 /// one and those derived for other workspaces (roadmap A14). A failure leaves them to end with the daemon's own
 /// liveness checks, and says so.
 fn end_host_sessions(session: &Session<'_>, own: &str, closed: &str) -> Reply {
+    crate::ownership::worktree::end_turns(&session.config.state_dir, own);
     let others = other_sessions_ended(session, own);
     Reply::none(
         "session_ended",
@@ -673,6 +674,9 @@ fn turn_event(
             "subagent identity is outside supported grammar",
         );
     };
+    if !matches!(kind, TurnKind::Batch { .. }) {
+        crate::ownership::worktree::end_turns(&config.state_dir, &format!("{source}.{own}"));
+    }
     let worker = (kind == TurnKind::SubagentStop).then(|| format!("{source}.{own}"));
     if let Some(plain) = &worker {
         super::ended_workers::owe(&config.state_dir, plain);
@@ -860,6 +864,10 @@ impl Session<'_> {
     ) -> Option<(String, Vec<OutputConfirmation>)> {
         if Instant::now() >= self.deadline {
             return None;
+        }
+        let is_a_folder_of_ours = || crate::git::agents::of(self.root).is_ok_and(|of| of.is_some());
+        if self.config.registered && is_a_folder_of_ours() {
+            self.attach(ids).ok()?;
         }
         let guard = self.message_output(ids, "brief-mid-turn").ok()?;
         let response = self

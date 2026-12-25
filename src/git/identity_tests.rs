@@ -105,6 +105,26 @@ fn agrees(cwd: &Path) -> Option<Identity> {
 }
 
 #[test]
+fn an_agents_folder_is_placed_by_langspans_notes_and_not_by_its_own_git() {
+    let scratch = Scratch::new("agents");
+    let main = scratch.repo("main");
+    let top = scratch.0.join("state/folders/main/one");
+    let made = ["clone", "-q", "--shared", ".", top.to_str().unwrap()];
+    git(&main, &made);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let common = main.join(".git");
+    let head = super::output(&main, &["rev-parse", "HEAD"], deadline, 100).unwrap();
+    let head = String::from_utf8(head).unwrap();
+    let agents = super::agents::Agents::make(&top, &common, head.trim(), deadline).unwrap();
+    fs::write(top.join(".git/config"), "[core]\n\tworktree = /elsewhere\n").unwrap();
+    let found = identity(&top.join("src"), deadline).unwrap();
+    assert_eq!((found.root, found.common_dir), (top.clone(), common));
+    assert!(without_git(&top), "unset GIT_ variables");
+    agents.forget().unwrap();
+    assert!(identity(&top, deadline).is_err(), "nobody knows this one");
+}
+
+#[test]
 fn every_checkout_layout_is_placed_as_git_places_it() {
     let scratch = Scratch::new("layouts");
     let main = scratch.repo("main");
@@ -292,6 +312,13 @@ fn git_variables_in_the_environment_are_followed() {
     let main_git = main.join(".git");
     let main_git = main_git.to_str().unwrap();
     let tree = main.to_str().unwrap();
+    let explicit = "[safe]\n\tdirectory =\n\tbareRepository = explicit\n";
+    let trusts_none = scratch.0.join("trusts-none");
+    fs::write(&trusts_none, explicit).unwrap();
+    let trusts_none = trusts_none.to_str().unwrap();
+    let bare = scratch.0.join("bare");
+    let clone = ["clone", "-q", "--bare", ".", bare.to_str().unwrap()];
+    git(&main, &clone);
     let settings = scratch.0.join("settings");
     fs::write(
         &settings,
@@ -302,7 +329,7 @@ fn git_variables_in_the_environment_are_followed() {
     let trusting = scratch.0.join("trusting");
     fs::write(&trusting, "[safe]\n\tdirectory = *\n").unwrap();
     let trusting = trusting.to_str().unwrap();
-    let cases: [(&Path, &[(&str, &str)]); 27] = [
+    let cases: [(&Path, &[(&str, &str)]); 34] = [
         (&other, &[("GIT_DIR", main_git)]),
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
@@ -347,6 +374,12 @@ fn git_variables_in_the_environment_are_followed() {
             &main,
             &[(HARMLESS, "1"), ("GIT_ASKPASS", "/vscode/askpass.sh")],
         ),
+        (&main, &[(HARMLESS, "1"), ("GIT_EXEC_PATH", "/usr/bin")]),
+        (
+            &main,
+            &[(HARMLESS, "1"), ("GIT_TRACE2_PARENT_NAME", "commit")],
+        ),
+        (&main, &[(HARMLESS, "1"), ("GIT_TRACE2_PARENT_SID", "a")]),
         (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_NAME", "a")]),
         (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_EMAIL", "a@b.c")]),
         (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_DATE", "1 +0000")]),
@@ -364,6 +397,13 @@ fn git_variables_in_the_environment_are_followed() {
                 ("GIT_CONFIG_VALUE_0", base),
             ],
         ),
+        (
+            &main,
+            &[(HARMLESS, "1"), ("GIT_CONFIG_GLOBAL", trusts_none)],
+        ),
+        (&main.join(".git"), &[("GIT_CONFIG_GLOBAL", trusts_none)]),
+        (&bare, &[("GIT_CONFIG_GLOBAL", trusts_none)]),
+        (&main, &[("GIT_CONFIG_COUNT", "0")]),
         (&main, &[("GIT_CONFIG_PARAMETERS", "'core.bare=false'")]),
         (&main, &[("GIT_INDEX_FILE", "other-index")]),
         (&main, &[("GIT_COMMON_DIR", main_git)]),

@@ -95,6 +95,13 @@ pub(crate) fn shared_dir() -> PathBuf {
 }
 
 pub(crate) fn prepared(name: &str, make: impl FnOnce(&Path)) -> PathBuf {
+    made_once(name, |fresh| {
+        make(fresh);
+        fs::set_permissions(fresh, fs::Permissions::from_mode(SHARED_MODE)).unwrap();
+    })
+}
+
+pub(crate) fn made_once(name: &str, make: impl FnOnce(&Path)) -> PathBuf {
     let dir = shared_dir();
     let shared = dir.join(name);
     if shared.exists() {
@@ -105,9 +112,8 @@ pub(crate) fn prepared(name: &str, make: impl FnOnce(&Path)) -> PathBuf {
     lock.lock().unwrap();
     if !shared.exists() {
         let fresh = dir.join("fresh");
-        let _ = fs::remove_file(&fresh);
+        let _ = fs::remove_file(&fresh).or_else(|_| fs::remove_dir_all(&fresh));
         make(&fresh);
-        fs::set_permissions(&fresh, fs::Permissions::from_mode(SHARED_MODE)).unwrap();
         fs::rename(&fresh, &shared).unwrap();
     }
     shared

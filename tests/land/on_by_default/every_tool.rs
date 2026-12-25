@@ -97,7 +97,10 @@ fn grok_build_or_antigravity_alone_gets_its_own_copy_and_its_commit_lands() {
         let folder = refusal.split("It is ready: ").nth(1).expect(&refusal);
         let folder = Path::new(folder.split(' ').next().unwrap());
         fs::write(folder.join("mine.txt"), "x\n").unwrap();
-        world.commit(folder, "mine.txt", "mine.txt");
+        git(folder, &["add", "mine.txt"]);
+        let mut commit = world.command("git", folder);
+        let (made, text) = said(commit.args(["commit", "-m", "mine.txt"]));
+        assert!(made, "{text}");
         world.lands("the piece to land", "mine.txt");
         assert_eq!(held(&world.person()), before);
     }
@@ -150,8 +153,9 @@ fn off_holds_for_grok_build_and_antigravity_too() {
         let tool = world.tool(name);
         tool.starts();
         let written = tool.writes(&world.person());
-        assert!(!written.contains("our own folder"), "{written}");
-        assert!(!world.own_place().join("starting").exists());
-        assert_eq!(world.lines_on(), 0);
+        assert!(written.contains("our own folder"), "{written}");
+        support::wait_until("folders to start", LIMIT, || world.lines_on() == 1);
+        assert!(world.place().join("off").exists());
+        assert_eq!(world.on_main(), ["base"]);
     }
 }

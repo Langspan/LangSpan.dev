@@ -11,6 +11,8 @@ mod adoption;
 mod anchored_notes;
 #[path = "core/architecture.rs"]
 mod architecture;
+#[path = "core/at_work.rs"]
+mod at_work;
 #[path = "core/briefing.rs"]
 mod briefing;
 #[path = "core/briefing_changes.rs"]

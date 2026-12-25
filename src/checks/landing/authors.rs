@@ -7,9 +7,12 @@ use crate::{
     Error,
     git::line_writer::Remade,
     ipc::client,
-    ownership::line_authors::{Authors, Sent, note_told},
+    ownership::{
+        line_authors::{Authors, Sent, note_told},
+        own_folder::parent_of,
+    },
 };
-use langspan_core::Outcome;
+use langspan_core::{Command, Outcome, Request, StatusRecord};
 use std::collections::BTreeSet;
 
 pub(super) const REFUSAL_TOLD: &str = "refused-told";
@@ -17,7 +20,7 @@ const THE_COORDINATOR_TAKES: usize = 400;
 
 impl Place {
     pub(super) fn tells(&self, held: &mut Held, on_line: &Remade) -> Result<(), Error> {
-        let authors = Authors::read(&self.own);
+        let authors = Authors::read(&self.own)?;
         let of = |piece: &str| authors.of(piece);
         self.is_all_told.set(false);
         for (piece, commit, why) in &on_line.off {
@@ -103,18 +106,45 @@ impl Place {
         format!("Your piece {:?}", crate::text::clean(&subject, 40))
     }
 
-    fn delivers(&self, to: &Sent, what: &[&str], text: &str) -> Option<bool> {
+    fn has_ended(&self, session: &str) -> bool {
+        let its_own = Command::StatusRecords {
+            after: Some(format!("activity:0+0+0:{session}")),
+            page_bytes: Some(1024),
+        };
+        let id = crate::ids::wire_id("line-heard", &[session, &crate::shell::run_nonce()]);
+        let answer = client::call(&self.state_dir, &Request::new(id, its_own));
+        let Ok(Outcome::StatusRecords { records, .. }) = answer.map(|answer| answer.outcome) else {
+            return false;
+        };
+        records.iter().any(|record| {
+            matches!(record, StatusRecord::Activity { key, activity } if key == session && activity.ended)
+        })
+    }
+
+    pub(super) fn delivers(&self, to: &Sent, what: &[&str], text: &str) -> Option<bool> {
         let Some(session) = &to.session else {
             return Some(true);
         };
+        let is_told = self.delivers_to(session, to, what, text)?;
+        match parent_of(session).filter(|_| !is_told || self.has_ended(session)) {
+            Some(parent) => {
+                let place = format!("in {}", to.folder.display());
+                let text = text.replace("in your folder", &place);
+                self.delivers_to(parent, to, what, &text)
+            }
+            None => Some(is_told),
+        }
+    }
+
+    fn delivers_to(&self, session: &str, to: &Sent, what: &[&str], text: &str) -> Option<bool> {
         let text = crate::text::clean(text, THE_COORDINATOR_TAKES);
         let mut refused = None;
         let elsewhere = Some(&to.folder).filter(|folder| **folder != self.checkout);
         for folder in std::iter::once(&self.checkout).chain(elsewhere) {
             let workspace = crate::ids::user_workspace_id(folder);
             let ask = |again: &[&str]| {
-                let id = [what, &[&**session, &workspace], again].concat();
-                let to = (&*workspace, &**session);
+                let id = [what, &[session, &workspace], again].concat();
+                let to = (&*workspace, session);
                 let notice = crate::shell::sender::notice(("line", &id), to, text.clone(), vec![]);
                 client::call(&self.state_dir, &notice).ok()
             };
