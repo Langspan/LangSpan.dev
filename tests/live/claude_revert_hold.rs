@@ -83,14 +83,7 @@ fn a_commit_removing_a_peers_just_committed_line_is_held_and_names_the_peer() {
 
     let langspan = env!("CARGO_BIN_EXE_langspan");
     let _daemon = support::coordinator(&state);
-    run(Command::new(langspan)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["hooks", "install", "claude-code", "--workspace", "live"])
-        .arg("--root")
-        .arg(&work)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 

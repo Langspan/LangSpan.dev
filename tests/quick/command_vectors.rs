@@ -47,7 +47,6 @@ vectors! {
         AdmitExpected => "admit-expected-command-v11.json",
         AdmitTool => "admit-tool-command-v11.json",
         ObserveSource => "observe-source-command-v11.json",
-        RecordCheck => "record-check-command-v11.json",
         ObserveInterface => "observe-interface-command-v11.json",
         Remember => "remember-command-v11.json",
         ObserveNoteAnchors => "observe-note-anchors-command-v11.json",

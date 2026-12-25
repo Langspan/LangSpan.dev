@@ -31,12 +31,6 @@ const PEER: &str = "00000000-0000-4000-8000-0000000024bb";
 const NOTES: &str = "# Notes\n\n- old content\n";
 const PEER_LINE: &str = "- bob: retry uploads twice\n";
 
-fn run(command: &mut Command) -> String {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{command:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
 /// The peer's whole `Write` of `file`, as its hooks report it.
 fn peer_writes(state: &Path, work: &Path, call: &str, file: &str, content: &str) {
     let path = work.join(file);
@@ -77,14 +71,7 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
 
     let langspan = env!("CARGO_BIN_EXE_langspan");
     let _daemon = support::coordinator(&state);
-    run(Command::new(langspan)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["hooks", "install", "claude-code", "--workspace", "live"])
-        .arg("--root")
-        .arg(&work)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 

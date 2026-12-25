@@ -134,15 +134,17 @@ the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
 **Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
-row for each distinct pair of file digest and language, and `files` names the
+row for each distinct pair of file digest and language in a project (a Git
+common directory, so all worktrees of a repository), and `files` names the
 content of each file of each workspace, and the content of its last version
 that parsed cleanly, its baseline. `symbols` has one row for a definition in a
 content. `mentions` has one row for a name in a
 content, with the lines it is mentioned on and the lines it is called on, as
 JSON lists. A second checkout of the same commit therefore adds a row per file
-and nothing more. The views `defined`, `mentioned` and `called` join them back to
-workspace and path, so an answer names only files of the workspace asked
-about. A trigger on `files` deletes a content with its rows when the last
+and nothing more. A name's rows are kept project by project, so an answer
+costs the same however many other projects have the name. The views `defined` and
+`mentioned` join them back to workspace and path, so an answer names only files
+of the workspace asked about. A trigger on `files` deletes a content with its rows when the last
 file that has it, now or as its baseline, is changed or removed, in the same transaction. The number in
 `user_version` (`SCHEMA`) covers the extractor too: raise it when the same
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
@@ -428,9 +430,8 @@ with exactly that content and the same language, neither content shared by
 another removed or new path. Its rows move to the new path and are not parsed
 again, and one notice at the new path lists each export as `renamed` with
 `file_moved`, the same name and its old path in `before_path`. A file with no
-exports lists its private definitions instead, marked `private`: history only,
-told to no dependent and never held, so that the file's notes and history
-follow it too. A file with no definitions at all, such as an import-only
+exports lists one of its private definitions instead, marked `private`: told to
+no dependent and never held, so that the file's notes follow it too. A file with no definitions at all, such as an import-only
 module, is listed as itself: one private change of kind `file`, named by its
 file name. A file changed
 as well as moved stays a removal and a first indexing: similarity is not
@@ -514,6 +515,9 @@ in one notice: `seq`, `age_ms`, `change`, `kind`, `path`, `before`, `after`,
   earlier recorded change of the same name and kind in the same file: the
   change put back a signature the definition had. Only the events one answer
   reads are compared.
+
+(24 December 2026: nothing reads this history any more, and `added` is no
+longer recorded; a log that holds it still opens.)
 
 Two notice changes serve it. A new exported name is now recorded as `added`,
 with its signature in `after` and no parameter counts; it is never news to a
@@ -610,7 +614,13 @@ the first 256 definitions in path order and the first 256 in the files the
 session or a peer works on, taken by rules 1 to 3 and then path order, so a
 peer's file of many same-name definitions never crowds out the session's
 own; and among the 256 most-mentioning files and every file they work on.
-Past that a definition or file is counted, never ranked. A code-context
+Past that a definition or file is counted, never ranked. A name that 256
+or more file versions of its repository define, such as `new`, tells no one definition and
+is left out. Of one that as many mention, only files the
+session or a peer works on are read: there is no `dependent_count`, and the
+line ends `any other files that mention it are not listed`. Both are known
+after the rows of at most 256 files, so a common word costs a prompt the same in
+any repository. A code-context
 answer that would exceed one 64 KiB frame is cut until it fits: first each
 definition's dependents, one fewer at a time, then each name's mentioning
 files, then each name's lowest-ranked definitions down to one, then the last
@@ -777,8 +787,12 @@ newer notice for a file dropped the older one, so a dependent that only the
 older change listed was never held: two changes to one file and a write were
 enough. A newer notice now replaces only the same session's older notice for
 the file, and while that one is within the briefing horizon it carries the
-names only the older one changed and every file it listed. Another session's
-notice for the file stays beside it. A session told of the older notice is
+changes only the older one had, by name and kind. A file whose changes do not
+fit one event is recorded in several, which come together the same way: one
+notice per file and session, however many changes. A refusal shows the changes
+the write calls, says how many more there are, and tells the names called; a
+later write calling another name of the notice is refused for that one.
+Another session's notice for the file stays beside it. A session told of the older notice is
 held once more for the newer one, which also says what changed since.
 
 **Export and import (roadmap D5) are gone, 24 December 2026.** They carried an

@@ -23,9 +23,9 @@ and a check that shows it working.
 
 #### [A status line in Claude Code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 
-### [One project](usage/connect-a-native-agent.md#one-project)
+### [What the hooks do](usage/connect-a-native-agent.md#what-the-hooks-do)
 
-#### [Codex: start and resume at the resolved path](usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path)
+#### [Edits no session reported](usage/connect-a-native-agent.md#edits-no-session-reported)
 
 ### [Antigravity](usage/connect-a-native-agent.md#antigravity)
 
@@ -108,7 +108,6 @@ time:
 | `index_unavailable` | Same ID | The source index is busy or not available. |
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |
-| `invalid_alert` | No | An interface alert names 1 to 8 notices. |
 | `invalid_base` | No | A base version or changed file names a path the request does not cover. |
 | `invalid_batch` | No | A tool batch names too few or too many operations. |
 | `invalid_branch_oids` | No | A branch's head and tree are supplied together, or not at all. |
@@ -154,8 +153,8 @@ time:
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
-| `invalid_told` | No | A delivery tells too few or too many notices. |
-| `invalid_ttl` | No | A lease or push-turn duration is out of range. |
+| `invalid_told` | No | A delivery or alert names too few or too many notices, or a name that is empty or too long. |
+| `invalid_ttl` | No | A lease's duration is out of range. |
 | `invalid_wait` | No | A wait is out of range or given where it does not apply. |
 | `invalid_workspace_verification` | No | A verified overlap names an unknown workspace or the same root. |
 | `lease_expired` | No | The lease has expired; request a new admission. |
@@ -198,7 +197,7 @@ time:
 | `unknown_session` | No | A checkout run names an unregistered session. |
 | `unknown_workspace` | No | The workspace is not registered. |
 | `unsupported_version` | No | Session and coordinator are different builds: restart the session, or the daemon if that is the older one. |
-| `workspace_busy` | New ID | An admission or landing holds the workspace. |
+| `workspace_busy` | New ID | An admission holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |
 | `workspace_in_use` | New ID | A current admission in an overlapping workspace covers this root. |

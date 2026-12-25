@@ -48,5 +48,5 @@ body:
     id: doctor
     attributes:
       label: langspan doctor output
-      description: The output of `langspan doctor` (add `--root DIR` for a project install).
+      description: The output of `langspan doctor`, run in the repository.
       render: text

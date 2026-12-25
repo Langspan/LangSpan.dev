@@ -4,7 +4,7 @@
 //! (`pre_push`); the shell hook reads a command's text only for what gets
 //! round that hook, and refuses a push while the hook is missing (`check`).
 
-use super::{Config, Reply, ShellCall};
+use super::Reply;
 use crate::{
     Error,
     git::landing_policy::{Policy, declared},
@@ -377,15 +377,20 @@ fn quote(text: &str) -> String {
 
 /// The shell hook's part: a push that gets round Git's hook is refused, and
 /// so is any push while that hook is not there to judge it.
-pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Option<Reply> {
-    let found = crate::shell::push_text(&call.command);
+pub(crate) fn check(
+    state_dir: &Path,
+    command: &str,
+    cwd: Option<&str>,
+    deadline: Instant,
+) -> Option<Reply> {
+    let found = crate::shell::push_text(command);
     if !found.pushes && found.round.is_none() {
         return None;
     }
-    let dir = call.cwd.as_deref().map_or(config.root.as_path(), Path::new);
+    let dir = Path::new(cwd?);
     let why = match found.round {
         Some(why) => why.to_owned(),
-        None => unjudged((dir, &config.state_dir), &found, deadline)?,
+        None => unjudged((dir, state_dir), &found, deadline)?,
     };
     (!is_set(dir, DIRECT_SETTING, "direct", deadline)).then(|| not_judged(&why))
 }

@@ -85,10 +85,9 @@ impl Fixture {
         let file = self.base.join("event.json");
         fs::write(&file, event.to_string()).unwrap();
         let hook = format!(
-            "'{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < '{}' > /dev/null; exit $?",
+            "'{}' hook claude-code --state-dir '{}' --budget-ms 4000 < '{}' > /dev/null; exit $?",
             env!("CARGO_BIN_EXE_langspan"),
             self.state_dir().display(),
-            self.work().display(),
             file.display()
         );
         let mut host = support::Owned::spawn(
@@ -435,10 +434,9 @@ fn a_refusal_names_only_live_sessions_of_this_workspace_and_process() {
         let event = json!({"session_id": raw, "transcript_path": "/dev/null",
             "cwd": f.work(), "hook_event_name": "SessionEnd", "reason": "clear"});
         format!(
-            "echo '{event}' | '{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000",
+            "echo '{event}' | '{}' hook claude-code --state-dir '{}' --budget-ms 4000",
             env!("CARGO_BIN_EXE_langspan"),
-            f.state_dir().display(),
-            f.work().display()
+            f.state_dir().display()
         )
     };
     for one in [false, true] {

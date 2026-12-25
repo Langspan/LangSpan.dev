@@ -6,7 +6,7 @@ use super::admit::whole_file_paths;
 use super::deny::deny_stale;
 use super::workspace::{resolve_shell, sessions_of_host};
 use crate::hook::hosts_support::{self, Scratch};
-use crate::hook_workspace::{HookDeadline, user_event_root};
+use crate::hook_workspace::{HookDeadline, event_root};
 use crate::install::Vendor;
 use crate::regions::Edit;
 use crate::shell::{change_note, note_changes};
@@ -271,7 +271,7 @@ fn only_git_says_a_directory_is_in_no_repository() {
             Some(ms) => Instant::now().checked_sub(Duration::from_millis(ms)).unwrap(),
             None => Instant::now() + Duration::from_secs(10),
         };
-        let placed = user_event_root(Vendor::Codex, cwd.to_str(), deadline, None, true).map_err(|r| r.detail);
+        let placed = event_root(cwd.to_str(), deadline).map_err(|r| r.detail);
         match (overdue, place) {
             (Some(_), _) => {
                 let detail = placed.unwrap_err();
@@ -301,10 +301,7 @@ fn a_shell_call_is_observed_in_the_checkout_it_enters() {
         let at = |(place, depth): (usize, usize)| dirs[place].join(below(depth));
         let file_not_state_dir = dirs[2].join("not-a-dir");
         std::fs::write(&file_not_state_dir, b"").unwrap();
-        let config = super::Config {
-            user_level: true,
-            ..super::Config::new(file_not_state_dir, "", PathBuf::new(), Vendor::Codex)
-        };
+        let config = super::Config::new(file_not_state_dir, Vendor::Codex);
         let command =
             format!("cd{space}{} && {runs}{}", at(enters).display(), leaves.unwrap_or(""));
         let cwd = at(session_in);

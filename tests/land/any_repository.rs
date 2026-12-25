@@ -221,7 +221,7 @@ fn an_agent_hears_that_nothing_lands_now() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
-    world.during("echo error: broken; exit 1\n");
+    world.during("[ -e b.txt ] || { echo error: broken; exit 1; }\n");
     let agent = world.agent(ONE);
     let (folder, _) = piece(&agent, "a.txt");
     support::wait_until("the lander to say so", LIMIT, || {
@@ -233,7 +233,6 @@ fn an_agent_hears_that_nothing_lands_now() {
         said.contains("nothing lands now: main itself fails its check"),
         "{said}"
     );
-    fs::remove_file(world.base.join("during")).unwrap();
     world.lands("both pieces to land", "b.txt");
     fs::write(folder.join("c.txt"), "c\n").unwrap();
     let said = agent.commits(&folder, "c.txt");
@@ -250,12 +249,15 @@ fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
     support::wait_until("the lander to say so", LIMIT, || {
         world.lander_said().contains("itself fails its check")
     });
+    let called = world.place().join("waiting");
+    support::wait_until("the lander to rest", LIMIT, || !called.exists());
     let while_the_lander_still_pushes = format!(
         "#!/bin/sh\n[ ! -e \"$HOME/told\" ] || exit 0\nunset $(git rev-parse --local-env-vars)\ncd '{}' && echo b > b.txt && git add b.txt && git commit -m b.txt > \"$HOME/told\" 2>&1\n",
         folder.display()
     );
     world.script("hub/hooks/post-receive", &while_the_lander_still_pushes);
     fs::remove_file(world.base.join("during")).unwrap();
+    world.line(&world.person(), &["land"]);
     world.lands("both pieces to land", "b.txt");
     let told = fs::read_to_string(world.base.join("told")).unwrap();
     assert!(told.contains("is on the line."), "{told}");

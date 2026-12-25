@@ -5,18 +5,15 @@ use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Every project's contents that mention a name, counted up to 256.
-pub(super) const CONTENTS_WITH_NAME: &str =
-    "SELECT COUNT(*) FROM (SELECT 1 FROM mentions WHERE name = ?1 LIMIT 256)";
-const CONTENTS_DEFINING_NAME: &str =
-    "SELECT COUNT(*) FROM (SELECT 1 FROM symbols WHERE name = ?1 LIMIT 256)";
-pub(super) const MENTIONING_BY_NAME: &str = "SELECT f.path FROM mentions m
-     CROSS JOIN files f INDEXED BY files_by_content
-     ON f.content = m.content AND f.workspace_id = ?1
-     WHERE m.name = ?2 LIMIT ?3";
-pub(super) const MENTIONING_BY_FILE: &str = "SELECT f.path FROM files f
-     CROSS JOIN mentions m ON m.name = ?2 AND m.content = f.content
-     WHERE f.workspace_id = ?1 LIMIT ?3";
+/// The project of workspace `?1`: only its rows are read for a name, however
+/// many other projects have the name too.
+const OWN: &str = "project = (SELECT project FROM roots WHERE workspace_id = ?1)";
+
+const IN_FILES: &str = "files f CROSS JOIN symbols s ON s.name = ?2 AND s.content = f.content
+    AND s.project = (SELECT project FROM roots WHERE workspace_id = ?1)
+    WHERE f.workspace_id = ?1";
+
+type Mentions = Vec<(String, u32)>;
 
 const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported, digest";
 
@@ -67,11 +64,13 @@ impl Index {
             |row| row.get(0),
         )?;
         self.query_all(
-            "SELECT n.value, f.path FROM inflight_files i
-             CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
-             WHERE i.workspace_id = ?1
-             AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value
-             AND m.content = f.content) ORDER BY f.path",
+            &format!(
+                "SELECT n.value, f.path FROM inflight_files i
+                 CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
+                 WHERE i.workspace_id = ?1
+                 AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value AND {OWN}
+                 AND m.content = f.content) ORDER BY f.path"
+            ),
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -88,25 +87,35 @@ impl Index {
     ) -> Result<Vec<(String, String)>, Failure> {
         let among = serde_json::to_string(&among.into_iter().collect::<Vec<_>>())?;
         self.query_all(
-            "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
-             WHERE f.workspace_id = ?1 AND f.path = d.value
-             AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
-                         AND m.content = f.content) ORDER BY f.path",
+            &format!(
+                "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
+                 WHERE f.workspace_id = ?1 AND f.path = d.value
+                 AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2 AND {OWN}
+                             AND m.content = f.content) ORDER BY f.path"
+            ),
             params![workspace_id, name, among],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
 
-    /// The query that finds a name's files soonest: from the name while few
-    /// contents have it, otherwise from this workspace's files, so that other
-    /// projects never add more than those few.
-    pub(super) fn mentioning_query(&self, name: &str) -> Result<&'static str, Failure> {
-        let contents: i64 = self.query_one(CONTENTS_WITH_NAME, [name], |r| r.get(0))?;
-        Ok(if contents < 256 {
-            MENTIONING_BY_NAME
-        } else {
-            MENTIONING_BY_FILE
-        })
+    /// Whether `workspace_id`'s project mentions `name` in 256 contents.
+    fn mentioned_widely(&self, workspace_id: &str, name: &str) -> Result<bool, Failure> {
+        self.widely("mentions", workspace_id, name)
+    }
+
+    pub(crate) fn defined_widely(&self, workspace_id: &str, name: &str) -> Result<bool, Failure> {
+        self.widely("symbols", workspace_id, name)
+    }
+
+    fn widely(&self, table: &str, workspace_id: &str, name: &str) -> Result<bool, Failure> {
+        self.query_one(
+            &format!(
+                "SELECT COUNT(*) = 256
+                 FROM (SELECT DISTINCT content FROM {table} WHERE name = ?2 AND {OWN} LIMIT 256)"
+            ),
+            [workspace_id, name],
+            |r| r.get(0),
+        )
     }
 
     pub(super) fn files_mentioning(
@@ -116,7 +125,7 @@ impl Index {
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
         self.query_all(
-            self.mentioning_query(name)?,
+            "SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
             params![workspace_id, name, limit as i64],
             |r| r.get(0),
         )
@@ -168,17 +177,6 @@ impl Index {
         })
     }
 
-    /// The definitions, read so that those of a name are found soonest, as
-    /// `mentioning_query` does for its mentions.
-    pub(super) fn defining(&self, name: &str) -> Result<&'static str, Failure> {
-        let contents: i64 = self.query_one(CONTENTS_DEFINING_NAME, [name], |r| r.get(0))?;
-        Ok(if contents < 256 {
-            "defined"
-        } else {
-            "defined_in_files"
-        })
-    }
-
     /// Definitions named `name` with body digests, in `path` or across the
     /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
     /// the limit so other files never crowd out `path` (review comment 4713922965).
@@ -189,11 +187,16 @@ impl Index {
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
+        let from = match path {
+            Some(_) => format!("{IN_FILES} AND path = ?4"),
+            None => format!(
+                "{} AND ?4 IS NULL",
+                self.first_of(workspace_id, name, limit)?
+            ),
+        };
         let sql = format!(
-            "SELECT path, name, kind, line, end_line, body_digest FROM {}
-             WHERE workspace_id = ?1 AND name = ?2 AND (?4 IS NULL OR path = ?4)
-             ORDER BY path, line, place LIMIT ?3",
-            self.defining(name)?
+            "SELECT path, name, kind, line, end_line, body_digest FROM {from}
+             ORDER BY path, line, place LIMIT ?3"
         );
         self.query_all(&sql, params![workspace_id, name, limit + 1, path], |r| {
             Ok(SymbolRef {
@@ -205,6 +208,33 @@ impl Index {
                 body_digest: Some(r.get(5)?),
                 ..SymbolRef::default()
             })
+        })
+    }
+
+    /// Where to read the first `limit` definitions of `name` by path: all and
+    /// sort, or file by file, about `limit * files / definitions` files.
+    fn first_of(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        limit: u32,
+    ) -> Result<&'static str, Failure> {
+        let files: Option<i64> = self.query_opt(
+            "SELECT files FROM totals WHERE workspace_id = ?1",
+            [workspace_id],
+            |r| r.get(0),
+        )?;
+        let many = (files.unwrap_or_default() * i64::from(limit)).isqrt();
+        let common: bool = self.query_one(
+            &format!(
+                "SELECT count(*) = ?3 FROM (SELECT 1 FROM symbols WHERE name = ?2 AND {OWN} LIMIT ?3)"
+            ),
+            params![workspace_id, name, many],
+            |r| r.get(0),
+        )?;
+        Ok(match common {
+            true => IN_FILES,
+            false => "defined WHERE workspace_id = ?1 AND name = ?2",
         })
     }
 
@@ -262,15 +292,34 @@ impl Index {
         name: &str,
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
+        let from = self.first_of(workspace_id, name, limit)?;
         self.query_all(
-            &format!(
-                "SELECT {SYMBOL} FROM {} WHERE workspace_id = ?1 AND name = ?2
-                 ORDER BY path, line, place LIMIT ?3",
-                self.defining(name)?
-            ),
+            &format!("SELECT {SYMBOL} FROM {from} ORDER BY path, line, place LIMIT ?3"),
             params![workspace_id, name, limit + 1],
             symbol_row,
         )
+    }
+
+    /// What tells whether a change still stands, for each `(name, path)` of
+    /// `asked`: the definitions of the name there, and one wherever it is.
+    pub(crate) fn definitions_left(
+        &self,
+        workspace_id: &str,
+        asked: &BTreeSet<(String, String)>,
+    ) -> Result<Vec<SymbolRef>, Failure> {
+        let there = format!("SELECT {SYMBOL} FROM {IN_FILES} AND path = ?3");
+        let anywhere =
+            format!("SELECT {SYMBOL} FROM defined WHERE workspace_id = ?1 AND name = ?2 LIMIT 1");
+        let mut found = Vec::new();
+        for (name, path) in asked {
+            found.extend(self.query_all::<_, Vec<_>>(
+                &there,
+                params![workspace_id, name, path],
+                symbol_row,
+            )?);
+            found.extend(self.query_opt(&anywhere, params![workspace_id, name], symbol_row)?);
+        }
+        Ok(found)
     }
 
     pub(crate) fn symbols_in(
@@ -341,13 +390,12 @@ impl Index {
             name,
             langspan_core::RANK_CANDIDATES.saturating_sub(1),
         )?;
-        let defining = self.defining(name)?;
         let own: Vec<&String> = inputs.own.keys().collect();
         let peers: Vec<&String> = inputs.peers.keys().collect();
         let asked = serde_json::json!({"name": name, "own": own, "peers": peers}).to_string();
         let more: Vec<SymbolRef> = self.query_all(
             &format!(
-                "SELECT {SYMBOL} FROM {defining}
+                "SELECT {SYMBOL} FROM defined
                  WHERE workspace_id = ?1 AND name = json_extract(?2, '$.name')
                  AND (path IN (SELECT value FROM json_each(?2, '$.own'))
                       OR path IN (SELECT value FROM json_each(?2, '$.peers')))
@@ -371,7 +419,7 @@ impl Index {
         });
         found.dedup();
         let total = self.query_one(
-            &format!("SELECT count(*) FROM {defining} WHERE workspace_id = ?1 AND name = ?2"),
+            "SELECT count(*) FROM defined WHERE workspace_id = ?1 AND name = ?2",
             params![workspace_id, name],
             |r| r.get(0),
         )?;
@@ -379,24 +427,30 @@ impl Index {
     }
 
     /// Files mentioning `name` with mention counts: top `RANK_CANDIDATES` plus
-    /// every path in `paths`, with total file count (roadmap C2).
+    /// every path in `paths`, with total file count (roadmap C2). Of a name
+    /// that is `mentioned_widely`, only those in `paths`, and no count.
     pub(crate) fn mention_counts(
         &self,
         workspace_id: &str,
         name: &str,
         paths: &[String],
-    ) -> Result<(Vec<(String, u32)>, u32), Failure> {
+    ) -> Result<(Mentions, Option<u32>), Failure> {
+        let listed: Mentions = self.query_all(
+            &format!(
+                "SELECT f.path, json_array_length(m.lines) FROM json_each(?3) d
+                 CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
+                 CROSS JOIN mentions m ON m.name = ?2 AND {OWN} AND m.content = f.content"
+            ),
+            params![workspace_id, name, serde_json::to_string(paths)?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if self.mentioned_widely(workspace_id, name)? {
+            return Ok((listed, None));
+        }
         let mut files: BTreeMap<String, u32> = self.query_all(
             "SELECT path, json_array_length(lines) AS mentions FROM mentioned
              WHERE workspace_id = ?1 AND name = ?2 ORDER BY mentions DESC, path LIMIT ?3",
             params![workspace_id, name, langspan_core::RANK_CANDIDATES],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let listed: Vec<(String, u32)> = self.query_all(
-            "SELECT path, json_array_length(lines) FROM mentioned
-             WHERE workspace_id = ?1 AND name = ?2
-             AND path IN (SELECT value FROM json_each(?3))",
-            params![workspace_id, name, serde_json::to_string(paths)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         files.extend(listed);
@@ -405,7 +459,7 @@ impl Index {
             params![workspace_id, name],
             |r| r.get(0),
         )?;
-        Ok((files.into_iter().collect(), total))
+        Ok((files.into_iter().collect(), Some(total)))
     }
 }
 
@@ -439,8 +493,8 @@ mod tests {
             .execute_batch(
                 "INSERT INTO files(workspace_id, path, scan_digest, content)
                     VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
-                 INSERT INTO mentions VALUES ('foo', 1, '[1]'), ('foo', 2, '[2]');
-                 INSERT INTO roots(workspace_id, root, revision) VALUES ('w', '/w', 0);",
+                 INSERT INTO mentions VALUES ('foo', 1, 1, '[1]'), ('foo', 1, 2, '[2]');
+                 INSERT INTO roots VALUES ('w', '/w', 0, 1);",
             )
             .unwrap();
         let names = ["bar", "foo"].map(str::to_owned).into();

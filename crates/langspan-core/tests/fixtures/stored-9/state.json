@@ -105,9 +105,6 @@
         "told_at_ms": 10305
       },
       "erin": {
-        "alerted": [
-          "iface"
-        ],
         "edits_observed_unadmitted": 0,
         "generation": 1,
         "inflight_told": [
@@ -115,6 +112,10 @@
         ],
         "last_ms": 0,
         "notices_told": [
+          {
+            "notice_id": "iface",
+            "via": "alert"
+          },
           {
             "notice_id": "iface",
             "via": "briefing"
@@ -162,39 +163,6 @@
           "generation": 1,
           "to_branch": "refs/heads/main",
           "to_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-          "workspace_id": "work"
-        }
-      ]
-    },
-    "checks": {
-      "work": [
-        {
-          "check_id": "auto-1",
-          "command": "cargo test",
-          "duration_ms": 900,
-          "generation": 1,
-          "head_oid": null,
-          "name": "fast",
-          "recorded_ms": 132,
-          "result": {
-            "exit_code": 101,
-            "type": "failed"
-          },
-          "tree_oid": "1111111111111111111111111111111111111111",
-          "workspace_id": "work"
-        },
-        {
-          "check_id": "check-1",
-          "command": "cargo test",
-          "duration_ms": 900,
-          "generation": 1,
-          "head_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "name": "tests",
-          "recorded_ms": 130,
-          "result": {
-            "type": "passed"
-          },
-          "tree_oid": "1111111111111111111111111111111111111111",
           "workspace_id": "work"
         }
       ]

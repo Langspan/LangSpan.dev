@@ -118,7 +118,13 @@ fn materialize(
     deadline: Instant,
 ) -> Result<(), crate::Error> {
     git_in(root, &["read-tree", head], Some(&scratch.index), deadline)?;
-    stage(root, git_dir, staged, Some(&scratch.index), deadline)?;
+    stage(
+        root,
+        git_dir,
+        staged,
+        Some((&scratch.index, head)),
+        deadline,
+    )?;
     create_private(tree)?;
     scratch.tree = Some(tree.to_path_buf());
     let prefix = checkout_prefix(tree)?;

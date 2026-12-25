@@ -47,8 +47,6 @@ lines without replying to that line.
 | Admission TTL | 1–60000 ms. |
 | Intent summary | 2048 bytes. |
 | Prompt summary | 512 bytes. |
-| Presence record | 1 to 4 paths. |
-| Looked-at paths | Each session keeps its 16 most recent. |
 
 Summaries are redacted on receipt, and redaction never makes one longer than
 its limit. A summary that would outgrow it keeps its longest redacted prefix

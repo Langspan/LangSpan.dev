@@ -100,17 +100,7 @@ fn a_message_to_a_file_reaches_a_real_session_that_read_it_and_not_one_about_ano
             .arg(&state);
         c
     };
-    run(langspan()
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "live",
-            "--root",
-        ])
-        .arg(&root)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &root);
     let output = support::hook_call(
         &state,
         "claude-code",

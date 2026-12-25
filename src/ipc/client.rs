@@ -28,10 +28,10 @@ pub(crate) fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Err
     }
 }
 
-/// Whether another process holds `lock`. Taking it to find out keeps it
-/// only until `lock` is dropped.
+/// Whether a coordinator holds `lock`. Asking shares it until `lock` is
+/// dropped, so it hides no other caller's answer; `take` waits for it.
 pub(crate) fn held(lock: &fs::File) -> Result<bool, crate::Error> {
-    match lock.try_lock() {
+    match lock.try_lock_shared() {
         Ok(()) => Ok(false),
         Err(fs::TryLockError::WouldBlock) => Ok(true),
         Err(fs::TryLockError::Error(error)) => {

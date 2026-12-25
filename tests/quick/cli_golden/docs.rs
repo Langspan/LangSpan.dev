@@ -46,7 +46,6 @@ const WEBSITE_LINKS: &[&str] = &[
     "docs/usage/configuration-and-limits.md#retention",
     "docs/usage/connect-a-native-agent.md",
     "docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code",
-    "docs/usage/connect-a-native-agent.md#one-project",
     "docs/usage/coordination-policies.md",
     "docs/usage/look-up-symbols-and-affected-files.md",
     "docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks",
@@ -210,7 +209,7 @@ fn every_documented_command_is_one_the_help_has() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(checked > 100, "only {checked} commands were found");
+    assert!(checked > 90, "only {checked} commands were found");
 }
 
 /// A decision, a plan or a result as it was at its time.

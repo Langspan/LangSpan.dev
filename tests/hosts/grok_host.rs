@@ -112,7 +112,7 @@ impl Home {
                 .args(["daemon", "--state-dir"])
                 .arg(&self.state)
                 .stdout(Stdio::null())
-                .stderr(Stdio::null()),
+                .stderr(support::daemon_log(&self.state)),
         );
         support::daemon_started(&self.state, &mut daemon);
         (daemon, repo)

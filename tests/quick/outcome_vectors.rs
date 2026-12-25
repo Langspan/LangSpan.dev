@@ -55,7 +55,6 @@ vectors! {
     UnreadLines => "unread-lines-outcome-v11.json",
     InterfaceHeld => "interface-held-outcome-v11.json",
     SourceObserved => "source-observed-outcome-v11.json",
-    CheckRecorded => "check-recorded-outcome-v11.json",
     InterfaceObserved => "interface-observed-outcome-v11.json",
     Remembered => "remembered-outcome-v11.json",
     NoteAnchorsObserved => "note-anchors-observed-outcome-v11.json",

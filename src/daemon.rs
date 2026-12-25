@@ -4,6 +4,7 @@ pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
+mod first_picture;
 mod host_worker;
 mod index_queries;
 mod index_worker;
@@ -394,8 +395,9 @@ mod unix {
         let activity = Activity::new();
         let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
-        crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
+        crate::ipc::autostart::take(&lock, Instant::now() + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
+        super::endpoint::remove(&directory);
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let asked_to_stop = stop_on_signal()?;

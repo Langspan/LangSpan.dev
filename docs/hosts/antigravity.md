@@ -39,8 +39,7 @@ Setup writes these files:
 
 Antigravity's App, CLI and IDE all read these files.
 
-With a user install and a project install, `/hooks` lists the groups
-`langspan` (global) and `langspan-project` (workspace).
+`/hooks` lists the group `langspan` (global).
 
 ## What the agent sees
 

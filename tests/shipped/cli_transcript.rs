@@ -222,7 +222,6 @@ cases! {
     UnreadLines => "admit tool, unread lines",
     InterfaceHeld => "admit tool, interface held",
     SourceObserved => "observe source",
-    CheckRecorded => "record check",
     InterfaceObserved => "observe interface",
     Remembered => "remember",
     NoteAnchorsObserved => "observe note anchors",
@@ -615,7 +614,6 @@ fn transcript_of_the_coordination_commands() {
 fn transcript_of_the_remaining_outcomes() {
     let mut t = Transcript::new("two");
     let work = t.work().display().to_string();
-    let tree = "e2dd98466274a2f79e9aaf75ddcb0a996b15fe76";
     let head = "3151388a147d1a4c8b1a5a46910ac04c7cceb909";
     t.run(&["workspace", "add", "w", &work, "--request-id", "r-ws"]);
     t.wait_for_scan("w");
@@ -637,13 +635,6 @@ fn transcript_of_the_remaining_outcomes() {
             "calls": [{"path": "src/lib.rs", "line": 2, "name": "parse", "args": 1, "member": false}]}),
     );
 
-    t.request(
-        "record check",
-        "r-k1",
-        json!({"op": "record_check", "workspace_id": "w", "name": "unit", "command": "cargo test",
-            "tree_oid": tree, "head_oid": head, "result": {"type": "passed"},
-            "duration_ms": 1200}),
-    );
     let notice = t.request(
         "observe interface",
         "r-f1",

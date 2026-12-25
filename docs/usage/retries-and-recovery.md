@@ -33,8 +33,8 @@ different command under that ID is refused with `request_id_conflict`.*
 | A lost reply or a timeout | An unknown outcome: retry the original ID and arguments. |
 
 Without `--request-id` the CLI makes an ID itself. When the answer is lost, the
-error names that ID: the same command with it is done once. `check run`, `land`
-and `commit` take no request ID; a second run runs again.
+error names that ID: the same command with it is done once. `land` and
+`commit` take no request ID; a second run runs again.
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after
@@ -50,7 +50,7 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 11 and the SQLite schema marker version 7. The daemon answers version 11 only. A session that began
+The current wire protocol is version 11 and the SQLite schema marker version 9. The daemon answers version 11 only. A session that began
 before the upgrade still runs the older build's tools: each of its calls says so and asks
 to restart the session.
 

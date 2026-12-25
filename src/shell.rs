@@ -29,7 +29,7 @@ pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
     snapshot,
 };
-pub(crate) use snapshot::{differing, version};
+pub(crate) use snapshot::{differing, keep_a_copy, version, wants_a_copy};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,

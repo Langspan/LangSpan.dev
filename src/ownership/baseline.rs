@@ -1,4 +1,4 @@
-use crate::git::oid::Oid;
+use crate::{git::oid::Oid, ownership::journal};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ const MAX_DIRTY: usize = 4096;
 const NO_START: &str = "none";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Since {
+pub(crate) enum Since {
     Unchanged,
     Changed(Option<String>),
     Unknown,
@@ -31,31 +31,7 @@ fn record(state_dir: &Path, root: &Path, ids: (&str, &str), deadline: Instant) {
     record_from(crate::shell::now_ms(), state_dir, root, ids, deadline);
 }
 
-#[derive(Default)]
-pub(super) struct Recording(pub(super) Option<std::thread::JoinHandle<()>>);
-
-impl Drop for Recording {
-    fn drop(&mut self) {
-        let _ = self.0.take().map(std::thread::JoinHandle::join);
-    }
-}
-
-pub(super) fn record_apart(
-    at_ms: u64,
-    config: &super::Config,
-    (session_id, by): (&str, &str),
-    deadline: Instant,
-) -> Recording {
-    let (state_dir, root) = (config.state_dir.clone(), config.root.clone());
-    if std::fs::symlink_metadata(path(&state_dir, session_id)).is_ok() {
-        return Recording::default();
-    }
-    let (session_id, by) = (session_id.to_owned(), by.to_owned());
-    Recording(Some(std::thread::spawn(move || {
-        record_from(at_ms, &state_dir, &root, (&session_id, &by), deadline);
-    })))
-}
-
+#[cfg(test)]
 fn record_from(
     at_ms: u64,
     state_dir: &Path,
@@ -63,28 +39,107 @@ fn record_from(
     (session_id, by): (&str, &str),
     deadline: Instant,
 ) {
-    let file = path(state_dir, session_id);
-    let dir = state_dir.join(DIR);
-    if std::fs::symlink_metadata(&file).is_ok()
-        || crate::fs::local::private_directory(&dir).is_err()
+    begin(at_ms, state_dir, (session_id, by));
+    take_picture(state_dir, root, session_id, deadline);
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Begun {
+    by: String,
+    at_ms: u64,
+}
+
+fn begun_path(state_dir: &Path, session_id: &str) -> PathBuf {
+    path(state_dir, session_id).with_extension("begun")
+}
+
+pub(crate) fn begin(at_ms: u64, state_dir: &Path, (session_id, by): (&str, &str)) {
+    let (file, begun) = (
+        path(state_dir, session_id),
+        begun_path(state_dir, session_id),
+    );
+    let there = |file: &Path| std::fs::symlink_metadata(file).is_ok();
+    if there(&file)
+        || there(&begun)
+        || crate::fs::local::private_directory(&state_dir.join(DIR)).is_err()
     {
         return;
     }
+    let by = by.to_owned();
+    if let Ok(note) = serde_json::to_vec(&Begun { by, at_ms })
+        && let Ok(mut out) = crate::fs::local::new_private_file(&begun)
+    {
+        use std::io::Write;
+        let _ = out.write_all(&note);
+    }
+}
+
+pub(crate) fn owes_a_picture(state_dir: &Path, session_id: &str) -> bool {
+    std::fs::symlink_metadata(begun_path(state_dir, session_id)).is_ok()
+}
+
+fn begun(state_dir: &Path, session_id: &str) -> Option<Begun> {
+    let note = std::fs::read(begun_path(state_dir, session_id)).ok()?;
+    serde_json::from_slice(&note).ok()
+}
+
+pub(crate) fn take_picture(
+    state_dir: &Path,
+    root: &Path,
+    session_id: &str,
+    deadline: Instant,
+) -> bool {
+    let Some(Begun { by, at_ms }) = begun(state_dir, session_id) else {
+        return true;
+    };
     let start = crate::shell::differing(state_dir, root, deadline).and_then(|(oid, paths)| {
-        let dirty = versions(root, paths)?;
-        let by = by.to_owned();
+        let mut dirty = versions(root, paths)?;
+        for (path, version) in &mut dirty {
+            if stamped_since(root, path, at_ms) {
+                *version = Some(langspan_core::FileState::Missing);
+            }
+        }
+        let taken_ms = crate::shell::now_ms();
         serde_json::to_vec(&Start {
             oid,
             dirty,
             by,
             at_ms,
+            taken_ms,
         })
         .ok()
     });
-    if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
-        use std::io::Write;
-        let _ = out.write_all(start.as_deref().unwrap_or(NO_START.as_bytes()));
+    if start.is_none() && Instant::now() >= deadline {
+        return false;
     }
+    let picture = start.as_deref().unwrap_or(NO_START.as_bytes());
+    keep(state_dir, session_id, picture);
+    true
+}
+
+pub(crate) fn give_up(state_dir: &Path, session_id: &str) {
+    keep(state_dir, session_id, NO_START.as_bytes());
+}
+
+fn keep(state_dir: &Path, session_id: &str, picture: &[u8]) {
+    let kept = crate::fs::local::prepare_file(&path(state_dir, session_id), picture)
+        .and_then(crate::fs::local::PreparedFile::publish_once);
+    if kept.is_ok() {
+        let _ = std::fs::remove_file(begun_path(state_dir, session_id));
+    }
+}
+
+fn stamp_ms(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    u64::try_from(meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000).ok()
+}
+
+fn stamped_since(root: &Path, path: &str, at_ms: u64) -> bool {
+    Path::new(path)
+        .ancestors()
+        .take_while(|above| !above.as_os_str().is_empty())
+        .any(|above| stamp_ms(&root.join(above)).is_some_and(|stamp| stamp > at_ms))
 }
 
 fn versions(root: &Path, paths: Vec<String>) -> Option<Dirty> {
@@ -104,6 +159,20 @@ fn versions(root: &Path, paths: Vec<String>) -> Option<Dirty> {
     })
 }
 
+fn last_peer_write(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    file: &langspan_core::ObservedFile,
+) -> Option<(String, u64)> {
+    journal::entries_for(state_dir, root, std::slice::from_ref(&file.path))
+        .into_iter()
+        .chain(journal::last_edit(state_dir, root, &file.path))
+        .filter(|entry| entry.session_id != me && entry.path == file.path)
+        .filter(|entry| !entry.partial && entry.after == file.state)
+        .max_by_key(|entry| entry.at_ms)
+        .map(|entry| (entry.session_id, entry.at_ms))
+}
+
 type Dirty = std::collections::BTreeMap<String, Option<langspan_core::FileState>>;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -112,6 +181,7 @@ struct Start {
     dirty: Dirty,
     by: String,
     at_ms: u64,
+    taken_ms: u64,
 }
 
 fn recorded(state_dir: &Path, session_id: &str) -> Option<Start> {
@@ -134,7 +204,7 @@ fn unchanged(
     since_start(dirs, (sessions, "now"), file, deadline) == Since::Unchanged
 }
 
-pub(super) fn since_start(
+pub(crate) fn since_start(
     (state_dir, root): (&Path, &Path),
     (sessions, now): (&[&str], &str),
     file: &langspan_core::ObservedFile,
@@ -142,16 +212,19 @@ pub(super) fn since_start(
 ) -> Since {
     let (Some(&me), Some(start)) = (
         sessions.first(),
-        sessions
-            .iter()
-            .find_map(|session| recorded(state_dir, session).filter(|s| s.by != now)),
+        sessions.iter().find_map(|session| {
+            if begun(state_dir, session).is_some_and(|begun| begun.by != now) {
+                take_picture(state_dir, root, session, deadline);
+            }
+            recorded(state_dir, session).filter(|start| start.by != now)
+        }),
     ) else {
         return Since::Unknown;
     };
     if !matches!(file.state, langspan_core::FileState::Present { .. }) {
         return Since::Unknown;
     }
-    let peer = crate::ownership::worktree::last_peer_write((state_dir, root), me, file);
+    let peer = last_peer_write((state_dir, root), me, file);
     if let Some((peer, _)) = peer.as_ref().filter(|(_, at)| *at >= start.at_ms) {
         return Since::Changed(Some(peer.clone()));
     }
@@ -161,6 +234,10 @@ pub(super) fn since_start(
             Some(_) => Since::Unchanged,
             None => Since::Unknown,
         };
+    }
+    let stamp = stamp_ms(&root.join(&file.path));
+    if stamp.is_some_and(|stamp| stamp > start.at_ms && stamp <= start.taken_ms) {
+        return Since::Changed(None);
     }
     let path = format!("./{}", file.path);
     let ls_tree = ["ls-tree", "-z", &start.oid, "--", &path];
@@ -536,6 +613,77 @@ mod tests {
         );
         assert!(unchanged(dirs, &["sub", "lead"], &file, deadline));
         assert!(unchanged(dirs, &["lead"], &file, deadline));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn what_changed_before_the_first_look_is_not_known_from_the_start() {
+        let (dir, state) = (scratch("gap"), scratch("gap-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let write = |path: &str, text: &str| std::fs::write(dir.join(path), text).unwrap();
+        for folder in ["old", "aside"] {
+            std::fs::create_dir(dir.join(folder)).unwrap();
+        }
+        for path in ["kept.txt", "back.txt", "late.txt", "old/a.txt"] {
+            write(path, "x\n");
+        }
+        committed(&dir, deadline);
+        for path in ["kept.txt", "back.txt", "aside/a.txt"] {
+            write(path, "dirty\n");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        begin(crate::shell::now_ms(), &state, ("s", "start"));
+        std::thread::sleep(Duration::from_millis(5));
+        write("late.txt", "late\n");
+        write("back.txt", "x\n");
+        std::fs::rename(dir.join("old"), dir.join("older")).unwrap();
+        std::fs::rename(dir.join("aside"), dir.join("old")).unwrap();
+        let since = |path: &str, bytes: &[u8]| {
+            let dirs = (state.as_path(), dir.as_path());
+            since_start(dirs, (&["s"], "now"), &present(path, bytes), deadline)
+        };
+        assert_eq!(since("kept.txt", b"dirty\n"), Since::Unchanged);
+        assert_eq!(since("late.txt", b"late\n"), Since::Changed(None));
+        assert_eq!(since("back.txt", b"x\n"), Since::Changed(None));
+        assert_eq!(since("old/a.txt", b"dirty\n"), Since::Changed(None));
+        assert!(!owes_a_picture(&state, "s"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn a_look_cut_off_leaves_the_picture_to_the_next_one() {
+        let (dir, state) = (scratch("cut"), scratch("cut-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        begin(crate::shell::now_ms(), &state, ("s", "start"));
+        assert!(!take_picture(&state, &dir, "s", Instant::now()));
+        assert!(owes_a_picture(&state, "s"));
+        let (dirs, file) = ((&*state, &*dir), present("a.txt", b"x\n"));
+        assert!(unchanged(dirs, &["s"], &file, deadline));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn the_picture_runs_no_program_of_the_repository() {
+        let (dir, state) = (scratch("programs"), scratch("programs-state"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let ran = dir.join("ran");
+        std::fs::write(dir.join(".gitattributes"), "*.txt filter=own\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "x\n").unwrap();
+        committed(&dir, deadline);
+        let program = format!("touch '{}'; cat #", ran.display());
+        for name in ["core.fsmonitor", "filter.own.clean", "filter.own.process"] {
+            crate::git::output(&dir, &["config", name, &program], deadline, 64).unwrap();
+        }
+        std::fs::write(dir.join("a.txt"), "y\n").unwrap();
+        begin(crate::shell::now_ms(), &state, ("s", "start"));
+        assert!(take_picture(&state, &dir, "s", deadline));
+        assert!(!owes_a_picture(&state, "s"));
+        assert!(!ran.exists());
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&state);
     }

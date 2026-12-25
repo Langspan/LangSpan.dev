@@ -45,6 +45,8 @@ pub struct FileDiff {
     /// The file's mode changed. No write records who changed a mode, so it
     /// is never committed with a session's lines.
     pub mode_change: bool,
+    /// The version it was attributed by, when that was read from the disk.
+    pub(super) judged: Option<langspan_core::FileState>,
 }
 
 fn parse_range(text: &str) -> Option<(u32, u32)> {
@@ -85,6 +87,7 @@ pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
                 deleted: false,
                 untracked: false,
                 mode_change: false,
+                judged: None,
             });
             last = None;
             continue;

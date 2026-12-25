@@ -74,11 +74,13 @@ A team is a lead plus the agents it starts for one goal. The conversation you ar
 
 ## FAQ
 
-**Do I still need worktrees?** No. One shared checkout is the default. Worktrees [still work](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
+**What if two agents want the same file?** In a shared folder, one waits a moment or is told who has it. In separate folders both can edit, and a clash comes back to the agent when it commits.
 
-**Does my code leave my machine?** Not through LangSpan. It has no account and no telemetry; `langspan land` pushes to your own Git remote. [What leaves your machine](docs/reference/what-leaves-your-machine.md)
+**Do I still need worktrees?** No. Once landing is on, LangSpan makes them for you (Codex stays in your checkout). It tells agents what the others haven't merged yet.
 
-**Is it an orchestrator?** No. Your lead agent plans and delegates. LangSpan keeps the agents from breaking each other's work.
+**Does my code leave my machine?** LangSpan pushes only to your own Git remote, after your yes. But each agent sends what it sees to its own AI provider, including a short line of the others' prompts. [What leaves your machine](docs/reference/what-leaves-your-machine.md)
+
+[More questions](docs/faq.md)
 
 ## Documentation
 

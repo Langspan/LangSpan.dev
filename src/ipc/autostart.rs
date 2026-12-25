@@ -318,14 +318,22 @@ fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), cra
 }
 
 pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLockError> {
+    const FOR_THOSE_WHO_ONLY_ASK: Duration = Duration::from_secs(5);
     loop {
         match lock.try_lock() {
-            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+            Err(fs::TryLockError::WouldBlock)
+                if Instant::now() < deadline
+                    || Instant::now() < deadline + FOR_THOSE_WHO_ONLY_ASK && only_asked(lock) =>
+            {
                 wait_for_deadline(Instant::now() + Duration::from_millis(20));
             }
             taken => return taken,
         }
     }
+}
+
+fn only_asked(lock: &fs::File) -> bool {
+    lock.try_lock_shared().is_ok() && lock.unlock().is_ok()
 }
 
 pub(crate) fn became_ready(directory: &Path) {

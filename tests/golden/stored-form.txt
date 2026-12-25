@@ -1,4 +1,4 @@
-schema 7
+schema 9
 booted.generation
 booted.type
 branch_observed.observation
@@ -14,20 +14,6 @@ briefing_delivered.session_id
 briefing_delivered.told
 briefing_delivered.told_at_ms
 briefing_delivered.type
-check_recorded.check
-check_recorded.check.check_id
-check_recorded.check.command
-check_recorded.check.duration_ms
-check_recorded.check.generation
-check_recorded.check.head_oid
-check_recorded.check.name
-check_recorded.check.recorded_ms
-check_recorded.check.result
-check_recorded.check.result.exit_code
-check_recorded.check.result.type
-check_recorded.check.tree_oid
-check_recorded.check.workspace_id
-check_recorded.type
 checkout_changed.change
 checkout_changed.change.at_ms
 checkout_changed.change.change_id
@@ -318,7 +304,6 @@ state.activity
 state.adoptions
 state.checkout_runs
 state.checkouts
-state.checks
 state.decisions
 state.generation
 state.intents

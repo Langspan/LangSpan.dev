@@ -1,37 +1,36 @@
 # COUNTER, WHERE, N: what is left of each counted pattern. tools/gate-checks/src/ratchets.rs reads it.
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	8
-comment	rs	283
-comment	rs-doc	10866
+comment	rs	272
+comment	rs-doc	10676
 comment	sh	185
-fn	crates/langspan-core/src/briefing.rs decide_brief	210
-fn	crates/langspan-core/src/lib.rs apply	202
-fn	crates/langspan-core/src/lib.rs decide_checked	398
-fn	src/briefing/render.rs render_peers_placed	255
-fn	src/cli/doctor.rs findings	197
-fn	src/cli/doctor.rs user_level_findings	165
-fn	src/cli/render.rs print_human	330
-fn	src/cli/request.rs request	216
+fn	crates/langspan-core/src/briefing.rs decide_brief	208
+fn	crates/langspan-core/src/lib.rs apply	195
+fn	crates/langspan-core/src/lib.rs decide_checked	355
+fn	src/briefing/render.rs render_peers_placed	223
+fn	src/cli/doctor.rs user_level_findings	160
+fn	src/cli/render.rs print_human	327
+fn	src/cli/request.rs request	206
 fn	src/cli/setup.rs user_install	255
 fn	src/hook/admit.rs pre	162
-fn	src/hook/lifecycle.rs lifecycle	227
+fn	src/hook/lifecycle.rs lifecycle	226
 fn	src/hook/shell_hooks.rs shell_post	165
-fn	src/hook/tool_call.rs execute	209
-index	langspan	85
+fn	src/hook/tool_call.rs execute	206
+index	langspan	78
 index	langspan-core	3
 index	langspan-graph	2
 process	langspan	1
-program-time	tests	20
-pub	langspan	466
-pub	langspan-core	309
+program-time	tests	19
+pub	langspan	443
+pub	langspan-core	303
 pub	langspan-graph	25
 sleep	langspan	2
 slice	langspan	71
 slice	langspan-core	1
 slice	langspan-graph	6
-string-error	langspan	79
+string-error	langspan	74
 string-error	langspan-graph	3
 suppression	langspan	8
-suppression	langspan-core	27
-suppression	tests	55
-wait	tests	78
+suppression	langspan-core	21
+suppression	tests	51
+wait	tests	77

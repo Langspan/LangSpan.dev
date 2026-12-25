@@ -83,7 +83,7 @@ const FILES: &[(&str, &str)] = &[
 
 impl World {
     /// A repository with each indexed language's files, or with `git: false`
-    /// a plain directory, which is never scanned or indexed.
+    /// a plain directory until the first hook, so nothing is indexed yet.
     fn new(git_repo: bool) -> Self {
         let base = support::scratch_dir("ls-breaks");
         let work = base.join("work");
@@ -113,7 +113,7 @@ impl World {
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(&state))
                 .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null()),
+                .stderr(support::daemon_log(&state)),
         );
         support::daemon_started(&state, &mut daemon);
         world.daemon = Some(daemon);
@@ -649,6 +649,9 @@ fn a_java_method_call_that_no_longer_fits_is_told_at_the_write() {
 #[test]
 fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
     let w = World::new(false);
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    index.busy_timeout(Duration::from_secs(30)).unwrap();
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
     w.rewrites(
         "alice",
         "a1",
@@ -1130,4 +1133,24 @@ fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("write_waited"), "{events}");
     assert!(!events.contains("\"kind\":\"conflict\""), "{events}");
+}
+
+#[test]
+fn a_write_is_told_of_every_one_of_twenty_changes_in_a_file() {
+    let w = World::new(true);
+    w.wait_for_index();
+    let steps = |takes: &str| -> String {
+        (10..30)
+            .map(|n| format!("pub fn step{n}({takes}) {{}}\n"))
+            .collect()
+    };
+    w.rewrites("bob", "first", "src/api.rs", &steps(""));
+    w.wait_for_notice("resize", "\"removed\"");
+    w.rewrites("bob", "second", "src/api.rs", &steps("n: u8"));
+    for name in ["step10", "step29"] {
+        w.wait_for_notice(name, &format!("pub fn {name}(n: u8)"));
+        let text = format!("mod api;\nfn main() {{\n    api::{name}();\n}}\n");
+        let run = w.writes("alice", name, "src/main.rs", &text);
+        assert!(alert(&run).contains(name), "{}", alert(&run));
+    }
 }

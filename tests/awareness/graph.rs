@@ -2349,8 +2349,6 @@ fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["hook", "claude-code", "--state-dir"])
         .arg(w.base.join("state"))
-        .args(["--workspace", "app", "--root"])
-        .arg(w.work())
         .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(fs::File::open("/dev/null").unwrap())

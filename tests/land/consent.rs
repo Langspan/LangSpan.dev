@@ -72,7 +72,7 @@ fn nothing_is_checked_or_pushed_before_the_person_agreed() {
     for part in [
         ASKS,
         &format!("Repository: {} \n", person.display()),
-        "Push to main of ../hub? \n",
+        &format!("Push to main of {}? \n", world.address()),
         "Check before each push: sh check.sh \n",
         "From then on, finished work that passes goes there by itself.",
     ] {
@@ -97,13 +97,11 @@ fn another_address_or_check_is_asked_about_again() {
     let world = World::new();
     let person = world.person();
     git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
-    let push_to = |place: &str| {
-        git(&person, &["remote", "set-url", "--push", "origin", place]);
-    };
-    push_to("../other");
+    let goes_to = |place: &str| git(&person, &["remote", "set-url", "origin", place]);
+    goes_to("../other");
     let (done, text) = world.lands_now("a.txt");
-    assert!(!done && text.contains("../hub and ../other"), "{text}");
-    push_to("../hub");
+    assert!(!done && text.contains("/other? \n"), "{text}");
+    goes_to("../hub");
     let filter = ["config", "remote.origin.partialclonefilter", "blob:none"];
     git(&person, &filter);
     let (done, text) = world.lands_now("b.txt");
@@ -136,7 +134,7 @@ fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
         config("remote.origin.pushurl ../other"),
         config("url.../other.insteadOf ../hub"),
         config("url.../other.pushInsteadOf ../hub"),
-        config("remote.../hub.url ../other"),
+        config("remote.$(cd \"$HOME/hub\" && pwd -P).url ../other"),
         "touch \"$PLACE/declined\"\n".to_owned(),
         "rm \"$PLACE/agreed\"\n".to_owned(),
     ] {
@@ -150,6 +148,33 @@ fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
         let other = git(&world.base.join("other"), &["log", "--format=%s", "main"]);
         assert_eq!(other.trim(), "base", "{change}");
     }
+}
+
+#[test]
+fn a_repository_fetched_here_and_pushed_there_is_not_offered() {
+    let world = never_asked();
+    let person = world.person();
+    git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+    git(&person, &["config", "remote.origin.pushurl", "../other"]);
+    for (done, text) in [world.lands_now("a.txt"), world.switches_on(&[])] {
+        let why = "fetched from one repository and pushed to another";
+        assert!(text.contains(why) && !text.contains(ASKS), "{done}: {text}");
+    }
+    assert!(!world.agreed() && !world.has_run());
+}
+
+#[test]
+fn a_relative_address_is_the_same_one_from_every_folder() {
+    let world = World::new();
+    let far = world.base.join("far/away/one");
+    let add = ["worktree", "add", "-q", "--detach", far.to_str().unwrap()];
+    git(&world.person(), &add);
+    fs::write(far.join("a.txt"), "x\n").unwrap();
+    world.commit(&far, "a.txt", "a.txt");
+    let mut land = world.command(support::langspan_executable(), &far);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(done, "{text}");
+    assert_eq!(world.on_main(), ["a.txt", "base"]);
 }
 
 #[test]
@@ -252,7 +277,10 @@ fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
 fn the_yes_to_setup_covers_the_repository_it_runs_in() {
     let world = never_asked();
     let plan = said(&mut world.setup_here(&[])).1;
-    for part in ["main of ../hub?", "each push: sh check.sh \n"] {
+    for part in [
+        &*format!("main of {}?", world.address()),
+        "each push: sh check.sh \n",
+    ] {
         assert!(plan.contains(part), "{part}: {plan}");
     }
     assert!(!world.lands_now("a.txt").0 && !world.has_run());

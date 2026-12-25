@@ -246,7 +246,7 @@ fn a_change_told_in_flight_holds_no_write() {
     );
     assert!(
         events.iter().any(|event| matches!(event,
-            Event::InterfaceNoticesTold { session_id, notice_ids, via: NoticeVia::Briefing }
+            Event::InterfaceNoticesTold { session_id, notice_ids, via: NoticeVia::Briefing, .. }
                 if session_id == "s1" && notice_ids == &["n1"])),
         "{events:?}"
     );
@@ -290,6 +290,7 @@ fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
     let shown = Command::InterfaceShown {
         session_id: "s1".into(),
         notice_ids: vec!["n1".into()],
+        names: ["save".into()].into(),
     };
     decided(&mut state, "shown", shown, 40);
     let mut admitted = |id: &str, path: &str, called: &str, now: u64| {
@@ -303,6 +304,97 @@ fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
     };
     assert!(admitted("w1", "src/b.rs", "save", 50));
     assert!(!admitted("w2", "src/c.rs", "load", 60));
+}
+
+fn many(state: &mut State, id: &str, path: &str, names: std::ops::Range<usize>, now: u64) {
+    observed(
+        state,
+        &format!("e-{id}"),
+        "s0",
+        vec![path.into()],
+        None,
+        now,
+    );
+    let changes = names.map(|n| {
+        Change {
+            before: Some(format!("fn step{n}()")),
+            after: Some(format!("fn step{n}(n: u8)")),
+            ..Change::default()
+        }
+        .of(format!("step{n}"), "function", "signature_changed")
+    });
+    let command = Command::ObserveInterface {
+        workspace_id: "main".into(),
+        path: path.into(),
+        changes: changes.collect(),
+        unwatched: false,
+    };
+    let (outcome, _) = decided(state, id, command, now);
+    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+}
+
+#[test]
+fn a_write_using_two_hundred_changed_names_of_a_file_is_refused_once() {
+    let mut state = ready();
+    many(&mut state, "p0", "src/a.rs", 0..150, 10);
+    many(&mut state, "p1", "src/a.rs", 150..300, 11);
+    let called: Vec<String> = (0..200).map(|n| format!("step{n}")).collect();
+    let paths = ["src/c.rs".to_owned()];
+    let (held, _) = write(&mut state, "w0", ("s1", &paths, &called), 20);
+    let Outcome::InterfaceHeld { changes } = held else {
+        panic!("{held:?}");
+    };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].changes.len() + changes[0].more as usize, 300);
+    assert!((changes[0].changes.iter()).all(|change| called.contains(&change.name)));
+    let (outcome, _) = write(&mut state, "w1", ("s1", &paths, &called), 21);
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+    let (outcome, _) = write(&mut state, "w2", ("s1", &paths, &["step299".into()]), 22);
+    assert!(
+        matches!(outcome, Outcome::InterfaceHeld { .. }),
+        "nobody told it of step299: {outcome:?}"
+    );
+}
+
+#[test]
+fn a_file_with_many_changes_takes_one_place_and_leaves_an_older_notice_its_own() {
+    const HOUR: u64 = 60 * 60 * 1000;
+    let mut state = ready();
+    change(&mut state, "old", ("s0", "src/b.rs", "save"), 10);
+    for page in 0..40 {
+        let id = format!("p{page}");
+        many(
+            &mut state,
+            &id,
+            "src/a.rs",
+            page * 16..(page + 1) * 16,
+            HOUR,
+        );
+    }
+    let held: Vec<(&str, usize)> = (state.interface_notices()["main"].iter())
+        .map(|notice| (notice.path.as_str(), notice.changes.len()))
+        .collect();
+    assert_eq!(held, [("src/a.rs", 640), ("src/b.rs", 1)]);
+}
+
+#[test]
+fn a_function_and_a_type_of_one_name_are_two_changes() {
+    let mut state = ready();
+    observed(&mut state, "e", "s0", vec!["src/a.rs".into()], None, 10);
+    for (id, kind) in [("n1", "function"), ("n2", "type")] {
+        let removed = Change::default().of("open", kind, "removed");
+        let command = Command::ObserveInterface {
+            workspace_id: "main".into(),
+            path: "src/a.rs".into(),
+            changes: vec![removed],
+            unwatched: false,
+        };
+        decided(&mut state, id, command, 11);
+    }
+    let kinds: Vec<&str> = (state.interface_notices()["main"].iter())
+        .flat_map(|notice| notice.changes.iter().map(|change| change.kind.as_str()))
+        .collect();
+    assert_eq!(kinds, ["type", "function"]);
 }
 
 #[derive(Debug, Clone)]
@@ -334,7 +426,7 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
 
 fn check(steps: &[Step]) -> Result<(), TestCaseError> {
     let mut state = ready();
-    let mut told: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut told: BTreeSet<(String, String, String)> = BTreeSet::new();
     for (i, step) in steps.iter().enumerate() {
         let now = 100 + 10 * i as u64;
         let id = format!("c{i}");
@@ -357,21 +449,27 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                     .filter(|(i, _)| calls & (1 << i) != 0)
                     .map(|(_, name)| (*name).to_owned())
                     .collect();
-                let listing: Vec<String> = state
+                let listing: Vec<(String, String)> = state
                     .interface_notices()
                     .values()
                     .flatten()
                     .filter(|n| n.by_session.as_deref() != Some(me))
-                    .filter(|n| n.changes.iter().any(|c| called.contains(&c.name)))
-                    .map(|n| n.notice_id.clone())
+                    .flat_map(|n| {
+                        n.changes
+                            .iter()
+                            .map(|c| (n.notice_id.clone(), c.name.clone()))
+                    })
+                    .filter(|(_, name)| called.contains(name))
                     .collect();
-                let was_told = |notice: &String| told.contains(&(me.to_owned(), notice.clone()));
+                let was_told = |(notice, name): &(String, String)| {
+                    told.contains(&(me.to_owned(), notice.clone(), name.clone()))
+                };
                 let (outcome, events) = write(&mut state, &id, (me, &paths, &called), now);
                 match outcome {
                     Outcome::Admitted { lease } => {
                         if let Some(untold) = listing.iter().find(|n| !was_told(n)) {
                             return Err(TestCaseError::fail(format!(
-                                "step {i}: {me} wrote {paths:?} using {called:?}, untold of {untold}"
+                                "step {i}: {me} wrote {paths:?} using {called:?}, untold of {untold:?}"
                             )));
                         }
                         observed(
@@ -393,10 +491,9 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                         prop_assert!(!changes.is_empty());
                         for notice in notice_ids {
                             prop_assert!(
-                                listing.contains(notice),
-                                "held for {notice}, which changed none of {called:?}"
+                                listing.iter().any(|of| of.0 == *notice && !was_told(of)),
+                                "held for {notice}, which has nothing untold of {called:?}"
                             );
-                            prop_assert!(!was_told(notice), "held again for {notice}, told before");
                         }
                         for change in &changes {
                             prop_assert!(change.affected.iter().all(|path| paths.contains(path)));
@@ -411,14 +508,19 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
             if let Event::InterfaceNoticesTold {
                 session_id,
                 notice_ids,
+                names,
                 ..
             }
             | Event::InterfaceAlerted {
                 session_id,
                 notice_ids,
+                names,
             } = event
             {
-                told.extend(notice_ids.iter().map(|id| (session_id.clone(), id.clone())));
+                for id in notice_ids {
+                    let of = |name: &String| (session_id.clone(), id.clone(), name.clone());
+                    told.extend(names.iter().map(of));
+                }
             }
         }
     }

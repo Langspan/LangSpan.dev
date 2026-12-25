@@ -83,13 +83,13 @@ pub(crate) mod work;
 
 pub(crate) use baseline::{Previous, VerifiedBaseline};
 pub(crate) use local_day::midnight_now_ms;
+use paging::bounded_page;
 pub use paging::event_fits_page;
-use paging::workspace_page;
 pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
 /// The one store format this build reads and writes.
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 9;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
@@ -274,26 +274,7 @@ pub struct Store {
     head: String,
 }
 
-/// A check record written before check commands were redacted can still
-/// hold a command line as typed. It is redacted wherever it is read back:
-/// into state, into an event page and from a receipt.
-fn redact_event(event: &mut Event) {
-    if let Event::CheckRecorded { check, .. } = event {
-        crate::text::redact::redact_check(check);
-    }
-}
-
-/// `event` as it may be shown, with the JSON its page budget is measured by.
-fn shown_event(mut event: Event, stored: String) -> StoreResult<(Event, String)> {
-    if !matches!(event, Event::CheckRecorded { .. }) {
-        return Ok((event, stored));
-    }
-    redact_event(&mut event);
-    let json = serde_json::to_string(&event)?;
-    Ok((event, json))
-}
-
-/// Error text when an event's shown JSON exceeds the event-page budget (S11).
+/// Error text when an event's JSON exceeds the event-page budget (S11).
 const EVENT_TOO_LARGE_MESSAGE: &str =
     "the resulting event exceeds the event-page transport budget; send a smaller request";
 
@@ -302,7 +283,7 @@ const EVENT_TOO_LARGE_MESSAGE: &str =
 const FORGET_PARTS: &str = "DELETE FROM git_snapshots
      WHERE workspace_id > ?1 || '/' AND workspace_id < ?1 || '0'";
 
-/// Returned by `Store::commit_with_snapshot` when any event's shown JSON
+/// Returned by `Store::commit_with_snapshot` when any event's JSON
 /// exceeds `paging::event_fits_page` (S11).
 #[derive(Debug)]
 struct EventTooLargeError;
@@ -319,14 +300,13 @@ impl std::fmt::Display for EventTooLargeError {
 
 impl std::error::Error for EventTooLargeError {}
 
-/// Serializes `events` for storage and refuses any event whose shown JSON
+/// Serializes `events` for storage and refuses any event whose JSON
 /// exceeds `paging::event_fits_page` (S11) before any write occurs.
 fn encode_events_for_commit(events: &[Event]) -> StoreResult<Vec<String>> {
     let mut encoded = Vec::with_capacity(events.len());
     for event in events {
         let stored = serde_json::to_string(event)?;
-        let (_, json) = shown_event(event.clone(), stored.clone())?;
-        if !paging::event_fits_page(json.len()) {
+        if !paging::event_fits_page(stored.len()) {
             return Err(Box::new(EventTooLargeError));
         }
         encoded.push(stored);
@@ -477,7 +457,20 @@ impl Store {
                             summary: Some(summary),
                         }
                     }
-                    Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
+                    Outcome::Workspaces {
+                        mut workspaces,
+                        next,
+                    } => {
+                        let next =
+                            bounded_page(&mut workspaces, next, |last| last.workspace_id.clone());
+                        Outcome::Workspaces { workspaces, next }
+                    }
+                    Outcome::Decisions { mut decisions, .. } => {
+                        let next = bounded_page(&mut decisions, None, |last| {
+                            last.decision.decision_id.clone()
+                        });
+                        Outcome::Decisions { decisions, next }
+                    }
                     // Within the daemon's frame. The MCP result carries the
                     // answer twice, once escaped again as text, so the MCP
                     // adapter trims it once more against its encoded result.

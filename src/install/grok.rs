@@ -43,7 +43,7 @@ pub(crate) fn registration(hook: &Value) -> Option<UserRegistration> {
     super::parse_user_hook(
         CLAUDE,
         &json!({
-            "type": hook.get("type"), "command": CLAUDE.mark(body, true)
+            "type": hook.get("type"), "command": CLAUDE.mark(body)
         }),
     )
 }

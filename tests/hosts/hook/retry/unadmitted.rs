@@ -5,7 +5,7 @@ fn observe_edit(f: &Fixture, state: &Path, coverage: &str) {
     fs::write(f.work().join("a.txt"), "hello world\n").unwrap();
     let post = f.event("PostToolUse", ALICE, "edit", "a.txt");
     for _ in 0..2 {
-        let run = f.hook_at(&post, state, BUDGET_MS, false);
+        let run = f.hook_at(&post, state, BUDGET_MS);
         assert_eq!(run.coverage, coverage, "{}", run.detail);
     }
 }
@@ -41,7 +41,7 @@ fn status_excludes_the_edit_admitted_when_reader_capacity_returns() {
                 Some(client::call(&f.state_dir(), request).unwrap())
             },
             || {
-                let run = f.hook_at(&pre, &proxy, BUDGET_MS, false);
+                let run = f.hook_at(&pre, &proxy, BUDGET_MS);
                 assert_eq!(run.coverage, "admitted", "{}", run.detail);
                 observe_edit(&f, &proxy, "observed");
             },
@@ -58,19 +58,14 @@ fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
     behind_a_held_check(&f, |release| {
         let start = Instant::now();
-        let run = f.hook_at(&pre, &f.state_dir(), BUDGET_MS, false);
+        let run = f.hook_at(&pre, &f.state_dir(), BUDGET_MS);
         let elapsed = start.elapsed();
         release();
         assert!(
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
-        allowed_uncoordinated(&run.stdout);
-        assert!(
-            matches!(run.coverage.as_str(), "unavailable" | "timeout"),
-            "{}",
-            run.detail
-        );
+        assert_eq!(run.coverage, "denied_unanswered", "{}", run.detail);
     });
     observe_edit(&f, &f.state_dir(), "observed_unadmitted");
     check_counts(&f, 0, 1);

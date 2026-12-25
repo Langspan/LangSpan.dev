@@ -4,9 +4,9 @@
 //! `#[path = "support/records.rs"] mod records;`.
 
 use langspan_core::{
-    AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
-    LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, ToolIdentity, WrittenLines,
-    apply, decide,
+    AnchorState, Arity, Command, Event, FileKind, FileState, InflightSymbol, LeaseStatus,
+    NoteAnchor, ObservedFile, Outcome, PathRegions, State, ToolIdentity, WrittenLines, apply,
+    decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -397,63 +397,6 @@ impl Change {
     }
 }
 
-/// Optional fields of `langspan_core::CheckRecord`. Defaults to generation 1.
-#[allow(dead_code)]
-pub struct Check {
-    pub head_oid: Option<String>,
-    pub duration_ms: u64,
-    pub recorded_ms: u64,
-    pub generation: u64,
-    pub changed_since: bool,
-}
-
-impl Default for Check {
-    fn default() -> Self {
-        Self {
-            head_oid: None,
-            duration_ms: 0,
-            recorded_ms: 0,
-            generation: 1,
-            changed_since: false,
-        }
-    }
-}
-
-#[allow(dead_code)]
-impl Check {
-    /// Builds a `langspan_core::CheckRecord`.
-    pub fn of(
-        self,
-        check_id: impl Into<String>,
-        workspace_id: impl Into<String>,
-        name: impl Into<String>,
-        command: impl Into<String>,
-        tree_oid: impl Into<String>,
-        result: CheckResult,
-    ) -> langspan_core::CheckRecord {
-        let Check {
-            head_oid,
-            duration_ms,
-            recorded_ms,
-            generation,
-            changed_since,
-        } = self;
-        langspan_core::CheckRecord {
-            check_id: check_id.into(),
-            workspace_id: workspace_id.into(),
-            name: name.into(),
-            command: command.into(),
-            tree_oid: tree_oid.into(),
-            head_oid,
-            result,
-            duration_ms,
-            recorded_ms,
-            generation,
-            changed_since,
-        }
-    }
-}
-
 /// The settings of a `Command::Brief` other than the session. The default is
 /// the quiet, undelivered look: no peers, nothing remembered as told.
 #[derive(Default)]
@@ -625,41 +568,6 @@ impl AdmitTool {
             called,
             exclusive_files: false,
             revalidated_from: Vec::new(),
-        }
-    }
-}
-
-/// Optional fields of `Command::RecordCheck`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct RecordCheck {
-    pub head_oid: Option<String>,
-    pub duration_ms: u64,
-}
-
-#[allow(dead_code)]
-impl RecordCheck {
-    /// Builds `Command::RecordCheck`.
-    pub fn of(
-        self,
-        workspace: impl Into<String>,
-        name: impl Into<String>,
-        command: impl Into<String>,
-        tree_oid: impl Into<String>,
-        result: CheckResult,
-    ) -> Command {
-        let RecordCheck {
-            head_oid,
-            duration_ms,
-        } = self;
-        Command::RecordCheck {
-            workspace_id: workspace.into(),
-            name: name.into(),
-            command: command.into(),
-            tree_oid: tree_oid.into(),
-            head_oid,
-            result,
-            duration_ms,
         }
     }
 }

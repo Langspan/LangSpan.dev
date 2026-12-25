@@ -1,9 +1,12 @@
-use super::Job;
 use super::owner::{Flow, Parts};
 use super::prune_tests::Harness;
+use super::{Job, Store};
 use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    sync::{Arc, Mutex, atomic::Ordering},
+    time::Duration,
+};
 
 const LIMIT_MS: u64 = 20_000;
 
@@ -32,6 +35,21 @@ impl Idle {
             said.outcome
         );
         said.outcome
+    }
+
+    fn registers(&mut self, session_id: &str) {
+        let registered = Command::SessionRegister {
+            session_id: session_id.into(),
+            workspace_id: "app".into(),
+            parent: None,
+            headless: false,
+        };
+        self.says(&format!("register-{session_id}"), registered);
+    }
+
+    fn steps(&mut self, job: Job) {
+        let owner = self.0.owner.as_mut().unwrap();
+        owner.step(&self.0.clock, Some(job));
     }
 
     fn ends_within(&mut self, ms: u64) -> bool {
@@ -68,13 +86,7 @@ impl Idle {
 
     fn with_agent(tag: &str, status: LivenessStatus) -> Self {
         let mut one = Self::new(tag);
-        let registered = Command::SessionRegister {
-            session_id: "agent".into(),
-            workspace_id: "app".into(),
-            parent: None,
-            headless: false,
-        };
-        one.says("register", registered);
+        one.registers("agent");
         one.agent("first", status);
         one
     }
@@ -123,17 +135,15 @@ async fn it_stays_while_a_command_holds_a_file() {
     });
 }
 
-#[tokio::test]
-async fn an_edit_whose_caller_left_the_queue_is_not_admitted_but_its_report_is_recorded() {
-    let mut one = Idle::with_agent("gone", LivenessStatus::Alive);
+fn edit(session_id: &str) -> Command {
     let operation = langspan_core::ToolIdentity {
-        operation_id: "op-1".into(),
+        operation_id: session_id.into(),
         source: "claude-code".into(),
         tool: "Edit".into(),
         input_digest: "0".repeat(64),
     };
-    let admit = Command::AdmitTool {
-        session_id: "agent".into(),
+    Command::AdmitTool {
+        session_id: session_id.into(),
         paths: vec!["src/lib.rs".into()],
         ttl_ms: LIMIT_MS,
         operation,
@@ -142,20 +152,54 @@ async fn an_edit_whose_caller_left_the_queue_is_not_admitted_but_its_report_is_r
         overwrites: Vec::new(),
         called: Vec::new(),
         whole_file: Vec::new(),
-        exclusive_files: false,
+        exclusive_files: true,
         revalidated_from: Vec::new(),
-    };
+    }
+}
+
+#[tokio::test]
+async fn an_edit_whose_caller_left_the_queue_is_not_admitted_but_its_report_is_recorded() {
+    let mut one = Idle::with_agent("gone", LivenessStatus::Alive);
     let ended = Command::SessionEnd {
         session_id: "agent".into(),
     };
-    for (id, command) in [("admit", admit), ("end", ended)] {
+    for (id, command) in [("admit", edit("agent")), ("end", ended)] {
         let (reply, caller) = tokio::sync::oneshot::channel();
         drop(caller);
         let job = Job::new(crate::protocol::Request::new(id, command), reply);
-        let owner = one.0.owner.as_mut().unwrap();
-        owner.step(&one.0.clock, Some(job));
+        one.steps(job);
     }
     let state = one.parts().store.state();
     assert!(state.leases().is_empty());
     assert!(state.activity()["agent"].ended);
+}
+
+#[tokio::test]
+async fn an_edit_admitted_while_its_caller_leaves_holds_nobody_else_up() {
+    let mut one = Idle::new("unheard");
+    let caller = Arc::new(Mutex::new(None));
+    let leaves = caller.clone();
+    let while_it_is_stored = move || {
+        drop(leaves.lock().unwrap().take());
+        crate::store::wall_now_ms()
+    };
+    let database = one.parts().database.clone();
+    let store = Store::open_with_wall_clock(&database, Box::new(while_it_is_stored));
+    one.parts().store = store.unwrap();
+    for session_id in ["agent", "other"] {
+        one.registers(session_id);
+    }
+    let asks = |session_id: &str| {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let request = crate::protocol::Request::new(session_id, edit(session_id));
+        (Job::new(request, reply), answer)
+    };
+    let (job, answer) = asks("agent");
+    *caller.lock().unwrap() = Some(answer);
+    one.steps(job);
+    assert!(caller.lock().unwrap().is_none());
+    let (job, mut answer) = asks("other");
+    one.steps(job);
+    let outcome = answer.try_recv().unwrap().outcome;
+    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
 }

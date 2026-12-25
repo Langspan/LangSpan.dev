@@ -5,6 +5,14 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+fn in_dir(dir: PathBuf) -> Hooks {
+    Hooks {
+        dir,
+        git_starts_them: false.into(),
+        ..Hooks::default()
+    }
+}
+
 fn with_a_limit_the_hook_can_start_in(case: impl Fn(Duration) -> Result<(), String>) {
     assert_eq!(COMMIT_TIMEOUT, Duration::from_secs(600));
     if case(Duration::from_secs(1)).is_err() {
@@ -63,7 +71,7 @@ fn three_hooks_that_together_outlast(timeout: Duration) -> Result<(), String> {
         let dir_ref = &dir;
         let done_ref = &done;
         let run = scope.spawn(move || {
-            let result = Hooks::Directory(dir_ref.clone()).approve(
+            let result = in_dir(dir_ref.clone()).approve(
                 dir_ref,
                 &dir_ref.join("index"),
                 ("msg", false),
@@ -126,12 +134,17 @@ fn three_hooks_that_together_outlast(timeout: Duration) -> Result<(), String> {
 
 #[test]
 fn timed_out_hook_stops_its_descendant_and_reports_the_observed_head() {
-    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(|_| Hooks::GitHookRun, limit));
+    let by_git = |dir| Hooks {
+        in_settings: ["pre-commit".to_owned()].into(),
+        git_starts_them: true.into(),
+        ..in_dir(dir)
+    };
+    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(by_git, limit));
 }
 
 #[test]
 fn timed_out_directory_hook_stops_its_descendant_and_reports_the_observed_head() {
-    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(Hooks::Directory, limit));
+    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(in_dir, limit));
 }
 
 #[test]
@@ -150,7 +163,7 @@ fn hook_timeout_message_names_the_real_deadline() {
     let hook = dir.join("pre-commit");
     write_script(&hook, "#!/bin/sh\nexec sleep 30\n");
     for gated in [false, true] {
-        let error = Hooks::Directory(dir.clone())
+        let error = in_dir(dir.clone())
             .run(
                 &dir,
                 ("pre-commit", &[]),
@@ -296,4 +309,23 @@ fn check_hook_timeout(
     );
     fs::remove_dir_all(root).unwrap();
     Ok(())
+}
+
+#[test]
+fn a_hook_in_the_settings_can_refuse_the_commit() {
+    let root = std::env::temp_dir().join(private_name());
+    fs::create_dir(&root).unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    let git = |args: &[&str]| crate::git::run_with_env(&root, args, &[], until, 4096).unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "hook.mine.event", "pre-commit"]);
+    git(&["config", "hook.mine.command", "exit 1"]);
+    let knows_them = !git(&["hook", "run", "pre-commit"]).0.success();
+    let hooks = Hooks::find(&root, until).unwrap();
+    let index = root.join(".git/index");
+    let limit = Duration::from_secs(10);
+    let passed = hooks.run(&root, ("pre-commit", &[]), &index, false, limit);
+    let absent = hooks.run(&root, ("commit-msg", &[]), &index, false, limit);
+    assert_eq!((passed, absent), (Ok(!knows_them), Ok(true)));
+    fs::remove_dir_all(root).unwrap();
 }

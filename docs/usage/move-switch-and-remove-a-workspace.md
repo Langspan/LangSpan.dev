@@ -17,9 +17,7 @@ langspan workspace move app /path/to/work/app --request-id ws-move-1
 ```
 
 ```text
-Workspace app now at /path/to/work/app. Kept: 6 notes, 2 pending messages, 14 check records.
-Project hooks name the old root; rerun:
-  langspan hooks install claude-code --workspace 'app' --root '/path/to/work/app' --state-dir '…' --apply
+Workspace app now at /path/to/work/app. Kept: 6 notes, 2 pending messages.
 ```
 
 ```mermaid
@@ -28,7 +26,6 @@ flowchart LR
     Owner -->|"workspace move ID NEW_ROOT"| Daemon["Coordinator"]
     Daemon -->|"checks, then records the move"| ID["Same workspace ID"]
     ID -->|"keeps"| Kept["Notes, messages, checks"]
-    Daemon -->|"prints"| Hooks["hooks install commands to rerun"]
 ```
 
 *Figure 1. `workspace move` points the same workspace ID at the new root and
@@ -55,11 +52,10 @@ being coordinated under the ID.
 
 | Aspect | Detail |
 | --- | --- |
-| Kept | The ID, notes, pending messages and check records. |
+| Kept | The ID, notes and pending messages. |
 | Dropped | File versions sessions read under the old root, so a session's next edit of an existing file has an unknown base until it reads it again. |
 | Restarted | The next scan and the source index start again from NEW_ROOT. |
-| User-level hooks | Need nothing: an event from NEW_ROOT joins the moved ID. |
-| Project-level hooks | Name their root in the host's configuration, which the command does not edit; it prints the `hooks install` commands to rerun for the hosts whose project hooks name this workspace. |
+| Hooks | Need nothing: an event from NEW_ROOT joins the moved ID. |
 
 A refused move changes nothing and says which check failed.
 
@@ -72,17 +68,20 @@ A refused move changes nothing and says which check failed.
 | `different_repository` | NEW_ROOT's object database lacks the old root's `HEAD` commit. |
 | `workspace_conflict` | NEW_ROOT is registered already or overlaps another workspace. |
 
-### A linked worktree that replaces a deleted one
+### A folder that an agent already used at its new place
 
-It needs no move. When a hook registers an ID whose root no longer exists, from
-the top of a checkout that shares the repository's Git directory, the
-coordinator records the move itself (`workspace_moved`), as long as no
-admission or landing is current there.
+A new folder at the old path has the old ID and needs no move. At another path,
+the first hook begins a workspace of its own there, and the notes and
+decisions stay with the old ID. `workspace move` is then refused as
+`workspace_conflict`. The refusal, and `langspan doctor` run in the new folder,
+name both workspaces and give the two commands:
 
-A new clone, or a main checkout moved with its `.git` directory, is still
-refused as `workspace_conflict` until you run `workspace move`, and its sessions
-work without LangSpan. `langspan doctor`, run in that checkout, names both roots
-and gives the command.
+```sh
+langspan workspace remove NEW_ID --apply
+langspan workspace move OLD_ID /path/to/new/folder
+```
+
+The first one drops what was recorded at the new place since.
 
 ### Symbolic links
 
@@ -103,7 +102,7 @@ checking that both name the same directory (same device and inode).
 ## Remove
 
 `workspace remove ID` is a dry run that lists what would end: sessions,
-intents, notes and pending messages. `workspace remove ID
+intents, notes, decisions and pending messages. `workspace remove ID
 --apply --request-id ID` takes the workspace out of `status`,
 `workspace list` and briefings; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
@@ -119,8 +118,7 @@ A refusal is recorded under its request ID; retry with a new one.
 ## Check that it worked
 
 `langspan workspace list` shows the ID at its new root as existing, or no
-longer shows a removed workspace. After a move, rerun any `hooks install`
-command it printed.
+longer shows a removed workspace.
 
 ## Next steps
 

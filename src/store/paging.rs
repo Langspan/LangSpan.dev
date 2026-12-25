@@ -1,6 +1,6 @@
 //! Read answers paged within a frame: state records, events, and workspaces.
 
-use super::{MIN_PAGE_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult, shown_event};
+use super::{MIN_PAGE_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult};
 use langspan_core::{Outcome, RecordedEvent, StatusRecord, status_records};
 use rusqlite::params;
 
@@ -31,26 +31,28 @@ fn part_end(text: &str, start: usize, room: usize) -> (usize, usize) {
     (end, used)
 }
 
-/// Bounds a `workspace list` page to `PAGE_BUDGET_BYTES`, keeping at least one.
-pub(super) fn workspace_page(
-    mut workspaces: Vec<langspan_core::WorkspaceSummary>,
-    mut next: Option<String>,
-) -> Outcome {
+/// Bounds a page to `PAGE_BUDGET_BYTES`, keeping at least one item; the
+/// cursor for the rest, or `next` when all fit.
+pub(super) fn bounded_page<T: serde::Serialize>(
+    page: &mut Vec<T>,
+    next: Option<String>,
+    cursor: impl Fn(&T) -> String,
+) -> Option<String> {
     let mut bytes = 0usize;
-    let keep = workspaces
+    let keep = page
         .iter()
-        .take_while(|workspace| {
-            let size = serde_json::to_vec(workspace).map_or(usize::MAX, |json| json.len() + 1);
+        .take_while(|item| {
+            let size = serde_json::to_vec(item).map_or(usize::MAX, |json| json.len() + 1);
             let first = bytes == 0;
             bytes = bytes.saturating_add(size);
             first || bytes <= PAGE_BUDGET_BYTES
         })
         .count();
-    if keep < workspaces.len() {
-        workspaces.truncate(keep);
-        next = workspaces.last().map(|last| last.workspace_id.clone());
+    if keep == page.len() {
+        return next;
     }
-    Outcome::Workspaces { workspaces, next }
+    page.truncate(keep);
+    page.last().map(cursor)
 }
 
 /// Byte cost of one event with `json_bytes` of shown JSON in an `event_page`.
@@ -184,8 +186,8 @@ impl Store {
         while let Some(row) = rows.next()? {
             let seq = u64::try_from(row.get::<_, i64>(0)?)?;
             let stored: String = row.get(1)?;
-            let (event, json) = shown_event(serde_json::from_str(&stored)?, stored)?;
-            page_bytes = page_bytes.saturating_add(event_page_cost(json.len(), chained));
+            let event = serde_json::from_str(&stored)?;
+            page_bytes = page_bytes.saturating_add(event_page_cost(stored.len(), chained));
             if page_bytes > PAGE_BUDGET_BYTES {
                 if events.is_empty() {
                     return Err("one event exceeds the transport page budget".into());

@@ -451,6 +451,7 @@ fn an_observation_does_not_report_a_disjoint_region_holder_as_concurrent() {
             paths: vec!["src/lib.rs".into()],
             result: langspan_core::ToolResult::Succeeded,
             lease_id: Some("b1".into()),
+            written: None,
         },
         11,
     );

@@ -62,6 +62,7 @@ pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<Stri
         events.push(Event::InterfaceNoticesTold {
             session_id: session_id.as_str().to_owned(),
             notice_ids,
+            names: BTreeSet::new(),
             via: NoticeVia::Briefing,
         });
     }
@@ -71,10 +72,10 @@ pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<Stri
 pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError> {
     validate_request_id(&notice.notice_id)?;
     validate_relative_path(&notice.path)?;
-    if notice.changes.is_empty() || notice.changes.len() > NOTICE_CHANGES {
+    if notice.changes.is_empty() {
         return Err(error(
             "invalid_notice",
-            "An interface notice names 1 to 16 changes",
+            "An interface notice names at least one change",
         ));
     }
     for change in &notice.changes {
@@ -219,43 +220,95 @@ pub fn names_changed_for<'a>(
         .collect()
 }
 
+/// Bytes, more than a text shows.
+const SHOWN_BYTES: usize = 2048;
+
 /// The interface notices that touch `concerned` (the files `me` works on or
-/// has read), by what the index finds each name `mentioned` in: each
-/// notice's ID and what a briefing shows of it. One rule for the briefing
-/// and for the hold (issue #214). A notice that changed one of the `called`
-/// names touches all of `concerned` (issue #917).
+/// has read), by what the index finds each name `mentioned` in, or by the
+/// `called` names (issue #917): each notice's ID, the names it touches them
+/// by, and what is shown of it. One rule for the briefing and for the hold
+/// (issue #214), but a briefing repeats what no hold told.
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
     me: &'a Session,
-    concerned: &'a BTreeSet<String>,
-    mentioned: &'a Mentioned,
-    called: &'a [String],
+    (concerned, mentioned, called): (&'a BTreeSet<String>, &'a Mentioned, &'a [String]),
+    holds: bool,
     now_ms: u64,
-) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
+) -> impl Iterator<Item = (String, BTreeSet<String>, InterfaceImpact)> + 'a {
+    let called: BTreeSet<&String> = called.iter().collect();
+    let told: Vec<&ToldNotice> = told_notices(state, &me.session_id)
+        .filter(|told| holds || told.via == NoticeVia::Admission)
+        .collect();
     notices_for(state, me, now_ms).filter_map(move |notice| {
-        let names = || notice.changes.iter().map(|change| &change.name);
-        let affected: BTreeSet<&String> = if names().any(|name| called.contains(name)) {
-            concerned.iter().collect()
-        } else {
-            names()
-                .filter_map(|name| mentioned.get(name))
-                .flatten()
+        let mut affected: BTreeSet<&String> = BTreeSet::new();
+        let mut used = Vec::new();
+        for change in &notice.changes {
+            if told.iter().any(|told| told.tells(notice, change)) {
+                continue;
+            }
+            let files = mentioned.get(&change.name).into_iter().flatten();
+            let files: Vec<&String> = files
                 .filter(|path| **path != notice.path && concerned.contains(*path))
-                .collect()
+                .collect();
+            if called.contains(&change.name) {
+                affected.extend(concerned);
+            } else if files.is_empty() {
+                continue;
+            }
+            affected.extend(files);
+            used.push(change);
+        }
+        if used.is_empty() {
+            return None;
+        }
+        let mut bytes = 0;
+        let shown: Vec<InterfaceChange> = (used.iter())
+            .take_while(|change| {
+                let first = bytes == 0;
+                bytes += shown_bytes(change);
+                first || bytes <= SHOWN_BYTES
+            })
+            .map(|change| (*change).clone())
+            .collect();
+        let impact = InterfaceImpact {
+            path: notice.path.clone(),
+            by_session: notice.by_session.clone(),
+            more: u32::try_from(notice.changes.len() - shown.len()).unwrap_or(u32::MAX),
+            changes: shown,
+            affected: affected.into_iter().take(BRIEF_PATHS).cloned().collect(),
+            age_ms: now_ms.saturating_sub(notice.at_ms),
         };
-        (!affected.is_empty()).then(|| {
-            (
-                notice.notice_id.clone(),
-                InterfaceImpact {
-                    path: notice.path.clone(),
-                    by_session: notice.by_session.clone(),
-                    changes: notice.changes.clone(),
-                    affected: affected.into_iter().take(BRIEF_PATHS).cloned().collect(),
-                    age_ms: now_ms.saturating_sub(notice.at_ms),
-                },
-            )
-        })
+        let names = used.iter().map(|change| change.name.clone()).collect();
+        Some((notice.notice_id.clone(), names, impact))
     })
+}
+
+fn shown_bytes(change: &InterfaceChange) -> usize {
+    let texts = [&change.before, &change.after, &change.after_name];
+    let texts = texts.into_iter().chain([&change.before_path]).flatten();
+    128 + change.name.len() + texts.map(String::len).sum::<usize>()
+}
+
+impl ToldNotice {
+    pub(super) fn tells(&self, notice: &InterfaceNotice, change: &InterfaceChange) -> bool {
+        self.notice_id == notice.notice_id
+            && (self.names.is_empty() || self.names.contains(&change.name))
+    }
+}
+
+pub(crate) fn untold(
+    state: &State,
+    session_id: &str,
+    notice_ids: &[String],
+    names: &BTreeSet<String>,
+) -> Vec<String> {
+    let known = |id: &String| {
+        told_notices(state, session_id).any(|told| {
+            told.notice_id == *id
+                && (told.names.is_empty() || !names.is_empty() && names.is_subset(&told.names))
+        })
+    };
+    (notice_ids.iter().filter(|id| !known(id)).cloned()).collect()
 }
 
 /// The interface notices told to `session_id` in this generation (issue
@@ -272,17 +325,6 @@ pub(crate) fn told_notices<'a>(
         .flat_map(|activity| &activity.notices_told)
 }
 
-/// Whether `session_id` was told interface notice `notice_id` in this
-/// generation: by a briefing, a hold, or a write's alert.
-pub(crate) fn told_of(state: &State, session_id: &str, notice_id: &str) -> bool {
-    told_notices(state, session_id).any(|told| told.notice_id == notice_id)
-        || state
-            .activity
-            .get(session_id)
-            .filter(|activity| activity.generation == state.generation)
-            .is_some_and(|activity| activity.alerted.iter().any(|id| id == notice_id))
-}
-
 /// The interface hold (issue #881): a host's write to a file that mentions a
 /// name another session changed, or whose text calls that name (both in
 /// `called`, issue #917), from a session not yet told of that change, is refused, and
@@ -297,27 +339,23 @@ pub(crate) fn interface_hold(
 ) -> Option<Decision> {
     let called = called?;
     let written: BTreeSet<String> = paths.iter().cloned().collect();
-    let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &written, &Mentioned::new(), called, now_ms)
-            .filter(|(id, _)| !told_of(state, &me.session_id, id))
+    let nowhere = Mentioned::new();
+    let (mut notice_ids, mut names, mut changes) = (Vec::new(), BTreeSet::new(), Vec::new());
+    for (id, told, impact) in
+        interface_impacts(state, me, (&written, &nowhere, called), true, now_ms)
             .take(BRIEF_INTERFACE_NOTICES)
-            .unzip();
+    {
+        notice_ids.push(id);
+        names.extend(told);
+        changes.push(impact);
+    }
     (!changes.is_empty()).then(|| Decision {
         events: vec![Event::InterfaceNoticesTold {
             session_id: me.session_id.clone(),
             notice_ids,
+            names,
             via: NoticeVia::Admission,
         }],
         outcome: Outcome::InterfaceHeld { changes },
     })
-}
-
-pub(super) fn validate_told(notice_ids: &[String]) -> Result<(), CoreError> {
-    if notice_ids.is_empty() || notice_ids.len() > BRIEF_INTERFACE_NOTICES {
-        return Err(error(
-            "invalid_told",
-            "A delivery tells 1 to 4 interface notices",
-        ));
-    }
-    notice_ids.iter().try_for_each(|id| validate_request_id(id))
 }

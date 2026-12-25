@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckoutChange, CheckoutRun,
-    Conflict, ContextUse, DiskObservation, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    Adoption, BranchObservation, Briefing, CallBreak, CheckoutChange, CheckoutRun, Conflict,
+    ContextUse, DiskObservation, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
     InterfaceNotice, Lease, Message, NameContext, NameRef, Note, Observation, PeerCallers,
     PolicyRow, Recall, RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State,
     StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
@@ -189,9 +189,6 @@ pub enum Outcome {
         session_id: String,
         files: u32,
     },
-    CheckRecorded {
-        check: CheckRecord,
-    },
     InterfaceObserved {
         notice: InterfaceNotice,
     },
@@ -207,6 +204,8 @@ pub enum Outcome {
     },
     Decisions {
         decisions: Vec<RecordedDecision>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
     },
     Forgotten {
         note_id: String,

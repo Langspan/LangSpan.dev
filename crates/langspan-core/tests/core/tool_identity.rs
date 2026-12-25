@@ -1,7 +1,8 @@
 use crate::records;
 
 use langspan_core::{
-    Command, Event, Lease, LeaseRelation, Outcome, SnapshotRecord, State, ToolResult, apply, decide,
+    Command, Event, Lease, LeaseRelation, LeaseStatus, Outcome, SnapshotRecord, State, ToolResult,
+    apply, decide,
 };
 use records::run;
 use serde_json::{Value, json};
@@ -142,6 +143,37 @@ fn matching_tool_identity_keeps_current_expired_and_invalidated_relations() {
         relation(&run(&mut state, "obs-restart", observe(identity()), 20)),
         "\"invalidated\""
     );
+}
+
+#[test]
+fn a_whole_report_records_its_versions_and_ends_only_its_own_current_admission() {
+    let file = |path: &str| json!({"path": path, "state": {"type": "missing"}});
+    let whole = |operation: Value, result: &str| {
+        let mut value = serde_json::to_value(observe(operation)).unwrap();
+        value["result"] = json!(result);
+        value["written"] = json!([file("src/api.rs"), file("src/elsewhere.rs")]);
+        command(value)
+    };
+    let mut other = identity();
+    other["input_digest"] = json!("0".repeat(64));
+    for (operation, result, versions, status) in [
+        (identity(), "succeeded", 1, LeaseStatus::Completed),
+        (identity(), "failed", 0, LeaseStatus::Completed),
+        (other, "succeeded", 1, LeaseStatus::Active),
+    ] {
+        let mut state = ready();
+        run(&mut state, "lease-a", admit(identity()), 10);
+        let decided = decide(&state, &whole(operation, result), "obs", 20);
+        let written = decided.events.iter().find_map(|event| match event {
+            Event::SourceObserved { files, .. } => Some(files.len()),
+            _ => None,
+        });
+        assert_eq!(written.unwrap_or(0), versions, "{result}");
+        for event in &decided.events {
+            apply(&mut state, event).unwrap();
+        }
+        assert_eq!(state.leases()["lease-a"].status, status, "{result}");
+    }
 }
 
 #[test]

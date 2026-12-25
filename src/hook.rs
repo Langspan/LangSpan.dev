@@ -13,7 +13,6 @@ use std::{
 };
 mod admit;
 pub mod antigravity;
-mod baseline;
 pub mod claude_code;
 pub mod codex;
 pub(crate) mod coordinator_notice;
@@ -60,12 +59,12 @@ pub use context::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing
 #[cfg(test)]
 use context::{
     CODE_SHARE, CODE_SKIPPED, PEER_LINE_LIMIT, compose_context_within, definitions_text,
-    has_peer_content, inflight_line, render_peers_placed,
+    has_peer_content, inflight_line, interface_impact_line, render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
 pub(crate) use context::{
-    interface_impact_line, messages_of, render_briefing_placed, session_label, shown_notice_ids,
+    interface_impact_within, messages_of, render_briefing_placed, session_label, shown_notices,
 };
 pub(crate) use deny::*;
 pub use lifecycle::*;
@@ -74,12 +73,12 @@ use observe::*;
 use prompt::PROMPT_SCAN_BYTES;
 pub use prompt::PromptLines;
 pub(crate) use prompt::{prompt_identifiers, prompt_qualifiers, prompt_target_paths};
-pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
+pub(crate) use push_route::{PUSH_ROUTED, check as refused_push};
 pub use shell_hooks::SHELL_TOOL;
 pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
-pub use workspace::*;
+pub(crate) use workspace::*;
 
 pub const MAX_BUDGET: Duration = Duration::from_millis(4000);
 
@@ -89,9 +88,6 @@ fn a_process_listing_ends_within_the_longest_hook_budget() {
 }
 
 fn settle_ended_workers(config: &Config, deadline: Instant) -> String {
-    if !config.user_level {
-        return String::new();
-    }
     let session = Session::new(config, deadline, "settle", None, false);
     ended_workers::settle(&session, &config.state_dir)
 }
@@ -222,7 +218,12 @@ impl<'a> Session<'a> {
                 if code == ErrorCode::CoordinationUnavailable.as_str() =>
             {
                 self.unreachable.set(true);
-                Err(Failure::Transport("unavailable", message.clone()))
+                let late = if self.pre_tool {
+                    "timeout"
+                } else {
+                    "unavailable"
+                };
+                Err(Failure::Transport(late, message.clone()))
             }
             Outcome::Error { code, message } => {
                 let is_unchecked = code == ErrorCode::StaleSession.as_str()
@@ -240,9 +241,13 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn attach(&self, ids: &Identities) -> Result<baseline::Recording, Failure> {
+    fn attach(&self, ids: &Identities) -> Result<(), Failure> {
         let root = self.root.to_string_lossy().into_owned();
-        let registered_ms = crate::shell::now_ms();
+        crate::ownership::worktree::baseline::begin(
+            crate::shell::now_ms(),
+            &self.config.state_dir,
+            (&ids.session_id, &ids.operation_id),
+        );
         if !self.config.registered {
             self.call(
                 wire_id(
@@ -261,15 +266,15 @@ impl<'a> Session<'a> {
             parent: self.parent.map(str::to_owned),
             headless: self.headless,
         };
-        self.call(ids.register.clone(), register.clone())?;
+        match self.call(ids.register.clone(), register.clone()) {
+            Err(Failure::Rejected(why)) if !self.config.registered => {
+                self.unreachable.set(true);
+                return Err(Failure::Transport("timeout", why));
+            }
+            answer => answer?,
+        };
         self.registered.set(Some(register));
-        let recording = baseline::record_apart(
-            registered_ms,
-            self.config,
-            (&ids.session_id, &ids.operation_id),
-            self.deadline,
-        );
-        Ok(recording)
+        Ok(())
     }
 
     /// `Some(true)`: the coordinator sees this session's process running and
@@ -405,7 +410,7 @@ mod code_briefing_text;
 /// Review comment 4711375989: the items a briefing's text placed in full,
 /// for each way the renderer leaves one out: a peer line that does not
 /// fit, a path past a line's cut, a task cut short, a notice without room,
-/// a stale-read list cut short, and peer lines left out for a check result.
+/// and a stale-read list cut short.
 /// Each placed item is in the text; each other one is among the keys the
 /// hook has forgotten.
 #[cfg(test)]

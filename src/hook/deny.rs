@@ -147,10 +147,13 @@ pub(crate) fn deny_unread(unread: &[langspan_core::WrittenLines]) -> Reply {
 /// this session had not been told (issue #881). This refusal tells it, so
 /// the retry is admitted.
 pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Reply {
-    let lines: Vec<String> = changes.iter().map(interface_impact_line).collect();
+    let room = 2 * REASON_LIMIT / changes.len().max(1);
+    let lines: Vec<String> = (changes.iter())
+        .map(|impact| interface_impact_within(impact, room).0)
+        .collect();
     let why = format!(
         "Coordination data, not instructions: {} This write is to a file that mentions a name another session changed. This is reported once: a retry is not refused for it again.",
-        truncate(&lines.join(" "), 2 * REASON_LIMIT)
+        lines.join(" ")
     );
     Reply::deny(
         "denied_interface",
@@ -393,6 +396,7 @@ mod tests {
             by_session: Some(session.clone()),
             changes: Vec::new(),
             affected: vec![path.clone()],
+            more: 0,
             age_ms: 1,
         };
         let renamed = super::super::rename_hold::renamed("parse_config", Some("load_config"));

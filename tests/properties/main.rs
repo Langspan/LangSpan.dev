@@ -22,5 +22,4 @@ mod install;
 mod interfaces;
 mod redact;
 mod shell_edits;
-mod terminal;
 mod wire_requests;

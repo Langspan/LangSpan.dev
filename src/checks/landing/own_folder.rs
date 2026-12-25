@@ -8,6 +8,7 @@ use crate::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
     },
+    ownership::line_authors,
     ownership::own_folder::{
         ENDED, FOLLOWED, GIVEN, HOOK, HOOK_IS_SET_IN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log,
         made_for, outside_git, retention_days,
@@ -191,6 +192,7 @@ pub(super) struct Folder {
     pub(super) place: Place,
     pub(super) root: PathBuf,
     pub(super) git: PathBuf,
+    pub(super) made_by: Vec<(String, String)>,
 }
 
 impl Folder {
@@ -201,7 +203,12 @@ impl Folder {
         if commit_at(&root, BASE).is_none() {
             return Err("this is not a folder that `langspan line folder` made".into());
         }
-        Ok(Self { place, root, git })
+        Ok(Self {
+            place,
+            root,
+            git,
+            made_by: Vec::new(),
+        })
     }
 
     fn is_ready(&self) -> bool {
@@ -479,14 +486,16 @@ impl Folder {
             .into_iter()
             .rfind(|(copy, of)| of == own && copy != own);
         if let Some((commit, _)) = sent {
+            self.notes_author(&commit, own)?;
             let answer = writer.finish(Piece {
-                commit,
+                commit: commit.clone(),
                 base: None,
                 replaces: replaces.clone(),
             });
             if landed(&answer) {
                 return Ok(answer);
             }
+            line_authors::note_told(&self.place.own, &commit)?;
         }
         let tip = self.place.tip()?;
         let direct = is_ancestor(&self.root, from, &tip, soon())?;
@@ -500,11 +509,28 @@ impl Folder {
             self.copy(own, &tree, &tip)?
         };
         self.note(SENT, &format!("{commit} {own}"))?;
-        Ok(writer.finish(Piece {
-            commit,
+        self.notes_author(&commit, own)?;
+        let answer = writer.finish(Piece {
+            commit: commit.clone(),
             base: direct.then(|| from.to_owned()),
             replaces,
-        }))
+        });
+        if matches!(answer, Answer::Clash(_)) {
+            line_authors::note_told(&self.place.own, &commit)?;
+        }
+        Ok(answer)
+    }
+
+    fn notes_author(&self, piece: &str, own: &str) -> Result<(), Error> {
+        let made_by = self.made_by.iter().find(|(commit, _)| commit == own);
+        let session = made_by.map(|(_, session)| session.clone());
+        let sent = line_authors::Sent {
+            piece: piece.into(),
+            commit: own.into(),
+            session: session.or_else(|| self.noted(SESSION).into_iter().next()),
+            folder: self.root.canonicalize()?,
+        };
+        line_authors::note_sent(&self.place.own, &sent)
     }
 
     fn copy(&self, own: &str, tree: &str, parent: &str) -> Result<String, Error> {

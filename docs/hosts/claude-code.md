@@ -114,4 +114,4 @@ To remove LangSpan entirely, see [the quickstart](../quickstart.md#remove-langsp
 - [Quickstart](../quickstart.md): try two agents in one checkout.
 - [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - [Connect a native agent](../usage/connect-a-native-agent.md): every install
-  option, project installs and the skill.
+  option and the skill.

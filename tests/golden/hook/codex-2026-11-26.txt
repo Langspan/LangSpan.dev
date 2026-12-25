@@ -33,7 +33,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"no_session","detail":"the coordinator has no record of this session; nothing to release"}
+{"level":"info","event":"langspan_hook","coverage":"stopped","detail":"reply ended; 0 open admission(s) released"}
 === events-07
 exit: Some(0)
 --- stdout
@@ -111,7 +111,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"no_session","detail":"the coordinator has no record of this session; nothing to release"}
+{"level":"info","event":"langspan_hook","coverage":"stopped","detail":"reply ended; 0 open admission(s) released"}
 === events-20
 exit: Some(0)
 --- stdout
@@ -153,7 +153,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"no_session","detail":"the coordinator has no record of this session; nothing to release"}
+{"level":"info","event":"langspan_hook","coverage":"stopped","detail":"reply ended; 0 open admission(s) released"}
 === events-27
 exit: Some(0)
 --- stdout

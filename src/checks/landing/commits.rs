@@ -1,10 +1,15 @@
 use super::gate_log;
-use super::line::{LINE, LINE_TIP, Place, commit_at, named, run, saved, soon};
+use super::held::Held;
+use super::line::{LINE, LINE_TIP, Place, Rest, commit_at, named, run, saved, soon};
 use super::own_folder::Folder;
 use crate::{
     Error,
     fs::local,
     git::{self, landing_policy::CONFIG_PATH, line_writer::Answer},
+    ownership::{
+        line_authors::{note_told, sent_from},
+        reverts,
+    },
     process::bounded::poll_until,
 };
 use std::{
@@ -45,11 +50,11 @@ pub fn land_commits(
         return Err(missing.says().into());
     }
     if place.is_off() {
-        let (_lander, main) = place.lander_after_the_one_before(main, say)?;
+        let (_lander, is_fetched) = place.lander_after_the_one_before(say)?;
         place.puts_the_line_back()?;
         let waits = place.sets_the_line_aside()?;
         let landed = folder.put_on_the_line(commits, say).and_then(|given| {
-            place.lands(main, &|| false, say)?;
+            place.lands(is_fetched, &|| false, say)?;
             folder.report(&given, say)
         });
         place.puts_the_line_back()?;
@@ -60,17 +65,23 @@ pub fn land_commits(
         }
         return landed;
     }
-    place.waiting(&main, &[], say)?;
+    let lander = place.lander().ok();
+    place.waiting(&[], say)?;
     let given = folder.put_on_the_line(commits, say)?;
-    let (_lander, main) = place.lander_after_the_one_before(main, say)?;
-    place.lands(main, &|| place.is_off(), say)?;
+    let (_lander, is_fetched) = match lander {
+        Some(lander) => (lander, true),
+        None => place.lander_after_the_one_before(say)?,
+    };
+    place.lands(is_fetched, &|| place.is_off(), say)?;
     if place.is_off() {
         return Err(
             "the line was switched off meanwhile: run this again to land these commits alone"
                 .into(),
         );
     }
-    folder.report(&given, say)
+    let landed = folder.report(&given, say);
+    place.rests_if_all_is_done();
+    landed
 }
 
 struct Given {
@@ -83,7 +94,12 @@ impl Folder {
         let git = place.own.join("named");
         local::private_directory(&git)?;
         let root = place.root.clone();
-        Ok(Self { place, root, git })
+        Ok(Self {
+            made_by: reverts::mine_commits(&root, soon())?,
+            place,
+            root,
+            git,
+        })
     }
 
     fn put_on_the_line(
@@ -101,7 +117,12 @@ impl Folder {
             Ok((own, from))
         });
         let chain = chain.collect::<Result<Vec<_>, Error>>()?;
+        let all = chain.iter().map(|(own, _)| own.clone());
+        self.place.asked_for.replace(all.collect());
         let turn = self.place.turn()?;
+        if !self.place.is_off() {
+            self.place.call()?;
+        }
         for (own, from) in chain {
             let why = match self.finish(&turn.writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {
@@ -127,16 +148,19 @@ impl Folder {
     }
 
     fn report(&self, given: &Given, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
-        let (off, sent) = (self.off_the_line()?, self.sent());
+        let off = self.off_the_line()?;
+        let sent = sent_from(&self.place.own, &self.root.canonicalize()?);
         let mut all = given.all;
         for own in &given.own {
             let piece = named(&self.root, own);
-            let copies = |id: &str| sent.iter().any(|(copy, of)| copy == id && of == own);
-            let Some((id, _, why)) = off.iter().find(|(id, _, _)| copies(id)) else {
+            let newest = sent.iter().rfind(|(_, of)| of == own);
+            let is_newest = |id: &str| newest.is_some_and(|(copy, _)| copy == id);
+            let Some((id, _, why)) = off.iter().find(|(id, _, _)| is_newest(id)) else {
                 say(format!("{piece} is on {}.", self.place.onto));
                 continue;
             };
             all = false;
+            note_told(&self.place.own, id)?;
             let why = match why.as_str() {
                 "taken out" => {
                     let log = gate_log::failure(&self.place.log_of(id));
@@ -155,28 +179,33 @@ impl Folder {
 impl Place {
     fn lands(
         &self,
-        main: Option<String>,
+        is_fetched: bool,
         is_off: &dyn Fn() -> bool,
         say: &mut dyn FnMut(String),
     ) -> Result<(), Error> {
-        let waits = self.rounds(main, &mut false, is_off, say)?;
-        waits.map_or(Ok(()), |why| Err(why.into()))
+        let mut held = Held::default();
+        let rest = self.rounds(is_fetched, &mut held, is_off, say);
+        if !self.is_off() {
+            self.keeps(&held)?;
+        }
+        match rest? {
+            Rest::Done(_) => Ok(()),
+            Rest::Waits(why) | Rest::Held(why) => Err(why.into()),
+        }
     }
 
-    /// The state of main is still known only if nobody else was landing.
     fn lander_after_the_one_before(
         &self,
-        main: String,
         say: &mut dyn FnMut(String),
-    ) -> Result<(File, Option<String>), Error> {
+    ) -> Result<(File, bool), Error> {
         if let Ok(lander) = self.lander() {
-            return Ok((lander, Some(main)));
+            return Ok((lander, true));
         }
         say("Another landing is at work here; this one waits for it.".into());
         let free = || Ok(self.lander().ok());
         let lander = poll_until(Instant::now() + THE_ONE_BEFORE, LOOK, free)?;
         let lander = lander.ok_or("the landing before this one is still at work")?;
-        Ok((lander, None))
+        Ok((lander, false))
     }
 
     fn swaps(&self, refs: String) -> Result<(), Error> {

@@ -10,7 +10,7 @@ pub(super) fn print_decided(held: &RecordedDecision) {
     );
 }
 
-pub(super) fn print_decisions(decisions: &[RecordedDecision]) {
+pub(super) fn print_decisions(decisions: &[RecordedDecision], next: &Option<String>) {
     if decisions.is_empty() {
         println!("No standing decisions.");
     }
@@ -36,5 +36,9 @@ pub(super) fn print_decisions(decisions: &[RecordedDecision]) {
         for line in &decision.avoid {
             println!("  avoid: {line:?}");
         }
+    }
+    if let (Some(next), Some(last)) = (next, decisions.last()) {
+        let workspace = &last.decision.workspace_id;
+        println!("More: langspan decisions {workspace} --after {next}");
     }
 }

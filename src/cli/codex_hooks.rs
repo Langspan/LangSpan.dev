@@ -166,7 +166,6 @@ pub(crate) fn kept_approval(path: &Path, config: &Path, settings: &Value) -> Opt
 pub(crate) fn problem(
     path: &Path,
     config: &Path,
-    root: Option<&Path>,
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Option<String> {
@@ -191,13 +190,8 @@ pub(crate) fn problem(
         problems.push(format!("{} ({}) {reason}", hook.event, hook.suffix));
     }
     (!problems.is_empty()).then(|| {
-        let checkout = root
-            .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_owned()).display().to_string())
-            .unwrap_or_else(|| "the checkout where you use LangSpan".into());
-        let project = root.is_some_and(|root| path.starts_with(install::resolved(root)));
-        let setup = if project { "" } else { "run `langspan setup`, which shows them and asks, or " };
         format!(
-            "codex: hook trust in {}: {}. To trust the current LangSpan hooks, {setup}open Codex at {checkout} and review them with /hooks.",
+            "codex: hook trust in {}: {}. To trust the current LangSpan hooks, run `langspan setup`, which shows them and asks, or open Codex and review them with /hooks.",
             config.display(), problems.join(", ")
         )
     })

@@ -113,8 +113,13 @@ fn a_rename_in_another_worktree_is_judged_in_that_worktrees_index() {
         candidates
             .iter()
             .map(|(workspace, names)| (workspace.as_str(), names.iter().cloned().collect()))
-            .collect::<Vec<(&str, Vec<String>)>>(),
-        [("tree", vec!["load_config".into(), "parse_config".into()])]
+            .collect::<Vec<(&str, Vec<(String, String)>)>>(),
+        [(
+            "tree",
+            ["load_config", "parse_config"]
+                .map(|name| (name.into(), "src/config.rs".into()))
+                .to_vec()
+        )]
     );
     let breaks = call_breaks(&state, "bob", &[call()], &none(), &tree_index(true), 30).unwrap();
     assert_eq!(breaks.len(), 1, "{breaks:?}");
@@ -319,4 +324,44 @@ fn a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read() {
             .interface_changes
             .is_empty()
     );
+}
+
+#[test]
+fn git_is_asked_about_every_change_a_write_could_break() {
+    let mut state = renamed();
+    let name = |n: usize| format!("function_{n}");
+    for n in 0..20 {
+        let path = format!("src/{n}.rs");
+        let edit = Command::Observe {
+            session_id: "alice".into(),
+            operation_id: format!("op-{n}"),
+            source: "test".into(),
+            tool: "Write".into(),
+            paths: vec![path.clone()],
+            result: langspan_core::ToolResult::Succeeded,
+            lease_id: None,
+        };
+        ok(run(&mut state, &format!("edit-{n}"), edit, 20));
+        let removed = Command::ObserveInterface {
+            workspace_id: "tree".into(),
+            path,
+            changes: vec![
+                Change {
+                    before: Some(format!("pub fn {}()", name(n))),
+                    ..Change::default()
+                }
+                .of(name(n), "function", "removed"),
+            ],
+            unwatched: false,
+        };
+        ok(run(&mut state, &format!("removed-{n}"), removed, 20));
+    }
+    let calls: Vec<CallSite> = (0..20)
+        .map(|n| CallSite {
+            name: name(n),
+            ..call()
+        })
+        .collect();
+    let asked = standing_questions(&state, "bob", &calls, 30).unwrap();
+    assert_eq!(asked.len(), 20);
 }

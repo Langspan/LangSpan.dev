@@ -125,10 +125,6 @@ Your own settings stay byte for byte. To remove LangSpan entirely, see
 
 ## Limits
 
-- Codex keys hook trust to the exact path of the checkout. A session resumed
-  under another path to the same folder, such as through a symbolic link,
-  runs none of LangSpan's hooks and prints no warning. Start and resume Codex
-  in the resolved path ([details](../usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path)).
 - When the coordinator sees a file change that no session reported while a
   Codex session is registered, it names that session as the likely cause in
   other sessions' briefings. A hand edit looks the same.
@@ -141,4 +137,4 @@ Your own settings stay byte for byte. To remove LangSpan entirely, see
 
 - [Quickstart](../quickstart.md): try two agents in one checkout.
 - [Connect a native agent](../usage/connect-a-native-agent.md): every install
-  option, project installs and the skill.
+  option and the skill.

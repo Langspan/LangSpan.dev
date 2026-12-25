@@ -126,7 +126,7 @@ fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::E
     Ok((head.ok_or("git status named no commit")?, entries))
 }
 
-/// Runs no filter program: a file Git would convert is listed as different.
+/// Runs no program of the repository: a file Git would convert is listed as different.
 pub(crate) fn differing(
     state_dir: &Path,
     root: &Path,
@@ -135,7 +135,7 @@ pub(crate) fn differing(
     let (git_dir, prefix) = placed(root, deadline)?;
     let within: &[&str] = if prefix.is_empty() { &[] } else { &["--", "."] };
     let listing = EMPTY_TREES.iter().find_map(|attributes| {
-        let args: Vec<&str> = [*attributes]
+        let args: Vec<&str> = [*attributes, "-c", "core.fsmonitor=false"]
             .iter()
             .chain(&STATUS)
             .chain(within)
@@ -184,6 +184,28 @@ fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
     let printed = crate::git::output(root, &args, deadline, 16 * 1024).ok()?;
     let (git_dir, prefix) = std::str::from_utf8(&printed).ok()?.split_once('\n')?;
     Some((git_dir.into(), prefix.trim_end_matches('\n').to_owned()))
+}
+
+pub(crate) fn wants_a_copy(state_dir: &Path, root: &Path, deadline: Instant) -> bool {
+    git_dir_of_top(root, deadline)
+        .is_ok_and(|git_dir| super::kept_index::is_due(state_dir, root, &git_dir))
+}
+
+pub(crate) fn keep_a_copy(state_dir: &Path, root: &Path, deadline: Instant) {
+    if let Ok(git_dir) = git_dir_of_top(root, deadline) {
+        let Ok(filters) = crate::git::filter_overrides(root, deadline) else {
+            return;
+        };
+        let filters = filters.iter().map(String::as_str);
+        let args: Vec<&str> = filters
+            .chain(["-c", "core.fsmonitor=false"])
+            .chain(STATUS)
+            .collect();
+        let keep = super::kept_index::Copy::Keep;
+        let places = (root, git_dir.as_path());
+        let _ =
+            super::kept_index::status(keep, state_dir, places, &args, deadline, MAX_STATUS_BYTES);
+    }
 }
 
 /// Snapshot the workspace at `root`, which must be the top level of a Git

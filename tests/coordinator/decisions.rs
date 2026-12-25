@@ -97,7 +97,7 @@ impl Fixture {
     fn run_retrying_timeout(&self, vendor: &str, event: &Value) -> Run {
         let mut run = self.run_once(vendor, event);
         for _ in 0..4 {
-            if run.coverage != "timeout" {
+            if !["timeout", "denied_unanswered"].contains(&&*run.coverage) {
                 break;
             }
             run = self.run_once(vendor, event);
@@ -312,4 +312,45 @@ fn a_file_the_decision_does_not_name_is_never_held_and_no_coordinator_gives_no_d
     );
     assert_eq!(down.coverage, "unavailable", "{down:?}");
     assert!(down.reason.is_none(), "{down:?}");
+}
+
+#[test]
+fn a_decision_holds_however_many_were_recorded_after_it() {
+    let f = Fixture::new(&["--avoid", AVOID]);
+    let (alice, long) = (format!("claude-code.{ALICE}"), "x".repeat(400));
+    for n in 0..200 {
+        let (code, out) = f.cli(&[
+            "decide",
+            "work",
+            &long,
+            "src/other.ts",
+            "--avoid",
+            &format!("line {n}"),
+            "--session",
+            &alice,
+        ]);
+        assert_eq!(code, 0, "{out}");
+    }
+    let held = f.edit(
+        BOB,
+        "src/types.ts",
+        "  size: number,",
+        "  uploadId: string,\n  size: number,",
+    );
+    assert_eq!(held.coverage, "denied_decision", "{held:?}");
+
+    let (mut listed, mut after) = (0, None::<String>);
+    loop {
+        let mut args = vec!["decisions", "work", "--json"];
+        args.extend(after.iter().flat_map(|id| ["--after", id.as_str()]));
+        let (code, out) = f.cli(&args);
+        assert_eq!(code, 0, "{out}");
+        let page: Value = serde_json::from_str(&out).unwrap();
+        listed += page["outcome"]["decisions"].as_array().unwrap().len();
+        after = page["outcome"]["next"].as_str().map(str::to_owned);
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(listed, 201);
 }

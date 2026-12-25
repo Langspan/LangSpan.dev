@@ -263,8 +263,13 @@ fn err(error: impl std::fmt::Display) -> String {
 
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
-    crate::fs::local::private_directory(directory)?;
+    crate::fs::local::private_directory_as_store(directory)?;
     crate::fs::local::replace_file_as_store(&directory.join(name), bytes).map_err(Into::into)
+}
+
+fn write_unflushed(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
+    crate::fs::local::private_directory_as_store(directory)?;
+    crate::fs::local::replace_file(&directory.join(name), bytes, false).map_err(Into::into)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -369,7 +374,7 @@ pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[S
         files,
         at_ms: now_ms(),
     }) {
-        let _ = write_private(&pre_dir(state_dir), operation_id, &bytes);
+        let _ = write_unflushed(&pre_dir(state_dir), operation_id, &bytes);
     }
 }
 
@@ -507,7 +512,7 @@ pub(crate) fn record_with_edits(
         write_entry(&directory, &operation, &entry)?;
         if let Ok(bytes) = serde_json::to_vec(&entry) {
             let name = last_edit_name(state_dir, root, path);
-            let _ = write_private(&last_edits(state_dir), &name, &bytes);
+            let _ = write_unflushed(&last_edits(state_dir), &name, &bytes);
         }
         recorded += 1;
     }
@@ -575,9 +580,6 @@ pub(crate) fn rewrites_others(
     snapshot: &crate::shell::Snapshot,
     deadline: Instant,
 ) -> Vec<String> {
-    if paths.len() > MAX_PATHS_PER_WRITE {
-        return Vec::new();
-    }
     let entries = entries_for(state_dir, root, paths);
     let files = by_file(&entries);
     let other = |sessions: &BTreeSet<&str>| {
@@ -800,7 +802,7 @@ fn prune(state_dir: &Path, directory: &Path) {
     if recent {
         return;
     }
-    let _ = write_private(&root(state_dir), ".pruned", b"");
+    let _ = write_unflushed(&root(state_dir), ".pruned", b"");
     for (mut files, limit, age) in [
         (workspace_listing(directory), MAX_ENTRIES, WEEK_MS),
         (listing(&blobs(state_dir)), MAX_BLOBS, WEEK_MS),
@@ -1307,6 +1309,71 @@ mod tests {
                     0o600
                 );
             }
+        }
+    }
+
+    fn edits(dirs: &Dirs, call: &str, before: &str, after: &str) {
+        fs::write(dirs.root.join("f"), before).unwrap();
+        before_edit(&dirs.state, call, &dirs.root, &["f".into()]);
+        leaves(dirs, call, after);
+    }
+
+    fn leaves(dirs: &Dirs, call: &str, after: &str) {
+        fs::write(dirs.root.join("f"), after).unwrap();
+        let origin = Origin::Edit { operation_id: call };
+        record(&dirs.state, &dirs.root, "s", &["f".into()], origin).unwrap();
+    }
+
+    fn cut_files(directory: &Path, keep: fn(usize) -> usize) {
+        let files = listing(directory);
+        assert!(!files.is_empty(), "{}", directory.display());
+        for (file, _) in files {
+            let bytes = fs::read(&file).unwrap();
+            fs::write(&file, &bytes[..keep(bytes.len())]).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_edit_flushes_the_version_it_left_and_its_entry_and_nothing_else() {
+        let dirs = Dirs::new("flushes");
+        edits(&dirs, "1", "a\n", "b\n");
+        crate::fs::local::flushes();
+        edits(&dirs, "2", "b\n", "c\n");
+        assert_eq!(crate::fs::local::flushes(), 4);
+    }
+
+    #[test]
+    fn a_new_folder_is_flushed_into_the_one_above_it() {
+        let dirs = Dirs::new("new-folder");
+        edits(&dirs, "1", "a\n", "b\n");
+        crate::fs::local::flushes();
+        let entry = entry_of("s", "g", now_ms());
+        write_entry(&workspace_dir(&dirs.state, &dirs.root), "2", &entry).unwrap();
+        assert_eq!(crate::fs::local::flushes(), 3);
+    }
+
+    #[test]
+    fn a_record_that_a_power_failure_cut_short_is_not_believed() {
+        for keep in [|_| 0, |bytes| bytes / 2, |bytes| bytes - 1] {
+            let dirs = Dirs::new("cut");
+            let path = ["f".to_owned()];
+            let all = || entries_for(&dirs.state, &dirs.root, &path);
+            edits(&dirs, "1", "a\n", "b\n");
+            before_edit(&dirs.state, "2", &dirs.root, &path);
+            cut_files(&pre_dir(&dirs.state), keep);
+            leaves(&dirs, "2", "c\n");
+            assert_eq!(by_file(&all())["f"].unknown, BTreeSet::from(["s"]));
+            cut_files(&blobs(&dirs.state), keep);
+            assert!(
+                all()
+                    .iter()
+                    .all(|entry| kept_version(&dirs.state, &entry.after).is_none())
+            );
+            cut_files(&last_edits(&dirs.state), keep);
+            assert_eq!(last_edit(&dirs.state, &dirs.root, "f"), None);
+            let entries = path_dir(&workspace_dir(&dirs.state, &dirs.root), "f");
+            cut_files(&entries, keep);
+            assert_eq!(all(), []);
         }
     }
 

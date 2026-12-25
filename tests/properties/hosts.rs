@@ -52,17 +52,10 @@ impl Scratch {
 
     pub(crate) fn config(&self, vendor: Vendor) -> Config {
         Config {
-            state_dir: self.not_a_dir.clone(),
             workspace_id: "prop-work".into(),
             root: self.root.clone(),
-            ttl_ms: 30_000,
             budget: Duration::from_millis(50),
-            share_prompt: false,
-            code_briefing: false,
-            vendor,
-            user_level: false,
-            native_grok: false,
-            registered: false,
+            ..Config::new(self.not_a_dir.clone(), vendor)
         }
     }
 }

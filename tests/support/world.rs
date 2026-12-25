@@ -172,13 +172,20 @@ impl World {
             other => panic!("{other:?}"),
         }
     }
-    /// The first 1,000 recorded events.
+    /// Every recorded event, read page by page.
     #[track_caller]
     pub fn events(&self) -> Vec<Event> {
-        let (after, limit) = (0, 1000);
-        match self.ask("read", Command::Events { after, limit }) {
-            Outcome::Events { events } => events.into_iter().map(|event| event.event).collect(),
-            other => panic!("{other:?}"),
+        let (mut all, mut after, limit) = (Vec::new(), 0, 1000);
+        loop {
+            let page = match self.ask("read", Command::Events { after, limit }) {
+                Outcome::Events { events } => events,
+                other => panic!("{other:?}"),
+            };
+            let Some(last) = page.last() else {
+                return all;
+            };
+            after = last.seq;
+            all.extend(page.into_iter().map(|event| event.event));
         }
     }
     /// `langspan workspace add`. A hook registers its own workspace, so only
@@ -364,6 +371,10 @@ impl HookRun {
             .env("CLAUDE_CODE_ENTRYPOINT", "cli")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
+        Self::with_git_as_set(command, event)
+    }
+    #[track_caller]
+    pub fn with_git_as_set(command: &mut std::process::Command, event: &Value) -> Self {
         let may_allow = command.get_args().any(|arg| arg == "antigravity");
         let output = hook_output(command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();

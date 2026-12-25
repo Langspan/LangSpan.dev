@@ -64,7 +64,7 @@ fn uncoordinated_text(change: &langspan_core::UncoordinatedNotice) -> String {
     };
     truncate(
         &format!(
-            "{UNCOORDINATED} {files} in this checkout changed {} and no session reported the edit. {} may be running without LangSpan's hooks: Codex trusts a project's hooks only at the exact path they were trusted at, so a session resumed under another path for the same directory (a symbolic link, or /private/tmp for /tmp on macOS) runs none of them. A hand edit looks the same. Read these files again before changing them{named}: {}",
+            "{UNCOORDINATED} {files} in this checkout changed {} and no session reported the edit. {} may be running without LangSpan's hooks: Codex runs them only once they are approved with `/hooks`. A hand edit looks the same. Read these files again before changing them{named}: {}",
             age(change.age_ms),
             sessions.join(" or "),
             paths.join(", ")

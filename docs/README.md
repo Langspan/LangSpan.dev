@@ -16,6 +16,9 @@ before it lands.
   team, see a refused edit and land the result. It also covers two sessions
   you open yourself.
 
+- [Questions people ask](faq.md): what agents know about each other, files two
+  agents want, worktrees, cost and privacy.
+
 ## How-to guides
 
 Each guide does one task and starts from its goal.
@@ -27,7 +30,7 @@ Each guide does one task and starts from its goal.
 | Install with the script, Homebrew, npm, the Claude Code plugin or by hand; verify the download; upgrade or remove LangSpan | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
 | Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md), [Antigravity](hosts/antigravity.md) |
-| Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
+| Every install option and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
 | Run the coordinator yourself | [Start the coordinator](usage/start-the-coordinator.md) |
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
 | Move a checkout, or remove a workspace | [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md) |

@@ -958,7 +958,6 @@ mod tests {
             "langspan status --json",
             "langspan commit -m '--mine'",
             "langspan commit -- --mine",
-            "langspan check run w --name n -- true",
             "langspan check -- session",
             "langspan status --shared",
         ] {

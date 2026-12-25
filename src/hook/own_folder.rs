@@ -9,7 +9,7 @@ const TO_ANSWER: Duration = Duration::from_millis(200);
 
 pub(super) fn after(operation: &Operation, config: &Config, deadline: Instant) -> Option<String> {
     let shell = matches!(operation.phase, Phase::ShellPost { .. });
-    if !shell || !config.user_level {
+    if !shell {
         return None;
     }
     let host = operation.host_session.split('.').next()?;
@@ -37,7 +37,7 @@ pub(super) fn before(
     deadline: Instant,
 ) -> Option<Reply> {
     let writes = matches!(operation.phase, Phase::Pre | Phase::ShellPre { .. });
-    if !writes || !config.user_level {
+    if !writes {
         return None;
     }
     let until = deadline.checked_sub(TO_ANSWER)?;

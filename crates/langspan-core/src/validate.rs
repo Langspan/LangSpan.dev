@@ -7,7 +7,6 @@ use crate::{
     BranchObservation, COVERAGE_PATHS, CheckoutChange, CheckoutRun, CoreError, DiskObservation,
     FileState, LeaseStatus, MAX_CHECKOUT_COMMAND_BYTES, MAX_INTENT_SUMMARY_BYTES,
     MAX_PROMPT_TARGETS, ScanCoverage, Session, SessionLiveness, State, ToolIdentity, Workspace,
-    validate_oid,
 };
 
 pub fn validate_request_id(id: &str) -> Result<(), CoreError> {
@@ -620,4 +619,14 @@ pub(crate) fn error(code: &str, message: &str) -> CoreError {
         code: code.into(),
         message: message.into(),
     }
+}
+
+pub(crate) fn validate_oid(oid: &str) -> Result<(), CoreError> {
+    if !is_hex_digest(oid, 40) && !is_hex_digest(oid, 64) {
+        return Err(error(
+            "invalid_git_oid",
+            "A Git object ID is 40 or 64 hexadecimal characters",
+        ));
+    }
+    Ok(())
 }

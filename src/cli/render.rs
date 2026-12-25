@@ -14,7 +14,6 @@ use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown};
 use recall::print_recall;
 use state::print_status;
-pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
 /// How long ago, for a person: seconds, minutes, hours or days.
@@ -61,8 +60,8 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WorkspaceMoved {
             workspace, kept, ..
         } => println!(
-            "Workspace {} now at {}. Kept: {} notes, {} pending messages, {} check records.",
-            workspace.workspace_id, workspace.root, kept.notes, kept.messages_pending, kept.checks
+            "Workspace {} now at {}. Kept: {} notes, {} pending messages.",
+            workspace.workspace_id, workspace.root, kept.notes, kept.messages_pending
         ),
         Outcome::WorkspaceRemoval {
             workspace_id,
@@ -227,9 +226,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::CheckRecorded { check } => {
-            println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
-        }
         Outcome::InterfaceObserved { notice } => println!(
             "Interface change in {:?}: {} symbol(s).",
             notice.path,
@@ -240,7 +236,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             note.note_id, note.workspace_id, note.note_id
         ),
         Outcome::Decided { decision } => decisions::print_decided(decision),
-        Outcome::Decisions { decisions } => decisions::print_decisions(decisions),
+        Outcome::Decisions { decisions, next } => decisions::print_decisions(decisions, next),
         Outcome::NoteAnchorsObserved { changed } => {
             println!("{changed} anchored note(s) changed state.");
         }

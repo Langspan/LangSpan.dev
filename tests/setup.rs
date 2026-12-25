@@ -440,6 +440,16 @@ fn setup_refuses_apply_and_json() {
 /// One Claude Code `PreToolUse` hook for an edit under the home, as the host
 /// runs it: user-level, with `budget_ms`. Returns its run time and stderr.
 fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Duration, String) {
+    run_hook_with(&[], base, state_dir, budget_ms, bin)
+}
+
+fn run_hook_with(
+    env: &[(&str, &str)],
+    base: &Path,
+    state_dir: &Path,
+    budget_ms: u64,
+    bin: &Path,
+) -> (Duration, String) {
     let root = base.join("repo");
     fs::create_dir_all(&root).unwrap();
     let event = json!({
@@ -467,6 +477,7 @@ fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Durat
             )
             .unwrap(),
         )
+        .envs(env.iter().copied())
         .current_dir(&root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -491,6 +502,9 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
     let state_dir = base.0.join("state");
     let bin = base.0.join("bin");
     fs::create_dir_all(&bin).unwrap();
+    let repo = base.0.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
     let budget_ms = 1500;
     let results: Vec<(Duration, String)> = std::thread::scope(|scope| {
         let hooks: Vec<_> = (0..2)
@@ -721,6 +735,9 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
     let base = Base::new();
     let home = base.home();
     let state_dir = home.join(".local/state/langspan");
+    let repo = base.0.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
     let (of_setup, of_hook) = (base.0.join("setup-bin"), base.0.join("hook-bin"));
     let set_up = base.run(
         &["setup", "--home", &home.to_string_lossy(), "--yes"],
@@ -743,13 +760,7 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
         "CODEX_SANDBOX_NETWORK_DISABLED",
         "SANDBOX_RUNTIME",
     ] {
-        let output = base
-            .command(&["hook", "claude-code", "--state-dir"], Some(&of_hook))
-            .arg(&state_dir)
-            .env(sandbox, "1")
-            .output()
-            .unwrap();
-        let said = text(&output);
+        let said = run_hook_with(&[(sandbox, "1")], &base.0, &state_dir, 4000, &of_hook).1;
         assert!(said.contains("inside_a_sandbox"), "{sandbox}: {said}");
         assert!(daemons_for(&base.0).is_empty(), "{sandbox}");
     }
@@ -959,15 +970,12 @@ fn setup_with_the_on_demand_start_off_says_who_must_start_the_coordinator() {
 fn the_on_demand_start_can_be_turned_off() {
     let base = Base::new();
     let state_dir = base.0.join("state");
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut command, &base.home())
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(&state_dir)
-        .env(langspan::ipc::autostart::ENV, "off")
-        .stdin(Stdio::null());
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{}", text(&output));
-    assert!(!state_dir.exists());
+    fs::create_dir_all(base.0.join("repo")).unwrap();
+    support::git(&base.0.join("repo"), &["init", "--quiet"]);
+    let off = [(langspan::ipc::autostart::ENV, "off")];
+    let said = run_hook_with(&off, &base.0, &state_dir, 1500, &base.0.join("bin")).1;
+    assert!(said.contains(r#""coverage":"unavailable""#), "{said}");
+    assert!(!state_dir.join("daemon.log").exists());
     assert!(daemons_for(&base.0).is_empty());
 }
 

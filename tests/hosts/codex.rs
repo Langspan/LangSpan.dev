@@ -700,11 +700,6 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
     )
     .unwrap();
     assert!(matches!(completed.outcome, Outcome::Completed { .. }));
-    assert_eq!(
-        f.hook("codex", &event).0["coverage"],
-        "unknown",
-        "the original operation retains its refused receipt"
-    );
     event["tool_use_id"] = json!("fresh-registration");
     assert_eq!(
         f.hook("codex", &event).0["coverage"],

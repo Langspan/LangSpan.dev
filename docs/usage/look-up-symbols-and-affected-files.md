@@ -73,6 +73,10 @@ other files that mention its name, ranked the same way and then by most
 mentions. The rules are fixed and listed in
 [ADR 0008](../adr/0008-derived-source-index.md).
 
+A name that 256 or more file versions of the repository define, such as `new`, is
+left out. For one that as many mention, `used by` lists only files
+that you or a live peer work on, and the line says that others are not listed.
+
 Each definition carries its line range, so an agent can read only those lines
 before an edit. A list that names every file mentioning the name ends `no
 other indexed file mentions it`, so an agent can skip a search for callers:
@@ -236,12 +240,10 @@ Git decides how long another worktree's change counts:
 | --- | --- |
 | Uncommitted: the changed file differs from that worktree's `HEAD` | the rules above: within 30 minutes, while its session is live |
 | Committed on that worktree's branch | at every later write until your checkout's `HEAD` contains the commit, whatever its age and even after its session has ended |
-| Merged or rebased into your branch | no longer told |
-| Squash-merged | a new commit, so the change still counts until the daemon restarts; each session is still told it only once |
+| Merged, rebased or squashed into your branch | no longer told; after a rebase or squash, only while both branches hold the same file |
 
-The daemon asks Git with `merge-base --is-ancestor`, using the newest commit
-of that branch that touches the file, and spends at most 250 ms per write on
-it; a notice Git does not answer for in time keeps the uncommitted rules.
+The daemon asks Git once per worktree which files' commits your branch lacks,
+and spends at most 250 ms per write on it; a notice Git does not answer for in time keeps the uncommitted rules.
 
 Extraction and real-daemon tests exercise files changing on disk. Native-agent
 acceptance and an improvement in a real agent's work have not been

@@ -105,12 +105,11 @@ impl Change {
         }
     }
 
-    /// Whether being told `self` tells `older`: the same author's notice for
-    /// the same file, with all its names.
+    /// Whether being told `self` can tell `older`: the same author's notice
+    /// for the same file.
     fn covers(&self, older: &Change) -> bool {
         (&self.author, &self.workspace, &self.path)
             == (&older.author, &older.workspace, &older.path)
-            && self.names.is_superset(&older.names)
     }
 }
 
@@ -120,8 +119,9 @@ struct Node {
     clock: u64,
     /// Every change made, oldest first.
     ledger: Vec<Change>,
-    /// (session, change) pairs: a session was told a notice that covers it.
-    told: BTreeSet<(String, String)>,
+    /// (session, change, name): a session was told of this name by a notice
+    /// that covers the change.
+    told: BTreeSet<(String, String, String)>,
     ended: [bool; 3],
     trace: Vec<Action>,
 }
@@ -170,11 +170,13 @@ impl Node {
                 Event::InterfaceNoticesTold {
                     session_id,
                     notice_ids,
+                    names,
                     ..
                 }
                 | Event::InterfaceAlerted {
                     session_id,
                     notice_ids,
+                    names,
                 } => {
                     for id in notice_ids {
                         let mut held = self.state.interface_notices().values().flatten();
@@ -183,7 +185,11 @@ impl Node {
                             None => self.ledger.iter().find(|c| c.id == *id).unwrap().clone(),
                         };
                         for change in self.ledger.iter().filter(|c| told.covers(c)) {
-                            self.told.insert((session_id.clone(), change.id.clone()));
+                            let both = change.names.intersection(&told.names);
+                            for name in both.filter(|n| names.is_empty() || names.contains(*n)) {
+                                let of = (session_id.clone(), change.id.clone(), name.clone());
+                                self.told.insert(of);
+                            }
                         }
                     }
                 }
@@ -289,6 +295,7 @@ impl Node {
                 Command::InterfaceShown {
                     session_id: SESSIONS[by].into(),
                     notice_ids: vec![notice],
+                    names: BTreeSet::new(),
                 }
             }
             Action::End { by } => {
@@ -316,7 +323,7 @@ impl Node {
         let untold = self.ledger.iter().find(|c| {
             c.author.as_deref() != Some(me)
                 && c.names.contains(CALLS[path])
-                && !self.told.contains(&(me.to_owned(), c.id.clone()))
+                && !(self.told).contains(&(me.into(), c.id.clone(), CALLS[path].into()))
         });
         if let Some(change) = untold {
             return Err(format!("{me} wrote {at:?} untold of change {}", change.id));

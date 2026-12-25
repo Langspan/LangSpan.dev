@@ -487,7 +487,10 @@ fn a_piece_that_landed_under_another_commit_id_is_finished() {
     let name = folder.to_str().unwrap().to_owned();
     let made = ["folder", &name, &format!("claude-code.{ONE}")];
     assert!(world.line(&world.person(), &made).0);
-    drop(world.coordinator());
+    let daemon = world.coordinator();
+    let called = world.place().join("waiting");
+    support::wait_until("the first lander to rest", LIMIT, || !called.exists());
+    drop(daemon);
     world.end_landers();
     world.piece(&folder, "a.txt");
     fs::write(world.person().join("b.txt"), "b\n").unwrap();

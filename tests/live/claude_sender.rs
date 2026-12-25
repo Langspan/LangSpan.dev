@@ -82,19 +82,7 @@ fn a_message_from_the_agents_bash_tool_names_that_session_without_from() {
         ],
     );
     let binary = env!("CARGO_BIN_EXE_langspan");
-    run(Command::new(binary)
-        .arg("--state-dir")
-        .arg(&state)
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "live",
-            "--root",
-        ])
-        .arg(&root)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &root);
     let allowed = format!("Bash({binary}:*)");
 
     let sent = claude(

@@ -41,7 +41,8 @@ must not come back (`--avoid`).
 | Rule | Detail |
 | --- | --- |
 | Lines | At most four of each, each a literal line of at most 200 bytes. |
-| `decisions` | Lists them with the session that recorded each and when. |
+| Kept | All of them, until forgotten. |
+| `decisions` | Lists them with the session that recorded each and when, newest first. A long list ends with the command for its next page (`--after ID`). |
 | `forget` | Removes one by its ID. |
 | Effect | The pre-tool write hook holds once a write by any session that adds an avoid line to a named file or removes a keep line from one (coverage `denied_decision`); the retry is admitted. A file no decision names is never held, and with the coordinator down the hook gives no decision. |
 

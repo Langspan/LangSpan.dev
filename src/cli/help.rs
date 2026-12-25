@@ -24,15 +24,14 @@ Usage: langspan --help
   workspace add ID ROOT [--request-id ID]
                                  Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
-                                 sessions, notes, pending messages, check records;
+                                 sessions, notes, pending messages;
                                  a page at a time, in ID order, naming the next
                                  page's command
   workspace move ID NEW_ROOT [--switch] [--request-id ID]
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
                                  the same repository. Notes, messages, checks
-                                 and settings are kept. Prints the project
-                                 hook installs to rerun; edits no host configuration
+                                 and settings are kept
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
                                  workspace out of status and briefings; its
@@ -56,9 +55,6 @@ Usage: langspan --help
   brief SESSION [--max-peers N] [--request-id ID]
                                  Look at the peer work a session would be told about;
                                  --max-peers 1 to 16. Does not count as delivery
-  check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
-                                 Run a command and record its result for the exact
-                                 working tree it ran on
   check --mine [--session ID] [--root DIR] -- COMMAND...
                                  Run COMMAND against HEAD plus only this session's
                                  uncommitted lines, in a temporary tree, and leave
@@ -117,9 +113,10 @@ Usage: langspan --help
                                  Record a standing decision about lines of 1 to 8 files:
                                  each --keep line must stay and each --avoid line must
                                  not come back, up to 4 of each, 200 bytes a line,
-                                 compared as literal lines. Recorded and listed only:
-                                 a write that reverses it is not held yet
-  decisions WORKSPACE            List the standing decisions, with who recorded each
+                                 compared as literal lines. A write that reverses it is
+                                 held once
+  decisions WORKSPACE [--after ID]
+                                 List the standing decisions, with who recorded each
   recall WORKSPACE QUERY [--path PATH] [--limit N]
                                  Find held notes holding every word of QUERY (1 to 200
                                  bytes, at most 8 words) in their text or paths, without
@@ -238,8 +235,7 @@ Usage: langspan --help
                                  (--session) or every session would have been told
   request JSON                   Send one complete request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
-       [--workspace ID --root DIR] [--ttl-ms N] [--budget-ms N]
-       [--prompt-summary off] [--code-briefing off]
+       [--ttl-ms N] [--budget-ms N] [--prompt-summary off]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read and Bash
                                  (Codex: apply_patch and Bash; Antigravity:
@@ -251,10 +247,9 @@ Usage: langspan --help
                                  Reads one event on stdin. Use claude-code with
                                  --caller grok for Grok Build. Shell commands are covered partly
                                  (ADR 0011).
-                                 Without --workspace and --root (the user-level form),
-                                 the repository is the Git toplevel of the event's cwd;
-                                 outside a repository, or where a project-level LangSpan
-                                 hook covers it, the hook does nothing.
+                                 The repository is the Git toplevel of the event's cwd;
+                                 outside one the hook does nothing, and a session that
+                                 starts there is told so (not in Grok Build).
                                  --ttl-ms defaults to 30000, --budget-ms to 1500.
                                  SessionStart and UserPromptSubmit (Antigravity:
                                  PreInvocation) register the
@@ -264,17 +259,7 @@ Usage: langspan --help
                                  mentions that the source index defines are listed
                                  with their files and signatures (matched by name;
                                  the prompt is used for that local lookup only and
-                                 is not stored); --code-briefing off turns this off.
-  hooks install claude-code|codex|antigravity --workspace ID --root DIR
-       [--settings FILE] [--prompt-summary off] [--code-briefing off] [--apply]
-  hooks remove claude-code|codex|antigravity --root DIR
-               [--settings FILE] [--apply]
-                                 Show (default) or apply the change to project Claude
-                                 settings, Codex hooks, or Antigravity's
-                                 .agents/hooks.json and .agents/mcp_config.json,
-                                 preserving other settings. For Antigravity it
-                                 also writes the LangSpan skill as the project rule
-                                 .agents/rules/langspan.md, which hooks remove removes
+                                 is not stored).
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off]

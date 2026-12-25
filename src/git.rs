@@ -9,10 +9,12 @@ pub(crate) mod own_checkout;
 pub mod remote;
 pub(crate) mod sha1;
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
+    sync::Mutex,
     time::Instant,
 };
 
@@ -41,7 +43,7 @@ pub enum GitError {
     Unavailable(String),
     /// The caller's deadline passed before Git finished.
     TimedOut,
-    /// Git ran and failed, or warned; its own words are not kept.
+    /// Git ran and failed, or warned.
     Failed(String),
     /// Git's answer was not of the form asked for, or over its bound.
     Corrupt(String),
@@ -104,11 +106,8 @@ const IDENTITY: [&str; 4] = [
 ];
 
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
-    if let Some(identity) = own_checkout::identity(cwd, deadline) {
-        return Ok(identity);
-    }
-    let paths = output(cwd, &IDENTITY, deadline, 16 * 1024)?;
-    identity_from(cwd, &paths, deadline)
+    identity_if_repository(cwd, deadline)?
+        .ok_or_else(|| GitError::Failed("this folder is not in a Git repository".into()))
 }
 
 pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
@@ -128,12 +127,7 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
         return Ok(None);
     }
     if !status.success() {
-        return Err(GitError::Failed(format!(
-            "read-only Git operation `git rev-parse` failed ({status}); check repository state"
-        )));
-    }
-    if !errors.is_empty() {
-        return Err(warned());
+        return Err(GitError::Failed(said(&errors)));
     }
     identity_from(cwd, &paths, deadline).map(Some)
 }
@@ -411,6 +405,11 @@ pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// before it and still answer.
 pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
 
+pub(crate) fn is_on(value: Option<&str>) -> bool {
+    let off = ["false", "no", "off", "0", ""];
+    value.is_none_or(|value| !off.contains(&&*value.to_lowercase()))
+}
+
 /// As `run_with_env`, for commands that talk to a remote. A server may print
 /// progress or notices on standard error when nothing is wrong, so only the
 /// exit status decides.
@@ -454,7 +453,7 @@ pub(crate) fn network_in(
 }
 
 /// As `run_network`, with Git's standard output, bounded to `limit` bytes.
-pub fn run_network_output(
+pub(crate) fn run_network_output(
     cwd: &Path,
     args: &[&str],
     deadline: Instant,
@@ -533,27 +532,30 @@ pub fn said(errors: &[u8]) -> String {
     kept
 }
 
+static OWNER_SSH: Mutex<Option<BTreeMap<PathBuf, bool>>> = Mutex::new(None);
+
+pub(crate) fn forget_owner_ssh() {
+    if let Ok(mut asked) = OWNER_SSH.lock() {
+        *asked = Some(BTreeMap::new());
+    }
+}
+
 /// Whether the owner chose the SSH command Git uses in this repository.
 fn owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
-    type Asked = (PathBuf, Instant, bool);
-    static LAST: std::sync::Mutex<Option<Asked>> = std::sync::Mutex::new(None);
     let place = own_checkout::identity(cwd, deadline).map(|found| found.common_dir);
     let place = place.unwrap_or_else(|| cwd.to_owned());
-    let last = LAST.lock().ok().and_then(|last| last.clone());
-    if let Some((_, _, owners)) =
-        last.filter(|(at, asked, _)| *at == place && asked.elapsed() < SAME_SSH_FOR)
-    {
+    let known = OWNER_SSH.lock().ok();
+    if let Some(owners) = known.and_then(|asked| asked.as_ref()?.get(&place).copied()) {
         return Ok(owners);
     }
     let owners = ask_owner_ssh(cwd, deadline)?;
-    if let Ok(mut last) = LAST.lock() {
-        *last = Some((place, Instant::now(), owners));
+    if let Ok(mut asked) = OWNER_SSH.lock()
+        && let Some(asked) = asked.as_mut()
+    {
+        asked.insert(place, owners);
     }
     Ok(owners)
 }
-
-/// One landing asks once.
-const SAME_SSH_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn ask_owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
@@ -569,95 +571,166 @@ fn ask_owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     Ok(status.success() && !value.trim_ascii().is_empty())
 }
 
-/// Where the version of `path` in the worktree at `changed` stands against
-/// the checkout at `base` (issue #217): `Uncommitted` while the working file
-/// differs from that worktree's `HEAD`; otherwise the newest commit of its
-/// `HEAD` that touches `path` is `Merged` when `base`'s `HEAD` contains it
-/// (`merge-base --is-ancestor`) and `Unmerged` when not. The file is hashed
-/// as its raw bytes (`hash-object --no-filters`), so no repository-configured
-/// filter runs; a file differing only by CRLF line endings is compared by
-/// `crlf_committed`. At most five read-only Git processes, all within
-/// `deadline`.
-pub fn standing(
+/// Where each of `paths` in the worktree at `changed` stands against the
+/// checkout at `base` (issue #217): `Uncommitted` while the file differs from
+/// its `HEAD`, else `Unmerged` while `base`'s `HEAD` has another version and
+/// lacks a commit that touches the path. `--no-filters`: no program that the
+/// repository configures runs. At most five processes, one for each file whose
+/// CRLF line endings are compared (`crlf_committed`), and one for each file when
+/// Git cannot hash them together. A file that fails costs only its own answer.
+pub fn standings(
     changed: &Path,
-    path: &str,
+    paths: &[&str],
     base: &Path,
     deadline: Instant,
-) -> Result<langspan_core::Standing, GitError> {
+) -> Result<Vec<Result<langspan_core::Standing, GitError>>, GitError> {
     use langspan_core::Standing;
+    let present: Vec<Result<bool, GitError>> =
+        paths.iter().map(|path| hashable(changed, path)).collect();
+    let chosen = |wanted: fn(&bool) -> bool| -> Vec<&str> {
+        let judged = paths.iter().zip(&present);
+        judged
+            .filter(|(_, present)| present.as_ref().is_ok_and(wanted))
+            .map(|(path, _)| *path)
+            .collect()
+    };
+    let (asked, files) = (chosen(|_| true), chosen(|present| *present));
+    if asked.is_empty() {
+        return Ok((present.into_iter())
+            .map(|present| present.map(|_| Standing::Uncommitted))
+            .collect());
+    }
+    let head = output(changed, &["rev-parse", "--verify", "HEAD"], deadline, 256)?;
+    let head = object_id(&head)?;
+    let committed = blobs(changed, &head, &asked, deadline)?;
+    let hash = |files: &[&str]| -> Result<Vec<String>, GitError> {
+        let asked = ["hash-object", "--no-filters", "--"];
+        let hashed = with_paths(changed, &asked, files, deadline)?;
+        let hashed = hashed.split(|byte| *byte == b'\n').take(files.len());
+        hashed.map(object_id).collect()
+    };
+    let hashed: Vec<Result<String, GitError>> = match hash(&files) {
+        Ok(together) => together.into_iter().map(Ok).collect(),
+        Err(_) => (files.iter())
+            .map(|path| hash(&[path]).map(|mut one| one.remove(0)))
+            .collect(),
+    };
+    let working: BTreeMap<&str, Result<String, GitError>> = files.into_iter().zip(hashed).collect();
+    let leaving_time_for_base =
+        Instant::now() + deadline.saturating_duration_since(Instant::now()) / 2;
+    let (mut settled, mut failed) = (Vec::new(), BTreeMap::new());
+    for path in asked {
+        let same = match (committed.get(path), working.get(path)) {
+            (_, Some(Err(error))) => Err(error.clone()),
+            (Some(blob), Some(Ok(file))) if blob != file => {
+                crlf_committed(changed, path, blob, leaving_time_for_base)
+            }
+            (blob, file) => Ok(blob == file.and_then(|file| file.as_ref().ok())),
+        };
+        match same {
+            Ok(true) => settled.push(path),
+            Ok(false) => {}
+            Err(error) => {
+                failed.insert(path, error);
+            }
+        }
+    }
+    let in_base = blobs(base, "HEAD", &settled, deadline)?;
+    let ahead: Vec<&str> = (settled.iter().copied())
+        .filter(|path| in_base.get(*path) != committed.get(*path))
+        .collect();
+    let log = [
+        "--literal-pathspecs",
+        "log",
+        "--no-show-signature",
+        "--no-follow",
+        "--no-renames",
+        "-c",
+        "--format=",
+        "--name-only",
+        "--relative",
+        "-z",
+        head.as_str(),
+        "--not",
+        "HEAD",
+        "--",
+    ];
+    let unmerged = with_paths(base, &log, &ahead, deadline)?;
+    let unmerged: BTreeSet<&[u8]> = unmerged.split(|byte| *byte == 0).collect();
+    Ok((paths.iter().zip(present))
+        .map(|(path, present)| {
+            present?;
+            if let Some(error) = failed.get(path) {
+                return Err(error.clone());
+            }
+            Ok(if !settled.contains(path) {
+                Standing::Uncommitted
+            } else if unmerged.contains(path.as_bytes()) {
+                Standing::Unmerged
+            } else {
+                Standing::Merged
+            })
+        })
+        .collect())
+}
+
+/// `hash-object` would follow a symbolic link, and a device or FIFO has no
+/// content to compare.
+fn hashable(root: &Path, path: &str) -> Result<bool, GitError> {
     if path.is_empty() || path.starts_with(['-', '/']) || path.contains(['\n', '\0']) {
         return Err(GitError::Invalid("not a worktree-relative path".into()));
     }
-    let object = |bytes: Vec<u8>| -> Result<String, GitError> {
-        let text = String::from_utf8(bytes).map_err(|_| corrupt("Git object ID is not UTF-8"))?;
-        let id = text.trim_end_matches('\n');
-        oid::Oid::parse(id)
-            .map(String::from)
-            .map_err(|_| corrupt("Git did not answer with an object ID"))
-    };
-    let (status, committed) = run_with_env(
-        changed,
-        &["rev-parse", "--verify", "--quiet", &format!("HEAD:{path}")],
-        &[],
-        deadline,
-        256,
-    )?;
-    let committed = if status.success() {
-        Some(object(committed)?)
-    } else if status.code() == Some(1) {
-        None
-    } else {
-        return Err(GitError::Failed(
-            "Git could not read the worktree's HEAD".into(),
-        ));
-    };
-    let working = match fs::symlink_metadata(changed.join(path)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => {
-            return Err(GitError::Io(format!(
-                "cannot read the worktree's file: {error}"
-            )));
-        }
-        // `hash-object` would follow a symbolic link, and a device or FIFO
-        // has no content to compare.
-        Ok(metadata) if !metadata.is_file() => {
-            return Err(GitError::Invalid(
-                "the worktree's file is not a regular file".into(),
-            ));
-        }
-        Ok(_) => Some(object(output(
-            changed,
-            &["hash-object", "--no-filters", "--", path],
-            deadline,
-            256,
-        )?)?),
-    };
-    if committed != working {
-        match (&committed, &working) {
-            (Some(blob), Some(_)) if crlf_committed(changed, path, blob, deadline)? => {}
-            _ => return Ok(Standing::Uncommitted),
-        }
-    }
-    let commit = object(output(
-        changed,
-        &["--literal-pathspecs", "rev-list", "-1", "HEAD", "--", path],
-        deadline,
-        256,
-    )?)?;
-    let (status, _) = run_with_env(
-        base,
-        &["merge-base", "--is-ancestor", &commit, "HEAD"],
-        &[],
-        deadline,
-        256,
-    )?;
-    match status.code() {
-        Some(0) => Ok(Standing::Merged),
-        Some(1) => Ok(Standing::Unmerged),
-        _ => Err(GitError::Failed(
-            "Git could not compare the commit with the checkout's HEAD".into(),
+    match fs::symlink_metadata(root.join(path)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(GitError::Io(format!(
+            "cannot read the worktree's file: {error}"
+        ))),
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err(GitError::Invalid(
+            "the worktree's file is not a regular file".into(),
         )),
     }
+}
+
+fn object_id(bytes: &[u8]) -> Result<String, GitError> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|text| oid::Oid::parse(text.trim_end_matches('\n')).ok())
+        .map(String::from)
+        .ok_or_else(|| corrupt("Git did not answer with an object ID"))
+}
+
+fn with_paths(
+    cwd: &Path,
+    args: &[&str],
+    paths: &[&str],
+    deadline: Instant,
+) -> Result<Vec<u8>, GitError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    output(cwd, &[args, paths].concat(), deadline, 1 << 20)
+}
+
+fn blobs(
+    cwd: &Path,
+    commit: &str,
+    paths: &[&str],
+    deadline: Instant,
+) -> Result<BTreeMap<String, String>, GitError> {
+    let listed = with_paths(cwd, &["ls-tree", "-z", commit, "--"], paths, deadline)?;
+    let entries = listed
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty());
+    entries
+        .map(|entry| {
+            let entry = std::str::from_utf8(entry).ok();
+            let (about, path) = (entry.and_then(|entry| entry.split_once('\t')))
+                .ok_or_else(|| corrupt("Git listed a tree entry without a path"))?;
+            let id = about.rsplit(' ').next().unwrap_or_default();
+            Ok((path.to_owned(), object_id(id.as_bytes())?))
+        })
+        .collect()
 }
 
 /// The most bytes `crlf_committed` reads from the working file and the blob.
@@ -679,7 +752,7 @@ fn crlf_committed(
     let mut working = Vec::new();
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    // `standing` saw a regular file; do not follow a link swapped in since.
+    // `standings` saw a regular file; do not follow a link swapped in since.
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NOFOLLOW.bits() as i32,
@@ -886,7 +959,7 @@ mod run_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::standing;
+    use super::{GitError, standings};
     use langspan_core::Standing;
     use std::{
         fs,
@@ -894,6 +967,15 @@ mod tests {
         process::Command,
         time::{Duration, Instant},
     };
+
+    fn standing(
+        changed: &Path,
+        path: &str,
+        base: &Path,
+        deadline: Instant,
+    ) -> Result<Standing, GitError> {
+        standings(changed, &[path], base, deadline)?.remove(0)
+    }
 
     fn git(root: &Path, args: &[&str]) {
         let output = Command::new("git")
@@ -993,7 +1075,78 @@ mod tests {
         assert_eq!(repo.of("b.rs"), Ok(Standing::Uncommitted));
         git(&tree, &["commit", "--quiet", "-am", "remove b"]);
         assert_eq!(repo.of("b.rs"), Ok(Standing::Unmerged));
-        assert!(repo.of("never.rs").is_err());
+        assert_eq!(repo.of("never.rs"), Ok(Standing::Merged), "nothing to tell");
+    }
+
+    #[test]
+    fn every_file_of_a_folder_is_judged_in_one_go() {
+        let repo = Repo::new("many");
+        let (main, tree) = (repo.main(), repo.tree());
+        for file in ["merged.rs", "squashed.rs", "ahead.rs", "own.rs", "open.rs"] {
+            fs::write(tree.join(file), "pub fn first() {}\n").unwrap();
+        }
+        git(&tree, &["add", "merged.rs"]);
+        git(&tree, &["commit", "--quiet", "-m", "merged"]);
+        git(&main, &["merge", "--quiet", "--no-edit", "feature"]);
+        fs::write(main.join("merged.rs"), "pub fn later() {}\n").unwrap();
+        fs::write(main.join("squashed.rs"), "pub fn first() {}\n").unwrap();
+        fs::write(main.join("ahead.rs"), "pub fn theirs() {}\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "--quiet", "-m", "main goes on"]);
+        git(&tree, &["add", "squashed.rs", "ahead.rs", "own.rs"]);
+        git(&tree, &["commit", "--quiet", "-m", "more"]);
+        let files = [
+            "open.rs",
+            "own.rs",
+            "ahead.rs",
+            "squashed.rs",
+            "merged.rs",
+            "-x",
+        ];
+        let until = Instant::now() + Duration::from_secs(10);
+        let judged = standings(&tree, &files, &main, until).unwrap();
+        let judged: Vec<Option<Standing>> = judged.into_iter().map(Result::ok).collect();
+        let expected = [
+            Standing::Uncommitted,
+            Standing::Unmerged,
+            Standing::Unmerged,
+            Standing::Merged,
+            Standing::Merged,
+        ]
+        .map(Some);
+        assert_eq!(judged[..5], expected);
+        assert_eq!(judged[5], None);
+    }
+
+    #[test]
+    fn a_file_git_cannot_hash_costs_only_its_own_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = Repo::new("unreadable");
+        let tree = repo.tree();
+        fs::write(tree.join("a.rs"), "pub fn renamed() {}\n").unwrap();
+        git(&tree, &["commit", "--quiet", "-am", "rename"]);
+        fs::write(tree.join("b.rs"), "pub fn mine() {}\n").unwrap();
+        fs::set_permissions(tree.join("b.rs"), fs::Permissions::from_mode(0o000)).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let judged = standings(&tree, &["b.rs", "a.rs"], &repo.main(), until).unwrap();
+        assert!(judged[0].is_err(), "{judged:?}");
+        assert_eq!(judged[1], Ok(Standing::Unmerged));
+    }
+
+    #[test]
+    fn a_workspace_below_the_top_of_its_repository_is_judged_the_same() {
+        let repo = Repo::new("below");
+        let (main, tree) = (repo.main().join("sub"), repo.tree().join("sub"));
+        fs::create_dir(&main).unwrap();
+        fs::create_dir(&tree).unwrap();
+        fs::write(tree.join("own.rs"), "pub fn own() {}\n").unwrap();
+        git(&tree, &["add", "own.rs"]);
+        git(&tree, &["commit", "--quiet", "-m", "own"]);
+        let until = Instant::now() + Duration::from_secs(10);
+        assert_eq!(
+            standing(&tree, "own.rs", &main, until),
+            Ok(Standing::Unmerged)
+        );
     }
 
     #[test]

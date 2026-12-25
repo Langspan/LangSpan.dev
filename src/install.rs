@@ -1,11 +1,9 @@
 //! Show or apply native hook registrations, preserving other settings.
 //!
-//! Generated commands carry an explicit shell-comment ownership marker. The
-//! previous, unmarked format is accepted only in the exact generated shape with
-//! an executable named `langspan`; other unmarked commands remain user-owned.
+//! Generated commands carry an explicit shell-comment ownership marker;
+//! unmarked commands remain user-owned.
 //! Settings-file symlinks are refused rather than silently replaced.
 
-pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub(crate) mod grok;
 mod plan;
@@ -22,10 +20,10 @@ use std::{
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::vendor::{HOST_TABLE, HostRow, Vendor, display_name, quote};
-pub use plan::{plan, plan_for, plan_user_for};
+pub use plan::plan_user_for;
 pub use settings::{
-    Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
-    parse_mcp_json, parse_text, read, read_mcp, read_text, write_or_remove_planned, write_planned,
+    Applied, LeftEmpty, Planner, json_bytes, json_left_empty, parse_json, parse_mcp_json,
+    parse_text, read, read_mcp, read_text, write_or_remove_planned, write_planned,
 };
 #[cfg(test)]
 use settings::{write_or_remove_with, write_planned_with};
@@ -49,7 +47,6 @@ pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|repl
 pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
 /// Antigravity's user-level group.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
-pub(crate) const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
 /// Host hook timeout in seconds; the adapter's own budget is shorter.
 pub const HOST_TIMEOUT_SECONDS: u64 = 5;
 /// Codex allows a SessionEnd hook at most 3 seconds (its hooks
@@ -67,27 +64,10 @@ impl Vendor {
     /// The key of the object that maps each event to its hooks: `hooks`, or
     /// for Antigravity, whose file maps hook names to definitions, LangSpan's
     /// own definition.
-    fn table(self) -> &'static str {
+    pub(crate) fn table(self) -> &'static str {
         match self {
             Self::Antigravity => ANTIGRAVITY_HOOK_NAME,
             _ => "hooks",
-        }
-    }
-
-    pub(crate) fn installed_table(self, settings: &Value) -> &'static str {
-        if self == Self::Antigravity
-            && settings
-                .get(ANTIGRAVITY_PROJECT_GROUP)
-                .and_then(Value::as_object)
-                .into_iter()
-                .flat_map(|group| group.values())
-                .flat_map(|groups| groups.as_array().into_iter().flatten())
-                .flat_map(entries_of)
-                .any(|entry| is_managed_for(self, entry))
-        {
-            ANTIGRAVITY_PROJECT_GROUP
-        } else {
-            self.table()
         }
     }
 
@@ -164,16 +144,6 @@ impl Vendor {
     // and does not become an argument. It survives executable relocations.
     fn marker(self) -> &'static str {
         match self {
-            Self::ClaudeCode => " # langspan-managed:claude-code:v1",
-            Self::Codex => " # langspan-managed:codex:v1",
-            Self::Antigravity => " # langspan-managed:antigravity:v1",
-        }
-    }
-
-    /// The user-level form has its own marker, so a project install and a
-    /// user install are never mistaken for one another.
-    fn user_marker(self) -> &'static str {
-        match self {
             Self::ClaudeCode => " # langspan-managed:claude-code:user:v1",
             Self::Codex => " # langspan-managed:codex:user:v1",
             Self::Antigravity => " # langspan-managed:antigravity:user:v2",
@@ -181,65 +151,13 @@ impl Vendor {
     }
 
     /// The generated command with its ownership marker.
-    fn mark(self, body: &str, user: bool) -> String {
-        let marker = if user {
-            self.user_marker()
-        } else {
-            self.marker()
-        };
-        format!("{body}{marker}")
+    fn mark(self, body: &str) -> String {
+        format!("{body}{}", self.marker())
     }
 
     /// The generated body of a marked command, if it carries this marker.
-    pub(crate) fn unmark(self, command: &str, user: bool) -> Option<&str> {
-        command.strip_suffix(match user {
-            true => self.user_marker(),
-            false => self.marker(),
-        })
-    }
-
-    /// Project files the host reads hooks from, relative to a project root.
-    pub fn project_hook_files(self) -> &'static [&'static str] {
-        match self {
-            Self::ClaudeCode => &[".claude/settings.local.json", ".claude/settings.json"],
-            Self::Codex => &[".codex/hooks.json"],
-            Self::Antigravity => &[".agents/hooks.json"],
-        }
-    }
-
-    /// The project file the host reads MCP servers from, relative to a
-    /// project root, where `hooks install` registers `langspan mcp` beside
-    /// the hooks. The other hosts' MCP servers are registered at user level.
-    pub fn project_mcp_file(self) -> Option<&'static str> {
-        match self {
-            Self::Antigravity => Some(".agents/mcp_config.json"),
-            _ => None,
-        }
-    }
-
-    /// Which project hooks the host runs for a session started in a linked
-    /// worktree that has a LangSpan install of its own, as far as it has
-    /// been observed. ADR 0003 records each rule and its evidence.
-    pub fn worktree_hooks(self) -> WorktreeHooks {
-        match self {
-            // Claude Code 2.1.330 on macOS (launch validation): the
-            // worktree's own project hooks and the main checkout's local
-            // settings both run.
-            Self::ClaudeCode => WorktreeHooks::Both,
-            // Codex 0.171.0 on macOS (issue #2): only the main checkout's
-            // project hooks run; the worktree's own never do.
-            Self::Codex => WorktreeHooks::MainOnly,
-            Self::Antigravity => WorktreeHooks::Unconfirmed,
-        }
-    }
-
-    /// The host and version a `worktree_hooks` rule was observed on.
-    pub fn worktree_hooks_observed(self) -> Option<&'static str> {
-        match self {
-            Self::ClaudeCode => Some("Claude Code 2.1.330"),
-            Self::Codex => Some("Codex 0.171.0"),
-            Self::Antigravity => None,
-        }
+    pub(crate) fn unmark(self, command: &str) -> Option<&str> {
+        command.strip_suffix(self.marker())
     }
 
     /// One hook entry running `command` for `event`, its timeout in seconds.
@@ -250,30 +168,6 @@ impl Vendor {
         entry.insert("timeout".into(), self.timeout(event).into());
         entry
     }
-}
-
-/// What a host runs for a session started in a linked worktree that has its
-/// own LangSpan project install. The main checkout's hook steps aside only
-/// for `Both`; otherwise it decides, so no event goes undecided.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorktreeHooks {
-    /// The worktree's own hooks and the main checkout's both run.
-    Both,
-    /// Only the main checkout's hooks run.
-    MainOnly,
-    /// Not observed on a real host.
-    Unconfirmed,
-}
-
-pub struct Registration {
-    pub executable: PathBuf,
-    pub state_dir: PathBuf,
-    pub workspace_id: String,
-    pub root: PathBuf,
-    /// False adds `--prompt-summary off` to the installed command.
-    pub share_prompt: bool,
-    /// False adds `--code-briefing off` to the installed command.
-    pub code_briefing: bool,
 }
 
 /// Whether two paths name the same directory: compared in canonical form,
@@ -388,41 +282,6 @@ fn homebrew_stable_path(canonical: &Path) -> Option<PathBuf> {
     .find(|candidate| fs::canonicalize(candidate).is_ok_and(|resolved| resolved == canonical))
 }
 
-impl Registration {
-    pub fn command(&self) -> String {
-        self.command_for(Vendor::ClaudeCode)
-    }
-
-    pub fn command_for(&self, vendor: Vendor) -> String {
-        self.command_for_event(vendor, None)
-    }
-
-    /// The command for one event. Only a host whose events do not name
-    /// themselves (`Vendor::names_event`) carries the event in it.
-    pub fn command_for_event(&self, vendor: Vendor, event: Option<&str>) -> String {
-        vendor.mark(&self.command_body(vendor, event), false)
-    }
-
-    fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
-        let mut words = head(&self.executable, vendor, event);
-        words.extend([
-            "--state-dir".into(),
-            quote(&self.state_dir.to_string_lossy()),
-            "--workspace".into(),
-            quote(&self.workspace_id),
-            "--root".into(),
-            quote(&self.root.to_string_lossy()),
-        ]);
-        if !self.share_prompt {
-            words.extend(["--prompt-summary".into(), "off".into()]);
-        }
-        if !self.code_briefing {
-            words.extend(["--code-briefing".into(), "off".into()]);
-        }
-        words.join(" ")
-    }
-}
-
 /// The words every generated command begins with: the executable, `hook`,
 /// the host and, for a host whose events do not name themselves, `--event`.
 fn head(executable: &Path, vendor: Vendor, event: Option<&str>) -> Vec<String> {
@@ -455,8 +314,8 @@ fn split_event(vendor: Vendor, mut words: Vec<String>) -> Option<(Vec<String>, O
     Some((words, Some(event)))
 }
 
-/// A user-level registration: no workspace and no root. The hook resolves
-/// both from each event's working directory.
+/// What an installed hook command says. The hook finds the workspace from
+/// each event's working directory.
 pub struct UserRegistration {
     pub executable: PathBuf,
     pub state_dir: PathBuf,
@@ -469,7 +328,7 @@ impl UserRegistration {
     }
 
     pub fn command_for_event(&self, vendor: Vendor, event: Option<&str>) -> String {
-        vendor.mark(&self.command_body(vendor, event), true)
+        vendor.mark(&self.command_body(vendor, event))
     }
 
     fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
@@ -516,7 +375,7 @@ pub(crate) fn parse_user_hook_naming(
         return None;
     }
     let command = hook.get("command").and_then(Value::as_str)?;
-    let body = vendor.unmark(command, true)?;
+    let body = vendor.unmark(command)?;
     let (words, event) = split_event(vendor, words(body)?)?;
     if words.len() < 3 {
         return None;
@@ -564,9 +423,9 @@ pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a
 /// group's `hooks` or listed directly under its event, in the
-/// `hooks` table or in one of Antigravity's LangSpan hook definitions.
+/// `hooks` table or in Antigravity's LangSpan hook definition.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {
-    ["hooks", ANTIGRAVITY_HOOK_NAME, ANTIGRAVITY_PROJECT_GROUP]
+    ["hooks", ANTIGRAVITY_HOOK_NAME]
         .into_iter()
         .filter_map(|table| settings[table].as_object())
         .flatten()
@@ -589,7 +448,7 @@ fn entries_of(group: &Value) -> Vec<&Value> {
 /// An option in `ours` that no install of this version writes, as one from
 /// another version or a hand can leave it.
 pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
-    let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing";
+    let written = "--event --state-dir --prompt-summary";
     managed_hooks(settings, ours)
         .iter()
         .filter_map(|hook| words(hook["command"].as_str()?))
@@ -600,8 +459,7 @@ pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Opti
 /// Whether the settings switch LangSpan's hooks off as a whole: an
 /// Antigravity hook definition runs none of its hooks with `"enabled": false`.
 pub fn switched_off(vendor: Vendor, settings: &Value) -> bool {
-    vendor == Vendor::Antigravity
-        && settings[vendor.installed_table(settings)]["enabled"] == json!(false)
+    vendor == Vendor::Antigravity && settings[vendor.table()]["enabled"] == json!(false)
 }
 
 /// The tool events whose group holding one of `ours` matches other tools
@@ -613,7 +471,7 @@ pub fn stale_matchers(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
-    let table = vendor.installed_table(settings);
+    let table = vendor.table();
     vendor
         .events()
         .iter()
@@ -640,7 +498,7 @@ pub fn missing_events(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
-    let table = vendor.installed_table(settings);
+    let table = vendor.table();
     missing_of(&vendor.hook_events(), &settings[table], ours)
 }
 
@@ -702,62 +560,6 @@ fn words(command: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-pub fn is_managed_for(vendor: Vendor, hook: &Value) -> bool {
-    parse_project_hook(vendor, hook).is_some()
-}
-
-/// The project-level registration a hook entry carries, if LangSpan wrote
-/// it: the generated words with any options after them.
-pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> {
-    if hook.get("type").and_then(Value::as_str) != Some("command") {
-        return None;
-    }
-    let command = hook.get("command").and_then(Value::as_str)?;
-    let (body, marked) = match vendor.unmark(command, false) {
-        Some(body) => (body, true),
-        None => (command, false),
-    };
-    let (words, event) = split_event(vendor, words(body)?)?;
-    if words.len() < 9 {
-        return None;
-    }
-    let mut parsed = Registration {
-        executable: words[0].clone().into(),
-        state_dir: words[4].clone().into(),
-        workspace_id: words[6].clone(),
-        root: words[8].clone().into(),
-        share_prompt: true,
-        code_briefing: true,
-    };
-    let options = Options::after(&parsed.command_body(vendor, event.as_deref()), body)?;
-    parsed.share_prompt = !options.say("--prompt-summary", "off");
-    parsed.code_briefing = !options.say("--code-briefing", "off");
-    let ours = marked
-        || vendor == Vendor::ClaudeCode
-            && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan");
-    ours.then_some(parsed)
-}
-
-/// The project-level registrations for `vendor` in the hook files at `dir`.
-/// A file that cannot be read safely is an error, never a guess.
-pub fn project_registrations(
-    vendor: Vendor,
-    dir: &Path,
-) -> Result<Vec<Registration>, crate::Error> {
-    let mut found = Vec::new();
-    for file in vendor.project_hook_files() {
-        let Some(settings) = read(&dir.join(file))? else {
-            continue;
-        };
-        found.extend(
-            managed_hooks(&settings, |hook| is_managed_for(vendor, hook))
-                .iter()
-                .filter_map(|hook| parse_project_hook(vendor, hook)),
-        );
-    }
-    Ok(found)
-}
-
 #[cfg(test)]
 #[path = "../tests/properties/terminal/state_dir.rs"]
 mod properties;
@@ -767,7 +569,7 @@ mod tests {
     use super::*;
 
     fn is_managed(hook: &Value) -> bool {
-        is_managed_for(Vendor::ClaudeCode, hook)
+        is_user_managed_for(Vendor::ClaudeCode, hook)
     }
 
     #[test]
@@ -825,7 +627,7 @@ mod tests {
         for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
             let named = names_state_dir_in(home, &default);
-            let command = vendor.mark(&hook(&default).body(vendor, event, named), true);
+            let command = vendor.mark(&hook(&default).body(vendor, event, named));
             assert!(!command.contains("--state-dir"), "{command}");
             let entry = json!({"type": "command", "command": command});
             let parsed = parse_user_hook_naming(vendor, &entry);
@@ -834,7 +636,7 @@ mod tests {
                 unnamed_state_dir().map(|dir| (dir, false))
             );
             let old = hook(&default).body(vendor, event, true);
-            let old = json!({"type": "command", "command": vendor.mark(&old, true)});
+            let old = json!({"type": "command", "command": vendor.mark(&old)});
             let (parsed, named) = parse_user_hook_naming(vendor, &old).unwrap();
             assert_eq!((&parsed.state_dir, named), (&default, true));
             assert!(!names_state_dir_in(home, &parsed.state_dir));
@@ -869,15 +671,23 @@ mod tests {
         }
     }
 
-    fn registration(root: &str) -> Registration {
-        Registration {
-            executable: "/opt/bin/langspan".into(),
+    fn user(executable: &str) -> UserRegistration {
+        UserRegistration {
+            executable: executable.into(),
             state_dir: "/home/u/.local/state/langspan".into(),
-            workspace_id: "demo".into(),
-            root: root.into(),
             share_prompt: true,
-            code_briefing: true,
         }
+    }
+
+    fn ours() -> UserRegistration {
+        user("/opt/bin/langspan")
+    }
+
+    fn plan(
+        existing: Option<Value>,
+        registration: Option<&UserRegistration>,
+    ) -> Result<Value, String> {
+        plan_user_for(Vendor::ClaudeCode, existing, registration)
     }
 
     struct Scratch(PathBuf);
@@ -1032,7 +842,7 @@ mod tests {
             r#"{"zeta":1,"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/x/guard.sh"}]}],"Stop":[]},"alpha":true}"#,
         )
         .unwrap();
-        let once = plan(Some(existing.clone()), Some(&registration("/r"))).unwrap();
+        let once = plan(Some(existing.clone()), Some(&ours())).unwrap();
         let keys: Vec<_> = once.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["zeta", "permissions", "hooks", "alpha"]);
         assert_eq!(
@@ -1057,32 +867,30 @@ mod tests {
             assert!(is_managed(&ours["hooks"][0]));
             assert!(ours["hooks"][0].get("onFailure").is_none());
         }
-        let twice = plan(Some(once.clone()), Some(&registration("/r"))).unwrap();
+        let twice = plan(Some(once.clone()), Some(&ours())).unwrap();
         assert_eq!(once, twice, "reinstalling replaces rather than duplicates");
-        let moved = plan(Some(once), Some(&registration("/other root"))).unwrap();
+        let moved = plan(Some(once), Some(&user("/other place/langspan"))).unwrap();
         assert_eq!(moved["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
         assert!(
             moved["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
                 .as_str()
                 .unwrap()
-                .contains("--root '/other root'")
+                .starts_with("'/other place/langspan'")
         );
     }
 
     #[test]
     fn only_langspan_hook_commands_are_recognised() {
-        let ours = json!({"type": "command", "command": registration("/it's here").command()});
+        let ours = json!({"type": "command", "command": user("/it's here").command_for(Vendor::ClaudeCode)});
         assert!(is_managed(&ours));
         assert_eq!(
             words(
-                ours["command"]
-                    .as_str()
-                    .unwrap()
-                    .strip_suffix(Vendor::ClaudeCode.marker())
+                Vendor::ClaudeCode
+                    .unmark(ours["command"].as_str().unwrap())
                     .unwrap()
             )
             .unwrap()
-            .last()
+            .first()
             .unwrap(),
             "/it's here"
         );
@@ -1097,38 +905,6 @@ mod tests {
                 "{other}"
             );
         }
-    }
-
-    fn user(executable: &str) -> UserRegistration {
-        UserRegistration {
-            executable: executable.into(),
-            state_dir: "/home/u/.local/state/langspan".into(),
-            share_prompt: true,
-        }
-    }
-
-    #[test]
-    fn project_and_user_installs_in_one_file_are_removed_independently() {
-        let project = plan(None, Some(&registration("/r"))).unwrap();
-        let both = plan_user_for(
-            Vendor::ClaudeCode,
-            Some(project.clone()),
-            Some(&user("/opt/bin/langspan")),
-        )
-        .unwrap();
-        assert_eq!(
-            plan_user_for(Vendor::ClaudeCode, Some(both.clone()), None).unwrap(),
-            project
-        );
-        let user_only = plan(Some(both), None).unwrap();
-        assert!(managed_hooks(&user_only, is_managed).is_empty());
-        assert!(
-            !managed_hooks(&user_only, |hook| is_user_managed_for(
-                Vendor::ClaudeCode,
-                hook
-            ))
-            .is_empty()
-        );
     }
 
     #[test]
@@ -1211,7 +987,7 @@ mod tests {
 
     #[test]
     fn every_end_of_reply_and_batch_event_is_registered_for_its_host() {
-        let claude = plan(None, Some(&registration("/r"))).unwrap();
+        let claude = plan(None, Some(&ours())).unwrap();
         for event in [
             "Stop",
             "StopFailure",
@@ -1223,10 +999,10 @@ mod tests {
             assert!(is_managed(&group["hooks"][0]), "{event}");
             assert!(group.get("matcher").is_none(), "{event} takes no matcher");
         }
-        let codex = plan_for(Vendor::Codex, None, Some(&registration("/r"))).unwrap();
+        let codex = plan_user_for(Vendor::Codex, None, Some(&ours())).unwrap();
         for event in ["Stop", "SubagentStart", "SubagentStop", "SessionEnd"] {
             assert!(
-                is_managed_for(Vendor::Codex, &codex["hooks"][event][0]["hooks"][0]),
+                is_user_managed_for(Vendor::Codex, &codex["hooks"][event][0]["hooks"][0]),
                 "{event}"
             );
         }
@@ -1237,7 +1013,7 @@ mod tests {
         }
         assert!(missing_events(Vendor::ClaudeCode, &claude, is_managed).is_empty());
         assert!(
-            missing_events(Vendor::Codex, &codex, |hook| is_managed_for(
+            missing_events(Vendor::Codex, &codex, |hook| is_user_managed_for(
                 Vendor::Codex,
                 hook
             ))
@@ -1247,8 +1023,8 @@ mod tests {
 
     #[test]
     fn an_install_from_before_the_stop_events_upgrades_in_place() {
-        let command = registration("/r").command();
-        let ours = |matcher: Option<&str>| {
+        let command = ours().command_for(Vendor::ClaudeCode);
+        let entry = |matcher: Option<&str>| {
             let mut group =
                 json!({"hooks": [{"type": "command", "command": command, "timeout": 5}]});
             if let Some(matcher) = matcher {
@@ -1257,13 +1033,13 @@ mod tests {
             group
         };
         let old = json!({"hooks": {
-            "PreToolUse": [ours(Some(MATCHER))],
-            "PostToolUse": [ours(Some(POST_MATCHER))],
-            "PostToolUseFailure": [ours(Some(MATCHER))],
+            "PreToolUse": [entry(Some(MATCHER))],
+            "PostToolUse": [entry(Some(POST_MATCHER))],
+            "PostToolUseFailure": [entry(Some(MATCHER))],
             "Stop": [{"hooks": [{"type": "command", "command": "say done"}]}],
-            "SessionStart": [ours(None)],
-            "UserPromptSubmit": [ours(None)],
-            "SessionEnd": [ours(None)],
+            "SessionStart": [entry(None)],
+            "UserPromptSubmit": [entry(None)],
+            "SessionEnd": [entry(None)],
         }});
         assert_eq!(
             missing_events(Vendor::ClaudeCode, &old, is_managed),
@@ -1275,7 +1051,7 @@ mod tests {
                 "PostToolBatch"
             ]
         );
-        let upgraded = plan(Some(old.clone()), Some(&registration("/r"))).unwrap();
+        let upgraded = plan(Some(old.clone()), Some(&ours())).unwrap();
         assert!(missing_events(Vendor::ClaudeCode, &upgraded, is_managed).is_empty());
         for (event, groups) in upgraded["hooks"].as_object().unwrap() {
             let count = groups
@@ -1330,27 +1106,19 @@ mod tests {
 
     #[test]
     fn a_matcher_other_than_this_versions_is_stale_for_its_event_only() {
-        let registration = Registration {
-            executable: "/opt/bin/langspan".into(),
-            state_dir: "/state".into(),
-            workspace_id: "demo".into(),
-            root: "/work/repo".into(),
-            share_prompt: true,
-            code_briefing: true,
-        };
         for vendor in Vendor::ALL {
-            let ours = |hook: &Value| is_managed_for(vendor, hook);
-            let mut settings = plan_for(vendor, None, Some(&registration)).unwrap();
+            let managed = |hook: &Value| is_user_managed_for(vendor, hook);
+            let mut settings = plan_user_for(vendor, None, Some(&ours())).unwrap();
             assert!(
-                stale_matchers(vendor, &settings, ours).is_empty(),
+                stale_matchers(vendor, &settings, managed).is_empty(),
                 "{vendor:?}"
             );
             let event = vendor.events()[0];
-            let table = vendor.installed_table(&settings);
+            let table = vendor.table();
             let group = &mut settings[table][event][0];
             group["matcher"] = json!("^(nothing)$");
             assert_eq!(
-                stale_matchers(vendor, &settings, ours),
+                stale_matchers(vendor, &settings, managed),
                 [event],
                 "{vendor:?}"
             );
@@ -1366,13 +1134,13 @@ mod tests {
             },
         });
         let vendor = Vendor::Antigravity;
-        let project = plan_for(vendor, Some(original.clone()), Some(&registration("/r"))).unwrap();
-        let keys: Vec<_> = project.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_PROJECT_GROUP]);
-        assert_eq!(project["format-on-save"], original["format-on-save"]);
-        assert!(project.get("hooks").is_none(), "no `hooks` table");
-        let ours = &project[ANTIGRAVITY_PROJECT_GROUP];
-        let registered: Vec<_> = ours.as_object().unwrap().keys().collect();
+        let planned = plan_user_for(vendor, Some(original.clone()), Some(&ours())).unwrap();
+        let keys: Vec<_> = planned.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_HOOK_NAME]);
+        assert_eq!(planned["format-on-save"], original["format-on-save"]);
+        assert!(planned.get("hooks").is_none(), "no `hooks` table");
+        let entries = &planned[ANTIGRAVITY_HOOK_NAME];
+        let registered: Vec<_> = entries.as_object().unwrap().keys().collect();
         assert_eq!(registered, vendor.hook_events());
         for (event, matcher) in [
             ("PreToolUse", Some(ANTIGRAVITY_MATCHER)),
@@ -1382,12 +1150,12 @@ mod tests {
         ] {
             let entry = match matcher {
                 Some(matcher) => {
-                    assert_eq!(ours[event][0]["matcher"], matcher, "{event}");
-                    &ours[event][0]["hooks"][0]
+                    assert_eq!(entries[event][0]["matcher"], matcher, "{event}");
+                    &entries[event][0]["hooks"][0]
                 }
                 None => {
-                    assert!(ours[event][0].get("hooks").is_none(), "{event}");
-                    &ours[event][0]
+                    assert!(entries[event][0].get("hooks").is_none(), "{event}");
+                    &entries[event][0]
                 }
             };
             assert_eq!(entry["type"], "command", "{event}");
@@ -1398,80 +1166,59 @@ mod tests {
                 "{command}"
             );
             assert!(
-                command.ends_with(" # langspan-managed:antigravity:v1"),
+                command.ends_with(" # langspan-managed:antigravity:user:v2"),
                 "{command}"
             );
-            assert!(is_managed_for(vendor, entry), "{event}");
+            assert!(is_user_managed_for(vendor, entry), "{event}");
         }
         for event in ["Stop", "PostInvocation", "SessionEnd"] {
-            assert!(ours.get(event).is_none(), "{event} is not registered");
+            assert!(entries.get(event).is_none(), "{event} is not registered");
         }
-        assert!(missing_events(vendor, &project, |hook| is_managed_for(vendor, hook)).is_empty());
+        assert!(
+            missing_events(vendor, &planned, |hook| is_user_managed_for(vendor, hook)).is_empty()
+        );
         assert_eq!(
-            managed_hooks(&project, |hook| is_managed_for(vendor, hook)).len(),
+            managed_hooks(&planned, |hook| is_user_managed_for(vendor, hook)).len(),
             4
         );
-        let again = plan_for(vendor, Some(project.clone()), Some(&registration("/r"))).unwrap();
+        let again = plan_user_for(vendor, Some(planned.clone()), Some(&ours())).unwrap();
         assert_eq!(
-            again, project,
+            again, planned,
             "reinstalling replaces rather than duplicates"
         );
-
-        let both = plan_user_for(
-            vendor,
-            Some(project.clone()),
-            Some(&user("/opt/bin/langspan")),
-        )
-        .unwrap();
         assert_eq!(
-            managed_hooks(&both, |hook| is_user_managed_for(vendor, hook)).len(),
-            4
+            plan_user_for(vendor, Some(planned), None).unwrap(),
+            original
         );
-        assert_eq!(
-            plan_user_for(vendor, Some(both.clone()), None).unwrap(),
-            project
-        );
-        assert_eq!(plan_for(vendor, Some(project), None).unwrap(), original);
-        let fresh = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
-        assert_eq!(plan_for(vendor, Some(fresh), None).unwrap(), json!({}));
-        let malformed = json!({ANTIGRAVITY_PROJECT_GROUP: []});
-        assert!(plan_for(vendor, Some(malformed), None).is_err());
+        let fresh = plan_user_for(vendor, None, Some(&ours())).unwrap();
+        assert_eq!(plan_user_for(vendor, Some(fresh), None).unwrap(), json!({}));
+        let malformed = json!({ANTIGRAVITY_HOOK_NAME: []});
+        assert!(plan_user_for(vendor, Some(malformed), None).is_err());
     }
 
     #[test]
     fn an_antigravity_command_is_ours_only_with_an_event_it_is_registered_for() {
         let vendor = Vendor::Antigravity;
-        let project = registration("/r").command_for_event(vendor, Some("PreToolUse"));
-        let user_level = user("/opt/bin/langspan").command_for_event(vendor, Some("SessionStart"));
-        assert!(is_managed_for(
-            vendor,
-            &json!({"type": "command", "command": project})
-        ));
-        assert!(is_user_managed_for(
-            vendor,
-            &json!({"type": "command", "command": user_level})
-        ));
+        let command = ours().command_for_event(vendor, Some("PreToolUse"));
+        let hook = |command: &str| json!({"type": "command", "command": command});
+        assert!(is_user_managed_for(vendor, &hook(&command)));
         assert_eq!(
-            registration("/r").command_for_event(Vendor::Codex, Some("PreToolUse")),
-            registration("/r").command_for(Vendor::Codex)
+            ours().command_for_event(Vendor::Codex, Some("PreToolUse")),
+            ours().command_for(Vendor::Codex)
         );
         for command in [
-            registration("/r").command_for(vendor),
-            project.replace("--event PreToolUse", "--event Stop"),
-            project.replace("--event PreToolUse ", "") + " --event PreToolUse",
-            user_level.replace("--event SessionStart", "--event"),
+            ours().command_for(vendor),
+            command.replace("--event PreToolUse", "--event Stop"),
+            command.replace("--event PreToolUse ", "") + " --event PreToolUse",
+            command.replace("--event PreToolUse", "--event"),
         ] {
-            let hook = json!({"type": "command", "command": command});
-            assert!(
-                !is_managed_for(vendor, &hook) && !is_user_managed_for(vendor, &hook),
-                "{command}"
-            );
+            assert!(!is_user_managed_for(vendor, &hook(&command)), "{command}");
         }
     }
 
     #[test]
     fn malformed_settings_are_refused_without_changes() {
-        assert!(plan(Some(json!([])), Some(&registration("/r"))).is_err());
+        assert!(plan(Some(json!([])), Some(&ours())).is_err());
         assert!(plan(Some(json!({"hooks": []})), None).is_err());
     }
 

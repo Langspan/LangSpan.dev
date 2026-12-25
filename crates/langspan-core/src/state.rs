@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::messages::mail::Mail;
 use crate::{
-    Adoption, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor, Intent, InterfaceNotice,
-    Lease, Message, Note, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionId, SessionLiveness, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
+    Adoption, CheckoutChange, CheckoutRun, ClockAnchor, Intent, InterfaceNotice, Lease, Message,
+    Note, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
     WorkspaceGit, WorkspaceId,
 };
 
@@ -77,17 +77,13 @@ pub struct State {
     /// Sessions in a reply, with when its prompt was recorded (issue #714).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replying: Shared<BTreeMap<String, u64>>,
-    /// Check records per workspace, newest first, at most `MAX_CHECKS`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) checks: Shared<BTreeMap<String, Vec<CheckRecord>>>,
     /// Interface changes per workspace, newest first, all a briefing may name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) interface_notices: Shared<BTreeMap<String, Vec<InterfaceNotice>>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) notes: Shared<BTreeMap<String, Vec<Note>>>,
-    /// Standing decisions per workspace, newest first, at most
-    /// `MAX_DECISIONS` (roadmap B11).
+    /// Standing decisions per workspace, newest first (roadmap B11).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) decisions: Shared<BTreeMap<String, Vec<crate::RecordedDecision>>>,
     #[serde(default, skip_serializing_if = "Mail::is_empty")]
@@ -185,10 +181,6 @@ impl State {
 
     pub fn activity(&self) -> &BTreeMap<String, SessionActivity> {
         &self.activity
-    }
-
-    pub fn checks(&self) -> &BTreeMap<String, Vec<CheckRecord>> {
-        &self.checks
     }
 
     /// The messages someone is still owed, per workspace, newest first.

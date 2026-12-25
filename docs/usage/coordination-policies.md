@@ -20,7 +20,6 @@ prints the table in effect, and `--json` prints it as rows:
 | `stale_base`: the file changed after this session last read it | Refuse | No |
 | `unread_lines`: the edit would change lines another live session wrote, unread | Refuse | No |
 | `commit_held`: a commit would take another live session's changes | Refuse | No |
-| `landing_not_ready`: `land` without passing evidence on the exact tree (exit code 6) | Refuse | No |
 
 ## The rename hold
 

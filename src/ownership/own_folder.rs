@@ -30,6 +30,7 @@ pub(crate) const ENDED: &str = "langspan-ended";
 const CACHE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 const LISTED: usize = 64 << 20;
 pub(crate) const CALLED: &str = "waiting";
+pub(crate) const HELD: &str = "held.json";
 pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
 pub(crate) const PLAN: &str = "langspan-move";
@@ -91,15 +92,6 @@ pub(crate) fn made_for(root: &Path) -> impl Iterator<Item = (PathBuf, PathBuf, S
         let folder = Path::new(pointer.trim_end()).parent()?.to_owned();
         Some((git, folder, session.trim_end().to_owned()))
     })
-}
-
-pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
-    let (_, folder, session) = made_for(root).find(|(git, _, _)| {
-        let sent = fs::read_to_string(git.join(SENT)).unwrap_or_default();
-        sent.lines()
-            .any(|line| line.split(' ').any(|one| one == piece))
-    })?;
-    Some((folder.canonicalize().unwrap_or(folder), session))
 }
 
 #[derive(Clone, Copy, PartialEq)]

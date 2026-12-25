@@ -3,11 +3,13 @@
 //! banners group its variants by domain. Prepared adapter inputs are skipped
 //! both ways, so they never cross the wire.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LivenessStatus,
+    AnchorIndex, CallSite, FileState, InflightSymbol, InterfaceChange, LivenessStatus,
     ObservedFile, PathRegions, Policy, PolicyCase, ProcessIdentity, RefusalKind, ScanCoverage,
     SourceOrigin, ToolIdentity, ToolResult, WaitResult, WrittenLines, is_false, is_zero_u64,
 };
@@ -219,15 +221,6 @@ pub enum Command {
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
     },
-    RecordCheck {
-        workspace_id: String,
-        name: String,
-        command: String,
-        tree_oid: String,
-        head_oid: Option<String>,
-        result: CheckResult,
-        duration_ms: u64,
-    },
     ObserveInterface {
         workspace_id: String,
         path: String,
@@ -274,9 +267,14 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
     },
-    /// Read-only: the workspace's standing decisions, newest first.
+    /// Read-only: one page of the workspace's standing decisions, newest
+    /// first, after the decision `after`; with `paths`, only those about them.
     Decisions {
         workspace_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
     },
     /// Send one line to a session of the workspace, or with `to` absent to
     /// every other session at work in its repository.
@@ -492,6 +490,8 @@ pub enum Command {
     AcknowledgeInterface {
         session_id: String,
         notice_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        names: BTreeSet<String>,
     },
     /// The session's hook placed these interface notices of a briefing in
     /// its context (`Briefing::interface_notice_ids`), so no hold tells
@@ -500,6 +500,8 @@ pub enum Command {
     InterfaceShown {
         session_id: String,
         notice_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        names: BTreeSet<String>,
     },
     Complete {
         session_id: String,
@@ -520,6 +522,8 @@ pub enum Command {
         paths: Vec<String>,
         result: ToolResult,
         lease_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        written: Option<Vec<ObservedFile>>,
     },
     ObserveDisk {
         workspace_id: String,

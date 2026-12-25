@@ -23,8 +23,6 @@ const STRICT: &[&str] = &[
     "call-breaks-outcome-v11.json /outcome/breaks/N/after_arity",
     "call-breaks-outcome-v11.json /outcome/breaks/N/before_arity",
     "call-breaks-outcome-v11.json /outcome/breaks/N/call",
-    "check-recorded-outcome-v11.json /outcome/check",
-    "check-recorded-outcome-v11.json /outcome/check/result",
     "checkout-observed-outcome-v11.json /outcome/change",
     "checkout-run-observed-outcome-v11.json /outcome/run",
     "conflict-outcome-v11.json /outcome/holders/N",
@@ -179,6 +177,6 @@ fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(events.len() > 90, "{} event places", events.len());
+    assert!(events.len() >= 90, "{} event places", events.len());
     assert!(accepted.is_empty(), "events accepted: {accepted:#?}");
 }

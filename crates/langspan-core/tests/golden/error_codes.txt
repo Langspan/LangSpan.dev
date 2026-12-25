@@ -8,7 +8,6 @@ event_too_large
 index_unavailable
 internal
 invalid_adoption
-invalid_alert
 invalid_base
 invalid_batch
 invalid_branch_oids

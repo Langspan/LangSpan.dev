@@ -2,7 +2,7 @@
 //! included: the request each builds, its reply printed, and the exit code.
 
 use crate::flags::number;
-use langspan::cli::render::{print_human, print_project_hook_reruns};
+use langspan::cli::render::print_human;
 use langspan::shell::sender::sign;
 use langspan::{
     ipc::client,
@@ -298,9 +298,7 @@ pub(crate) fn request(
             ["decide", workspace, text, paths @ ..] if !paths.is_empty() => {
                 decide_command(workspace, text, paths, &mut options)?
             }
-            ["decisions", workspace] => Command::Decisions {
-                workspace_id: (*workspace).into(),
-            },
+            ["decisions", workspace] => decisions_command(workspace, &mut options),
             ["forget", workspace, note] => Command::Forget {
                 workspace_id: (*workspace).into(),
                 note_id: (*note).into(),
@@ -365,14 +363,6 @@ pub(crate) fn request(
         println!("{output}");
     } else {
         print_human(&response, &state_dir)?;
-        if let Outcome::WorkspaceMoved {
-            workspace,
-            from_root,
-            ..
-        } = &response.outcome
-        {
-            print_project_hook_reruns(&state_dir, workspace, from_root);
-        }
     }
     Ok(match response.outcome {
         Outcome::Error { .. } => 1,
@@ -455,6 +445,14 @@ fn remember_command(
         paths: paths.iter().map(|path| (*path).into()).collect(),
         symbol: options.remove("--symbol"),
         tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
+    }
+}
+
+fn decisions_command(workspace: &str, options: &mut BTreeMap<String, String>) -> Command {
+    Command::Decisions {
+        workspace_id: workspace.into(),
+        paths: Vec::new(),
+        after: options.remove("--after"),
     }
 }
 

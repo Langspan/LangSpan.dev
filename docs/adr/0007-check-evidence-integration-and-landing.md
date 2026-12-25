@@ -29,25 +29,9 @@ that moved this morning.
 
 ## Decision
 
-**A check record names its tree.** `langspan check run WORKSPACE --name NAME
--- COMMAND...` records the command, its exit status, its duration and the Git
-tree of everything the command could read. The command line is recorded with
-the same secret redaction as check output, so a token passed on it is not
-stored; the check's name and program still identify it, and a record stored
-before this redaction is redacted when it is shown. Redaction never makes a
-record longer than the 512-byte command limit: a line that would outgrow it
-keeps its longest redacted prefix that fits, ending in `[redacted]`, so a
-store written by an earlier build still opens, and a request it recorded is
-still answered when retried with its request ID. For a working directory that tree
-is built through a private index from every tracked and every untracked,
-unignored file, so it is exact even with uncommitted changes. The tree is taken
-before and after the command. If they differ, or the command did not finish,
-the result is **inconclusive**: it is not about any one tree. An inconclusive
-combined check says why, as one reason the CLI prints and the MCP result
-carries in `inconclusive`: the cause, the files that differed from the combined
-tree (at most 20 named, each added, modified or deleted and whether it is
-untracked; paths redacted, as data) and the next step. The reason is part of
-the result, not the record: a replay of the same request says only that.
+**A result names its tree.** Amended 24 December 2026: `langspan check run`,
+which ran a command on the working tree and kept its result, is removed with its
+record. No landing had read that record since the landing line checks by itself.
 
 **Combining without a checkout.** `langspan integrate check WORKSPACE --onto
 BRANCH --name NAME BRANCH... -- COMMAND...` fetches the remote's current
@@ -597,28 +581,11 @@ index, `HEAD`, local branches or configuration.
   with a stored receipt (two a second). Two processes landing under the same
   request ID share one place and one turn, as they shared one turn before.
 - An MCP check's output goes to the adapter's log, not to the tool result.
-- **Filters are not run for a snapshot.** The private index is built with
-  every configured filter driver's `clean`, `smudge` and `process` set empty
-  and `required` false, and with fsmonitor off, for `read-tree`, `add` and
-  `write-tree` alike (any of them can rehash a racily clean entry). A
-  repository program therefore never runs to take a snapshot, and a required
-  filter that is not installed (Git LFS configured, LFS absent) no longer
-  stops `check run`. The cost: a filtered file that changed locally is
-  recorded as its raw bytes, not as the object the filter would store. An
-  unchanged file keeps HEAD's blob. Test:
-  `check_run_with_a_required_filter_that_is_not_installed_records_the_raw_tree`.
-- **Sparse checkouts.** Paths outside a sparse checkout stay as they are in
-  HEAD: `git add -A` itself leaves them alone, even through the private index
-  that has no skip-worktree bits. Observed with Git 2.56.0 in cone, non-cone
-  and sparse-index modes; an older Git that does not apply the sparse
-  patterns to `add` would record them as deleted. Test:
-  `check_run_in_a_sparse_checkout_records_heads_tree_when_nothing_changed`.
 - **Shallow clones are refused.** `integrate check` and `land` stop before
   fetching when `git rev-parse --is-shallow-repository` is not `false`: the
   merge base of a cut-off history can be missing or wrong, and a wrong combine
   would be checked and landed as if it were right. The message says to run
-  `git fetch --unshallow`. `check run` still works in a shallow clone; it
-  needs no history. Test:
+  `git fetch --unshallow`. Test:
   `integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do`.
 - The temporary checkout of a combined result (`git worktree add`) still runs
   the repository's smudge filters. A combined check in a repository whose

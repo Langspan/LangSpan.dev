@@ -46,24 +46,30 @@ fn root() -> &'static PathBuf {
         let root = std::fs::canonicalize(create_private_dir()).unwrap();
         write_new(root.join("not-a-dir"), b"blocked");
         write_new(root.join("a.txt"), b"hello\n");
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status();
+        assert!(made.unwrap().success());
         root
     })
 }
 
+fn with_root_for_the_seeds_folder(payload: &[u8]) -> Vec<u8> {
+    match std::str::from_utf8(payload) {
+        Ok(text) => text
+            .replace("/work/demo", root().to_str().unwrap())
+            .into_bytes(),
+        Err(_) => payload.to_vec(),
+    }
+}
+
 fn config(vendor: Vendor, native_grok: bool) -> Config {
-    let root = root();
     Config {
         budget: Duration::from_millis(50),
         share_prompt: false,
-        code_briefing: false,
         native_grok,
-        registered: false,
-        ..Config::new(
-            root.join("not-a-dir"),
-            "fuzz-work".to_owned(),
-            root.clone(),
-            vendor,
-        )
+        ..Config::new(root().join("not-a-dir"), vendor)
     }
 }
 
@@ -71,6 +77,8 @@ fuzz_target!(|data: &[u8]| {
     let Some((&host, payload)) = data.split_first() else {
         return;
     };
+    let payload = with_root_for_the_seeds_folder(payload);
+    let payload = payload.as_slice();
     let deadline = Instant::now() + Duration::from_secs(5);
     let reply = match host % 3 {
         0 => claude_code::run_until(payload, &config(Vendor::ClaudeCode, false), deadline),

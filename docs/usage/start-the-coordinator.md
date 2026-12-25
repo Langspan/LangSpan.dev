@@ -35,7 +35,7 @@ The automatic start follows these rules:
 | Turn it off | Set `LANGSPAN_AUTOSTART=off`. |
 
 While the coordinator waits for a Git read, other sessions can still get
-admission and renew landing turns. If a request returns
+admission. If a request returns
 `coordination_unavailable`, retry with the same request ID and arguments.
 
 If requests keep timing out, run `langspan doctor`. When the state owner's

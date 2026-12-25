@@ -142,8 +142,8 @@ served by three rows:
   that mention the old name. Since
   [issue #217](https://github.com/Langspan/LangSpan.dev/issues/217), Git
   decides how long such a change is in flight: once committed on its
-  worktree's branch, it alerts until the peer's `HEAD` contains the commit
-  (`merge-base --is-ancestor`), even after its session ended, and never
+  worktree's branch, it alerts until the peer's `HEAD` has that version of the
+  file or lacks no commit that touches it, even after its session ended, and never
   after ([ADR 0029](0029-break-alerts-at-write-time.md)).
 
 **The semantic index never leaves the machine.** Cross-machine publications

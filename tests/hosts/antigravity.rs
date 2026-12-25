@@ -4,8 +4,6 @@
 //! `fixtures/antigravity-constructed`: built from Antigravity's documentation,
 //! not captured from an Antigravity run (see their README).
 
-#[path = "antigravity/groups.rs"]
-mod groups;
 #[path = "antigravity/shell_wait.rs"]
 mod shell_wait;
 use crate::support;
@@ -27,20 +25,6 @@ fn write_stdin_allowing_early_exit(child: &mut std::process::Child, input: &[u8]
     }
 }
 
-fn run_installed_shell_hook(command: &str, input: &[u8]) -> std::process::Output {
-    let mut shell = Process::new("sh");
-    shell
-        .arg("-c")
-        .arg(command)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = support::Owned::spawn(&mut shell);
-    write_stdin_allowing_early_exit(child.child(), input);
-    child.wait_with_output()
-}
-
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const FIXTURE_ROOT: &str = "/work/demo";
 /// The root of the events captured from Antigravity 1.5.14.
@@ -48,7 +32,7 @@ const CAPTURED_ROOT: &str = "/work/repo";
 /// `PreToolUse`'s answer when LangSpan has no objection: Antigravity 1.5.14
 /// reads `{}` there as a refusal.
 const ALLOW: &str = r#"{"decision":"allow"}"#;
-/// What `install` and `hooks install` say Antigravity's verification is
+/// What `install` says Antigravity's verification is
 /// (issue #195): the host version, and that a resumed conversation sends no
 /// SessionStart.
 const VERIFIED_NOTE: &str = "Antigravity: verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
@@ -484,14 +468,13 @@ fn langspan(state: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn hooks(state: &Path, root: &Path, action: &str, extra: &[&str]) -> String {
-    let root = root.to_str().unwrap();
-    let mut arguments = vec!["hooks", action, "antigravity", "--root", root];
-    if action == "install" {
-        arguments.extend(["--workspace", "work"]);
-    }
-    arguments.extend(extra);
-    langspan(state, &arguments)
+/// Installs for Antigravity in HOME and returns its hook settings.
+fn installed(state: &Path, home: &Path) -> Value {
+    let home_arg = home.to_str().unwrap();
+    let install = ["install", "--home", home_arg, "--hosts", "antigravity"];
+    langspan(state, &[&install[..], &["--apply"]].concat());
+    let hooks = fs::read(home.join(".gemini/config/hooks.json")).unwrap();
+    serde_json::from_slice(&hooks).unwrap()
 }
 
 const OWN_HOOKS: &str = r#"{
@@ -532,217 +515,6 @@ const OWN_MCP: &str = r#"{
   }
 }
 "#;
-
-#[test]
-fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
-    let base = scratch("install");
-    let root = base.join("repo");
-    fs::create_dir_all(root.join(".agents/rules")).unwrap();
-    let state = base.join("state");
-    let own_rule = "---\ntrigger: always_on\n---\nUse tabs.\n";
-    fs::write(root.join(".agents/hooks.json"), OWN_HOOKS).unwrap();
-    fs::write(root.join(".agents/mcp_config.json"), OWN_MCP).unwrap();
-    fs::write(root.join(".agents/rules/style.md"), own_rule).unwrap();
-
-    let dry = hooks(&state, &root, "install", &[]);
-    assert!(dry.contains("Dry run"), "{dry}");
-    assert_eq!(
-        fs::read_to_string(root.join(".agents/hooks.json")).unwrap(),
-        OWN_HOOKS
-    );
-    assert!(!root.join(".agents/rules/langspan.md").exists());
-
-    let applied = hooks(&state, &root, "install", &["--apply"]);
-    assert!(applied.contains(VERIFIED_NOTE), "{applied}");
-    assert!(!applied.contains("not yet verified"), "{applied}");
-    let installed: Value =
-        serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
-            .unwrap();
-    let owner: Value = serde_json::from_str(OWN_HOOKS).unwrap();
-    assert_eq!(installed["format-on-save"], owner["format-on-save"]);
-    assert_eq!(installed["notify"], owner["notify"]);
-    let ours = &installed["langspan-project"];
-    for (event, entry) in [
-        ("PreToolUse", &ours["PreToolUse"][0]["hooks"][0]),
-        ("PostToolUse", &ours["PostToolUse"][0]["hooks"][0]),
-        ("SessionStart", &ours["SessionStart"][0]),
-        ("PreInvocation", &ours["PreInvocation"][0]),
-    ] {
-        let command = entry["command"].as_str().unwrap();
-        assert!(
-            command.contains(&format!(" hook antigravity --event {event} ")),
-            "{command}"
-        );
-        assert_eq!(entry["timeout"], 5);
-    }
-    let mcp: Value =
-        serde_json::from_str(&fs::read_to_string(root.join(".agents/mcp_config.json")).unwrap())
-            .unwrap();
-    assert_eq!(mcp["mcpServers"]["other"]["command"], "npx");
-    let server = &mcp["mcpServers"]["langspan"];
-    assert!(server.get("type").is_none(), "{server}");
-    assert!(server["command"].as_str().unwrap().ends_with("/langspan"));
-    assert_eq!(
-        server["args"],
-        json!(["mcp", "--state-dir", std::path::absolute(&state).unwrap()])
-    );
-    let rule = fs::read_to_string(root.join(".agents/rules/langspan.md")).unwrap();
-    assert!(rule.starts_with("---\ntrigger: always_on\n"), "{rule}");
-
-    let command = ours["PreToolUse"][0]["hooks"][0]["command"]
-        .as_str()
-        .unwrap();
-    let output = run_installed_shell_hook(command, b"{\"conversationId\":\"c\"}");
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), ALLOW);
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("unsupported"),
-        "the hook ran"
-    );
-
-    let again = hooks(&state, &root, "install", &["--apply"]);
-    assert_eq!(again.matches("already matches").count(), 3, "{again}");
-
-    let removed = hooks(&state, &root, "remove", &["--apply"]);
-    assert!(removed.contains("Removed"), "{removed}");
-    assert_eq!(
-        fs::read_to_string(root.join(".agents/hooks.json")).unwrap(),
-        OWN_HOOKS,
-        "byte for byte"
-    );
-    assert_eq!(
-        fs::read_to_string(root.join(".agents/mcp_config.json")).unwrap(),
-        OWN_MCP,
-        "byte for byte"
-    );
-    assert!(!root.join(".agents/rules/langspan.md").exists());
-    assert_eq!(
-        fs::read_to_string(root.join(".agents/rules/style.md")).unwrap(),
-        own_rule
-    );
-    let twice = hooks(&state, &root, "remove", &["--apply"]);
-    assert_eq!(twice.matches("already matches").count(), 2, "{twice}");
-
-    let fresh = base.join("fresh");
-    fs::create_dir_all(&fresh).unwrap();
-    hooks(&state, &fresh, "install", &["--apply"]);
-    hooks(&state, &fresh, "remove", &["--apply"]);
-    for file in [".agents/hooks.json", ".agents/mcp_config.json"] {
-        let left: Value =
-            serde_json::from_str(&fs::read_to_string(fresh.join(file)).unwrap()).unwrap();
-        assert_eq!(left, json!({}), "{file}");
-    }
-    fs::remove_dir_all(&base).unwrap();
-}
-
-#[test]
-fn doctor_reports_the_project_antigravity_install() {
-    let f = Fixture::new();
-    let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--apply"]);
-    let home = f.base.join("home");
-    let root = f.root();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["doctor", "--root"])
-        .arg(&root)
-        .arg("--home")
-        .arg(&home)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(!text.contains("antigravity"), "{text}");
-
-    let path = root.join(".agents/hooks.json");
-    let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    installed["langspan-project"]
-        .as_object_mut()
-        .unwrap()
-        .remove("PreInvocation");
-    fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["doctor", "--root"])
-        .arg(&root)
-        .arg("--home")
-        .arg(&home)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    let line = text
-        .lines()
-        .find(|line| line.contains("antigravity hooks in"))
-        .unwrap();
-    assert!(
-        line.starts_with("FIX ") && line.contains("not installed for PreInvocation"),
-        "{line}"
-    );
-
-    installed["langspan-project"]["enabled"] = json!(false);
-    fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(&state)
-        .args(["doctor", "--root"])
-        .arg(&root)
-        .arg("--home")
-        .arg(&home)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        text.lines().any(|line| line.starts_with("FIX ")
-            && line.contains("\"enabled\": false, so none of LangSpan's hooks there run")),
-        "{text}"
-    );
-}
-
-#[test]
-fn the_user_level_hook_steps_aside_for_the_workspaces_project_install() {
-    let f = Fixture::new();
-    let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--apply"]);
-    fs::create_dir(f.root().join("sub")).unwrap();
-    let mut shell = event("pre-run-command.json", &f.root());
-    shell["toolCall"]["args"]["Cwd"] = json!(f.root().join("sub"));
-    for (name, body) in [
-        ("PreToolUse", shell),
-        ("PreToolUse", event("pre-replace.json", &f.root())),
-        ("SessionStart", event("session-start.json", &f.root())),
-    ] {
-        let (coverage, stdout) = user_hook(&state, name, &body);
-        assert!(
-            coverage.starts_with("deferred_to_project:"),
-            "{name}: {coverage}"
-        );
-        let expected = if name == "PreToolUse" { ALLOW } else { "{}" };
-        assert_eq!(stdout, expected, "{name}");
-    }
-}
-
-#[test]
-fn the_user_level_hook_decides_where_the_project_definition_is_switched_off() {
-    let f = Fixture::new();
-    let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--apply"]);
-    let path = f.root().join(".agents/hooks.json");
-    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    settings["langspan-project"]["enabled"] = json!(false);
-    fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
-    f.bob_holds_a();
-    let (coverage, stdout) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
-    assert!(coverage.starts_with("denied:"), "{coverage}");
-    let reply: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(reply["decision"], "deny", "{stdout}");
-
-    settings["langspan-project"]["enabled"] = json!(true);
-    fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
-    let (coverage, _) = user_hook(&state, "PreToolUse", &event("pre-replace.json", &f.root()));
-    assert!(coverage.starts_with("deferred_to_project:"), "{coverage}");
-}
 
 #[test]
 fn a_user_level_conversation_is_coordinated_in_each_of_its_workspace_folders() {
@@ -1301,11 +1073,9 @@ fn the_installed_command_resolves_the_workspace_from_the_event_not_its_directory
     let f = Fixture::new();
     f.captured_repository();
     let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--apply"]);
-    let installed: Value =
-        serde_json::from_str(&fs::read_to_string(f.root().join(".agents/hooks.json")).unwrap())
-            .unwrap();
-    let command = installed["langspan-project"]["PreToolUse"][0]["hooks"][0]["command"]
+    fs::create_dir(f.root().join(".agents")).unwrap();
+    let installed = installed(&state, &f.base.join("home"));
+    let command = installed["langspan"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
     // Antigravity 1.5.14 runs a hook through a shell, in `<workspace>/.agents`.
@@ -1334,14 +1104,9 @@ fn the_installed_command_resolves_the_workspace_from_the_event_not_its_directory
 #[test]
 fn the_installed_matchers_name_the_tools_antigravity_1_5_14_sends() {
     let base = scratch("matchers");
-    let root = base.join("repo");
-    fs::create_dir_all(&root).unwrap();
-    hooks(&base.join("state"), &root, "install", &["--apply"]);
-    let installed: Value =
-        serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
-            .unwrap();
+    let installed = installed(&base.join("state"), &base.join("home"));
     let names = |event: &str| -> Vec<String> {
-        installed["langspan-project"][event][0]["matcher"]
+        installed["langspan"][event][0]["matcher"]
             .as_str()
             .unwrap()
             .strip_prefix("^(")
@@ -1386,82 +1151,24 @@ fn doctor(state: &Path, root: Option<&Path>, home: &Path) -> String {
 }
 
 #[test]
-fn an_empty_mcp_config_is_an_empty_configuration_at_both_levels() {
-    let f = Fixture::new();
-    let state = f.base.join("state");
-    let root = f.root();
-    fs::create_dir_all(root.join(".agents")).unwrap();
-    fs::write(root.join(".agents/mcp_config.json"), "").unwrap();
-    let home = f.base.join("home");
-    let config = home.join(".gemini/config");
-    fs::create_dir_all(&config).unwrap();
-    fs::write(config.join("mcp_config.json"), "").unwrap();
-
-    let text = doctor(&state, Some(&root), &home);
-    assert!(
-        !text
-            .lines()
-            .any(|line| line.starts_with("FIX ") && line.contains("mcp_config.json")),
-        "{text}"
-    );
-
-    let dry = hooks(&state, &root, "install", &[]);
-    assert!(dry.contains("Dry run"), "{dry}");
-    hooks(&state, &root, "install", &["--apply"]);
+fn an_empty_mcp_config_is_an_empty_configuration() {
+    let base = scratch("empty");
+    let (state, home) = (base.join("state"), base.join("home"));
+    let mcp = home.join(".gemini/config/mcp_config.json");
+    fs::create_dir_all(mcp.parent().unwrap()).unwrap();
+    fs::write(&mcp, "").unwrap();
+    let text = doctor(&state, None, &home);
+    assert!(!text.contains("mcp_config.json"), "{text}");
+    installed(&state, &home);
+    let written: Value = serde_json::from_slice(&fs::read(&mcp).unwrap()).unwrap();
+    assert_eq!(written["mcpServers"]["langspan"]["args"][0], "mcp");
+    let text = doctor(&state, None, &home);
+    assert!(!text.contains("antigravity"), "{text}");
+    fs::write(&mcp, "\n").unwrap();
     let home_arg = home.to_str().unwrap();
-    langspan(
-        &state,
-        &[
-            "install",
-            "--home",
-            home_arg,
-            "--hosts",
-            "antigravity",
-            "--apply",
-        ],
-    );
-    for file in [
-        root.join(".agents/mcp_config.json"),
-        config.join("mcp_config.json"),
-    ] {
-        let mcp: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(mcp["mcpServers"]["langspan"]["args"][0], "mcp", "{file:?}");
-    }
-    let text = doctor(&state, Some(&root), &home);
-    assert!(!text.contains("antigravity"), "{text}");
-
-    fs::write(root.join(".agents/mcp_config.json"), "\n").unwrap();
-    let removed = hooks(&state, &root, "remove", &["--apply"]);
+    let removed = langspan(&state, &["uninstall", "--home", home_arg, "--apply"]);
     assert!(!removed.contains("not valid JSON"), "{removed}");
-}
-
-#[test]
-fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
-    let f = Fixture::new();
-    let state = f.base.join("state");
-    let root = f.root();
-    let home = f.base.join("home");
-    hooks(&state, &root, "install", &["--apply"]);
-    let path = root.join(".agents/hooks.json");
-    let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    installed["langspan-project"]["PreToolUse"][0]["matcher"] =
-        json!("^(write_to_file|replace_file_content|multi_replace_file_content|run_command)$");
-    installed["langspan-project"]["PostToolUse"][0]["matcher"] = json!(
-        "^(write_to_file|replace_file_content|multi_replace_file_content|run_command|view_file)$"
-    );
-    fs::write(&path, serde_json::to_string_pretty(&installed).unwrap()).unwrap();
-    let text = doctor(&state, Some(&root), &home);
-    let line = text
-        .lines()
-        .find(|line| line.contains("antigravity hooks in"))
-        .unwrap_or_else(|| panic!("{text}"));
-    assert!(line.starts_with("FIX "), "{line}");
-    assert!(line.contains("PreToolUse, PostToolUse"), "{line}");
-    assert!(line.contains("hooks install antigravity"), "{line}");
-
-    hooks(&state, &root, "install", &["--apply"]);
-    let text = doctor(&state, Some(&root), &home);
-    assert!(!text.contains("antigravity"), "{text}");
+    fs::remove_dir_all(&base).unwrap();
 }
 
 #[test]
@@ -1494,5 +1201,16 @@ fn doctor_reports_fix_for_user_level_matchers_that_name_none_of_the_edit_tools()
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.starts_with("FIX "), "{line}");
     assert!(line.contains("PreToolUse"), "{line}");
+
+    installed["langspan"]
+        .as_object_mut()
+        .unwrap()
+        .remove("PreInvocation");
+    installed["langspan"]["enabled"] = json!(false);
+    fs::write(&path, installed.to_string()).unwrap();
+    let text = doctor(&state, None, &home);
+    assert!(text.contains("not installed for PreInvocation"), "{text}");
+    let off = "\"enabled\": false, so none of LangSpan's hooks there run";
+    assert!(text.contains(off), "{text}");
     fs::remove_dir_all(&base).unwrap();
 }

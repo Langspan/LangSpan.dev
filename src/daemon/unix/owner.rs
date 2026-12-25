@@ -4,8 +4,11 @@ use super::{
     indexed_workspaces, next_workspace, panic_for_test, rest_after, retired, scan_due,
     scan_timing_of, stale_report, touched_workspaces,
 };
-use super::{AskedToStop, Inputs};
-use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
+use super::{AskedToStop, Inputs, Response, now_ms};
+use crate::daemon::{
+    first_picture,
+    scan_worker::{MOST_PATIENCE, PATIENCE},
+};
 use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome};
 use std::{
@@ -284,6 +287,7 @@ impl Owner {
             };
             let store = &mut parts.store;
             let graph_reader = self.graph_reader.as_ref();
+            let owed = first_picture::owed(store.state(), &parts.directory, &job.request.command);
             let (touched, acts) = touched_workspaces(store.state(), &job.request.command);
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
@@ -314,12 +318,36 @@ impl Owner {
                     self.urgent.push_back(id);
                 }
             }
-            let _ = job.reply.send(response);
+            if let Err(unheard) = job.reply.send(response) {
+                self.end_refused_edit(&unheard);
+            }
+            if let Some(owed) = owed {
+                first_picture::take(&self.parts.directory, owed);
+            }
             if let Some(id) = removed {
                 self.note_removed(&id);
             }
             if let Some(id) = activated {
                 self.note_workspace_active(&id);
+            }
+        }
+    }
+
+    fn end_refused_edit(&mut self, unheard: &Response) {
+        if let Outcome::Admitted { lease } = &unheard.outcome
+            && lease.exclusive_files
+            && !unheard.replayed
+        {
+            let id = crate::daemon::coordinator_wire_id("unheard", &[&lease.lease_id]);
+            let end = Command::Complete {
+                session_id: lease.session_id.clone(),
+                lease_id: lease.lease_id.clone(),
+            };
+            let ended = self.parts.store.execute(&id, &end, &end, now_ms());
+            if let Err(error) = ended {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"error","event":"unheard_admission_stays","detail":error.to_string()}),
+                );
             }
         }
     }
@@ -597,7 +625,7 @@ impl Owner {
             .filter(|remove| {
                 let would = langspan_core::decide(state, remove, "remove", now).outcome;
                 matches!(would, Outcome::WorkspaceRemoval { ending, .. }
-                    if ending.notes == 0 && ending.messages_pending == 0)
+                    if ending.notes == 0 && ending.decisions == 0 && ending.messages_pending == 0)
             })
             .collect();
         for remove in gone {

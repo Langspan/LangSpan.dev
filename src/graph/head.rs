@@ -219,10 +219,7 @@ impl Index {
     ) -> Result<bool, Failure> {
         let enough = max_files.saturating_add(1);
         let mut files: BTreeSet<String> = self.query_all(
-            &format!(
-                "SELECT DISTINCT path FROM {} WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
-                self.defining(name)?
-            ),
+            "SELECT DISTINCT path FROM defined WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
             params![workspace_id, name, enough as i64],
             |r| r.get(0),
         )?;

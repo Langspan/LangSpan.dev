@@ -385,9 +385,6 @@ cases! {
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
         Decide, Decisions,
     ],
-    "checks" => [
-        RecordCheck,
-    ],
     "graph" => [
         ObserveInterface, InterfaceShown,
         AcknowledgeInterface, GraphReferences,

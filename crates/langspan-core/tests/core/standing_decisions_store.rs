@@ -5,9 +5,6 @@ use crate::records;
 
 use langspan_core::{Command, Outcome, State};
 
-/// What a workspace holds at most.
-const MAX_DECISIONS: usize = 64;
-
 fn run(state: &mut State, id: &str, now_ms: u64, command: Command) -> Result<Outcome, String> {
     match records::run(state, id, command, now_ms) {
         outcome @ Outcome::Error { .. } => Err(format!("{outcome:?}")),
@@ -38,11 +35,50 @@ fn listed(state: &mut State) -> Vec<langspan_core::RecordedDecision> {
         9,
         Command::Decisions {
             workspace_id: "demo".into(),
+            paths: Vec::new(),
+            after: None,
         },
     ) {
-        Ok(Outcome::Decisions { decisions }) => decisions,
+        Ok(Outcome::Decisions { decisions, .. }) => decisions,
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn many_long_decisions_leave_the_status_view_its_sessions() {
+    let mut state = ready();
+    let line = "x".repeat(200);
+    for n in 0..200 {
+        let long = decide_command(&[&line], &[]);
+        run(&mut state, &format!("d{n}"), 1, long).unwrap();
+    }
+    let (mut view, mut summary) = langspan_core::status_view(&state, 2);
+    langspan_core::shrink_status(&mut view, &mut summary, |view, summary| {
+        serde_json::to_vec(&(view, summary)).unwrap().len() <= 48 * 1024
+    });
+    assert!(view.sessions().contains_key("alice"), "{summary:?}");
+}
+
+#[test]
+fn removing_a_workspace_names_and_ends_its_decisions() {
+    let mut state = ready();
+    run(&mut state, "d", 1, decide_command(&["a"], &[])).unwrap();
+    let remove = |apply| Command::WorkspaceRemove {
+        workspace_id: "demo".into(),
+        apply,
+    };
+    let preview = run(&mut state, "dry", 2, remove(false)).unwrap();
+    let preview = serde_json::to_value(preview).unwrap();
+    assert_eq!(preview["ending"]["decisions"], 1, "{preview}");
+    run(&mut state, "gone", 3, remove(true)).unwrap();
+    run(
+        &mut state,
+        "back",
+        4,
+        records::workspace("demo", "/repos/demo"),
+    )
+    .unwrap();
+    assert!(listed(&mut state).is_empty());
 }
 
 #[test]
@@ -105,22 +141,4 @@ fn a_decision_that_holds_nothing_or_too_much_is_refused() {
     };
     assert!(run(&mut state, "d2", 2, unknown).is_err());
     assert!(listed(&mut state).is_empty());
-}
-
-#[test]
-fn the_oldest_decision_is_dropped_past_the_limit() {
-    let mut state = ready();
-    for n in 0..=MAX_DECISIONS {
-        run(
-            &mut state,
-            &format!("dec-{n}"),
-            2,
-            decide_command(&[&format!("line {n}")], &[]),
-        )
-        .unwrap();
-    }
-    let held = listed(&mut state);
-    assert_eq!(held.len(), MAX_DECISIONS);
-    assert_eq!(held[0].decision.decision_id, format!("dec-{MAX_DECISIONS}"));
-    assert!(held.iter().all(|kept| kept.decision.decision_id != "dec-0"));
 }

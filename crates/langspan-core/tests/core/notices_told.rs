@@ -91,6 +91,7 @@ fn shown(state: &mut State, id: &str, notice_ids: &[&str], now: u64) -> Vec<Even
         Command::InterfaceShown {
             session_id: "alice".into(),
             notice_ids: notice_ids.iter().map(|id| (*id).into()).collect(),
+            names: ["save".into()].into(),
         },
         now,
     )
@@ -119,6 +120,7 @@ fn a_notice_told_outside_a_briefing_is_left_out_of_the_next_one() {
     let event = Event::InterfaceNoticesTold {
         session_id: "alice".into(),
         notice_ids: vec!["n1".into()],
+        names: Default::default(),
         via,
     };
     apply(&mut state, &event).unwrap();
@@ -133,6 +135,7 @@ fn a_shown_report_names_one_to_four_valid_notices_of_a_current_session() {
     let ask = |session: &str, ids: Vec<String>| Command::InterfaceShown {
         session_id: session.into(),
         notice_ids: ids,
+        names: Default::default(),
     };
     for (command, code) in [
         (ask("alice", Vec::new()), "invalid_told"),

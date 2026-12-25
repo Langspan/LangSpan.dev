@@ -719,12 +719,16 @@ fn a_stop_failure_releases_and_records_only_the_error_type() {
 }
 
 #[test]
-fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
+fn a_stop_from_a_session_the_coordinator_never_saw_prints_nothing() {
     let f = Fixture::in_a_plain_directory();
     let stop = f.hook("claude-code", f.captured("stop", BOB));
-    assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
+    assert_eq!(stop.coverage, "stopped", "{}", stop.detail);
+    assert!(
+        stop.detail.contains("0 open admission(s)"),
+        "{}",
+        stop.detail
+    );
     assert!(stop.stdout.is_empty());
-    assert!(!f.state().sessions().contains_key(&claude(BOB)));
 }
 
 #[test]

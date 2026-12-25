@@ -78,8 +78,8 @@ Ask the lead to have each agent commit its own lines with
 `langspan commit --mine` and land the commits with `langspan land`. Claude
 Code agents have a landing skill for these steps. `land` replays the
 commits onto the newest tip of the branch your landing policy names, runs
-the policy's command on exactly that result, and pushes only if it passes. A
-landing prints a line that starts with `LANDED`.
+the policy's command on exactly that result, and pushes only if it passes. It
+names each commit that is now on that branch.
 [Checks and landing](usage/checks-and-landing.md) covers every option.
 
 ## Check that it worked

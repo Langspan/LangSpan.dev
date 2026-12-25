@@ -1,4 +1,4 @@
-user_version = 13
+user_version = 14
 
 -- index files_by_baseline on files
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
@@ -17,7 +17,8 @@ CREATE INDEX symbols_by_content ON symbols(content);
 
 -- table contents on contents
 CREATE TABLE contents (
-    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, partial INTEGER NOT NULL);
+    id INTEGER PRIMARY KEY, project INTEGER NOT NULL, key TEXT NOT NULL,
+    partial INTEGER NOT NULL, UNIQUE (project, key));
 
 -- table files on files
 CREATE TABLE files (
@@ -40,12 +41,15 @@ CREATE TABLE inflight_files (
 
 -- table mentions on mentions
 CREATE TABLE mentions (
-    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
-    PRIMARY KEY (name, content)) WITHOUT ROWID;
+    name TEXT NOT NULL, project INTEGER NOT NULL, content INTEGER NOT NULL,
+    lines TEXT NOT NULL, PRIMARY KEY (name, project, content)) WITHOUT ROWID;
 
 -- table passes on passes
 CREATE TABLE passes (
     workspace_id TEXT NOT NULL PRIMARY KEY, count INTEGER NOT NULL) WITHOUT ROWID;
+
+-- table projects on projects
+CREATE TABLE projects (id INTEGER PRIMARY KEY, common_dir TEXT NOT NULL UNIQUE);
 
 -- table retries on retries
 CREATE TABLE retries (
@@ -56,7 +60,7 @@ CREATE TABLE retries (
 -- table roots on roots
 CREATE TABLE roots (
     workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
-    revision INTEGER NOT NULL) WITHOUT ROWID;
+    revision INTEGER NOT NULL, project INTEGER NOT NULL) WITHOUT ROWID;
 
 -- table scan_summary on scan_summary
 CREATE TABLE scan_summary (
@@ -64,10 +68,11 @@ CREATE TABLE scan_summary (
 
 -- table symbols on symbols
 CREATE TABLE symbols (
-    name TEXT NOT NULL, content INTEGER NOT NULL, place INTEGER NOT NULL,
+    name TEXT NOT NULL, project INTEGER NOT NULL, content INTEGER NOT NULL,
+    place INTEGER NOT NULL,
     kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
     signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL,
-    block_digest TEXT, PRIMARY KEY (name, content, place)) WITHOUT ROWID;
+    block_digest TEXT, PRIMARY KEY (name, project, content, place)) WITHOUT ROWID;
 
 -- table totals on totals
 CREATE TABLE totals (
@@ -124,15 +129,14 @@ END;
 
 -- view defined on defined
 CREATE VIEW defined AS
-    SELECT f.workspace_id, f.path, f.digest, s.*
-    FROM symbols s CROSS JOIN files f INDEXED BY files_by_content ON f.content = s.content;
-
--- view defined_in_files on defined_in_files
-CREATE VIEW defined_in_files AS
-    SELECT f.workspace_id, f.path, f.digest, s.*
-    FROM files f CROSS JOIN symbols s ON s.content = f.content;
+    SELECT r.workspace_id, f.path, f.digest, s.*
+    FROM roots r CROSS JOIN symbols s USING (project)
+    CROSS JOIN files f INDEXED BY files_by_content
+    ON f.content = s.content AND f.workspace_id = r.workspace_id;
 
 -- view mentioned on mentioned
 CREATE VIEW mentioned AS
-    SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
-    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;
+    SELECT r.workspace_id, f.path, f.digest, m.name, m.lines
+    FROM roots r CROSS JOIN mentions m USING (project)
+    CROSS JOIN files f INDEXED BY files_by_content
+    ON f.content = m.content AND f.workspace_id = r.workspace_id;

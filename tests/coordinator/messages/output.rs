@@ -291,8 +291,6 @@ fn start_prompt(f: &Fixture, prompt: &Value, stdout: Stdio) -> Child {
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["hook", "codex", "--state-dir"])
         .arg(f.state_dir())
-        .args(["--workspace", "work", "--root"])
-        .arg(f.work())
         .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(stdout)

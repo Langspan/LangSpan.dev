@@ -9,7 +9,7 @@ use std::{
 #[derive(Clone, Copy)]
 pub(crate) struct HookDeadline {
     pub(crate) by: Instant,
-    pre_tool: bool,
+    pub(crate) pre_tool: bool,
 }
 
 impl From<Instant> for HookDeadline {
@@ -21,6 +21,17 @@ impl From<Instant> for HookDeadline {
 impl HookDeadline {
     pub(crate) fn new(by: Instant, pre_tool: bool) -> Self {
         Self { by, pre_tool }
+    }
+
+    /// The time for a first question. A finished call keeps half of what is
+    /// left, so that its report is still kept when no answer comes.
+    pub(super) fn first(self) -> Self {
+        if self.pre_tool {
+            return self;
+        }
+        let now = Instant::now();
+        let by = now + self.by.saturating_duration_since(now) / 2;
+        Self { by, ..self }
     }
 
     pub(crate) fn call(self, state: &Path, request: &Request) -> Result<Response, ClientError> {
@@ -131,12 +142,8 @@ mod retry {
     fn busy_reader_exhausts_the_original_hook_budget() {
         let start = Instant::now();
         let ms = Duration::from_millis;
-        let config = crate::hook::Config::new(
-            "state".into(),
-            "demo",
-            "root".into(),
-            crate::install::Vendor::ClaudeCode,
-        );
+        let config =
+            crate::hook::Config::new("state".into(), crate::hosts::vendor::Vendor::ClaudeCode);
         assert_eq!(config.budget, ms(1500));
         let by = start + config.budget;
         let busy = Response {

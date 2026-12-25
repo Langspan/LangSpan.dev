@@ -59,7 +59,6 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
 #[track_caller]
 pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
     socket_fits(state_dir);
-    let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
         super::exec::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
@@ -67,10 +66,9 @@ pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Ow
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
             .stdout(std::process::Stdio::null())
-            .stderr(stderr),
+            .stderr(daemon_log(state_dir)),
     );
     daemon_started(state_dir, &mut daemon);
-    let _ = std::fs::remove_file(daemon_stderr(state_dir));
     daemon
 }
 
@@ -82,6 +80,10 @@ pub fn held_daemon_lock(state_dir: &std::path::Path) -> std::fs::File {
     std::fs::set_permissions(&path, mode).unwrap();
     lock.try_lock().unwrap();
     lock
+}
+
+pub fn daemon_log(state_dir: &std::path::Path) -> std::fs::File {
+    std::fs::File::create(daemon_stderr(state_dir)).unwrap()
 }
 
 fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
@@ -108,7 +110,8 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
                 panic!(
                     "the coordinator at {} exited before it answered: {exit}\n{}",
                     state_dir.display(),
-                    std::fs::read_to_string(daemon_stderr(state_dir)).unwrap_or_default()
+                    std::fs::read_to_string(daemon_stderr(state_dir))
+                        .unwrap_or_else(|error| format!("its output was not kept: {error}"))
                 );
             }
             langspan::ipc::client::call(state_dir, &status)
@@ -116,6 +119,7 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
                 .map_err(|error| error.to_string())
         },
     );
+    let _ = std::fs::remove_file(daemon_stderr(state_dir));
 }
 
 /// Waits up to 30 s for the coordinator at `state_dir` to record an event

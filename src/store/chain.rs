@@ -168,13 +168,12 @@ fn links(connection: &Connection, first: u64, last: u64) -> StoreResult<BTreeMap
             Some((_, gap)) => gap.digest.clone(),
             None => head,
         };
-        let (_, shown) = super::shown_event(serde_json::from_str(&stored)?, stored.clone())?;
         out.insert(
             seq,
             Link {
                 prev_digest,
                 digest: digest.clone(),
-                stored: (shown == stored).then_some(stored),
+                stored,
             },
         );
         (after, head) = (seq, digest);

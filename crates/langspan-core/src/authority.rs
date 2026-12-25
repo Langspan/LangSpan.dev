@@ -44,7 +44,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
-        | Command::RecordCheck { .. }
         | Command::ObserveInterface { .. }
         | Command::Remember { .. }
         | Command::ObserveNoteAnchors { .. }

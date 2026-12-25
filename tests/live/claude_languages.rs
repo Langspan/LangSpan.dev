@@ -17,7 +17,7 @@
 //! allowed-tools list names `Edit` for the one definition file. No mode that
 //! skips prompts is used and no prompt is answered. Both sessions are real
 //! Claude Code sessions; LangSpan's project hooks come from
-//! `langspan hooks install claude-code --apply` in a throwaway repository.
+//! `support::hooks_of_the_install` in a throwaway repository.
 
 use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::Duration};
@@ -221,17 +221,7 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         .args(["workspace", "add", "live"])
         .arg(&root)
         .args(["--request-id", "ws"]));
-    run(langspan()
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "live",
-            "--root",
-        ])
-        .arg(&root)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &root);
     support::wait_for("the index", Duration::from_secs(60), || {
         let text = run(langspan().args(["graph", "references", "live", fixture.symbol, "--json"]));
         let answer: Value = serde_json::from_str(&text).unwrap();
