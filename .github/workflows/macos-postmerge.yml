@@ -162,11 +162,9 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Install the toolchain from rust-toolchain.toml
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+      # Beside the steps up to `wait`, none of which uses the toolchain.
+      - name: Start to install the toolchain from rust-toolchain.toml
+        run: bash scripts/ci-toolchain.sh start
       - name: Name the cache keys
         id: keys
         env:
@@ -185,6 +183,9 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
+      - name: Wait until the toolchain is installed
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci-toolchain.sh wait
       - name: Install the test runner
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
@@ -278,11 +279,9 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Install the toolchain from rust-toolchain.toml
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+      # Beside the steps up to `wait`, none of which uses the toolchain.
+      - name: Start to install the toolchain from rust-toolchain.toml
+        run: bash scripts/ci-toolchain.sh start
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -296,6 +295,9 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Wait until the toolchain is installed
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci-toolchain.sh wait
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard

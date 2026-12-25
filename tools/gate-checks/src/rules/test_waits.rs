@@ -24,6 +24,7 @@ struct Found {
     short: BTreeSet<usize>,
     long: BTreeSet<usize>,
     program: BTreeSet<usize>,
+    endless: BTreeSet<usize>,
 }
 
 fn nanos(unit: &str, digits: &str) -> u128 {
@@ -107,6 +108,12 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
         })
     };
     let mut found = Found::default();
+    for (at, text) in raw_lines.iter().enumerate() {
+        let waits = re!(r"(?:\b|\\n)(?:while|until)\b.*\bdo\b.*\bsleep\s+[0-9]").is_match(text);
+        if waits && !re!(r"-lt\b|\bkill -0\b").is_match(text) && !explained(at + 1) {
+            found.endless.insert(at + 1);
+        }
+    }
 
     for call in py::finds(re!(r"(\bfn\s+|\.)?\bsleep\s*\("), &code, 0) {
         let Some(whole) = call.get(0) else { continue };
@@ -219,6 +226,7 @@ fn scan_all(root: &str) -> Result<BTreeMap<String, Found>, String> {
         let mut found = scan(&read_text(&py::join(root, &path))?, kill_ns);
         if path.starts_with("tests/support/") {
             found.short.clear();
+            found.endless.clear();
         }
         out.insert(path, found);
     }
@@ -242,6 +250,9 @@ pub fn count(root: &str, counts: &mut Counts) -> Result<Vec<String>, String> {
         );
         refused.extend(found.fixed.iter().map(|line| format!(
             "{path}:{line}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs"
+        )));
+        refused.extend(found.endless.iter().map(|line| format!(
+            "{path}:{line}: a shell loop that nothing ends; it outlives a test that fails: use support::until_there(...), or say in an `// INVARIANT:` note what ends it"
         )));
         refused.extend(found.long.iter().map(|line| format!(
             "{path}:{line}: a limit no shorter than the time after which nextest kills the test; lower it, or say in an `// INVARIANT:` note why it is never reached"
