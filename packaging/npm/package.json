@@ -1,6 +1,6 @@
 {
   "name": "langspan",
-  "version": "0.70.0",
+  "version": "0.71.0",
   "private": true,
   "description": "Keep your AI coding tools. Get them working together. Installs the verified native CLI for macOS and Linux.",
   "license": "Apache-2.0",
