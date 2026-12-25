@@ -268,7 +268,7 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
 /// The held messages `me` is still owed, as a briefing at a turn's start
 /// delivers them: a handoff only to a session that takes one.
 pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
-    (state.messages.owed(me)).filter(move |message| takes_handoff(state, me, message))
+    mail::owed(state, me).filter(move |message| takes_handoff(state, me, message))
 }
 
 /// An upper bound on the bytes an adapter renders for one message: a label
@@ -337,8 +337,7 @@ pub(crate) fn decide_send(
         Some(to) => {
             validate_id(to, "session ID")?;
             ensure(
-                (state.sessions.get(to.as_str()))
-                    .is_some_and(|it| it.workspace_id == *workspace_id),
+                sessions_of_agent(state, to).any(|it| it.workspace_id == *workspace_id),
                 ErrorCode::RecipientNotFound.as_str(),
                 "The recipient is not a session of this workspace; `langspan status` lists them",
             )?;

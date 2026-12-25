@@ -14,6 +14,8 @@ const PARTS_WITH_THE_STORE_FIRST: [&str; 3] = ["", "-wal", "-shm"];
 struct SetAside {
     to: String,
     is_done: bool,
+    #[serde(default)]
+    does_not_fit: bool,
 }
 
 fn is_there(path: &Path) -> bool {
@@ -22,17 +24,22 @@ fn is_there(path: &Path) -> bool {
 
 pub(crate) fn set_aside_or_finish(
     directory: &Path,
-    earlier_format: impl FnOnce() -> Option<i64>,
+    earlier_format: Option<i64>,
+    does_not_fit: bool,
 ) -> Result<Option<PathBuf>, Error> {
     let store_is_there = is_there(&directory.join(STORE));
     let mut aside = match read(directory)? {
         Some(aside) if !aside.is_done && !store_is_there => aside,
         _ => {
-            let Some(format) = earlier_format() else {
+            let Some(format) = earlier_format else {
                 return Ok(None);
             };
             let to = free_name(directory, format);
-            SetAside { to, is_done: false }
+            SetAside {
+                to,
+                is_done: false,
+                does_not_fit,
+            }
         }
     };
     aside.write(directory)?;
@@ -100,9 +107,14 @@ pub(crate) fn news(directory: &Path) -> Option<String> {
     let aside = read(directory).ok()?.filter(|aside| aside.is_done)?;
     let to = aside.place(directory);
     is_there(&to).then(|| {
+        let place = crate::text::literal(to.display());
+        if aside.does_not_fit {
+            return format!(
+                "LangSpan started a new history, because the events of the earlier one do not fit together. Nothing was deleted: it is in {place}, and daemon.log says why."
+            );
+        }
         format!(
-            "This version of LangSpan started a new history, because it cannot read the one an earlier version kept; the old one is in {}, and you can delete it.",
-            crate::text::literal(to.display())
+            "This version of LangSpan started a new history, because it cannot read the one an earlier version kept; the old one is in {place}, and you can delete it."
         )
     })
 }
@@ -159,9 +171,7 @@ mod tests {
         }
 
         fn starts(&self) -> Result<Store, Error> {
-            let store = self.0.join(STORE);
-            set_aside_or_finish(&self.0, || crate::store::earlier_format(&store))?;
-            Store::open(&store)
+            crate::daemon::open_store::open_or_set_aside(&self.0)
         }
 
         fn kept_in(&self, name: &str) -> String {
@@ -178,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_store_of_an_earlier_format_is_kept_whole_and_a_new_one_starts() {
-        for format in [1, 4, 8] {
+        for format in [1, 4, 8, 9, 10] {
             let scratch = Scratch::killed_with_all_in_the_wal("older", format);
             for settings in ["config.json", "landing-agreed"] {
                 local::replace_private(&scratch.0, settings, b"theirs").unwrap();
@@ -190,6 +200,9 @@ mod tests {
             assert_eq!(scratch.kept_in(&to), "kept", "what only the -wal held");
             let news = news(&scratch.0).unwrap();
             assert!(news.contains(&to) && news.lines().count() == 1, "{news}");
+            let does_not_fit = format >= crate::store::OLDEST_FORMAT;
+            assert_eq!(news.contains("delete it"), !does_not_fit, "{news}");
+            assert_eq!(news.contains("daemon.log says why"), does_not_fit);
             assert_eq!(scratch.starts().unwrap().state().generation(), 2);
             news_was_seen(&scratch.0);
             assert_eq!(super::news(&scratch.0), None);
@@ -230,7 +243,11 @@ mod tests {
         for moved in 0..=PARTS_WITH_THE_STORE_FIRST.len() {
             let scratch = Scratch::killed_with_all_in_the_wal("killed", 4);
             let to = "state.sqlite3.format-4".to_owned();
-            let aside = SetAside { to, is_done: false };
+            let aside = SetAside {
+                to,
+                is_done: false,
+                does_not_fit: false,
+            };
             aside.write(&scratch.0).unwrap();
             for part in &PARTS_WITH_THE_STORE_FIRST[..moved] {
                 let file = |name: &str| scratch.0.join(format!("{name}{part}"));
@@ -248,7 +265,11 @@ mod tests {
     fn a_store_that_is_there_again_after_a_killed_start_gets_a_name_of_its_own() {
         let scratch = Scratch::killed_with_all_in_the_wal("again", 4);
         let to = "state.sqlite3.format-4".to_owned();
-        let aside = SetAside { to, is_done: false };
+        let aside = SetAside {
+            to,
+            is_done: false,
+            does_not_fit: false,
+        };
         aside.write(&scratch.0).unwrap();
         let first = Connection::open(scratch.0.join(STORE)).unwrap();
         first
@@ -273,7 +294,11 @@ mod tests {
     fn a_rest_whose_place_is_taken_is_left_whole() {
         let scratch = Scratch::killed_with_all_in_the_wal("rest", 4);
         let to = "state.sqlite3.format-4".to_owned();
-        let aside = SetAside { to, is_done: false };
+        let aside = SetAside {
+            to,
+            is_done: false,
+            does_not_fit: false,
+        };
         aside.write(&scratch.0).unwrap();
         fs::rename(scratch.0.join(STORE), scratch.0.join(&aside.to)).unwrap();
         local::replace_private(&scratch.0, "state.sqlite3.format-4-shm", b"theirs").unwrap();

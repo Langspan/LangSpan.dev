@@ -58,8 +58,15 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
 /// As [`coordinator`], with `env` added to its environment.
 #[track_caller]
 pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
+    let mut daemon = coordinator_not_awaited(state_dir, env);
+    daemon_started(state_dir, &mut daemon);
+    daemon
+}
+
+#[track_caller]
+pub fn coordinator_not_awaited(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
     socket_fits(state_dir);
-    let mut daemon = Owned::spawn(
+    Owned::spawn(
         super::exec::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .envs(env.iter().copied())
@@ -67,9 +74,7 @@ pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Ow
             .arg(state_dir)
             .stdout(std::process::Stdio::null())
             .stderr(daemon_log(state_dir)),
-    );
-    daemon_started(state_dir, &mut daemon);
-    daemon
+    )
 }
 
 #[cfg(unix)]

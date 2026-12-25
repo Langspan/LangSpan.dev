@@ -26,26 +26,80 @@ impl Index {
         &self,
         of: &crate::ids::registration::Registration,
         names: &BTreeSet<String>,
-        among: &[String],
+        among: &langspan_core::Concern<'_>,
     ) -> Result<langspan_core::Mentioned, Failure> {
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
             return Ok(langspan_core::Mentioned::new());
         }
-        let rows: Vec<(String, String)> = self.query_all(
-            "SELECT m.name, f.path FROM json_each(?3) d
-             CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
-             CROSS JOIN mentions m INDEXED BY mentions_by_content ON m.content = f.content
-             WHERE +m.name IN (SELECT value FROM json_each(?2))",
-            params![
-                of.workspace_id,
-                serde_json::to_string(names)?,
-                serde_json::to_string(among)?
-            ],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let mut found = langspan_core::Mentioned::new();
-        for (name, path) in rows {
-            found.entry(name).or_default().insert(path);
+        let most = langspan_core::MENTIONED_FILES;
+        let used = self.uses_among(&of.workspace_id, names, among, most)?;
+        let files = |used: Mentions| used.into_iter().map(|(path, _)| path).collect();
+        Ok((used.into_iter())
+            .map(|(name, used)| (name, files(used)))
+            .collect())
+    }
+
+    /// For each of `names`, the first `most` of the files `among` that mention it and how
+    /// often, asked by turns from the files and the names: the side with less ends it.
+    fn uses_among(
+        &self,
+        workspace_id: &str,
+        names: &BTreeSet<String>,
+        among: &langspan_core::Concern<'_>,
+        most: usize,
+    ) -> Result<BTreeMap<String, Mentions>, Failure> {
+        let (mut paths, mut open) = (among.paths().peekable(), names.clone());
+        let mut found = BTreeMap::<String, Mentions>::new();
+        let mut turn = 1024;
+        while paths.peek().is_some() && !open.is_empty() {
+            let next: Vec<&String> = paths.by_ref().take(turn).collect();
+            let rows: Vec<(String, String, u32)> = self.query_all(
+                "SELECT m.name, f.path, (SELECT json_array_length(lines) FROM mentions
+                        WHERE name = m.name AND project = m.project AND content = m.content)
+                 FROM json_each(?3) d
+                 CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
+                 CROSS JOIN mentions m INDEXED BY mentions_by_content ON m.content = f.content
+                 WHERE +m.name IN (SELECT value FROM json_each(?2))",
+                params![
+                    workspace_id,
+                    serde_json::to_string(&open)?,
+                    serde_json::to_string(&next)?
+                ],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            for (name, path, times) in rows {
+                found.entry(name).or_default().push((path, times));
+            }
+            open.retain(|name| found.get(name).is_none_or(|used| used.len() < most));
+            if paths.peek().is_none() {
+                break;
+            }
+            let rows = turn / open.len().max(1);
+            let asked = if rows > 0 {
+                std::mem::take(&mut open)
+            } else {
+                BTreeSet::new()
+            };
+            for name in asked {
+                let mut used: Mentions = self.query_all(
+                    "SELECT path, json_array_length(lines) FROM mentioned
+                     WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+                    params![workspace_id, name, rows as i64],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                if used.len() == rows {
+                    open.insert(name);
+                    continue;
+                }
+                used.retain(|(path, _)| among.contains(path));
+                found.insert(name, used);
+            }
+            turn *= 4;
+        }
+        found.retain(|_, used| !used.is_empty());
+        for used in found.values_mut() {
+            used.sort_unstable();
+            used.truncate(most);
         }
         Ok(found)
     }
@@ -132,7 +186,7 @@ impl Index {
         )
     }
 
-    pub(super) fn files_mentioning(
+    pub(crate) fn files_mentioning(
         &self,
         workspace_id: &str,
         name: &str,
@@ -397,15 +451,23 @@ impl Index {
         &self,
         workspace_id: &str,
         name: &str,
-        inputs: &langspan_core::RankInputs,
+        inputs: &langspan_core::RankInputs<'_>,
     ) -> Result<(Vec<SymbolRef>, u32), Failure> {
         let mut found = self.symbol(
             workspace_id,
             name,
             langspan_core::RANK_CANDIDATES.saturating_sub(1),
         )?;
-        let own: Vec<&String> = inputs.own.keys().collect();
-        let peers: Vec<&String> = inputs.peers.keys().collect();
+        let defining: Vec<String> = self.query_all(
+            "SELECT DISTINCT path FROM defined WHERE workspace_id = ?1 AND name = ?2",
+            [workspace_id, name],
+            |r| r.get(0),
+        )?;
+        let of = |wanted: &dyn Fn(&str) -> bool| -> Vec<&String> {
+            defining.iter().filter(|path| wanted(path)).collect()
+        };
+        let own = of(&|path| inputs.own(path).is_some());
+        let peers = of(&|path| inputs.peers.contains_key(path));
         let asked = serde_json::json!({"name": name, "own": own, "peers": peers}).to_string();
         let more: Vec<SymbolRef> = self.query_all(
             &format!(
@@ -440,40 +502,33 @@ impl Index {
         Ok((found, total))
     }
 
-    /// Files mentioning `name` with mention counts: top `RANK_CANDIDATES` plus
-    /// every path in `paths`, with total file count (roadmap C2). Of a name
-    /// that is `mentioned_widely`, only those in `paths`, and no count.
+    /// The top `RANK_CANDIDATES` files mentioning `name` and those of `among`, each with
+    /// how often, and their total; of a widely mentioned name only those of `among`.
     pub(crate) fn mention_counts(
         &self,
         workspace_id: &str,
         name: &str,
-        paths: &[String],
+        among: &langspan_core::Concern<'_>,
     ) -> Result<(Mentions, Option<u32>), Failure> {
-        let listed: Mentions = self.query_all(
-            &format!(
-                "SELECT f.path, json_array_length(m.lines) FROM json_each(?3) d
-                 CROSS JOIN files f ON f.workspace_id = ?1 AND f.path = d.value
-                 CROSS JOIN mentions m ON m.name = ?2 AND {OWN} AND m.content = f.content"
-            ),
-            params![workspace_id, name, serde_json::to_string(paths)?],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
         if self.mentioned_widely(workspace_id, name)? {
-            return Ok((listed, None));
+            let name = BTreeSet::from([name.to_owned()]);
+            let mut used = self.uses_among(workspace_id, &name, among, usize::MAX)?;
+            return Ok((used.pop_first().unwrap_or_default().1, None));
         }
-        let mut files: BTreeMap<String, u32> = self.query_all(
+        let mut files: Mentions = self.query_all(
             "SELECT path, json_array_length(lines) AS mentions FROM mentioned
-             WHERE workspace_id = ?1 AND name = ?2 ORDER BY mentions DESC, path LIMIT ?3",
-            params![workspace_id, name, langspan_core::RANK_CANDIDATES],
+             WHERE workspace_id = ?1 AND name = ?2 ORDER BY mentions DESC, path",
+            [workspace_id, name],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        files.extend(listed);
-        let total = self.query_one(
-            "SELECT count(*) FROM mentioned WHERE workspace_id = ?1 AND name = ?2",
-            params![workspace_id, name],
-            |r| r.get(0),
-        )?;
-        Ok((files.into_iter().collect(), Some(total)))
+        let total = u32::try_from(files.len()).unwrap_or(u32::MAX);
+        let mut place = 0;
+        files.retain(|(path, _)| {
+            place += 1;
+            place <= langspan_core::RANK_CANDIDATES || among.contains(path)
+        });
+        files.sort_unstable();
+        Ok((files, Some(total)))
     }
 }
 
@@ -494,41 +549,115 @@ fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
 #[cfg(test)]
 mod tests {
     use super::Index;
+    use crate::ids::registration::Registration;
+    use crate::store::work::{Work, counted, take};
+    use std::collections::BTreeSet;
 
-    #[test]
-    fn only_an_asked_file_that_mentions_an_asked_name_is_found() {
-        let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
+    /// Of the `asked` files, those that mention one of `names` that `using` files each
+    /// mention, and the work that took.
+    fn asked_among(names: usize, using: usize, asked: &BTreeSet<String>) -> (Vec<String>, Work) {
+        let name = format!("{}-{names}-{using}-{}", std::process::id(), asked.len());
+        let dir = std::env::temp_dir().join(format!("ls-graph-among-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let db = dir.join("graph.sqlite3");
         let index = Index::open(&db).unwrap();
+        let rows = format!(
+            "WITH RECURSIVE n(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < {using})"
+        );
         index
             .connection
             .execute_batch(
-                "INSERT INTO files(workspace_id, path, scan_digest, content)
-                    VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
-                 INSERT INTO mentions VALUES ('foo', 1, 1, '[1]'), ('foo', 1, 2, '[2]');
-                 INSERT INTO roots VALUES ('w', '/w', 0, 1);",
+                &format!(
+                    "INSERT INTO files(workspace_id, path, scan_digest, content)
+                    {rows} SELECT 'w', printf('f%05d.rs', n), '', n FROM n;
+                 INSERT INTO files(workspace_id, path, scan_digest, content)
+                    VALUES ('w', 'other.rs', '', 100000);
+                 INSERT INTO mentions {rows}
+                    SELECT 'foo' || value, 1, n, '[1]' FROM n, json_each(?1);
+                 INSERT INTO roots VALUES ('w', '/w', 0, 1);"
+                )
+                .replace("?1", &format!("'{:?}'", (0..names).collect::<Vec<_>>())),
             )
             .unwrap();
-        let names = ["bar", "foo"].map(str::to_owned).into();
-        let asked = ["b.rs".into(), "c.rs".into()];
-        let mut of = crate::ids::registration::Registration {
+        let index = Index::open_reader(&db)
+            .unwrap()
+            .read_through(|connection| counted(connection, &db));
+        let mut named: BTreeSet<String> = (0..names).map(|n| format!("foo{n}")).collect();
+        named.insert("bar".into());
+        let mut of = Registration {
             workspace_id: "w".into(),
             root: "/w".into(),
             revision: 0,
         };
-        assert_eq!(
-            index.mentioned_among(&of, &names, &asked).unwrap(),
-            [("foo".to_owned(), ["b.rs".to_owned()].into())].into()
-        );
+        take(&db);
+        let among = asked.clone().into();
+        let found = index.mentioned_among(&of, &named, &among).unwrap();
+        let work = take(&db);
         of.revision = 1;
+        assert!((index.mentioned_among(&of, &named, &among).unwrap()).is_empty());
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!([0, names].contains(&found.len()), "{found:?}");
+        let files: BTreeSet<_> = found.into_values().collect();
+        assert!(files.len() < 2, "each name has the same uses: {files:?}");
+        (files.into_iter().flatten().collect(), work)
+    }
+
+    fn files(numbers: impl Iterator<Item = usize>) -> BTreeSet<String> {
+        numbers.map(|n| format!("f{n:05}.rs")).collect()
+    }
+
+    #[test]
+    fn the_first_nine_asked_files_that_mention_a_name_are_found_however_many_use_it() {
+        for using in [5, 20, 300, 2_000] {
+            for step in [1, 7, 150] {
+                let mut asked = files((1..4_000).step_by(step));
+                asked.extend((0..500).map(|n| format!("a{n}.rs")));
+                asked.insert("other.rs".into());
+                let expected: Vec<String> = files((1..=using).step_by(step))
+                    .into_iter()
+                    .take(9)
+                    .collect();
+                assert_eq!(asked_among(1, using, &asked).0, expected, "{using} {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_asked_file_costs_the_same_however_many_use_the_name() {
+        let one = BTreeSet::from(["other.rs".to_owned()]);
+        let (found, work) = asked_among(1, 20, &one);
+        assert!(found.is_empty());
+        assert_eq!(asked_among(1, 200, &one).1.steps, work.steps);
+        assert_eq!(asked_among(1, 2_000, &one).1.steps, work.steps);
+    }
+
+    #[test]
+    fn many_widely_used_names_walk_the_asked_files_once_together() {
+        let mut asked: BTreeSet<String> = (0..2_000).map(|n| format!("a{n}.rs")).collect();
+        asked.insert("f00300.rs".into());
+        let (found, one) = asked_among(1, 300, &asked);
+        assert_eq!(found, ["f00300.rs"]);
+        let (found, forty) = asked_among(40, 300, &asked);
+        assert_eq!(found, ["f00300.rs"]);
+        let [one, forty] = [one, forty].map(|work| work.steps.values().sum::<u64>());
         assert!(
-            index
-                .mentioned_among(&of, &names, &asked)
-                .unwrap()
-                .is_empty()
+            0 < one && forty < 3 * one,
+            "{one} for one name, {forty} for forty"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_costs_the_same_however_many_files_are_asked_about() {
+        let unread = |n: usize| (0..n).map(|n| format!("a{n}.rs")).collect();
+        for using in [3, 300] {
+            let work = asked_among(1, using, &unread(5_000)).1;
+            assert_eq!(
+                asked_among(1, using, &unread(50_000)).1.steps,
+                work.steps,
+                "{using}"
+            );
+        }
     }
 }

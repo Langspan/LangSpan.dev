@@ -118,7 +118,7 @@ fn a_move_rebinds_the_root_and_keeps_notes_and_messages() {
         },
         6,
     );
-    assert!(!state.activity()["alice"].known.is_empty());
+    assert!(state.activity()["alice"].known.iter().next().is_some());
     let Outcome::WorkspaceMoved {
         workspace,
         from_root,
@@ -131,7 +131,7 @@ fn a_move_rebinds_the_root_and_keeps_notes_and_messages() {
     assert_eq!(from_root, "/repos/work");
     assert_eq!((kept.notes, kept.messages_pending), (1, 1));
     assert_eq!(state.workspaces()["work"].root, "/work/app");
-    assert!(state.activity()["alice"].known.is_empty());
+    assert!(state.activity()["alice"].known.iter().next().is_none());
 
     assert!(matches!(
         run(

@@ -17,7 +17,8 @@ read and be admitted.
 
 **A session's known version.** The core records, per session and path, the
 version that session last read or wrote: the SHA-256 of the file's bytes, or
-"missing". It keeps the 128 most recent per session. The record survives a
+"missing". It keeps one for each file until the session cannot return: a
+subagent that ended keeps only those of the files it edited. The record survives a
 daemon restart, because what a session read does not stop being what it read.
 
 **Where versions come from.**

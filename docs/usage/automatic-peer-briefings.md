@@ -250,7 +250,7 @@ The hook takes the target from `refs/remotes/origin/HEAD`, else `origin/main`,
 else a local `main`. A merged pull request reaches it once a fetch updates
 that ref. The hook reads this from Git and the line journal; the coordinator
 isn't involved. It compares up to 20 files, those the session edited first. A
-last line, `Not compared:`, says what it left out.
+last line, `Not compared:`, says what it left out or had no time for.
 
 After a squash merge or cherry-pick, the commit IDs can differ even
 when the files match. The hook skips a change if the affected paths match

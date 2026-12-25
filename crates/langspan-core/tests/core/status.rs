@@ -40,7 +40,8 @@ fn session(state: &mut State, id: &str, last_ms: Option<u64>) {
                 generation: 2,
                 last_ms,
                 ..SessionActivity::default()
-            },
+            }
+            .into(),
         }
         .apply(state)
         .unwrap();
@@ -517,3 +518,61 @@ fn every_status_projection_through_three_admissions_and_two_owners() {
 
 #[path = "status/holding.rs"]
 mod holding;
+
+#[test]
+fn the_files_a_session_read_are_records_of_their_own_and_its_activity_stays_small() {
+    let mut state = base();
+    session(&mut state, "reader", Some(NOW));
+    let mut activity = state.activity()["reader"].clone();
+    activity.known = (0..1_000)
+        .map(|file| KnownVersion {
+            path: format!("src/file-{file}.rs"),
+            state: FileState::Missing,
+            at_ms: NOW,
+        })
+        .collect();
+    let key = "reader".to_owned();
+    StatusRecord::Activity { key, activity }
+        .apply(&mut state)
+        .unwrap();
+    let mut read = State::default();
+    read.set_generation(state.generation());
+    for (_, record) in status_records(&state, None).unwrap().1 {
+        assert!(serde_json::to_vec(&record).unwrap().len() < 1_000);
+        record.apply(&mut read).unwrap();
+    }
+    assert_eq!(read.activity(), state.activity());
+}
+
+#[test]
+fn a_page_of_read_versions_goes_on_at_its_path_when_an_earlier_one_went() {
+    let read = |paths: &[&str]| {
+        let mut state = base();
+        for path in paths {
+            let version = KnownVersion {
+                path: (*path).into(),
+                state: FileState::Missing,
+                at_ms: 1,
+            };
+            let key = "reader".into();
+            StatusRecord::KnownVersion { key, version }
+                .apply(&mut state)
+                .unwrap();
+        }
+        state
+    };
+    let versions = |state: &State, after: Option<&str>| -> Vec<(String, String)> {
+        let records = status_records(state, after).unwrap().1;
+        records
+            .filter_map(|(at, record)| match record {
+                StatusRecord::KnownVersion { version, .. } => Some((at.after(), version.path)),
+                _ => None,
+            })
+            .collect()
+    };
+    let first = versions(&read(&["a", "b", "c", "d"]), None);
+    assert_eq!(first.len(), 4);
+    let rest = versions(&read(&["b", "c", "d"]), Some(&first[1].0));
+    let rest: Vec<&str> = rest.iter().map(|(_, path)| path.as_str()).collect();
+    assert_eq!(rest, ["c", "d"]);
+}

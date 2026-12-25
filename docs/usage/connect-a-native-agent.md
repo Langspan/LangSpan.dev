@@ -93,7 +93,7 @@ coordinator, and only a genuinely different directory is reported.
 | --- | --- |
 | Entries | Removes the user-level entries it recognizes. |
 | Git's push check | Removes `hook.langspan` from your Git settings and every `pre-push` file LangSpan wrote in a repository, by command or at a session's start. With `--hosts`, only once no other host has LangSpan. |
-| Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 5 seconds fails the uninstall with nothing removed. |
+| Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 30 seconds fails the uninstall after the entries are removed; run it again. |
 | Skill | Removes the `~/.claude/skills` folder when the skill was all it held. |
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |
 | `--purge` | Removes the state directory as well, and the program when it is the install script's `~/.local/bin/langspan`; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
@@ -203,7 +203,8 @@ it records an `uncoordinated_changed` event naming up to two of the checkout's
 Codex sessions, most recently active first, as the likely cause (not a proven
 author: a hand edit looks the same). Files held by an admitted edit, versions a
 session read or wrote, and files a checkout change (a branch switch, reset or
-stash) accounts for are left out. The next briefing to each session of that
+stash) accounts for are left out, so a change back to a version that a session
+of this project knows is not told. The next briefing to each session of that
 checkout carries one line, once per session:
 
 ```text

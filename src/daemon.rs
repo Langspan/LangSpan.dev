@@ -10,6 +10,7 @@ mod index_queries;
 mod index_worker;
 mod line_worker;
 mod liveness_worker;
+pub(crate) mod open_store;
 mod prepare;
 mod repository;
 mod request_id;
@@ -42,9 +43,10 @@ mod unix {
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
     use serde::Deserialize;
+    #[cfg(test)]
+    use std::fs;
     use std::{
         collections::BTreeMap,
-        fs,
         io::{self, Read},
         path::{Path, PathBuf},
         sync::{Arc, mpsc},
@@ -364,27 +366,6 @@ mod unix {
             .unwrap_or_else(|_| crate::install::binary_version::VERSION.into())
     }
 
-    /// Opens, or creates, an owner-only file in the state directory for
-    /// writing. Refused for its permissions, it names the file and what to
-    /// do (issue #339); other refusals, such as a wrong owner, keep their own.
-    fn open_private(path: &Path) -> Result<fs::File, crate::Error> {
-        local::private_file(path, true).map_err(|e| match e.downcast_ref::<io::Error>() {
-            Some(io)
-                if matches!(
-                    io.kind(),
-                    io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
-                ) =>
-            {
-                format!(
-                    "cannot open {} for writing: {e}; make the state directory and its files writable by you, then start the coordinator again",
-                    path.display()
-                )
-                .into()
-            }
-            _ => e,
-        })
-    }
-
     /// Why a read or write of the store failed, for the client: which store,
     /// SQLite's reason, and what to do (issue #339).
     pub(super) fn store_failed(state_dir: &Path, error: impl std::fmt::Display) -> String {
@@ -413,30 +394,18 @@ mod unix {
         let idle_limit = idle_limit();
         let activity = Activity::new();
         let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let lock = open_private(&directory.join("daemon.lock"))?;
+        let lock = local::open_private(&directory.join("daemon.lock"))?;
         crate::ipc::autostart::take_or_replace(&directory, &lock)?;
         super::endpoint::remove(&directory);
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let asked_to_stop = stop_on_signal()?;
         allow_open_files();
-        let earlier = || crate::store::earlier_format(&directory.join("state.sqlite3"));
-        if let Some(to) = crate::fs::set_aside::set_aside_or_finish(&directory, earlier)
-            .map_err(|e| format!("set the earlier coordination store aside: {e}"))?
-        {
-            crate::text::log_line::log_json(
-                &serde_json::json!({"level":"info","event":"store_set_aside","to":to}),
-            );
-        }
-        open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
-        open_private(&graph_path)?;
-        for db in ["state.sqlite3", "graph.sqlite3"] {
-            local::check_existing_file(&directory.join(format!("{db}-wal")))?;
-            local::check_existing_file(&directory.join(format!("{db}-shm")))?;
-        }
+        local::open_private(&graph_path)?;
+        local::check_parts(&graph_path)?;
         let database = directory.join("state.sqlite3");
-        let store = Store::open(&database).map_err(|e| format!("open coordination store: {e}"))?;
+        let store = super::open_store::open_or_set_aside(&directory)?;
         phase("store_opened");
         let retention_days = config.retention_days;
         let generation = store.state().generation();

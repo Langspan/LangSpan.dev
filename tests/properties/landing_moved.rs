@@ -27,7 +27,7 @@ proptest! {
             .iter()
             .map(|p| (p.as_str(), vec![Item::FileChanged("digest".into())]))
             .collect();
-        retain_differences(&mut pending, &|_| Some(diff.clone()), "branch", "tip");
+        retain_differences(&mut pending, &name_status(&diff));
         prop_assert_eq!(
             pending.into_iter().map(|(p, _)| p).collect::<Vec<_>>(),
             differing

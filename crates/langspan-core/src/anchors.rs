@@ -8,13 +8,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, Note, Session, State, SymbolRef, error, own_paths};
+use crate::{Concern, CoreError, Note, Session, State, SymbolRef, error, own_paths};
 
 /// Note tag and symbol limits, and candidate listing cap.
-pub const MAX_TAGS: usize = 4;
-pub const TAG_BYTES: usize = 32;
+pub(crate) const MAX_TAGS: usize = 4;
+pub(crate) const TAG_BYTES: usize = 32;
 pub const SYMBOL_BYTES: usize = 200;
-pub const ANCHOR_CANDIDATES: usize = 8;
+pub(crate) const ANCHOR_CANDIDATES: usize = 8;
 
 /// The definition a note was written about; before a full scan only `name` is set.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub fn remember_lookups(name: &str, paths: &[&str]) -> BTreeMap<String, AnchorLo
 }
 
 /// Deduplicated, sorted tags: at most `MAX_TAGS`, each valid per `validate_tag`.
-pub fn validate_tags(tags: &[String]) -> Result<Vec<String>, CoreError> {
+pub(crate) fn validate_tags(tags: &[String]) -> Result<Vec<String>, CoreError> {
     let mut held = BTreeSet::new();
     for tag in tags {
         if validate_tag(tag).is_err() || (held.insert(tag.clone()) && held.len() > MAX_TAGS) {
@@ -256,7 +256,7 @@ pub(crate) fn resolve(
 /// Whether a briefing for a session working on `concerned` carries `note`.
 pub(crate) fn note_reaches(
     note: &Note,
-    concerned: &BTreeSet<String>,
+    concerned: &Concern<'_>,
     written: &BTreeSet<String>,
     mentioned: &crate::Mentioned,
 ) -> bool {
@@ -279,7 +279,7 @@ pub(crate) fn note_reaches(
 pub(crate) fn notes_for(
     state: &State,
     me: &Session,
-    concerned: &BTreeSet<String>,
+    concerned: &Concern<'_>,
     mentioned: &crate::Mentioned,
     now_ms: u64,
 ) -> Vec<Note> {

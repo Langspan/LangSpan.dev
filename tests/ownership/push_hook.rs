@@ -459,11 +459,12 @@ fn removing_the_hook_restores_the_settings_and_a_lost_program_stops_nobody() {
     );
     assert!(change("install").status.success());
     let settings = fs::read_to_string(f.settings()).unwrap();
-    let lost = settings.replace(env!("CARGO_BIN_EXE_langspan"), "/nowhere/langspan");
+    let program = fs::canonicalize(support::langspan_executable()).unwrap();
+    let program = program.to_str().unwrap();
+    let lost = settings.replace(program, "/nowhere/langspan");
     assert_ne!(lost, settings);
     fs::write(f.settings(), &lost).unwrap();
     let file = f.work().join(".git/hooks/pre-push");
-    let program = env!("CARGO_BIN_EXE_langspan");
     let lost = fs::read_to_string(&file).unwrap();
     fs::write(&file, lost.replace(program, "/nowhere/langspan")).unwrap();
     let passed = f.push(By::Agent, &["-n", "origin", "feat:main"]);
@@ -1097,7 +1098,7 @@ fn a_push_below_a_process_named_for_a_host_is_an_agents() {
     let f = Fixture::new();
     for (name, agent) in [("claude", true), ("codex", true), ("editor", false)] {
         let host = f.base.join(name);
-        fs::hard_link(std::env::current_exe().unwrap(), &host).unwrap();
+        support::link_program(&std::env::current_exe().unwrap(), &host);
         let mut command = Command::new("/bin/sh");
         f.environment(&mut command, By::Person);
         command
@@ -1311,6 +1312,7 @@ fn the_git_processes_of_a_check_do_not_grow_with_the_branches() {
 fn a_missing_hook_file_is_written_where_setup_ran_and_no_push_waits_for_it() {
     let f = Fixture::new();
     let file = f.work().join(".git/hooks/pre-push");
+    let trace = f.base.join("trace");
     let start = || {
         let event = json!({
             "session_id": "00000000-0000-4000-8000-00000000000a",
@@ -1321,7 +1323,8 @@ fn a_missing_hook_file_is_written_where_setup_ran_and_no_push_waits_for_it() {
         let state = f.base.join("state");
         let mut hook = support::hook_command(&state, "claude-code", "app", &f.work(), &[]);
         f.environment(&mut hook, By::Person);
-        hook.env("PATH", old_git_first());
+        hook.env("PATH", old_git_first())
+            .env("GIT_TRACE2_EVENT", &trace);
         support::hook_output(&mut hook, &event);
     };
     let wanted = gits() > 1 || !f.runs_settings_hooks();
@@ -1342,9 +1345,22 @@ fn a_missing_hook_file_is_written_where_setup_ran_and_no_push_waits_for_it() {
     start();
     assert_eq!(fs::read_to_string(&file).unwrap(), own);
     fs::remove_file(&file).unwrap();
+    let more = f.base.join("more");
+    fs::rename(f.settings(), &more).unwrap();
+    fs::write(
+        f.settings(),
+        format!("[include]\n\tpath = {}\n", more.display()),
+    )
+    .unwrap();
+    start();
+    assert_eq!(file.exists(), wanted, "the entry is in an included file");
+    let _ = fs::remove_file(&file);
     fs::write(f.settings(), "[user]\n\tname = t\n").unwrap();
+    fs::remove_file(&trace).unwrap();
     start();
     assert!(!file.exists(), "setup did not run");
+    let asked = fs::read_to_string(&trace).unwrap_or_default();
+    assert!(!asked.contains("hooks/pre-push"), "{asked}");
     assert!(f.shell_hook(push).contains("\"deny\""));
     assert!(!file.exists());
 }

@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::*;
 
-/// Names the index was asked about, each with the asked files that mention it.
+/// Names the index was asked about, each with the first asked files that mention it.
 pub type Mentioned = BTreeMap<String, BTreeSet<String>>;
+pub const MENTIONED_FILES: usize = BRIEF_PATHS + 1;
 
 /// One in-flight signature, as remembered once told to a session: a change
 /// of signature is a new key, so it is told again.
@@ -204,17 +205,17 @@ fn notices_for<'a>(
 
 /// The names other sessions changed that may be used in `files`, for the
 /// index to look up there: not one changed only in the one file asked about.
-pub fn names_changed_for<'a>(
+pub fn names_changed_for(
     state: &State,
     session_id: &str,
-    files: impl Iterator<Item = &'a String> + Clone,
+    files: &Concern<'_>,
     now_ms: u64,
 ) -> BTreeSet<String> {
     let Ok(me) = current_session(state, session_id) else {
         return BTreeSet::new();
     };
     notices_for(state, me, now_ms)
-        .filter(|notice| files.clone().any(|file| *file != notice.path))
+        .filter(|notice| files.paths().any(|file| *file != notice.path))
         .flat_map(|notice| &notice.changes)
         .map(|change| change.name.clone())
         .collect()
@@ -231,7 +232,7 @@ const SHOWN_BYTES: usize = 2048;
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
     me: &'a Session,
-    (concerned, mentioned, called): (&'a BTreeSet<String>, &'a Mentioned, &'a [String]),
+    (concerned, mentioned, called): (&'a Concern<'a>, &'a Mentioned, &'a [String]),
     holds: bool,
     now_ms: u64,
 ) -> impl Iterator<Item = (String, BTreeSet<String>, InterfaceImpact)> + 'a {
@@ -248,10 +249,10 @@ pub(crate) fn interface_impacts<'a>(
             }
             let files = mentioned.get(&change.name).into_iter().flatten();
             let files: Vec<&String> = files
-                .filter(|path| **path != notice.path && concerned.contains(*path))
+                .filter(|path| **path != notice.path && concerned.contains(path))
                 .collect();
             if called.contains(&change.name) {
-                affected.extend(concerned);
+                affected.extend(concerned.paths());
             } else if files.is_empty() {
                 continue;
             }
@@ -338,7 +339,7 @@ pub(crate) fn interface_hold(
     now_ms: u64,
 ) -> Option<Decision> {
     let called = called?;
-    let written: BTreeSet<String> = paths.iter().cloned().collect();
+    let written = Concern::from(paths.iter().cloned().collect::<BTreeSet<_>>());
     let nowhere = Mentioned::new();
     let (mut notice_ids, mut names, mut changes) = (Vec::new(), BTreeSet::new(), Vec::new());
     for (id, told, impact) in

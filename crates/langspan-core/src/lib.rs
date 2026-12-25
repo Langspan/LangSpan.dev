@@ -18,6 +18,7 @@ mod event;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
+mod known;
 mod lines;
 mod messages;
 mod notices;
@@ -43,8 +44,7 @@ mod validate;
 mod workspaces;
 pub use admission::*;
 pub use anchors::{
-    ANCHOR_CANDIDATES, AnchorIndex, AnchorLookup, AnchorState, MAX_TAGS, NoteAnchor, SYMBOL_BYTES,
-    TAG_BYTES, anchored, remember_lookups, validate_tags,
+    AnchorIndex, AnchorLookup, AnchorState, NoteAnchor, SYMBOL_BYTES, anchored, remember_lookups,
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
@@ -58,10 +58,12 @@ pub use event::Event;
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
+pub use known::KnownVersions;
+pub use messages::reach::agent;
 pub(crate) use messages::reach::*;
 pub use messages::*;
 pub(crate) use notices::delivery::*;
-pub use notices::delivery::{Mentioned, in_flight_delivered, names_changed_for};
+pub use notices::delivery::{MENTIONED_FILES, Mentioned, in_flight_delivered, names_changed_for};
 pub use notices::*;
 pub use observation::*;
 pub use outcome::Outcome;
@@ -71,8 +73,8 @@ pub use policy::{
 };
 pub use protocol::{PROTOCOL_VERSION, Request, Response};
 pub use rank::{
-    Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
-    rank_definitions, rank_dependents, rank_inputs, validate_rank,
+    Dependent, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier, rank_definitions,
+    rank_dependents, rank_inputs, validate_rank,
 };
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
@@ -82,6 +84,7 @@ pub use rename_holds::{
 };
 pub use retention::*;
 pub use route::Route;
+pub use sessions::activity::Concern;
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;

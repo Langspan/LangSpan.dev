@@ -176,22 +176,18 @@ fn fit_context(
 /// files the session or a peer works on; the rest are counted.
 fn ranked_definitions(
     graph: &crate::graph::Index,
-    inputs: &langspan_core::RankInputs,
+    inputs: &langspan_core::RankInputs<'_>,
     workspace_id: &str,
     name: &str,
     limit: u32,
 ) -> Result<(Vec<langspan_core::SymbolRef>, u32), Box<dyn std::error::Error + Send + Sync>> {
-    let paths = inputs.paths();
     let (mut definitions, total) = graph.rank_candidates(workspace_id, name, inputs)?;
     if definitions.is_empty() {
         return Ok((definitions, total));
     }
     langspan_core::rank_definitions(inputs, &mut definitions);
     definitions.truncate(limit as usize);
-    let mut asked = paths;
-    asked.extend(definitions.iter().map(|symbol| symbol.path.clone()));
-    asked.sort_unstable();
-    asked.dedup();
+    let asked = inputs.among(definitions.iter().map(|symbol| symbol.path.clone()));
     let (files, mentioning) = graph.mention_counts(workspace_id, name, &asked)?;
     for symbol in &mut definitions {
         let own = files.iter().any(|(path, _)| *path == symbol.path);
@@ -288,7 +284,7 @@ fn brief_inflight(
     state: &State,
     session_id: &str,
     workspace_id: &str,
-    concerned: &std::collections::BTreeSet<String>,
+    concerned: &langspan_core::Concern<'_>,
 ) -> Result<Vec<langspan_core::InflightSymbol>, Box<dyn std::error::Error + Send + Sync>> {
     let Some(of) = Registration::of(state, workspace_id) else {
         return Ok(Vec::new());

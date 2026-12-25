@@ -7,7 +7,7 @@
 
 use crate::{
     CoreError, FileState, LINE_HORIZON_MS, MAX_REGION_LINE, MAX_WRITTEN, MAX_WRITTEN_RANGES,
-    ObservedFile, Session, State, WrittenLines, error, finished, known_versions, validate_id,
+    ObservedFile, Session, State, WrittenLines, error, finished, known_version, validate_id,
 };
 
 /// At most `MAX_WRITTEN` entries, each for a requested path, with at most
@@ -61,13 +61,12 @@ pub(crate) fn unread_lines(
     base: &[ObservedFile],
     overwrites: &[WrittenLines],
 ) -> Vec<WrittenLines> {
-    let known = known_versions(state, &session.session_id);
     overwrites
         .iter()
         .filter(|entry| {
             base.iter().any(|file| {
                 file.path == entry.path && matches!(file.state, FileState::Present { .. })
-            }) && !known.iter().any(|version| version.path == entry.path)
+            }) && known_version(state, &session.session_id, &entry.path).is_none()
                 && entry.session_id != session.session_id
                 && entry.age_ms <= LINE_HORIZON_MS
                 && live_writer(state, &entry.session_id)

@@ -228,16 +228,13 @@ fn link(from: &std::path::Path, to: &std::path::Path) -> bool {
     std::fs::hard_link(from, to).is_ok()
 }
 
-/// A hard link to a read-only copy that every test shares.
+/// A hard link to a copy that every test shares, so that `from` keeps one name.
 #[cfg(unix)]
 #[track_caller]
 pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
     use std::os::unix::fs::MetadataExt;
     let name = from.file_name().unwrap().to_str().unwrap();
     let built = std::fs::metadata(from).unwrap();
-    if built.permissions().readonly() && link(from, to) {
-        return;
-    }
     let version = format!("{name}@{}.{}", built.mtime(), built.mtime_nsec());
     let shared = linked_exec::prepared(&version, |fresh| {
         for old in std::fs::read_dir(linked_exec::shared_dir()).unwrap() {

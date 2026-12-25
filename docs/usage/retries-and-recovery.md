@@ -50,7 +50,7 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 12 and the SQLite schema marker version 10. The daemon answers version 12 only. A session that began
+The current wire protocol is version 12 and the SQLite schema marker version 11. The daemon answers version 12 only. A session that began
 before the upgrade still runs the older build's tools: each of its calls says so and asks
 to restart the session.
 
@@ -69,8 +69,9 @@ check.
 | Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
-A build moves a store of an earlier format aside and starts an empty one. It
-stops at a store of a newer format before it reads or
+A build goes on with a store of format 9 or later. With millions of
+events, the first start after the update can take a few seconds. It moves an older store
+aside and starts an empty one. It stops at a store of a newer format before it reads or
 writes anything there. With the same format, the earlier
 build reads the store only until the later one records an event
 kind or field it doesn't know, which can happen within minutes. From then on
@@ -91,8 +92,10 @@ aside, or start the later build again.
 
 ### A store of another format
 
-A store of an earlier format is moved aside at startup as
-`state.sqlite3.format-N`, N being its format, and an empty one starts. A store a
+LangSpan 0.71.0 wrote format 9; a store of that format or a later one is carried
+along with everything in it. An older one, or one whose events do not fit together,
+is moved aside at startup as `state.sqlite3.format-N`, N being its format, and an
+empty one starts. A store a
 newer build wrote is refused with one line that names the store file, and stays
 untouched: start that newer build.
 

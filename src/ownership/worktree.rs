@@ -6,7 +6,7 @@ pub(crate) mod push_hook {
         ENTRY, PushFile, complete, is_only_ours, lines_to_add, push_file, runs_the_entry,
     };
 }
-pub(crate) use super::head_files::unchanged as unchanged_since;
+pub(crate) use super::head_files::{read as read_blobs, unchanged as unchanged_since};
 pub(crate) use super::own_folder::{
     Own, Touch, folder_for, follow_after_shell, settle as settle_folder, touched, wake,
 };

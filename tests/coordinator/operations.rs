@@ -247,7 +247,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     w.edits("alice", "a1", "src/api.rs");
     fs::remove_dir_all(w.work().join(".git")).unwrap();
     let text = w.wait_doctor("the failed scan", |_, text| {
-        text.contains("the last scan failed")
+        text.contains("the last scan failed (this folder is not in a Git repository)")
     });
     assert!(text.contains("FIX Workspace app"), "{text}");
     let line = text
@@ -285,7 +285,9 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert!(!text.contains("claude-code"), "{text}");
     let settings = w.base.join("home/.claude/settings.json");
     let installed = fs::read_to_string(&settings).unwrap();
-    let moved = installed.replace(env!("CARGO_BIN_EXE_langspan"), "/nonexistent/langspan");
+    let program = fs::canonicalize(support::langspan_executable()).unwrap();
+    let moved = installed.replace(program.to_str().unwrap(), "/nonexistent/langspan");
+    assert_ne!(moved, installed);
     fs::write(&settings, moved).unwrap();
     let (code, text) = w.doctor(true);
     assert_eq!(code, 1);

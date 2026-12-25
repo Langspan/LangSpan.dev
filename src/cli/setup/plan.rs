@@ -303,7 +303,7 @@ pub(super) fn show_start(outcome: &crate::ipc::autostart::Outcome, state_dir: &P
         Outcome::Failed(error) => error.clone(),
     };
     println!(
-        "The coordinator did not start, so nothing is coordinated yet: {}",
+        "No coordinator answers yet, so nothing is coordinated: {}",
         crate::text::literal(why)
     );
 }

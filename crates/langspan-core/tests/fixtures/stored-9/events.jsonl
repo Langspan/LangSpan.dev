@@ -86,3 +86,4 @@
 {"type":"session_liveness_observed","liveness":{"session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive","observed_at_ms":60407,"generation":2}}
 {"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}
 {"type":"session_registered","session":{"session_id":"codex.worker","last_contact_wall_ms":1795000160420,"workspace_id":"work","generation":2,"headless":true}}
+{"type":"intent_set","intent":{"session_id":"bob","workspace_id":"work","paths":["src/other.rs"],"summary":"retry the upload","generation":2}}

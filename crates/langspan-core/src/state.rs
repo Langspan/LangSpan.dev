@@ -10,14 +10,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::messages::mail::Mail;
 use crate::{
-    Adoption, CheckoutChange, CheckoutRun, ClockAnchor, Intent, InterfaceNotice, Lease, Message,
-    Note, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
-    SessionLiveness, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
-    WorkspaceGit, WorkspaceId,
+    Adoption, CheckoutChange, CheckoutRun, ClockAnchor, FileState, Intent, InterfaceNotice,
+    KnownVersion, Lease, Message, Note, RecentRefusal, ScanCoverage, ScanFailure, Session,
+    SessionActivity, SessionId, SessionLiveness, UncoordinatedChange, UninstalledHost,
+    UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Shared<T>(Arc<T>);
+pub struct Shared<T>(Arc<T>);
 
 impl<T> Clone for Shared<T> {
     fn clone(&self) -> Self {
@@ -73,7 +73,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) workspace_git: Shared<BTreeMap<String, WorkspaceGit>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) activity: Shared<BTreeMap<String, SessionActivity>>,
+    pub(crate) activity: Shared<BTreeMap<String, Shared<SessionActivity>>>,
     /// Sessions in a reply, with when its prompt was recorded (issue #714).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replying: Shared<BTreeMap<String, u64>>,
@@ -151,6 +151,34 @@ impl State {
         self.generation = generation;
     }
 
+    /// The `changed` files no session knows in the state named, if one is, nor since `from_ms`.
+    pub fn unknown_in<'a>(
+        &self,
+        workspace_id: &str,
+        changed: impl IntoIterator<Item = (&'a str, Option<&'a FileState>)>,
+        from_ms: Option<u64>,
+    ) -> BTreeMap<&'a str, Option<&'a FileState>> {
+        let mut changed: BTreeMap<_, _> = changed.into_iter().collect();
+        let knows = |version: &KnownVersion, state: Option<&FileState>| {
+            state.is_none_or(|state| version.state == *state)
+                || from_ms.is_some_and(|from| version.at_ms >= from)
+        };
+        let sessions = (self.sessions.values()).filter(|s| s.workspace_id == workspace_id);
+        for known in sessions.filter_map(|s| Some(&self.activity.get(&s.session_id)?.known)) {
+            if known.len() > changed.len() {
+                changed.retain(|path, state| !known.get(path).is_some_and(|v| knows(v, *state)));
+                continue;
+            }
+            for version in known.iter() {
+                let path = version.path.as_str();
+                if (changed.get(path)).is_some_and(|state| knows(version, *state)) {
+                    changed.remove(path);
+                }
+            }
+        }
+        changed
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -179,7 +207,11 @@ impl State {
         &self.workspace_git
     }
 
-    pub fn activity(&self) -> &BTreeMap<String, SessionActivity> {
+    pub(crate) fn activity_of(&self, session_id: &str) -> Option<&SessionActivity> {
+        self.activity.get(session_id).map(|activity| &**activity)
+    }
+
+    pub fn activity(&self) -> &BTreeMap<String, Shared<SessionActivity>> {
         &self.activity
     }
 

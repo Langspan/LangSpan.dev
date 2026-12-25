@@ -399,6 +399,35 @@ fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     classify_dir_sync_result(sync.apply(&dir))
 }
 
+/// Opens, or creates, an owner-only file in the state directory for
+/// writing. Refused for its permissions, it names the file and what to
+/// do (issue #339); other refusals, such as a wrong owner, keep their own.
+pub(crate) fn open_private(path: &Path) -> Result<fs::File, crate::Error> {
+    private_file(path, true).map_err(|e| match e.downcast_ref::<io::Error>() {
+        Some(io)
+            if matches!(
+                io.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            format!(
+                "cannot open {} for writing: {e}; make the state directory and its files writable by you, then start the coordinator again",
+                path.display()
+            )
+            .into()
+        }
+        _ => e,
+    })
+}
+
+pub(crate) fn check_parts(database: &Path) -> Result<(), crate::Error> {
+    ["-wal", "-shm"].iter().try_for_each(|part| {
+        let mut name = database.as_os_str().to_owned();
+        name.push(part);
+        check_existing_file(Path::new(&name))
+    })
+}
+
 pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => private_file(path, false).map(|_| ()),

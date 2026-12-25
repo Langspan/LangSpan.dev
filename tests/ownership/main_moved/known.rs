@@ -1,6 +1,6 @@
 use super::*;
 
-fn counted(f: &Fixture, root: &Path) -> (String, usize) {
+pub(super) fn counted(f: &Fixture, root: &Path) -> (String, usize) {
     let log = f.base.join("git.log");
     fs::write(&log, "").unwrap();
     let workspace = if root == f.work() { "work" } else { "tree" };
@@ -9,7 +9,7 @@ fn counted(f: &Fixture, root: &Path) -> (String, usize) {
     (told, asked.lines().count())
 }
 
-fn logging(f: &Fixture, more: &str) {
+pub(super) fn logging(f: &Fixture, more: &str) {
     let bin = f.base.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let log = f.base.join("git.log");
@@ -163,8 +163,7 @@ fn a_move_is_told_in_a_linked_worktree() {
     git(&tree, &["commit", "--quiet", "-am", "mine"]);
     settled_in(&f, &tree, 0);
     change_on_main(&f);
-    let (told, _) = counted(&f, &tree);
-    assert!(told.contains(TOLD), "{told}");
+    support::wait_until(TOLD, WAIT, || counted(&f, &tree).0.contains(TOLD));
     settled_in(&f, &tree, 0);
     let bob = ALICE.replace("0a", "0b");
     let told = f.told_at("SessionStart", &bob, "tree", &tree);
@@ -297,6 +296,25 @@ fn what_did_not_fit_or_could_not_be_read_is_told_at_a_later_prompt() {
     for n in 0..10 {
         assert_eq!(told.matches(&format!("part_{n}.rs")).count(), 1, "{told}");
     }
+}
+
+#[test]
+fn files_not_compared_are_counted_when_git_is_too_slow_to_find_main() {
+    let f = at_work();
+    change_on_main(&f);
+    logging(&f, "sleep 0.2\n");
+    let mut said = String::new();
+    support::wait_until("a word about main", WAIT, || {
+        said = f.told_within("1500");
+        !said.is_empty()
+    });
+    assert!(
+        said.contains("Not compared: 1 file(s) you edited"),
+        "{said}"
+    );
+    assert_eq!(f.told_within("1500"), "", "said once");
+    logging(&f, "");
+    assert!(f.told().contains(TOLD), "not remembered as nothing new");
 }
 
 #[test]

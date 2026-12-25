@@ -35,9 +35,9 @@
 
 use crate::records::Brief;
 use langspan_core::{
-    BRIEF_HORIZON_MS, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_NOTES,
-    MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN, SnapshotRecord, SourceOrigin, State,
-    ToolIdentity, apply, decide, expiry_events,
+    Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_NOTES, MAX_UNSETTLED,
+    ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity, apply, decide,
+    expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1186,14 +1186,6 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
             list.len()
         );
     }
-    for (session, activity) in state.activity() {
-        let newest = activity.known.first().map_or(0, |known| known.at_ms);
-        prop_assert!(
-            (activity.known.iter().skip(SPARE_KNOWN))
-                .all(|known| known.at_ms + BRIEF_HORIZON_MS >= newest),
-            "session {session} holds a source version no briefing can name"
-        );
-    }
     Ok(())
 }
 
@@ -1384,19 +1376,9 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .expect("observe source");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.activity()["s0"].known.len(), 160, "all just read");
-    for step in [
-        BoundStep::Advance {
-            ms: BRIEF_HORIZON_MS + 1,
-        },
-        BoundStep::ObserveSource {
-            session: 0,
-            start: 160,
-            count: 1,
-        },
-    ] {
-        run_bound_step(&mut run, &step).expect("observe after the horizon");
-    }
-    assert_kept_bounds(&run.state).expect("bounds hold");
-    assert_eq!(run.state.activity()["s0"].known.len(), SPARE_KNOWN);
+    assert_eq!(
+        run.state.activity()["s0"].known.iter().count(),
+        160,
+        "all just read"
+    );
 }

@@ -1016,7 +1016,7 @@ fn start_for_good(
         stop_coordinator(state_dir, true)?;
     }
     let named = home.explicit().then_some(home.home.as_path());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let started = crate::ipc::autostart::ensure(state_dir, executable, named, deadline);
     plan::show_start(&started, state_dir);
     check_setup(state_dir, home)?;
@@ -1153,7 +1153,7 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
     }
     let stopped = crate::ipc::autostart::stop(
         state_dir,
-        Instant::now() + crate::ipc::client::call_timeout(),
+        Instant::now() + 6 * crate::ipc::client::call_timeout(),
     )?;
     if stopped {
         println!("Stopped the coordinator.");

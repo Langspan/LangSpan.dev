@@ -461,8 +461,13 @@ fn event_log_finding(
         Ok(Some(verdict)) => Some((
             false,
             format!(
-                "Event log: {}. The log changed after it was written; `langspan events verify` checks it again. The coordinator keeps running: the chain shows a change, it does not prevent one.",
-                verdict.text()
+                "Event log: {}. The log changed after it was written; {}",
+                verdict.text(),
+                if crate::store::is_to_be_carried_along(&path) {
+                    "the next start of the coordinator sets it aside and begins a new history. Nothing is deleted."
+                } else {
+                    "`langspan events verify` checks it again. The coordinator keeps running: the chain shows a change, it does not prevent one."
+                }
             ),
         )),
         Err(error) => Some((

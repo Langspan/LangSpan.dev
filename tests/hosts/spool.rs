@@ -21,6 +21,7 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 
 struct Fixture {
     hooks_ask: PathBuf,
+    autostart: &'static str,
     base: PathBuf,
     child: Option<support::Owned>,
 }
@@ -56,6 +57,7 @@ impl Fixture {
         );
         let mut fixture = Self {
             hooks_ask: base.join("state"),
+            autostart: "off",
             base,
             child: None,
         };
@@ -149,7 +151,7 @@ impl Fixture {
     /// A hook run with the install's own options, such as `--presence off`.
     fn run_with(&self, extra: &[&str], event: Value, budget_ms: u64) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_AUTOSTART", self.autostart)
             .args(["hook", "claude-code", "--state-dir"])
             .arg(&self.hooks_ask)
             .args(["--budget-ms", &budget_ms.to_string()])
@@ -280,6 +282,58 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
             || own.detail.contains("not compared for 1 file"),
         "{own:?}"
     );
+}
+
+#[test]
+fn hooks_go_on_while_a_start_carries_an_older_store_along_and_a_kill_there_costs_nothing() {
+    let mut f = Fixture::new();
+    let admitted = f.write(ALICE, "PreToolUse", "alice-1", "b.txt");
+    assert_eq!(admitted.coverage, "admitted");
+    fs::write(f.work().join("b.txt"), "x\n").unwrap();
+    f.stop();
+    let state = f.state();
+    let store = || rusqlite::Connection::open(state.join("state.sqlite3")).unwrap();
+    store().pragma_update(None, "user_version", 10).unwrap();
+    let held = || -> (i64, i64, String) {
+        let sql = "SELECT (SELECT user_version FROM pragma_user_version), max(seq),
+                          (SELECT digest FROM events ORDER BY seq DESC LIMIT 1) FROM events";
+        let row = store().query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+        row.unwrap()
+    };
+    let before = held();
+    f.autostart = "on";
+    let gate = [("LANGSPAN_TEST_CARRY_GATE", "1")];
+    for killed in [true, false] {
+        f.child = Some(support::coordinator_not_awaited(&state, &gate));
+        let carrying = support::fixture_entered(&state, "carrying");
+        let of_the_start = |run: &Run| {
+            assert!(carrying.exists(), "answered while the store is worked out");
+            assert_eq!(run.coverage, "unavailable", "{run:?}");
+            let why = "another_coordinator_holds_the_lock";
+            assert!(run.stderr.contains(why), "{run:?}");
+        };
+        let edit = f.write(BOB, "PreToolUse", &format!("bob-{killed}"), "c.txt");
+        of_the_start(&edit);
+        let told = edit.context.unwrap_or_default();
+        let away = told.contains("your edits are not coordinated");
+        assert_eq!(away, killed, "said once: {told}");
+        of_the_start(&f.write(ALICE, "PostToolUse", "alice-1", "b.txt"));
+        assert_eq!(f.spool().len(), 1);
+        if killed {
+            f.stop();
+            fs::remove_file(&carrying).unwrap();
+            assert_eq!(held(), before);
+        } else {
+            support::release_fixture(&carrying);
+            support::daemon_started(&state, f.child.as_mut().unwrap());
+        }
+    }
+    assert_eq!(held().0, 11);
+    let next = f.write(BOB, "PreToolUse", "bob-1", "d.txt");
+    assert!(next.detail.contains("1 earlier"), "{next:?}");
+    f.write(BOB, "PreToolUse", "bob-2", "e.txt");
+    assert_eq!(f.observations(ALICE, "b.txt").len(), 1);
+    assert!(f.spool().is_empty());
 }
 
 #[test]
@@ -525,6 +579,52 @@ fn a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_on
     assert_eq!(f.observations(ALICE, "e.txt").len(), 1);
     f.write(BOB, "PreToolUse", "bob-2", "d.txt");
     assert_eq!(f.observations(ALICE, "e.txt").len(), 1, "recorded once");
+}
+
+#[test]
+fn a_report_sent_again_is_not_counted_as_a_command_nobody_saw() {
+    let mut f = Fixture::new();
+    let bash = |f: &Fixture, phase: &str, call: &str| {
+        f.run(
+            json!({
+                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+                "tool_name": "Bash", "tool_use_id": call,
+                "tool_input": {"command": "make thing"},
+                "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
+            }),
+            4_000,
+        )
+    };
+    let kept = ["kept-1", "kept-2", "kept-3"];
+    for call in kept {
+        assert_eq!(bash(&f, "PreToolUse", call).coverage, "shell_observing");
+    }
+    fs::write(f.work().join("e.txt"), "1").unwrap();
+    f.stop();
+    for call in kept {
+        let down = bash(&f, "PostToolUse", call);
+        assert!(down.detail.contains("kept to send again"), "{down:?}");
+    }
+    f.start();
+    let next = f.write(BOB, "PreToolUse", "bob-1", "c.txt");
+    assert!(
+        next.detail.contains("3 earlier observation(s) sent again"),
+        "{next:?}"
+    );
+    let many = f.work().join("many");
+    fs::create_dir(&many).unwrap();
+    for n in 0..1025 {
+        fs::write(many.join(n.to_string()), "").unwrap();
+    }
+    let told: Vec<bool> = (1..=6)
+        .map(|n| {
+            let call = format!("live-{n}");
+            assert_eq!(bash(&f, "PreToolUse", &call).coverage, "shell_unobserved");
+            let after = bash(&f, "PostToolUse", &call).context.unwrap_or_default();
+            after.contains("could not see what your last 5")
+        })
+        .collect();
+    assert_eq!(told, [false, false, false, false, true, false]);
 }
 
 #[test]

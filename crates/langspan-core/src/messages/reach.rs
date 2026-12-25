@@ -1,4 +1,5 @@
 use crate::*;
+use std::ops::Bound;
 
 /// Whether `session_id` is still owed `message`. A handoff is owed to any
 /// other session until one takes it; `handoffs` is false mid-turn.
@@ -6,7 +7,7 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
     message.from.as_deref() != Some(session_id)
         && !message.acknowledged.iter().any(|held| held == session_id)
         && match &message.to {
-            Recipient::Session { session_id: to } => to == session_id,
+            Recipient::Session { session_id: to } => agent(to) == agent(session_id),
             Recipient::Everyone {} => true,
             Recipient::NextSession { reserved_for } => {
                 handoffs
@@ -20,7 +21,7 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
 
 /// The agent of a session. At work in a second folder it has a second ID there,
 /// `ID.w<hex>` (Antigravity gives every folder one): one reader, one sender.
-pub(crate) fn agent(session: &str) -> &str {
+pub fn agent(session: &str) -> &str {
     session
         .rsplit_once(".w")
         .filter(|(_, tail)| matches!(tail.len(), 8 | 12))
@@ -28,13 +29,25 @@ pub(crate) fn agent(session: &str) -> &str {
         .map_or(session, |(agent, _)| agent)
 }
 
+pub(crate) fn sessions_of_agent<'a>(
+    state: &'a State,
+    session: &'a str,
+) -> impl Iterator<Item = &'a Session> {
+    let me = agent(session);
+    let from = (Bound::Included(me), Bound::Unbounded);
+    (state.sessions.range::<str, _>(from))
+        .map(|(_, other)| other)
+        .take_while(move |other| other.session_id.starts_with(me))
+        .filter(move |other| agent(&other.session_id) == me)
+}
+
 pub(crate) fn ended(state: &State, session: &str) -> bool {
     let activity = state.activity.get(session);
     activity.is_some_and(|activity| activity.ended)
 }
 
-/// A session a person can resume comes back under its ID; a subagent that
-/// ended does not.
+/// Whether the session can no longer return: a person can resume a main
+/// session under its ID, but not a subagent that ended.
 pub(crate) fn is_gone(state: &State, session: &str) -> bool {
     let agent = agent(session);
     let known = (state.sessions.get(agent)).or_else(|| state.sessions.get(session));
@@ -47,7 +60,7 @@ pub(crate) fn is_gone(state: &State, session: &str) -> bool {
 /// the sessions concerned with files is ever held back, until one is.
 pub(crate) fn reaches(
     state: &State,
-    concerned: &BTreeSet<String>,
+    concerned: &Concern<'_>,
     message: &Message,
     now_ms: u64,
 ) -> bool {
@@ -70,12 +83,7 @@ pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outc
                 session.workspace_id == message.workspace_id
                     && session.generation == state.generation
                     && message.from.as_deref() != Some(session.session_id.as_str())
-                    && reaches(
-                        state,
-                        &concerned_paths(state, session, now_ms),
-                        &message,
-                        now_ms,
-                    )
+                    && reaches(state, &concern(state, session, now_ms), &message, now_ms)
             })
             .map(|session| session.session_id.clone())
             .collect();

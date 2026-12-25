@@ -696,7 +696,11 @@ impl Leftover {
                 }
                 None => "Left in place: the langspan binary. To remove it:".into(),
             });
-            lines.push(format!("  rm {}", quote(&executable.to_string_lossy())));
+            let is_of_npm = executable.ends_with("lib/node_modules/langspan/vendor/langspan");
+            lines.push(match is_of_npm {
+                true => "  npm uninstall -g langspan".into(),
+                false => format!("  rm {}", quote(&executable.to_string_lossy())),
+            });
             if self.unfinished.is_empty() {
                 lines.extend(left.map(|dir| format!("  rm -r {}", quote(&dir.to_string_lossy()))));
             }
@@ -997,6 +1001,27 @@ mod tests {
             format!("{quoted} statusline{STATUS_LINE_MARKER}")
         );
         assert!(status_line_naming(&executable(), &default, true).contains("--state-dir"));
+    }
+
+    #[test]
+    fn a_program_that_npm_installed_for_the_user_is_removed_with_npm() {
+        let dir = std::env::temp_dir();
+        let advice = |program: &str| {
+            let left = Leftover::check(&dir, &dir, false, false, true, Vec::new);
+            let (_, lines) = (left.unwrap().unwrap())
+                .finish(Path::new(program), true)
+                .unwrap();
+            lines.join("\n")
+        };
+        let package = "node_modules/langspan/vendor/langspan";
+        let global = advice(&format!("/opt/homebrew/lib/{package}"));
+        assert!(
+            global.contains("\n  npm uninstall -g langspan\n"),
+            "{global}"
+        );
+        assert!(!global.contains(package), "{global}");
+        let of_a_project = advice(&format!("/app/{package}"));
+        assert!(of_a_project.contains("\n  rm '/app/"), "{of_a_project}");
     }
 
     #[test]

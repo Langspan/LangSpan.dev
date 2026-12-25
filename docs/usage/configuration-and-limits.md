@@ -186,8 +186,8 @@ it does not stop your own account from making one.
 
 ### A store of another format
 
-A build opens stores of its own format only. The coordinator sets one of an
-earlier format aside and starts an empty one; it refuses one a newer build wrote
+The coordinator goes on with a store of format 9 (LangSpan 0.71.0) or later, sets
+an older one aside and starts an empty one; it refuses one a newer build wrote
 and leaves it as it is ([what to do](retries-and-recovery.md#a-store-of-another-format)).
 
 `langspan doctor` names where the chain breaks. It reads for one second and

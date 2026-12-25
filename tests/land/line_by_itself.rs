@@ -301,13 +301,17 @@ impl Agent<'_> {
 
 impl World {
     pub(crate) fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
+        self.agent_that_starts(session, &self.person())
+    }
+
+    pub(crate) fn agent_that_starts<'a>(&'a self, session: &'a str, at: &Path) -> Agent<'a> {
         let mut agent = Agent {
             world: self,
             session,
             calls: Cell::new(0),
             told: String::new(),
         };
-        let start = agent.event("SessionStart", &self.person(), "", &json!({}));
+        let start = agent.event("SessionStart", at, "", &json!({}));
         let told = start["hookSpecificOutput"]["additionalContext"].as_str();
         agent.told = told.unwrap_or_default().to_owned();
         agent
@@ -410,15 +414,17 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
     let (mine, theirs) = (one.sent_away(), two.sent_away());
+    let mut told = String::new();
     for (agent, folder, file, text) in [
         (&one, &mine, "a.txt", "a\n"),
         (&two, &theirs, "bad.txt", "BROKEN\n"),
         (&one, &mine, "b.txt", "b\n"),
         (&two, &theirs, "c.txt", "c\n"),
     ] {
-        agent.write(&folder.join(file), text).unwrap();
+        told += &agent.write(&folder.join(file), text).unwrap();
         let done = agent.commits(folder, file);
         assert!(done.contains("is on the line."), "{done}");
+        told += &done;
     }
     for piece in ["a.txt", "b.txt", "c.txt"] {
         world.lands("the good pieces to land", piece);
@@ -431,18 +437,15 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
             .into()
     );
     assert_eq!(world.on_main().len(), 4);
-    let mut told = String::new();
+    let off_the_line = "fails the check and is off the line. The check says: ";
     support::wait_for("the author to hear", LIMIT, || {
         told += &two
             .tool(&person, "Bash", &json!({"command": "ls"}), || ())
             .unwrap();
-        let heard = told.contains("bad.txt").then_some(());
+        let heard = told.contains(off_the_line).then_some(());
         heard.ok_or_else(|| world.lander_said())
     });
-    assert!(
-        told.contains("fails the check and is off the line. The check says: "),
-        "{told}"
-    );
+    assert_eq!(told.matches(off_the_line).count(), 1, "{told}");
     assert!(
         told.contains(r#"The check says: \"error: \\\"[redacted"#),
         "{told}"
@@ -517,8 +520,7 @@ fn the_author_hears_of_a_clash_and_of_a_check_that_fails() {
     let _daemon = world.coordinator();
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let mine = one.sent_away();
-    let hears = |what: &str| {
-        let mut told = String::new();
+    let hears = |mut told: String, what: &str| {
         support::wait_for(what, LIMIT, || {
             told += &one.next_call(&mine);
             told.contains(what)
@@ -534,14 +536,15 @@ fn the_author_hears_of_a_clash_and_of_a_check_that_fails() {
     world.during("rm \"$HOME/during\"; git -C \"$HOME/person\" push -q origin main\n");
     one.write(&mine.join("shared.txt"), "one\nof one\nthree\n")
         .unwrap();
-    one.commits(&mine, "shared.txt");
-    hears("it clashes in shared.txt");
+    let told = one.commits(&mine, "shared.txt");
+    hears(told, "it clashes in shared.txt");
 
     world.during("if ls work-*.txt; then echo 'error: no compiler'; exit 1; fi\n");
     world.lands("the stranger's piece to land", "a stranger's");
     one.write(&mine.join("work-a.txt"), "x\n").unwrap();
-    one.commits(&mine, "work-a.txt");
-    hears(r#"fails the check and is off the line. The check says: \"error: no compiler\""#);
+    let told = one.commits(&mine, "work-a.txt");
+    let failed = r#"fails the check and is off the line. The check says: \"error: no compiler\""#;
+    hears(told, failed);
 }
 
 #[test]

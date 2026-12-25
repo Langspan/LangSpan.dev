@@ -7,8 +7,8 @@ use std::ops::Bound;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, Decision, Event, LeaseRelation, Outcome, Session, State, Workspace, error,
-    lease_relation, normalized_workspace_links, validate_id, validate_workspace,
+    CoreError, Decision, Event, KnownVersions, LeaseRelation, Outcome, Session, State, Workspace,
+    error, lease_relation, normalized_workspace_links, validate_id, validate_workspace,
 };
 
 /// One registered workspace as `workspace list` shows it.
@@ -214,7 +214,7 @@ pub(crate) fn apply_moved(
         .collect();
     for session in &sessions {
         if let Some(activity) = state.activity.get_mut(session) {
-            activity.known.clear();
+            activity.known = KnownVersions::default();
         }
     }
     clear_checkout_state(state, id);

@@ -3,8 +3,8 @@ use crate::store::work::{Work, counted, take};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
-fn work_of_hooks_over(files: usize, next_door: usize) -> [Work; 2] {
-    let name = format!("ls-hw-{}-{files}-{next_door}", std::process::id());
+fn work_of_hooks_over(files: usize, next_door: usize, read: usize) -> [Work; 2] {
+    let name = format!("ls-hw-{}-{files}-{next_door}-{read}", std::process::id());
     let base = std::env::temp_dir().join(name);
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("app")).unwrap();
@@ -78,6 +78,15 @@ fn work_of_hooks_over(files: usize, next_door: usize) -> [Work; 2] {
             "after": after, "before_arity": arity(1 - most), "after_arity": arity(most)}]}),
         );
     }
+    for first in (0..read).step_by(64) {
+        let read = first..read.min(first + 64);
+        let read =
+            read.map(|n| json!({"path": format!("docs/{n}.md"), "state": {"type": "missing"}}));
+        let read: Vec<_> = read.collect();
+        ask(
+            json!({"op": "observe_source", "session_id": "alice", "files": read, "origin": "read"}),
+        );
+    }
     take(&events);
     take(&names);
     let call = |name: &str, args: u32| json!({"path": "f0.rs", "line": 1, "name": name, "args": args, "member": false});
@@ -131,11 +140,19 @@ fn work_of_hooks_over(files: usize, next_door: usize) -> [Work; 2] {
 
 #[test]
 fn hooks_do_the_same_work_in_a_repository_ten_times_larger() {
-    let [events, names] = work_of_hooks_over(260, 10);
-    let [more_events, more_names] = work_of_hooks_over(2_600, 10);
+    let [events, names] = work_of_hooks_over(260, 10, 0);
+    let [more_events, more_names] = work_of_hooks_over(2_600, 10, 0);
     assert!(names.steps.len() > 4, "{:?}", names.steps);
     assert_eq!(names.steps, more_names.steps);
     assert_eq!(events.steps, more_events.steps);
-    let [_, beside_more] = work_of_hooks_over(260, 2_600);
+    let [_, beside_more] = work_of_hooks_over(260, 2_600, 0);
     assert_eq!(names.steps, beside_more.steps, "another project grew");
+}
+
+#[test]
+fn hooks_do_the_same_work_for_a_session_that_read_ten_times_as_much() {
+    let [events, names] = work_of_hooks_over(260, 10, 2_000);
+    let [more_events, more_names] = work_of_hooks_over(260, 10, 20_000);
+    assert_eq!(names.steps, more_names.steps);
+    assert_eq!(events.steps, more_events.steps);
 }

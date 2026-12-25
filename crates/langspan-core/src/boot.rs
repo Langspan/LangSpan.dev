@@ -57,9 +57,7 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
         liveness.status = LivenessStatus::Unknown;
     }
     for activity in state.activity.values_mut() {
-        for version in &mut activity.known {
-            version.at_ms = 0;
-        }
+        activity.known.of_an_earlier_generation();
     }
     Ok(())
 }

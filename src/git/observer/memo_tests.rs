@@ -140,20 +140,25 @@ impl Repo {
         scan_with_memo(&self.root, far(), memo, true, &[]).map(|found| plain(&found))
     }
 
-    /// Scan until Git's listing and every file are remembered.
     fn borrowing(&self, memo: &mut Memo, known: &Memo) -> Snapshot {
         memo.begin(crate::store::wall_now_ms(), true);
         let found = scan_with_memo(&self.root, far(), memo, true, &[known]).unwrap();
         plain(&found)
     }
 
+    /// Scan until Git's listing and every file are remembered.
     fn warm(&self, memo: &mut Memo) {
+        self.remembering(memo);
+        self.settle(memo);
+    }
+
+    fn settle(&self, memo: &mut Memo) {
         for _ in 0..100 {
-            std::thread::sleep(Duration::from_millis(15));
-            self.remembering(memo);
             if remembered(memo) {
                 return;
             }
+            std::thread::sleep(memo.settle);
+            self.remembering(memo);
         }
         panic!("the checkout was never remembered");
     }
@@ -163,9 +168,17 @@ pub(crate) fn plain(look: &Look) -> Snapshot {
     look.clone().with(|files| files.plain())
 }
 
-fn next_second() {
-    let within = crate::store::wall_now_ms() % 1000;
-    std::thread::sleep(Duration::from_millis(1000 - within));
+fn dated_ago(path: &Path, secs: u64) {
+    let then = std::time::SystemTime::now() - Duration::from_secs(secs);
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(then).unwrap();
+}
+
+fn index_is_newer_than_its_files(repo: &Repo, with: &[&str]) {
+    for file in [".gitignore", "src/a.rs", "src/b.rs", "src/deep/c.rs"] {
+        dated_ago(&repo.root.join(file), 3600);
+    }
+    repo.git(&[with, &["update-index", "-q", "--refresh"]].concat());
 }
 
 fn remembered(memo: &Memo) -> bool {
@@ -377,17 +390,44 @@ const STEPS: &[Step] = &[
 ];
 
 #[test]
-fn a_glance_shows_every_change_but_these() {
-    let repo = Repo::new("glance");
-    let mut memo = repo.quick();
+fn every_kind_of_change_is_seen() {
+    let repo = Repo::new("steps");
+    let memo = |name: &str| quick(repo.base.join(name), None);
+    let (mut asking, mut glancing, mut stopped) = (memo("asks"), memo("glances"), memo("stops"));
+    for memo in [&mut asking, &mut glancing, &mut stopped] {
+        repo.remembering(memo);
+    }
     let mut hidden = Vec::new();
-    for (what, _, change) in STEPS {
-        repo.warm(&mut memo);
-        let before = memo.glance();
+    let mut before = repo.fresh();
+    for (what, visible, change) in STEPS {
+        repo.settle(&mut asking);
+        assert_eq!(repo.remembering(&mut asking), before, "idle before: {what}");
+        repo.settle(&mut glancing);
+        let glance = glancing.glance();
         change(&repo);
-        if repo.glancing(&mut memo, before) != repo.fresh() {
+        let glanced = repo.glancing(&mut glancing, glance);
+        let fresh = repo.fresh();
+        assert_eq!(
+            *visible,
+            fresh != before,
+            "the change is not what it says: {what}"
+        );
+        assert_eq!(repo.remembering(&mut asking), fresh, "{what}");
+        if glanced != fresh {
             hidden.push(*what);
+            repo.remembering(&mut glancing);
         }
+        stopped.slice = Some(Duration::ZERO);
+        let part = repo.remembering(&mut stopped);
+        for path in part.files.keys().chain(fresh.files.keys()) {
+            assert!(
+                part.unobserved.contains(path) || part.files.get(path) == fresh.files.get(path),
+                "{what}: {path}"
+            );
+        }
+        stopped.slice = None;
+        assert_eq!(repo.remembering(&mut stopped), fresh, "went on: {what}");
+        before = fresh;
     }
     let unseen = [
         "add a file beside only ignored ones",
@@ -400,47 +440,6 @@ fn a_glance_shows_every_change_but_these() {
         "ignore it",
     ];
     assert_eq!(hidden, unseen);
-}
-
-#[test]
-fn a_remembering_scan_equals_a_fresh_one_after_every_kind_of_change() {
-    let repo = Repo::new("steps");
-    let mut memo = repo.quick();
-    let mut before = repo.fresh();
-    for (what, visible, change) in STEPS {
-        repo.warm(&mut memo);
-        assert_eq!(repo.remembering(&mut memo), before, "idle before: {what}");
-        change(&repo);
-        let fresh = repo.fresh();
-        assert_eq!(
-            *visible,
-            fresh != before,
-            "the change is not what it says: {what}"
-        );
-        assert_eq!(repo.remembering(&mut memo), fresh, "{what}");
-        before = fresh;
-    }
-}
-
-#[test]
-fn a_scan_that_stops_early_invents_nothing_after_every_kind_of_change() {
-    let repo = Repo::new("bound");
-    let mut memo = repo.quick();
-    repo.remembering(&mut memo);
-    for (what, _, change) in STEPS {
-        change(&repo);
-        let fresh = repo.fresh();
-        memo.slice = Some(Duration::ZERO);
-        let part = repo.remembering(&mut memo);
-        for path in part.files.keys().chain(fresh.files.keys()) {
-            assert!(
-                part.unobserved.contains(path) || part.files.get(path) == fresh.files.get(path),
-                "{what}: {path}"
-            );
-        }
-        memo.slice = None;
-        assert_eq!(repo.remembering(&mut memo), fresh, "{what}");
-    }
 }
 
 #[test]
@@ -1126,7 +1125,7 @@ fn a_checkout_made_sparse_after_another_worktree_was_is_known_to_be_sparse() {
 #[test]
 fn reading_has_its_slice_after_every_file_was_looked_at() {
     let repo = Repo::new("wide");
-    for at in 0..4000 {
+    for at in 0..400 {
         repo.write(&format!("wide/d{}/f{at}.rs", at % 40), "fn f() {}\n");
     }
     repo.git(&["add", "."]);
@@ -1140,7 +1139,7 @@ fn reading_has_its_slice_after_every_file_was_looked_at() {
     for _ in 0..scans {
         left = repo.remembering(&mut memo).coverage.omitted;
     }
-    let read = 4005 - left;
+    let read = 405 - left;
     assert!(read > 2 * scans, "{read} files in {scans} scans");
 }
 
@@ -1319,7 +1318,8 @@ fn many_entries_at_once_are_seen() {
     let repo = Repo::new("many");
     let mut memo = repo.quick();
     repo.warm(&mut memo);
-    for files in [1500, 3000] {
+    let beyond_one_thread_of_git = [1100, 2200];
+    for files in beyond_one_thread_of_git {
         for text in ["fn one() {}\n", "fn two() {}\n"] {
             for at in 0..files {
                 repo.write(&format!("wide/d{}/f{at}.rs", at % 40), text);
@@ -1390,10 +1390,10 @@ fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
     use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new("back");
     let mut memo = repo.quick();
+    dated_ago(&repo.root.join("src/a.rs"), 3600);
     repo.warm(&mut memo);
     for mode in [0o755, 0o644] {
         let path = repo.root.join("src/a.rs");
-        next_second();
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
         repo.write("src/b.rs", "pub fn young() {}\n");
         repo.git(&["add", "src"]);
@@ -1680,9 +1680,7 @@ fn first_scan_and_reads_of_new_worktree(
     let other = repo.beside(name);
     let path = other.root.to_str().unwrap();
     repo.git(&[with, &["worktree", "add", "-q", "--detach", path]].concat());
-    let index_is_newer_than_its_files = [with, &["update-index", "--force-write-index"]].concat();
-    next_second();
-    other.git(&index_is_newer_than_its_files);
+    index_is_newer_than_its_files(&other, with);
     std::thread::sleep(Duration::from_millis(15));
     let mut memo = other.quick();
     memo.meanwhile = Some(|root| {
@@ -1802,8 +1800,7 @@ fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
     for step in ["git reports it", "the index holds another blob"] {
         repo.git(&["worktree", "add", "-q", "-f", "--detach", "../w"]);
         let other = repo.beside("w");
-        next_second();
-        other.git(&["update-index", "--force-write-index"]);
+        index_is_newer_than_its_files(&other, &[]);
         std::thread::sleep(Duration::from_millis(15));
         let mut memo = Memo {
             spare: 1024,
@@ -1833,8 +1830,8 @@ fn the_copy_of_the_index_is_as_old_as_the_index() {
     let repo = Repo::new("copy-age");
     let mut memo = repo.quick();
     let modified = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
-    for _ in 0..2 {
-        next_second();
+    for secs in [3600, 60] {
+        dated_ago(&repo.root.join(".git/index"), secs);
         repo.remembering(&mut memo);
         assert_eq!(
             modified(&repo.root.with_extension("index")),

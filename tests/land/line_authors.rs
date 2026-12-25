@@ -7,11 +7,12 @@ use crate::support::{
     self, git,
     older::{self, DAEMON, Older},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs,
     path::Path,
     process::{Command, Stdio},
+    time::{Duration, SystemTime},
 };
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
@@ -97,9 +98,9 @@ fn the_author_hears_once_wherever_the_lander_was_killed() {
     assert!(text.contains("is taken out"), "{text}");
     assert!(!world.has("bad.txt"));
     let mut daemon = world.coordinator();
+    support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
     agent.hears(&folder, OFF_THE_LINE);
 
-    support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
     daemon.stop();
     let notes = world.place().join("authors");
     let kept = fs::read_to_string(&notes).unwrap();
@@ -110,6 +111,139 @@ fn the_author_hears_once_wherever_the_lander_was_killed() {
         fs::read_to_string(&notes).unwrap().contains("told")
     });
     agent.hears_no_more_of(&folder, OFF_THE_LINE);
+}
+
+#[test]
+fn an_author_the_coordinator_does_not_know_yet_does_not_count_as_told() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    world.a_bad_piece_of(&agent, &folder);
+    let (_, text) = world.lands_alone();
+    assert!(text.contains("is taken out"), "{text}");
+    let _daemon = world.coordinator();
+    support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
+    let start = agent.event("SessionStart", &world.person(), "", &json!({}));
+    fs::write(world.mark(), "").unwrap();
+    agent.hears_after(start.to_string(), &folder, OFF_THE_LINE);
+}
+
+#[test]
+fn an_author_whose_session_began_in_another_repository_hears() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent_that_starts(ONE, &world.cloned("hub", "another"));
+    let folder = agent.sent_away();
+    let told = world.a_bad_piece_of(&agent, &folder);
+    agent.hears_after(told, &folder, OFF_THE_LINE);
+}
+
+#[test]
+fn an_author_from_antigravity_with_two_folders_open_hears_once() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let event = |name: &str, folders: &[&Path], more: Value| {
+        let mut hook = world.command(support::langspan_executable(), &world.person());
+        hook.args([
+            "hook",
+            "antigravity",
+            "--event",
+            name,
+            "--budget-ms",
+            "4000",
+        ]);
+        let mut event = json!({"conversationId": ONE, "workspacePaths": folders});
+        event
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
+    };
+    let person = world.person();
+    let write = json!({"name": "write_to_file", "args": {
+        "TargetFile": person.join("mine.txt"), "Overwrite": true, "CodeContent": "x\n",
+    }});
+    let refusal = event(
+        "PreToolUse",
+        &[&person],
+        json!({"toolCall": write, "stepIdx": 1}),
+    );
+    let folder = refusal.split("ready: ").nth(1).expect(&refusal);
+    let folder = Path::new(folder.split(' ').next().unwrap());
+    fs::write(folder.join("bad.txt"), "BROKEN\n").unwrap();
+    world.commit(folder, "bad.txt", "bad.txt");
+
+    let (mut told, mut calls) = (String::new(), 0);
+    let mut asks = || {
+        calls += 1;
+        let more = json!({"invocationNum": calls, "initialNumSteps": 1});
+        event("PreInvocation", &[&person, folder], more)
+    };
+    support::wait_for(OFF_THE_LINE, LIMIT, || {
+        told += &asks();
+        let heard = told.contains(OFF_THE_LINE).then_some(());
+        heard.ok_or_else(|| told.clone() + &world.lander_said())
+    });
+    told += &asks();
+    assert_eq!(told.matches(OFF_THE_LINE).count(), 1, "{told}");
+}
+
+#[test]
+fn an_author_hears_from_a_landing_in_a_linked_folder() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    support::wait_until("the first lander to rest", LIMIT, || !world.mark().exists());
+    let lander = fs::File::open(world.place().join("land.lock")).unwrap();
+    lander.lock().unwrap();
+    let told = world.a_bad_piece_of(&agent, &folder);
+    let far = world.base.join("far");
+    let add = ["worktree", "add", "-q", "--detach", far.to_str().unwrap()];
+    git(&world.person(), &add);
+    fs::write(far.join("good.txt"), "x\n").unwrap();
+    world.commit(&far, "good.txt", "good.txt");
+    let mut land = world.command(support::langspan_executable(), &far);
+    let land = land.args(["land", "HEAD"]).stdout(Stdio::null());
+    let mut land = land.spawn().unwrap();
+    let ask = ["log", "--format=%s", "refs/langspan/line"];
+    support::wait_until("the good piece to wait", LIMIT, || {
+        git(&world.person(), &ask).contains("good.txt")
+    });
+    drop(lander);
+    assert!(land.wait().unwrap().success());
+    agent.hears_after(told, &folder, OFF_THE_LINE);
+}
+
+#[test]
+fn an_author_who_never_comes_is_asked_for_a_week_and_no_longer() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    world.a_bad_piece_of(&agent, &folder);
+    let (_, text) = world.lands_alone();
+    assert!(text.contains("is taken out"), "{text}");
+    let _daemon = world.coordinator();
+    let is_told = || {
+        support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
+        let notes = fs::read_to_string(world.place().join("authors")).unwrap();
+        notes.contains("told")
+    };
+    assert!(!is_told());
+    for (days, is_over) in [(6, false), (8, true)] {
+        let used = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+        let folder = fs::File::open(&folder).unwrap();
+        folder.set_modified(used).unwrap();
+        fs::write(world.mark(), "").unwrap();
+        assert_eq!(is_told(), is_over, "after {days} days");
+    }
+    let said = world.lander_said();
+    assert_eq!(said.matches("author_not_told").count(), 1, "{said}");
 }
 
 #[test]
@@ -167,8 +301,8 @@ fn the_author_hears_that_main_takes_no_pushes() {
     let agent = world.agent(ONE);
     let folder = agent.sent_away();
     agent.write(&folder.join("a.txt"), "a\n").unwrap();
-    agent.commits(&folder, "a.txt");
-    agent.hears(&folder, "takes no pushes from here");
+    let told = agent.commits(&folder, "a.txt");
+    agent.hears_after(told, &folder, "takes no pushes from here");
     support::wait_until("the lander to rest", LIMIT, || !world.mark().exists());
     fs::write(world.mark(), "").unwrap();
     support::wait_until("the next one to rest", LIMIT, || !world.mark().exists());

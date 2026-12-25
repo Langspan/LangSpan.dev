@@ -10,6 +10,8 @@ use std::{
 
 const CHILD_CWD: &str = "LS_IDENTITY_TEST_CWD";
 const HARMLESS: &str = "LANGSPAN_TEST_HARMLESS_GIT_VARIABLE";
+const REFUSED: &str = "LS_IDENTITY_TEST_REFUSED";
+const EVERY_CHECKOUT_IS_ANOTHER_USERS: (&str, &str) = ("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
 
 fn clean(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
@@ -272,7 +274,10 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
 #[test]
 fn answers_as_git_does_in_this_environment() {
     if let Some(cwd) = std::env::var_os(CHILD_CWD) {
-        agrees(Path::new(&cwd));
+        let placed = agrees(Path::new(&cwd));
+        if std::env::var_os(REFUSED).is_some() {
+            assert_eq!(placed, None);
+        }
         let harmless = std::env::var_os(HARMLESS).is_some();
         assert_eq!(without_git(Path::new(&cwd)), harmless);
     }
@@ -287,12 +292,54 @@ fn git_variables_in_the_environment_are_followed() {
     let main_git = main.join(".git");
     let main_git = main_git.to_str().unwrap();
     let tree = main.to_str().unwrap();
-    let cases: [(&Path, &[(&str, &str)]); 21] = [
+    let settings = scratch.0.join("settings");
+    fs::write(
+        &settings,
+        "[core]\n\tbare = true\n\tworktree = /elsewhere\n",
+    )
+    .unwrap();
+    let settings = settings.to_str().unwrap();
+    let trusting = scratch.0.join("trusting");
+    fs::write(&trusting, "[safe]\n\tdirectory = *\n").unwrap();
+    let trusting = trusting.to_str().unwrap();
+    let cases: [(&Path, &[(&str, &str)]); 27] = [
         (&other, &[("GIT_DIR", main_git)]),
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
         (&main.join("src"), &[("GIT_CEILING_DIRECTORIES", tree)]),
-        (&main, &[("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")]),
+        (
+            &main,
+            &[
+                (REFUSED, "1"),
+                EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_SYSTEM", "/dev/null"),
+            ],
+        ),
+        (
+            &main,
+            &[
+                (REFUSED, "1"),
+                EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_SYSTEM", "/dev/null"),
+                ("GIT_CONFIG_GLOBAL", settings),
+            ],
+        ),
+        (
+            &main,
+            &[
+                (REFUSED, "1"),
+                EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+            ],
+        ),
+        (
+            &main,
+            &[
+                EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_GLOBAL", trusting),
+            ],
+        ),
+        (&main, &[(HARMLESS, "1"), ("GIT_CONFIG_GLOBAL", trusting)]),
         (&main, &[(HARMLESS, "1"), ("GIT_EDITOR", "true")]),
         (&main, &[(HARMLESS, "1"), ("GIT_PAGER", "cat")]),
         (&main, &[(HARMLESS, "1"), ("GIT_TERMINAL_PROMPT", "0")]),
@@ -306,8 +353,17 @@ fn git_variables_in_the_environment_are_followed() {
         (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_NAME", "a")]),
         (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_EMAIL", "a@b.c")]),
         (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_DATE", "1 +0000")]),
-        (&main, &[("GIT_CONFIG_GLOBAL", "/dev/null")]),
-        (&main, &[("GIT_CONFIG_COUNT", "0")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_CONFIG_NOSYSTEM", "1")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_CONFIG_GLOBAL", settings)]),
+        (&main, &[(HARMLESS, "1"), ("GIT_CONFIG_SYSTEM", settings)]),
+        (
+            &main,
+            &[
+                ("GIT_CONFIG_COUNT", "1"),
+                ("GIT_CONFIG_KEY_0", "core.worktree"),
+                ("GIT_CONFIG_VALUE_0", base),
+            ],
+        ),
         (&main, &[("GIT_CONFIG_PARAMETERS", "'core.bare=false'")]),
         (&main, &[("GIT_INDEX_FILE", "other-index")]),
         (&main, &[("GIT_COMMON_DIR", main_git)]),
@@ -330,5 +386,19 @@ fn git_variables_in_the_environment_are_followed() {
             "{variables:?}: {said}{}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+}
+
+#[test]
+fn another_users_checkout_is_left_to_git() {
+    let scratch = Scratch::new("owner");
+    let main = scratch.repo("main");
+    let linked = scratch.0.join("linked");
+    git(&main, &["worktree", "add", "-q", linked.to_str().unwrap()]);
+    let me = rustix::process::geteuid();
+    let another = rustix::process::Uid::from_raw(me.as_raw() + 1);
+    for dir in [&main, &main.join("src"), &linked] {
+        assert!(super::own_checkout::placed(dir, me).is_some());
+        assert!(super::own_checkout::placed(dir, another).is_none());
     }
 }

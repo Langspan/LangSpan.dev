@@ -1,10 +1,11 @@
 #!/usr/bin/env sh
 set -eu
-program=${CARGO_TARGET_DIR:-target}/debug/langspan
+cd "${CARGO_TARGET_DIR:-target}/debug" 2>/dev/null || exit 0
+program=./langspan
 [ -f "$program" ] || exit 0
-for built in "${program%/*}"/build/langspan/*/out/langspan; do
+for built in build/langspan/*/out/langspan; do
   if cmp -s "$built" "$program"; then
-    [ "$built" -ef "$program" ] || ln -f "$built" "$program"
+    [ -L "$program" ] || ln -sf "$built" "$program"
     chmod a-w "$program"
     break
   fi

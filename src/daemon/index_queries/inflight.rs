@@ -18,7 +18,7 @@ pub(super) fn inflight_mentioned(
     graph: &crate::graph::Index,
     of: &Registration,
     workspace_id: &str,
-    among: &std::collections::BTreeSet<String>,
+    among: &langspan_core::Concern<'_>,
     offered: Vec<InflightAt>,
     limit: usize,
     keep: impl Fn(&langspan_core::InflightSymbol) -> bool,
@@ -58,8 +58,10 @@ pub(super) fn inflight_mentioned(
                     continue;
                 }
                 any_specific = true;
-                let files = graph.mentioning(workspace_id, candidate, among)?;
-                mentioned_in.extend(files.into_iter().map(|(file, _)| file));
+                let mut files =
+                    graph.files_mentioning(workspace_id, candidate, INFLIGHT_NAME_FILES)?;
+                files.retain(|file| among.contains(file));
+                mentioned_in.extend(files);
             }
             if any_specific && among.contains(&path) {
                 mentioned_in.insert(path.clone());

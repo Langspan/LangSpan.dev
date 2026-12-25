@@ -32,7 +32,7 @@ impl<'a> Work<'a> {
     fn of(state: &'a State, session: &'a Session, editing: BTreeSet<&'a str>, now_ms: u64) -> Self {
         let id = &session.session_id;
         let current = |at_ms: u64| is_current(at_ms, now_ms);
-        let activity = (state.activity.get(id)).filter(|a| a.generation == state.generation);
+        let activity = (state.activity_of(id)).filter(|a| a.generation == state.generation);
         let recent: Vec<&TouchedPath> = activity
             .into_iter()
             .flat_map(|activity| &activity.touched)
@@ -225,7 +225,7 @@ pub(super) fn recent(
     state: &State,
     me: &Session,
     peers: &Peers<'_>,
-    concerned: &BTreeSet<String>,
+    concerned: &Concern<'_>,
     every: bool,
     now_ms: u64,
 ) -> Option<RecentChanges> {
@@ -234,7 +234,7 @@ pub(super) fn recent(
     let gone = peers.gone.iter().map(|session| (session, true));
     for (session, gone) in gone.chain(peers.at_work.iter().map(|session| (session, false))) {
         let elsewhere = session.workspace_id != me.workspace_id;
-        let touched = (state.activity.get(&session.session_id))
+        let touched = (state.activity_of(&session.session_id))
             .filter(|activity| activity.generation == state.generation)
             .into_iter()
             .flat_map(|activity| &activity.touched)

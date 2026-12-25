@@ -115,6 +115,17 @@ ends in `.2`. Nothing was deleted.
 **Fix:** nothing to do. To delete the old history, delete that file and the ones
 with the same name and `-wal` or `-shm` at the end.
 
+```text
+LangSpan started a new history, because the events of the earlier one do not fit together. Nothing was deleted: it is in ~/.local/state/langspan/state.sqlite3.format-9, and daemon.log says why.
+```
+
+**Cause:** LangSpan carries a history of 0.71.0 (format 9) or later along, but an
+event in this one was changed, removed or damaged after it was written. The line
+with `store_does_not_fit` in `daemon.log` names the first one that does not fit.
+
+**Fix:** keep the file if you still need what is in it. LangSpan works on with
+the new history.
+
 ### The store was written by a newer build
 
 ```text
