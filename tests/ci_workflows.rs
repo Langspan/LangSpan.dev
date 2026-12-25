@@ -5705,3 +5705,78 @@ fn incident_guard_checks_closed_events_with_only_issue_write_access() {
     }
     assert!(job(&workflow("release.yml"), "kill-switch").contains("Prevented-by:"));
 }
+
+#[test]
+fn no_macos_step_uses_the_toolchain_before_the_wait_for_it_has_ended() {
+    let uses = [
+        "cargo ",
+        "rustc",
+        "rustup",
+        "scripts/check.sh",
+        "scripts/gate-checks.sh",
+        "scripts/install-ci-tools.sh",
+        "scripts/ci-cache-prune.sh",
+    ];
+    for name in ["check.yml", "macos-postmerge.yml"] {
+        for id in ["macos", "macos-tests"] {
+            let all = steps(&job(&workflow(name), id));
+            let at = |what: &str| {
+                let run = format!("run: bash scripts/ci-toolchain.sh {what}");
+                let found = all.iter().position(|step| step.contains(&run));
+                found.unwrap_or_else(|| panic!("{name} {id} does not {what}"))
+            };
+            let (start, wait) = (at("start"), at("wait"));
+            assert!(start + 1 < wait, "{name} {id}");
+            assert!(all[wait].contains("!cancelled()"), "{name}: {}", all[wait]);
+            for step in all[..wait].iter().filter(|step| step.contains("run: ")) {
+                let run = step.split_once("run: ").unwrap().1;
+                let run = run.split("\n      #").next().unwrap();
+                assert!(!uses.iter().any(|what| run.contains(what)), "{step}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_toolchain_installed_beside_other_steps_is_waited_for_and_its_failure_is_the_jobs() {
+    let dir = temp_dir("toolchain");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    support::write_executable(bin.join("rustc"), "#!/bin/sh\necho rustc is there\n");
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let run = |what: &str| {
+        Command::new("bash")
+            .arg(root().join("scripts/ci-toolchain.sh"))
+            .arg(what)
+            .env("PATH", &path)
+            .env("RUNNER_TEMP", &dir)
+            .output()
+            .unwrap()
+    };
+    assert!(!run("wait").status.success(), "nothing was started");
+    for (end, code) in [("", 0), ("echo no such channel >&2; exit 7", 7)] {
+        let install = format!(
+            "#!/bin/sh\n[ \"$1\" = toolchain ] || exit 0\n\
+             while [ -d '{0}' ] && [ ! -e '{0}/go' ]; do sleep 0.05; done\n{end}\n",
+            dir.display()
+        );
+        let _ = fs::remove_file(dir.join("go"));
+        support::write_executable(bin.join("rustup"), install);
+        assert!(run("start").status.success());
+        assert!(!dir.join("toolchain.ended").exists(), "start waited");
+        let waited = std::thread::scope(|scope| {
+            let waits = scope.spawn(|| run("wait"));
+            fs::write(dir.join("go"), "").unwrap();
+            waits.join().unwrap()
+        });
+        let said = String::from_utf8_lossy(&waited.stdout).into_owned();
+        assert_eq!(waited.status.code(), Some(code), "{said}");
+        let expected = if code == 0 {
+            "rustc is there"
+        } else {
+            "no such channel"
+        };
+        assert!(said.contains(expected), "{said}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

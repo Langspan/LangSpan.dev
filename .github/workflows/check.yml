@@ -637,12 +637,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Install the toolchain from rust-toolchain.toml
+      # Beside the steps up to `wait`, none of which uses the toolchain.
+      - name: Start to install the toolchain from rust-toolchain.toml
         if: ${{ env.FAST_LANE != 'true' }}
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+        run: bash scripts/ci-toolchain.sh start
       - if: ${{ env.FAST_LANE != 'true' }}
         name: Decide what the change touches
         id: changes
@@ -672,6 +670,9 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
+      - name: Wait until the toolchain is installed
+        if: ${{ !cancelled() && env.FAST_LANE != 'true' }}
+        run: bash scripts/ci-toolchain.sh wait
       # Only the test runner: format, dependency policy, advisories,
       # unused dependencies and the docs don't depend on the platform, so only
       # Linux runs them (LANGSPAN_CHECK_PORTABLE below).
@@ -753,11 +754,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Install the toolchain from rust-toolchain.toml
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
+      # Beside the steps up to `wait`, none of which uses the toolchain.
+      - name: Start to install the toolchain from rust-toolchain.toml
+        run: bash scripts/ci-toolchain.sh start
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -780,6 +779,9 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Wait until the toolchain is installed
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci-toolchain.sh wait
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
