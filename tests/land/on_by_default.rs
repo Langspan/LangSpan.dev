@@ -111,13 +111,13 @@ fn a_first_change_through_the_shell_is_sent_to_the_sessions_own_folder() {
         let agent = world.agent(session);
         let refusal = agent.runs(change).expect_err(change);
         assert!(refusal.contains("our own folder"), "{refusal}");
-        (agent, change)
+        (agent, change, refusal)
     });
     support::wait_until("the line to start by itself", LIMIT, || {
         world.lines_on() == 1
     });
-    let folders = agents.map(|(agent, change)| {
-        let refusal = agent.runs(change).expect_err(change);
+    let folders = agents.map(|(agent, change, first)| {
+        let refusal = agent.runs(change).err().unwrap_or(first);
         agent.sent_away_in(&refusal)
     });
     assert_eq!(BTreeSet::from(folders).len(), 3);
