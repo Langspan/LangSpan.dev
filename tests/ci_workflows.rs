@@ -2817,15 +2817,17 @@ fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_pus
                     && step.contains("~/.cache/langspan/gate-checks")
             })
             .count();
-        assert_eq!(saves, usize::from(id == "linux"), "{id}");
+        assert_eq!(saves, usize::from(id == "linux-lint"), "{id}");
     }
-    let save = steps(&job(&text, "linux"))
+    let save = steps(&job(&text, "linux-lint"))
         .into_iter()
         .find(|step| step.contains("- name: Save the gate-checks build\n"))
         .unwrap();
     assert!(save.contains(GATE_CHECKS_CACHE_KEY), "{save}");
     assert!(
-        save.contains("github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true'"),
+        save.contains(
+            "\n        if: ${{ !cancelled() && steps.gate-checks-built.outcome == 'success' }}\n"
+        ),
         "{save}"
     );
     let script = read("scripts/gate-checks.sh");
@@ -2841,6 +2843,159 @@ fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_pus
         );
     }
     assert!(script.contains("cache=$HOME/.cache/langspan/gate-checks\n"));
+}
+
+const CARGO_THAT_BUILDS_ONLY_GATE_CHECKS: &str = r#"#!/bin/sh
+target= previous=
+for word; do
+  [ "$previous" != --target-dir ] || target=$word
+  previous=$word
+done
+case "$*" in
+  "build --release "*gate-checks/Cargo.toml*)
+    [ ! -e "$HOME/cargo-fails" ] || exit 1
+    mkdir -p "$target/release"
+    printf '#!/bin/sh\n' > "$target/release/gate-checks"
+    chmod 755 "$target/release/gate-checks"
+    ;;
+esac
+"#;
+
+fn run_on_main(step: &str, dir: &Path, home: &Path) -> std::process::Output {
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(home).unwrap();
+    support::write_executable(bin.join("cargo"), CARGO_THAT_BUILDS_ONLY_GATE_CHECKS);
+    support::write_executable(
+        bin.join("rustup"),
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/rustup\"\n",
+    );
+    let script = step.split_once("\n        run: ").unwrap().1;
+    let script = script.replace(" scripts/", " \"$LANGSPAN_GATE_POLICY\"/scripts/");
+    let set = step.lines().filter_map(|line| {
+        let (name, value) = line
+            .strip_prefix("          LANGSPAN_CHECK_")?
+            .split_once(": ")?;
+        Some((format!("LANGSPAN_CHECK_{name}"), value.trim_matches('"')))
+    });
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    Command::new("bash")
+        .args(["-e", "-c", &script])
+        .current_dir(dir)
+        .env("PATH", path)
+        .env("HOME", home)
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("LANGSPAN_GATE_POLICY", root())
+        .env("GITHUB_OUTPUT", dir.join("output"))
+        .env("EVENT", "push")
+        .env("BEFORE", "")
+        .env("LANGSPAN_TEST_ARCHIVE", dir.join("tests.tar.zst"))
+        .env_remove("LANGSPAN_GATE_CHECKS_CACHE")
+        .env_remove("CARGO_TARGET_DIR")
+        .env("LANGSPAN_CHECK_LANE", "build")
+        .envs(set)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_gate_checks_build_that_is_saved_is_one_the_same_job_built() {
+    let text = workflow("check.yml");
+    let saves = |step: &String| {
+        step.contains("actions/cache/save@") && step.contains("path: ~/.cache/langspan/gate-checks")
+    };
+    let jobs = ["linux", "linux-lint", "linux-gate-checks", "linux-tests"];
+    let mut saving = jobs.into_iter().filter_map(|id| {
+        let all = steps(&job(&text, id));
+        let save = all.iter().position(saves)?;
+        Some((id, all[..save].to_vec(), all[save].clone()))
+    });
+    let (id, before, save) = saving.next().expect("a job saves the gate-checks build");
+    assert!(saving.next().is_none(), "two jobs save it");
+
+    let (guard, before) = before.split_last().unwrap();
+    let failed = "steps.gate-checks-built.outcome == 'success'";
+    assert!(
+        save.contains(&format!("if: ${{{{ !cancelled() && {failed} }}}}\n")),
+        "{id}: {save}"
+    );
+    assert!(
+        guard.contains("\n        id: gate-checks-built\n"),
+        "{guard}"
+    );
+    assert!(
+        guard.contains("\n        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}\n"),
+        "{guard}"
+    );
+    let dir = temp_dir("saved-gate-checks");
+    let build = |home: &str| {
+        let home = dir.join(home);
+        for step in before.iter().filter(|step| {
+            step.contains("run: bash scripts/ci-changes.sh")
+                || step.contains("run: sh scripts/check.sh")
+        }) {
+            run_on_main(step, &dir, &home);
+        }
+        let keys = fs::read_dir(home.join(".cache/langspan/gate-checks"));
+        let built = keys.into_iter().flatten().flatten();
+        let built: Vec<_> = built
+            .map(|key| key.path().join("gate-checks").is_file())
+            .collect();
+        (built, run_on_main(guard, &dir, &home))
+    };
+    fs::create_dir_all(dir.join("fails")).unwrap();
+    fs::write(dir.join("fails/cargo-fails"), "").unwrap();
+    let (built, kept) = build("fails");
+    assert_eq!(built, [false], "a failed build of {id} leaves its folder");
+    assert!(
+        !kept.status.success(),
+        "a failed build would be saved: {kept:?}"
+    );
+    let (built, kept) = build("home");
+    assert_eq!(built, [true], "no step of {id} builds what it saves");
+    assert!(kept.status.success(), "{kept:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_result_job_installs_the_toolchain_unless_this_commits_gate_checks_is_there() {
+    for (name, platform) in [("check.yml", "linux")] {
+        let text = job(&workflow(name), &format!("{platform}-result"));
+        assert!(text.contains("\n    runs-on: ubuntu-24.04\n"));
+        let all = steps(&text);
+        let at = |part: &str| all.iter().position(|step| step.contains(part)).unwrap();
+        let restore = at("name: Restore the gate-checks build\n");
+        let install = at("rustup toolchain install");
+        assert!(restore < install && install < at("id: result\n"));
+        assert!(all[restore].contains("actions/cache/restore@"));
+        assert!(all[restore].contains(GATE_CHECKS_CACHE_KEY));
+        let ran = format!("\n        if: needs.{platform}-tests.result != 'skipped'\n");
+        assert!(all[restore].contains(&ran), "{name}: {}", all[restore]);
+        assert!(all[install].contains(&ran), "{name}: {}", all[install]);
+
+        let dir = temp_dir("result-toolchain");
+        let (home, moved) = (dir.join("home"), dir.join("moved"));
+        let build = "- run\n        run: bash scripts/gate-checks.sh --binary";
+        assert!(run_on_main(build, &dir, &home).status.success());
+        let other = moved.join(".cache/langspan/gate-checks/another-key");
+        fs::create_dir_all(&other).unwrap();
+        support::write_executable(other.join("gate-checks"), "#!/bin/sh\n");
+        for home in [&home, &moved] {
+            fs::write(home.join("cargo-fails"), "").unwrap();
+            let ran = run_on_main(&all[install], &dir, home);
+            assert!(ran.status.success(), "{name}: {ran:?}");
+        }
+        assert!(
+            !home.join("rustup").exists(),
+            "{name} has the binary it needs"
+        );
+        let asked = fs::read_to_string(moved.join("rustup")).unwrap_or_default();
+        assert_eq!(
+            asked, "toolchain install\n",
+            "{name}: a hit without this commit's binary"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

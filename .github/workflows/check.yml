@@ -191,12 +191,11 @@ jobs:
       # The gate-checks binary scripts/gate-checks.sh builds on first use: a
       # cold release build of 28 to 44 s in every job that ran it (the build,
       # lint, shard and result jobs, merge group run 49187505588). The key
-      # names the same inputs as the script's own key (its sources, lockfile
-      # and the toolchain), so a hit holds the binary of exactly this
-      # commit's tools/gate-checks; a change to it misses and builds. Exact
-      # key only, and only a push to main saves (below), as the build cache.
+      # hashes the contents of the same files as the script's own key (its
+      # sources, lockfile and the toolchain), but not their names: after a
+      # pure move a hit holds no binary the script takes, and it builds.
+      # Exact key only, and only a push to main saves (job linux-lint).
       - name: Restore the gate-checks build
-        id: gate-checks-cache
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -303,13 +302,6 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      # After "Decide what the change touches" built or restored it.
-      - name: Save the gate-checks build
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan/gate-checks
-          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
   # Linux lint (check.sh's `lint` lane: both clippy passes, format,
   # dependency policy and the docs) in every lane,
   # beside the build job rather than before its test build, which shares
@@ -337,9 +329,10 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it.
+      # As in the build job; this one alone saves it.
       - &gate-checks-build
         name: Restore the gate-checks build
+        id: gate-checks-cache
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -417,6 +410,19 @@ jobs:
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
           key: ${{ steps.keys.outputs.audit }}
+      # check.sh above built or restored it. cache/save only warns when its
+      # path is missing, and saves the folder a failed build leaves, so this
+      # step fails instead and nothing is saved.
+      - name: Fail when there is no gate-checks build to save
+        id: gate-checks-built
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
+        run: ls ~/.cache/langspan/gate-checks/*/gate-checks
+      - name: Save the gate-checks build
+        if: ${{ !cancelled() && steps.gate-checks-built.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
   # tools/gate-checks and tools/release-smoke, beside the lint and build jobs.
   linux-gate-checks:
     needs: lane
@@ -496,7 +502,7 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it. The tests that run
+      # As in the build job. The tests that run
       # gate-checks use it (scripts/test-foreign-home.sh shares it with them).
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -568,18 +574,15 @@ jobs:
         with:
           pattern: junit-linux-*
           path: ${{ runner.temp }}/junit
-      - name: Install the toolchain from rust-toolchain.toml
-        if: needs.linux-tests.result != 'skipped'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       - name: Restore the gate-checks build
         if: needs.linux-tests.result != 'skipped'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
+      - name: Install the toolchain unless this commit's gate-checks is there
+        if: needs.linux-tests.result != 'skipped'
+        run: bash scripts/gate-checks.sh --binary || rustup toolchain install
       - name: Pass only when the build and every shard passed
         id: result
         env:
