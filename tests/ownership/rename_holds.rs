@@ -179,11 +179,8 @@ fn uncommitted_caller(w: &Fixture, caller: &str, text: &str) {
     w.register("tree", &tree);
 }
 
-#[test]
-fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
-    let w = Fixture::with_git_answering_within("0");
-    let caller = "src/main.rs";
-    uncommitted_caller(&w, caller, CALLER);
+fn listed_caller(w: &Fixture, caller: &str) {
+    uncommitted_caller(w, caller, CALLER);
     support::wait_for("the index to list the caller as uncommitted", WAIT, || {
         w.cli(&["graph", "references", "tree", "parse_config"]);
         let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
@@ -195,6 +192,41 @@ fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
             )
             .map_err(|error| error.to_string())
     });
+}
+
+fn a_worktree_that_cannot_be_scanned(w: &Fixture) -> rusqlite::Connection {
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let unscanned = w.base.join("unscanned");
+    let path = unscanned.to_str().unwrap();
+    git(&w.work(), &["worktree", "add", "--quiet", "--detach", path]);
+    w.register("unscanned", &unscanned);
+    index
+}
+
+#[test]
+fn a_caller_that_was_found_holds_though_the_next_question_gets_no_answer() {
+    let w = Fixture::new();
+    listed_caller(&w, "src/main.rs");
+    let _index = a_worktree_that_cannot_be_scanned(&w);
+    let asked_before = std::cell::Cell::new(false);
+    support::relayed(&w.state_dir(), move |asked, reply| {
+        if asked.contains("\"op\":\"check_calls\"") && asked_before.replace(true) {
+            return String::new();
+        }
+        reply
+    });
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let run = w.write("app", "after", "remove", "src/config.rs", removed);
+    assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    assert!(run.reason().contains("src/main.rs"), "{}", run.reason());
+}
+
+#[test]
+fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
+    let w = Fixture::with_git_answering_within("0");
+    let caller = "src/main.rs";
+    listed_caller(&w, caller);
     let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
     let run = w.write("app", "after", "remove", "src/config.rs", removed);
     assert_eq!(run.coverage, "held_rename", "{}", run.detail);
@@ -224,11 +256,7 @@ fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
             )
             .map_err(|error| error.to_string())
     });
-    index.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let unscanned = w.base.join("unscanned");
-    let path = unscanned.to_str().unwrap();
-    git(&w.work(), &["worktree", "add", "--quiet", "--detach", path]);
-    w.register("unscanned", &unscanned);
+    let _index = a_worktree_that_cannot_be_scanned(&w);
     let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
     let run = w.write("app", "after", "remove", "src/config.rs", removed);
     assert_eq!(run.coverage, "admitted", "{}", run.detail);
