@@ -20,11 +20,11 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckoutChange, CheckoutNotice, Command,
     CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
     InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MESSAGE_BRIEF_BYTES,
-    Message, Note, NoticeVia, Outcome, Recipient, Session, SessionId, StaleRead, State,
+    Message, Note, Outcome, Recipient, Session, SessionId, StaleRead, State,
     UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
     error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice, inflight_told,
     interface_impacts, is_false, is_zero, known_versions, left_work, message_cost, reaches,
-    related_workspace, takes_handoff, uncoordinated_owed, untold,
+    related_workspace, takes_handoff, told_by_briefing, uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
@@ -160,8 +160,7 @@ pub struct Briefing {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_changes: Vec<InterfaceImpact>,
     /// The notice ID of each of `interface_changes`, in the same order. A
-    /// hook reports the ones its rendered text showed (`InterfaceShown`,
-    /// issue #214).
+    /// hook confirms the ones its rendered text showed (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_notice_ids: Vec<String>,
     /// Exported symbols another worktree of the repository has added or
@@ -559,7 +558,7 @@ fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
 /// Every item key of `briefing`, in the order a reader meets them. Messages,
 /// in-flight signatures, uncoordinated changes
 /// and left work are not keyed: each is delivered once already. A hook
-/// names the keys of the items it could not place to `Command::ForgetTold`.
+/// names the keys of the items it placed to `Command::ConfirmTold`.
 pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     let mut keys = Vec::new();
     keys.extend(briefing.stale_reads.iter().map(stale_key));
@@ -772,6 +771,7 @@ pub(crate) fn decide_brief(
         recent,
         mcp,
         changes_only,
+        confirm,
         ..
     }
     | Command::BriefPrepared {
@@ -783,6 +783,7 @@ pub(crate) fn decide_brief(
         recent,
         mcp,
         changes_only,
+        confirm,
         ..
     }) = command
     else {
@@ -900,23 +901,21 @@ pub(crate) fn decide_brief(
     };
     let mut events = Vec::new();
     if *deliver {
-        let gone: Vec<u64> = (told.iter().copied())
-            .filter(|key| !keys.contains(key))
-            .take(MAX_TOLD)
+        // What a hook shows again is told only once it confirms that it placed it.
+        let again: BTreeSet<u64> = (briefing_keys(&briefing).into_iter())
+            .filter(|key| *confirm && told.contains(key))
             .collect();
+        let old = (told.iter()).filter(|key| !keys.contains(key) && !again.contains(key));
+        let gone: Vec<u64> = again.iter().chain(old).copied().take(MAX_TOLD).collect();
         if !gone.is_empty() {
             events.push(Event::ToldForgotten {
                 session_id: session_id.clone(),
                 keys: gone,
             });
         }
-        let confirm = matches!(
-            command,
-            Command::Brief { confirm: true, .. } | Command::BriefPrepared { confirm: true, .. }
-        );
         if news {
             let new = (briefing_keys(&briefing).into_iter())
-                .filter(|key| !confirm && !told.contains(key))
+                .filter(|key| !*confirm && !told.contains(key))
                 .take(MAX_TOLD);
             events.push(Event::BriefingDelivered {
                 session_id: session_id.clone(),
@@ -926,30 +925,18 @@ pub(crate) fn decide_brief(
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);
         let session = SessionId::from(session_id.as_str());
-        if matches!(
-            command,
-            Command::BriefPrepared {
-                confirm_inflight: true,
-                confirm_messages: true,
-                ..
-            }
-        ) {
+        if *confirm {
             for (notice, key) in briefing.inflight.iter_mut().zip(inflight_keys) {
                 notice.output_key = Some(key);
             }
         } else {
             events.extend(in_flight_delivered(state, &session, inflight_keys));
         }
-        let changes = (briefing.interface_changes.iter()).flat_map(|impact| &impact.changes);
-        let names = changes.map(|change| change.name.clone()).collect();
-        let newly_told = untold(state, session_id, &briefing.interface_notice_ids, &names);
-        if *mcp && !newly_told.is_empty() {
-            events.push(Event::InterfaceNoticesTold {
-                session_id: session_id.clone(),
-                notice_ids: newly_told,
-                names,
-                via: NoticeVia::Briefing,
-            });
+        if *mcp {
+            let changes = (briefing.interface_changes.iter()).flat_map(|impact| &impact.changes);
+            let names = changes.map(|change| change.name.clone()).collect();
+            let ids = &briefing.interface_notice_ids;
+            events.extend(told_by_briefing(state, session_id, ids, &names));
         }
         events.extend(
             uncoordinated_owed(state, session_id, now_ms).map(|(change, _)| {

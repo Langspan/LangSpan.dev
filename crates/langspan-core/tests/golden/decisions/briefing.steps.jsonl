@@ -8,8 +8,7 @@
 {"name":"brief-unknown-session","now_ms":2200,"command":{"op":"brief","session_id":"codex.nobody","max_peers":4,"deliver":true}}
 {"name":"brief-prepared-inflight","now_ms":2300,"prepared":{"op":"brief_prepared","session_id":"claude-code.alice","max_peers":4,"deliver":true,"mid_turn":true,"inflight":[{"workspace_id":"app","path":"src/api.rs","name":"refresh","kind":"function","signature":"fn refresh(session: &mut Session) -> Result<()>","mentioned_in":["src/login.rs"]}],"mentioned":{"refresh":[]}}}
 {"name":"brief-prepared-unknown-session","now_ms":2400,"prepared":{"op":"brief_prepared","session_id":"codex.nobody","max_peers":4}}
-{"name":"forget-told-alice","now_ms":3000,"command":{"op":"forget_told","session_id":"claude-code.alice","keys":[1]}}
-{"name":"forget-told-unknown-session","now_ms":3100,"command":{"op":"forget_told","session_id":"codex.nobody","keys":[1]}}
+{"name":"brief-alice-confirm","now_ms":3000,"command":{"op":"brief","session_id":"claude-code.alice","max_peers":4,"deliver":true,"confirm":true}}
 {"name":"session-carol","now_ms":4900,"command":{"op":"session_register","session_id":"codex.carol","workspace_id":"app"}}
 {"name":"brief-carol-confirm","now_ms":5000,"command":{"op":"brief","session_id":"codex.carol","max_peers":4,"deliver":true,"confirm":true}}
 {"name":"confirm-told-alice","now_ms":5100,"command":{"op":"confirm_told","session_id":"claude-code.alice","keys":[1]}}

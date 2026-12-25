@@ -3,7 +3,9 @@
 //! files is done here, by the scanner; the state owner writes the outcome.
 
 use super::{IDENTITY_CHANGED, StoreResult, scan::observed_file_state};
-use crate::git::observer::{Change, FileVersion, Snapshot, diff_from, holds_commit, same_root};
+use crate::git::observer::{
+    Change, Files, Look, common::Stored, diff_from, holds_commit, same_root,
+};
 use langspan_core::validate_observed_file;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,14 +24,14 @@ const PARTS: u32 = 256;
 
 pub(crate) enum Previous {
     None,
-    Known { scan: Arc<Snapshot>, written: bool },
+    Known { scan: Arc<Look>, written: bool },
     Stored { row: String, parts: Vec<String> },
 }
 
 #[derive(Serialize, Deserialize)]
 struct Row {
     #[serde(flatten)]
-    scan: Snapshot,
+    scan: Look,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     in_parts: Option<u64>,
 }
@@ -41,7 +43,12 @@ pub(super) struct Rows {
 }
 
 impl Previous {
-    fn load(self) -> StoreResult<(Option<Arc<Snapshot>>, bool)> {
+    pub(crate) fn loaded(self) -> StoreResult<Self> {
+        let (scan, written) = self.load()?;
+        Ok(scan.map_or(Self::None, |scan| Self::Known { scan, written }))
+    }
+
+    fn load(self) -> StoreResult<(Option<Arc<Look>>, bool)> {
         let (row, parts) = match self {
             Self::None => return Ok((None, false)),
             Self::Known { scan, written } => return Ok((Some(scan), written)),
@@ -51,10 +58,11 @@ impl Previous {
         let Some(count) = in_parts else {
             return Ok((Some(Arc::new(scan)), true));
         };
+        let mut files: BTreeMap<String, Stored> = BTreeMap::new();
         for part in parts {
-            let files: BTreeMap<String, FileVersion> = serde_json::from_str(&part)?;
-            scan.files.extend(files);
+            files.extend(serde_json::from_str::<BTreeMap<_, _>>(&part)?);
         }
+        scan.files = Files::from_stored(files);
         let whole = scan.files.len() as u64 == count;
         if whole {
             scan.coverage.omitted = scan.coverage.omitted.saturating_sub(count);
@@ -69,7 +77,7 @@ fn part_of(path: &str) -> u32 {
 }
 
 impl Rows {
-    fn of(stored: Option<&Snapshot>, scan: &Snapshot) -> StoreResult<Self> {
+    fn of(stored: Option<&Look>, scan: &Look) -> StoreResult<Self> {
         if scan.files.len() <= WHOLE {
             return Ok(Self {
                 row: serde_json::to_string(scan)?,
@@ -77,41 +85,28 @@ impl Rows {
                 afresh: true,
             });
         }
-        let stored = stored.filter(|stored| stored.files.len() > WHOLE);
+        let stored = stored.filter(|stored| {
+            stored.files.len() > WHOLE && !stored.files.lends_less_than(&scan.files)
+        });
         let changed: BTreeSet<u32> = match stored {
             None => (0..PARTS).collect(),
             Some(stored) => {
-                let (mut old, mut new) =
-                    (stored.files.iter().peekable(), scan.files.iter().peekable());
-                std::iter::from_fn(|| {
-                    loop {
-                        let path = match (old.peek(), new.peek()) {
-                            (Some((a, _)), Some((b, _))) => *a.min(b),
-                            (a, b) => a.or(b)?.0,
-                        };
-                        let before = old.next_if(|(at, _)| *at == path);
-                        if before != new.next_if(|(at, _)| *at == path) {
-                            return Some(part_of(path));
-                        }
-                    }
-                })
-                .collect()
+                let changes = stored.files.changes(&scan.files);
+                changes.iter().map(|(path, ..)| part_of(path)).collect()
             }
         };
-        let mut parts: BTreeMap<u32, BTreeMap<&String, &FileVersion>> = changed
+        let mut parts: BTreeMap<u32, BTreeMap<&str, Stored>> = changed
             .iter()
             .map(|part| (*part, BTreeMap::new()))
             .collect();
-        for (path, version) in &scan.files {
-            if let Some(part) = parts.get_mut(&part_of(path)) {
-                part.insert(path, version);
-            }
+        for (path, file) in scan.files.stored(|path| changed.contains(&part_of(path))) {
+            parts.entry(part_of(path)).or_default().insert(path, file);
         }
         let count = scan.files.len() as u64;
         let mut coverage = scan.coverage.clone();
         coverage.omitted += count;
         let row = Row {
-            scan: Snapshot {
+            scan: Look {
                 root: scan.root.clone(),
                 common_dir: scan.common_dir.clone(),
                 head: scan.head.clone(),
@@ -119,7 +114,7 @@ impl Rows {
                 branch: scan.branch.clone(),
                 branches: scan.branches.clone(),
                 coverage,
-                ..Snapshot::default()
+                ..Look::default()
             },
             in_parts: Some(count),
         };
@@ -135,10 +130,10 @@ impl Rows {
 }
 
 pub(crate) struct VerifiedBaseline {
-    pub(super) previous: Option<Arc<Snapshot>>,
+    pub(super) previous: Option<Arc<Look>>,
     written: bool,
     pub(super) respelled: bool,
-    pub(super) scan: Arc<Snapshot>,
+    pub(super) scan: Arc<Look>,
     pub(super) same: bool,
     pub(super) changes: Vec<Change>,
     rows: Option<Rows>,
@@ -149,7 +144,7 @@ impl VerifiedBaseline {
     pub(crate) fn check(
         registered: &Path,
         previous: Previous,
-        snapshot: &Arc<Snapshot>,
+        snapshot: &Arc<Look>,
     ) -> StoreResult<Self> {
         let root = Path::new(&snapshot.root);
         if registered.as_os_str() != root.as_os_str() && !same_root(registered, root) {
@@ -188,8 +183,10 @@ impl VerifiedBaseline {
         if previous.is_some_and(|previous| Arc::ptr_eq(previous, snapshot)) {
             return Ok(checked);
         }
-        for (path, version) in &snapshot.files {
-            validate_observed_file(path, &observed_file_state(Some(version))?)?;
+        let none = Files::default();
+        let known = previous.map_or(&none, |previous| &previous.files);
+        for (path, _, version) in known.changes(&snapshot.files) {
+            validate_observed_file(path, &observed_file_state(version.as_ref())?)?;
         }
         checked.changes = diff_from(previous.map(|previous| &**previous), snapshot);
         if let Some(previous) = previous {
@@ -223,24 +220,24 @@ impl VerifiedBaseline {
     }
 }
 
-fn carried(previous: &Snapshot, found: &Arc<Snapshot>) -> Arc<Snapshot> {
+fn carried(previous: &Look, found: &Arc<Look>) -> Arc<Look> {
     let known: Vec<_> = found
         .unread
         .keys()
-        .filter_map(|path| previous.files.get_key_value(path))
+        .filter_map(|path| Some((path, previous.files.get(path)?)))
         .collect();
     if known.is_empty() {
         return found.clone();
     }
-    let mut scan = Snapshot::clone(found);
+    let mut scan = Look::clone(found);
     for (path, version) in known {
-        scan.files.insert(path.clone(), version.clone());
+        scan.files.insert(path, version);
     }
     Arc::new(scan)
 }
 
-fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
-    let Snapshot {
+fn same_scan(stored: &Look, found: &Look) -> bool {
+    let Look {
         root,
         common_dir,
         head,
@@ -259,6 +256,7 @@ fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
         && stored.head == *head
         && stored.head_tree == *head_tree
         && stored.branch == *branch
+        && !stored.files.lends_less_than(files)
         && stored.files == *files
         && stored.branches == *branches
         && stored.coverage == *coverage
@@ -267,7 +265,11 @@ fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::observer::FileKind;
+    use crate::git::observer::{FileKind, FileVersion, Snapshot, memo::tests::plain};
+
+    fn look(scan: &Snapshot) -> Arc<Look> {
+        Arc::new(scan.clone().with(Files::from))
+    }
 
     fn scan(files: usize) -> Snapshot {
         let version = |index: usize| FileVersion {
@@ -303,7 +305,8 @@ mod tests {
         fn read(&self) -> (Option<Arc<Snapshot>>, bool) {
             let parts = self.1.values().cloned().collect();
             let row = self.0.clone();
-            Previous::Stored { row, parts }.load().unwrap()
+            let (scan, whole) = Previous::Stored { row, parts }.load().unwrap();
+            (scan.map(|scan| Arc::new(plain(&scan))), whole)
         }
     }
 
@@ -311,13 +314,13 @@ mod tests {
     fn a_large_scan_is_stored_in_parts_and_a_change_rewrites_one() {
         let mut kept = Kept::default();
         let small = scan(WHOLE);
-        assert_eq!(kept.write(Rows::of(None, &small).unwrap()), 0);
+        assert_eq!(kept.write(Rows::of(None, &look(&small)).unwrap()), 0);
         assert_eq!(kept.0, serde_json::to_string(&small).unwrap());
 
         let mut large = scan(WHOLE + 100);
         large.coverage.omitted = 7;
         assert_eq!(
-            kept.write(Rows::of(Some(&small), &large).unwrap()),
+            kept.write(Rows::of(Some(&look(&small)), &look(&large)).unwrap()),
             PARTS as usize
         );
         assert_eq!(kept.read(), (Some(Arc::new(large.clone())), true));
@@ -326,33 +329,42 @@ mod tests {
 
         let mut edited = large.clone();
         edited.files.get_mut("src/f9.rs").unwrap().dirty = true;
-        assert_eq!(kept.write(Rows::of(Some(&large), &edited).unwrap()), 1);
+        assert_eq!(
+            kept.write(Rows::of(Some(&look(&large)), &look(&edited)).unwrap()),
+            1
+        );
         assert_eq!(kept.read(), (Some(Arc::new(edited.clone())), true));
         edited.files.remove("src/f9.rs");
         edited
             .files
             .insert("src/new.rs".into(), scan(1).files["src/f0.rs"].clone());
-        kept.write(Rows::of(kept.read().0.as_deref(), &edited).unwrap());
+        kept.write(
+            Rows::of(
+                kept.read().0.map(|kept| look(&kept)).as_deref(),
+                &look(&edited),
+            )
+            .unwrap(),
+        );
         assert_eq!(kept.read(), (Some(Arc::new(edited)), true));
 
         kept.1.pop_first();
         let (torn, whole) = kept.read();
         assert!(!whole && torn.unwrap().coverage.is_partial());
 
-        kept.write(Rows::of(Some(&large), &small).unwrap());
+        kept.write(Rows::of(Some(&look(&large)), &look(&small)).unwrap());
         assert!(kept.1.is_empty());
         assert_eq!(kept.read(), (Some(Arc::new(small)), true));
     }
 
     #[test]
     fn what_a_scan_did_not_get_to_is_compared_with_what_was_known_before() {
-        let first = Arc::new(scan(3));
-        let check = |previous: &Arc<Snapshot>, found: Snapshot| {
+        let first = look(&scan(3));
+        let check = |previous: &Arc<Look>, found: Snapshot| {
             let previous = Previous::Known {
                 scan: previous.clone(),
                 written: true,
             };
-            VerifiedBaseline::check(Path::new("/w"), previous, &Arc::new(found)).unwrap()
+            VerifiedBaseline::check(Path::new("/w"), previous, &look(&found)).unwrap()
         };
         let mut found = scan(3);
         let left = "src/f1.rs".to_owned();
@@ -364,13 +376,13 @@ mod tests {
             .insert(left.clone(), crate::git::observer::Unread::Omitted);
         let partial = check(&first, found);
         assert!(partial.changes.is_empty());
-        assert_eq!(partial.scan.files, first.files);
+        assert!(partial.scan.files == first.files);
 
         let mut whole = scan(3);
         whole.files.get_mut(&left).unwrap().digest = Some("f".repeat(64));
         let next = check(&partial.scan, whole);
         assert_eq!(next.changes.len(), 1);
-        assert_eq!(next.changes[0].before, first.files.get(&left).cloned());
+        assert_eq!(next.changes[0].before, first.files.get(&left));
         assert!(!next.changes[0].before_unknown);
 
         let mut gone = scan(3);
@@ -400,14 +412,14 @@ mod tests {
         let link = base.join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let at = |root: &Path, head: &str| {
-            Arc::new(Snapshot {
+            look(&Snapshot {
                 root: root.to_str().unwrap().into(),
                 common_dir: root.join(".git").to_str().unwrap().into(),
                 head: Some(head.into()),
                 ..Snapshot::default()
             })
         };
-        let check = |old: &Arc<Snapshot>, found: &Arc<Snapshot>| {
+        let check = |old: &Arc<Look>, found: &Arc<Look>| {
             let previous = Previous::Known {
                 scan: old.clone(),
                 written: true,

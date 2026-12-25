@@ -2,7 +2,7 @@
 //! them (issue #213).
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use crate::{CoreError, Session, State, error, notices::live_session, validate::current_session};
 
@@ -97,9 +97,13 @@ pub fn live_sessions(state: &State, workspace_id: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn live_workspaces(state: &State) -> BTreeSet<&str> {
-    (state.sessions.values())
-        .filter(|session| live_session(state, &session.session_id))
-        .map(|session| session.workspace_id.as_str())
-        .collect()
+pub fn live_workspaces(state: &State) -> BTreeMap<&str, Vec<&str>> {
+    let mut live = BTreeMap::<_, Vec<_>>::new();
+    for session in state.sessions.values() {
+        if live_session(state, &session.session_id) {
+            let there = live.entry(session.workspace_id.as_str());
+            there.or_default().push(session.session_id.as_str());
+        }
+    }
+    live
 }

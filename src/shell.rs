@@ -136,6 +136,11 @@ pub struct Record {
 }
 
 impl Record {
+    pub(crate) fn finish_now(&mut self) {
+        self.finished_ms = Some(now_ms());
+        self.finished_clock_ms = Some(crate::time::clock::now_ms());
+    }
+
     /// A run's timing for its checkout run's report, as durations on the
     /// daemon's clock read at `now_clock`: how long it ran and how long ago
     /// it finished. A run not yet finished counts as finishing now, as does

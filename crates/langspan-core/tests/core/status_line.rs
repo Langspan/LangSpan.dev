@@ -1,9 +1,9 @@
-//! The person's status line (roadmap H2): sessions here, refusals today.
+//! The person's status line (roadmap H2): refusals today.
 use crate::records;
 
 use langspan_core::{
-    BRIEF_HORIZON_MS, ClockAnchor, Command, Event, FileState, HeldRename, ObservedFile, Outcome,
-    RefusalKind, SourceOrigin, State, StatusLine, ToolIdentity, ToolResult, apply, decide,
+    ClockAnchor, Command, Event, FileState, HeldRename, ObservedFile, Outcome, RefusalKind,
+    SourceOrigin, State, ToolIdentity, ToolResult, apply, decide, state_summary,
 };
 use records::{SessionPrompt, SessionRegister, run_events as run};
 
@@ -82,21 +82,8 @@ fn prompt(state: &mut State, session: &str, now: u64) {
     );
 }
 
-fn line(state: &State, root: &str, from_ms: u64, now: u64) -> StatusLine {
-    let decision = decide(
-        state,
-        &Command::StatusLine {
-            root: root.into(),
-            from_ms,
-        },
-        "read",
-        now,
-    );
-    assert!(decision.events.is_empty(), "the status line is a read");
-    match decision.outcome {
-        Outcome::StatusLine { line } => line,
-        other => panic!("{other:?}"),
-    }
+fn today(state: &State, root: &str, from_ms: u64) -> u32 {
+    state_summary(state, Some(root), from_ms, 0).refusals_today
 }
 
 fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Outcome {
@@ -146,50 +133,39 @@ fn refusals(state: &State) -> usize {
 }
 
 #[test]
-fn counts_current_sessions_of_the_repository_including_its_worktrees() {
+fn a_folder_belongs_to_the_deepest_workspace_that_holds_it() {
     let mut state = ready();
-    for (session, workspace) in [
-        ("alice", "main"),
-        ("bob", "main"),
-        ("carol", "tree"),
-        ("dave", "other"),
-        ("ended", "main"),
-        ("idle", "main"),
-        ("never", "main"),
-    ] {
-        register(&mut state, session, workspace, None);
-    }
-    register(&mut state, "alice.helper", "main", Some("alice"));
-    let now = BRIEF_HORIZON_MS + 10_000;
-    for session in ["alice", "bob", "carol", "dave", "ended", "alice.helper"] {
-        prompt(&mut state, session, now - 1_000);
-    }
-    prompt(&mut state, "idle", now - BRIEF_HORIZON_MS - 1);
     ok(
         &mut state,
-        "end",
-        Command::SessionEnd {
-            session_id: "ended".into(),
+        "w-inner",
+        Command::WorkspaceRegisterVerified {
+            workspace_id: "inner".into(),
+            root: "/repos/app/vendor".into(),
+            verified_overlaps: vec!["main".into()],
         },
-        now - 500,
+        0,
     );
-    let here = line(&state, "/repos/app", 0, now);
-    assert_eq!(here.workspace_id.as_deref(), Some("main"));
-    assert_eq!(here.sessions_here, 3, "{here:?}");
-    assert_eq!(here.text(), "langspan · 3 sessions here · 0 refusals today");
-    assert_eq!(
-        line(&state, "/repos/app/src/deep", 0, now).workspace_id,
-        Some("main".into())
-    );
-    assert_eq!(
-        line(&state, "/repos/app-tree", 0, now).workspace_id,
-        Some("tree".into())
-    );
-    let outside = line(&state, "/elsewhere", 0, now);
-    assert_eq!(outside.workspace_id, None);
-    assert_eq!(outside.sessions_here, 0);
-    boot(&mut state, 2);
-    assert_eq!(line(&state, "/repos/app", 0, now).sessions_here, 0);
+    for (root, at) in [
+        ("/repos/app", Some("main")),
+        ("/repos/app/src/deep", Some("main")),
+        ("/repos/app/vendor/lib", Some("inner")),
+        ("/repos/app-tree", Some("tree")),
+        ("/elsewhere", None),
+    ] {
+        let decision = decide(
+            &state,
+            &Command::WorkspaceAt { root: root.into() },
+            "read",
+            0,
+        );
+        assert!(decision.events.is_empty(), "it is a read");
+        assert!(
+            matches!(&decision.outcome, Outcome::WorkspaceAt { workspace }
+                if workspace.as_ref().map(|found| found.workspace_id.as_str()) == at),
+            "{root}: {:?}",
+            decision.outcome
+        );
+    }
 }
 
 #[test]
@@ -245,8 +221,7 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
         apply(&mut state, event).unwrap();
     }
     assert_eq!(refusals(&state), 1);
-    let today = line(&state, "/repos/app", WALL_AT_ZERO, now + 2);
-    assert_eq!(today.refusals_today, 1);
+    assert_eq!(today(&state, "/repos/app", WALL_AT_ZERO), 1);
     ok(
         &mut state,
         "c-bob",
@@ -524,18 +499,10 @@ fn refusals_today_start_at_the_given_midnight_and_reset_after_it() {
     held(&mut state, "after-1", "alice", 10 * hour);
     held(&mut state, "after-2", "alice", 12 * hour);
     held(&mut state, "elsewhere", "dave", 12 * hour);
-    let today = line(&state, "/repos/app", midnight, 13 * hour);
-    assert_eq!(today.refusals_today, 2, "{today:?}");
-    assert_eq!(
-        today.text(),
-        "langspan · 0 sessions here · 2 refusals today"
-    );
-    let tomorrow = line(&state, "/repos/app", midnight + 24 * hour, 35 * hour);
-    assert_eq!(tomorrow.refusals_today, 0);
+    assert_eq!(today(&state, "/repos/app", midnight), 2);
+    assert_eq!(today(&state, "/repos/app", midnight + 24 * hour), 0);
     boot(&mut state, 2);
-    let one = line(&state, "/repos/other", midnight, 13 * hour);
-    assert_eq!(one.refusals_today, 1);
-    assert!(one.text().ends_with("· 1 refusal today"), "{}", one.text());
+    assert_eq!(today(&state, "/repos/other", midnight), 1);
 }
 
 #[test]
@@ -567,7 +534,7 @@ fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
         },
     )
     .unwrap();
-    assert_eq!(line(&state, "/repos/app", 0, 10).refusals_today, 0);
+    assert_eq!(today(&state, "/repos/app", 0), 0);
     let wrong = apply(
         &mut state,
         &Event::ClockAnchored {
@@ -599,8 +566,7 @@ fn every_refusal_of_a_day_is_counted_in_few_records() {
             100 + n,
         );
     }
-    let today = line(&state, "/repos/app", WALL_AT_ZERO, 2_000);
-    assert_eq!(today.refusals_today, 1_100);
+    assert_eq!(today(&state, "/repos/app", WALL_AT_ZERO), 1_100);
     assert_eq!(refusals(&state), 1);
     ok(
         &mut state,
@@ -619,7 +585,6 @@ fn every_refusal_of_a_day_is_counted_in_few_records() {
 
 #[test]
 fn summary_scopes_sessions_and_refusals_to_linked_worktrees() {
-    use langspan_core::state_summary;
     let mut state = ready();
     for (i, workspace) in ["main", "tree", "other"].into_iter().enumerate() {
         let session = format!("agent{i}");

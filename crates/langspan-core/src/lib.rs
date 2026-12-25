@@ -92,8 +92,7 @@ pub use status::{
     status_records, status_view,
 };
 pub use status_line::{
-    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
-    status_line,
+    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
 };
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -134,6 +133,15 @@ impl std::error::Error for CoreError {}
 pub struct Decision {
     pub events: Vec<Event>,
     pub outcome: Outcome,
+}
+
+impl Decision {
+    fn answer(outcome: Outcome) -> Self {
+        Self {
+            events: Vec::new(),
+            outcome,
+        }
+    }
 }
 
 /// Validate a command and describe its complete transition without changing state.
@@ -372,9 +380,11 @@ fn decide_checked(
             request_id,
             now_ms,
         ),
-        Command::AcknowledgeInterface { .. } | Command::InterfaceShown { .. } => {
-            notices::decide_told(state, command)
-        }
+        Command::AcknowledgeInterface {
+            session_id,
+            notice_ids,
+            names,
+        } => notices::decide_acknowledge_interface(state, session_id, notice_ids, names),
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -419,12 +429,7 @@ fn decide_checked(
             bytes,
             turn,
         } => sessions::decide_record_context(state, session_id, bytes, turn),
-        Command::ForgetTold { session_id, keys } => {
-            sessions::decide_forget_told(state, session_id, keys)
-        }
-        Command::ConfirmTold { session_id, keys } => {
-            sessions::decide_confirm_told(state, session_id, keys)
-        }
+        Command::ConfirmTold { .. } => sessions::decide_confirm_told(state, command),
         Command::IntentSet { .. } => intent_overlaps::decide_intent(state, command, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
         Command::SessionPrompt {
@@ -485,23 +490,22 @@ fn decide_checked(
                 outcome: Outcome::Status { state, summary },
             })
         }
-        Command::StatusLine { root, from_ms } => {
+        Command::StateSummary { root, from_ms } => {
+            summary::decide_state_summary(state, root.as_deref(), *from_ms, now_ms)
+        }
+        Command::WorkspaceAt { root } => {
             if !root.starts_with('/') || root.len() > 4096 {
                 return Err(error(
                     "invalid_root",
-                    "A status line names an absolute directory of at most 4096 bytes",
+                    "Ask with an absolute directory of at most 4096 bytes",
                 ));
             }
-            Ok(Decision {
-                events: Vec::new(),
-                outcome: Outcome::StatusLine {
-                    line: status_line(state, root, *from_ms, now_ms),
-                },
-            })
+            Ok(Decision::answer(Outcome::WorkspaceAt {
+                workspace: status_line::workspace_at(state, root).cloned(),
+            }))
         }
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
-        | Command::StateSummary { .. }
         | Command::StatusRecords { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }

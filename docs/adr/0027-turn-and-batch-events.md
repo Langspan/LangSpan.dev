@@ -65,8 +65,9 @@ every admission that is still active, in the current generation, not past its
 deadline, held by that session, and made for a host tool call. It records a
 `session_stopped` event naming them. Admissions asked for by hand (`langspan
 admit`, `langspan_admit`) are not part of a reply and are left to their TTL.
-An admission already past its deadline is left to the expiry sweep. A
-session the coordinator has no record of is not registered just to be
+An admission already past its deadline is left to the expiry sweep. A session
+new to the coordinator is registered, at a stop too. One that began in another
+repository and has done nothing in this one is not registered here just to be
 stopped; the hook answers `no_session`.
 
 Only that session's own admissions are released. A Claude Code subagent is a

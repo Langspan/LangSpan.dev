@@ -6,19 +6,20 @@
 //! extracted from, so each worktree is indexed as it is on disk. One thread
 //! writes; the daemon's request path reads. See ADR 0008.
 
+use crate::git::observer::{Files, Look, Snapshot};
 use head::Retries;
 use langspan_core::InterfaceChange;
-use langspan_graph::FileGraph;
 use parse::Parsed;
 use rusqlite::{Connection, params};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Instant,
 };
-use write::{add_file_and_say_if_known, write_file, write_scan_blind};
+use write::{add_file_and_say_if_known, put_aside, same_view, write_file, write_scan_blind};
 
-const SCHEMA: i64 = 14;
+const SCHEMA: i64 = 15;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub(crate) const MAX_RESULTS: u32 = 200;
@@ -33,6 +34,9 @@ pub struct Index {
     /// left to parse, compare or retry. The same scan again has no work, so
     /// `update` only counts the pass.
     settled: HashMap<String, Settled>,
+    complete: bool,
+    left: BTreeSet<String>,
+    came: HashMap<String, BTreeSet<String>>,
     /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
     watched: std::collections::HashSet<String>,
@@ -44,7 +48,24 @@ type Scanned = HashMap<String, (String, bool)>;
 struct Settled {
     root: PathBuf,
     revision: u32,
-    scan: ScanView,
+    scan: Arc<Look>,
+    complete: bool,
+    unfinished: BTreeSet<String>,
+}
+
+impl Settled {
+    /// The files that can have other rows after a pass over `scan`.
+    fn differing(mut self, scan: &Look) -> BTreeSet<String> {
+        let changes = self.scan.files.changes(&scan.files).into_iter();
+        let dirty = scan.files.apart().filter(|(_, version)| version.dirty);
+        let differ = changes
+            .map(|(path, ..)| path)
+            .chain(dirty.map(|(path, _)| path));
+        self.unfinished.extend(differ.map(str::to_owned));
+        let seen = self.scan.unobserved.symmetric_difference(&scan.unobserved);
+        self.unfinished.extend(seen.cloned());
+        self.unfinished
+    }
 }
 
 /// An exported symbol of `path` changed between two indexed versions.
@@ -94,12 +115,19 @@ impl Index {
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
-        self.unfinished = false;
-        if self.is_settled(workspace_id, root, revision, scan) {
-            self.next_pass(workspace_id)?;
-            return Ok(Vec::new());
-        }
         self.settled.remove(workspace_id);
+        self.bring_up(workspace_id, root, revision, (scan, None), deadline)
+    }
+
+    fn bring_up(
+        &mut self,
+        workspace_id: &str,
+        root: &Path,
+        revision: u32,
+        scan: (&ScanView, Option<&BTreeSet<String>>),
+        deadline: Instant,
+    ) -> Result<Vec<Notice>, Failure> {
+        (self.unfinished, self.complete) = (false, false);
         let done = self.pass(workspace_id, root, revision, scan, deadline);
         let restored = self.cache_for(0);
         let notices = done?;
@@ -112,53 +140,41 @@ impl Index {
         workspace_id: &str,
         root: &Path,
         revision: u32,
-        scan: &ScanView,
+        (scan, among): (&ScanView, Option<&BTreeSet<String>>),
         deadline: Instant,
     ) -> Result<Vec<Notice>, Failure> {
         self.start_again_at(workspace_id, root, revision, &scan.common_dir)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
-        let mut indexed = Indexed::new();
-        let mut scanned = Scanned::new();
-        {
-            let mut statement = self.connection.prepare_cached(
-                "SELECT path, digest, oversize_digest, scan_digest, dirty
-                 FROM files WHERE workspace_id = ?1",
-            )?;
-            let mut rows = statement.query([workspace_id])?;
-            while let Some(row) = rows.next()? {
-                let path: String = row.get(0)?;
-                scanned.insert(path.clone(), (row.get(3)?, row.get(4)?));
-                indexed.insert(path, (row.get(1)?, row.get(2)?));
-            }
-        }
+        let waited = self.bring_back(workspace_id, files)?;
+        let (mut indexed, scanned) = self.rows(workspace_id, among)?;
         let left_out = crate::git::observer::left_out;
         let removed: Vec<String> = indexed
             .keys()
             .filter(|path| !files.contains_key(*path) && !left_out(unobserved, path))
             .cloned()
             .collect();
-        let moved = self.moves(workspace_id, &indexed, &removed, files)?;
-        let mut notices = Vec::new();
         let as_head = |path: &&String| scanned.get(*path).is_some_and(|(_, dirty)| !dirty);
-        let by_head: BTreeSet<&String> = files.keys().chain(&removed).filter(as_head).collect();
-        for path in &removed {
-            let Some(baseline) = self.baseline(workspace_id, path)? else {
-                continue;
-            };
-            if by_head.contains(path) && !scan.missing.contains(path) && !moved.contains_key(path) {
-                continue;
-            }
-            notices.extend(match moved.get(path) {
-                Some(to) => self.moved_notice(workspace_id, path, to, baseline)?,
-                None => self.notice(
-                    workspace_id,
-                    path,
-                    baseline,
-                    ("deleted".into(), &FileGraph::default()),
-                )?,
-            });
+        let by_head: BTreeSet<&String> = files.keys().filter(as_head).collect();
+        let gone = waited || !removed.is_empty();
+        let known = self.came.remove(workspace_id);
+        let mut came = known.or_else(|| (gone && !waited).then(BTreeSet::new));
+        if let Some(came) = &mut came {
+            came.extend(
+                files
+                    .keys()
+                    .filter(|path| !indexed.contains_key(*path))
+                    .cloned(),
+            );
         }
-        self.record_scan(workspace_id, scan, &removed, &moved, &mut indexed, &scanned)?;
+        self.record_scan(workspace_id, scan, &removed, &mut indexed, &scanned)?;
+        let waits = gone && self.new_is_unread(workspace_id, scan)?;
+        let mut notices = Vec::new();
+        if waits {
+            self.came
+                .extend(came.map(|came| (workspace_id.to_owned(), came)));
+        } else if gone {
+            notices = self.tell_gone(workspace_id, scan, came.as_ref())?;
+        }
 
         let pass = self.next_pass(workspace_id)?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::INDEX, pass)?;
@@ -170,13 +186,15 @@ impl Index {
             })
             .map(|(path, digest)| ((path, digest), path.as_str(), digest.clone()))
             .collect();
-        let mut settled = removed.is_empty() && retries.exhausted(&waiting);
+        let mut settled = removed.is_empty() && !waits && retries.exhausted(&waiting);
+        let mut left: BTreeSet<_> = waiting.iter().map(|(_, path, _)| *path).collect();
         let pending = retries.order(waiting);
         let untried = pending
             .iter()
             .filter(|(failures, _)| *failures == 0)
             .count();
-        let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
+        let most = self.files_per_pass.max(pending.len() / 8);
+        let due: Vec<_> = pending.into_iter().take(most).collect();
         let mut tried = 0;
         self.cache_for(due.len())?;
         let batch = self.connection.unchecked_transaction()?;
@@ -199,6 +217,7 @@ impl Index {
                     return Ok(());
                 }
                 Parsed::TooLarge => {
+                    left.remove(path.as_str());
                     batch.execute(
                         "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
                         params![workspace_id, path, digest],
@@ -206,6 +225,7 @@ impl Index {
                     return retries.clear(&batch, path);
                 }
             };
+            left.remove(path.as_str());
             retries.clear(&batch, path)?;
             let before = self.baseline(workspace_id, path)?;
             write_file(&batch, workspace_id, path, digest, &file)?;
@@ -225,6 +245,7 @@ impl Index {
             Ok::<_, Failure>(())
         })?;
         batch.commit()?;
+        self.left = left.into_iter().map(str::to_owned).collect();
         self.unfinished = tried > 0 && tried < untried;
         let unwatched = !self.watched.contains(workspace_id);
         if tried == untried && !scan.reads_on {
@@ -232,20 +253,37 @@ impl Index {
         }
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
         self.checkpoint_after_batch();
-        if settled {
-            self.settled.insert(
-                workspace_id.to_owned(),
-                Settled {
-                    root: root.to_path_buf(),
-                    revision,
-                    scan: scan.clone(),
-                },
-            );
-        }
+        self.complete = settled;
         for notice in &mut notices {
             (notice.pass, notice.unwatched) = (pass, unwatched);
         }
         Ok(notices)
+    }
+
+    fn rows(
+        &self,
+        workspace_id: &str,
+        among: Option<&BTreeSet<String>>,
+    ) -> Result<(Indexed, Scanned), Failure> {
+        let (mut indexed, mut scanned) = (Indexed::new(), Scanned::new());
+        let mut statement = self.connection.prepare_cached(match among {
+            None => {
+                "SELECT path, digest, oversize_digest, scan_digest, dirty
+                 FROM files WHERE workspace_id = ?1 AND ?2 IS NULL"
+            }
+            Some(_) => {
+                "SELECT path, digest, oversize_digest, scan_digest, dirty FROM files
+                 WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))"
+            }
+        })?;
+        let among = among.map(serde_json::to_string).transpose()?;
+        let mut rows = statement.query(params![workspace_id, among])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            scanned.insert(path.clone(), (row.get(3)?, row.get(4)?));
+            indexed.insert(path, (row.get(1)?, row.get(2)?));
+        }
+        Ok((indexed, scanned))
     }
 
     fn record_scan(
@@ -253,34 +291,11 @@ impl Index {
         workspace_id: &str,
         scan: &ScanView,
         removed: &[String],
-        moved: &BTreeMap<String, String>,
         indexed: &mut Indexed,
         scanned: &Scanned,
     ) -> Result<(), Failure> {
         let transaction = self.connection.transaction()?;
-        for path in removed {
-            match moved.get(path) {
-                Some(to) => transaction.execute(
-                    "UPDATE files SET path = ?3 WHERE workspace_id = ?1 AND path = ?2",
-                    params![workspace_id, path, to],
-                )?,
-                None => transaction.execute(
-                    "DELETE FROM files WHERE workspace_id = ?1 AND path = ?2",
-                    params![workspace_id, path],
-                )?,
-            };
-            for table in ["inflight_files", "inflight", "retries"] {
-                transaction.execute(
-                    &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                    params![workspace_id, path],
-                )?;
-            }
-        }
-        for (from, to) in moved {
-            if let Some(version) = indexed.remove(from) {
-                indexed.insert(to.clone(), version);
-            }
-        }
+        put_aside(&transaction, workspace_id, removed)?;
         for (path, digest) in &scan.files {
             let dirty = scan.dirty.contains_key(path);
             if scanned
@@ -311,17 +326,54 @@ impl Index {
         self.unfinished && self.files_per_pass == FILES_PER_PASS
     }
 
-    fn is_settled(&self, workspace_id: &str, root: &Path, revision: u32, scan: &ScanView) -> bool {
-        self.settled.get(workspace_id).is_some_and(|settled| {
-            settled.root == root && settled.revision == revision && settled.scan == *scan
-        })
+    pub(crate) fn follow(
+        &mut self,
+        workspace_id: &str,
+        root: &Path,
+        revision: u32,
+        scan: &Arc<Look>,
+        deadline: Instant,
+    ) -> Result<Vec<Notice>, Failure> {
+        self.retry_checkpoint()?;
+        let known = self.settled.remove(workspace_id);
+        let mut known = known.filter(|at| {
+            let there = at.root == root && at.scan.common_dir == scan.common_dir;
+            there && at.revision == revision
+        });
+        let same = known.take_if(|at| at.complete && same_view(&at.scan, scan));
+        let done = |complete, unfinished| Settled {
+            root: root.to_path_buf(),
+            revision,
+            scan: scan.clone(),
+            complete,
+            unfinished,
+        };
+        if same.is_some() {
+            self.unfinished = false;
+            self.next_pass(workspace_id)?;
+            self.settled
+                .insert(workspace_id.to_owned(), done(true, BTreeSet::new()));
+            return Ok(Vec::new());
+        }
+        let among = known.map(|known| known.differing(scan));
+        let view = ScanView::seen(scan, among.as_ref());
+        let asked = (&view, among.as_ref());
+        let notices = self.bring_up(workspace_id, root, revision, asked, deadline)?;
+        let left = std::mem::take(&mut self.left);
+        self.settled
+            .insert(workspace_id.to_owned(), done(self.complete, left));
+        Ok(notices)
     }
 }
+
+#[cfg(test)]
+mod follow_tests;
 
 #[cfg(test)]
 mod review_regressions {
     use super::*;
     use super::{head::*, write::*};
+    use crate::git::observer::{FileKind, FileVersion};
     use langspan_core::GraphCoverage;
     use langspan_graph::MAX_SOURCE_BYTES;
     use rusqlite::OptionalExtension;
@@ -716,6 +768,44 @@ mod review_regressions {
             )
             .unwrap();
         assert_eq!(blind(&index, &root), 2);
+    }
+
+    #[test]
+    fn a_folder_that_moved_and_is_read_in_several_scans_keeps_every_move() {
+        use crate::git::{observer, test_support::git};
+        let (dir, mut index) = setup("moved-folder");
+        let root = fs::canonicalize(&dir.0).unwrap().join("work");
+        fs::create_dir_all(root.join("old")).unwrap();
+        for name in ["a", "b", "c"] {
+            let text = format!("fn {name}() {{}}\n");
+            fs::write(root.join(format!("old/{name}.rs")), text).unwrap();
+        }
+        git(&root, &["init", "--quiet"]);
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--quiet", "-m", "one"]);
+        let aside = root.with_extension("index");
+        let mut memo = observer::memo::tests::quick(aside, Some(Duration::ZERO));
+        let far = Instant::now() + Duration::from_secs(60);
+        let mut read_whole = |index: &mut Index| {
+            let mut moves = Vec::new();
+            loop {
+                memo.begin(crate::store::wall_now_ms(), true);
+                let scan = observer::scan_with_memo(&root, far, &mut memo, true, &[]).unwrap();
+                let notices = index
+                    .update("w", &root, 0, &ScanView::seen(&scan, None), far)
+                    .unwrap();
+                moves.extend(notices.into_iter().filter_map(|notice| {
+                    Some((notice.changes[0].before_path.clone()?, notice.path))
+                }));
+                if scan.coverage.omitted == 0 {
+                    return moves;
+                }
+            }
+        };
+        assert_eq!(read_whole(&mut index), []);
+        git(&root, &["mv", "old", "new"]);
+        let moved = |name: &str| (format!("old/{name}.rs"), format!("new/{name}.rs"));
+        assert_eq!(read_whole(&mut index), ["a", "b", "c"].map(moved));
     }
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
@@ -1149,7 +1239,24 @@ mod review_regressions {
 
     fn update(dir: &Dir, index: &mut Index, scan: &ScanView) {
         let far = Instant::now() + Duration::from_secs(30);
-        index.update("w", &dir.0, 0, scan, far).unwrap();
+        let dirty = |(path, digest): (&String, &String)| {
+            let version = FileVersion {
+                digest: Some(digest.clone()),
+                kind: FileKind::Regular,
+                dirty: true,
+                conflicted: false,
+            };
+            (path.clone(), version)
+        };
+        let files: BTreeMap<_, _> = scan.files.iter().map(dirty).collect();
+        let at_head =
+            |(path, blob): (&String, &Option<String>)| Some((path.clone(), blob.clone()?));
+        let look = Arc::new(Look {
+            files: Files::from(files),
+            head_objects: scan.dirty.iter().filter_map(at_head).collect(),
+            ..Look::default()
+        });
+        index.follow("w", &dir.0, 0, &look, far).unwrap();
     }
 
     /// The in-flight set, as `path: name`.

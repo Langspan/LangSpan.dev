@@ -107,3 +107,32 @@ pub fn hook_output(
         .unwrap();
     child.wait_with_output().unwrap()
 }
+
+/// `told` hears each request to this coordinator and gives the reply to it.
+#[cfg(unix)]
+pub fn relayed(state: &std::path::Path, told: impl Fn(&str, String) -> String + Send + 'static) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::{fs::PermissionsExt as _, net::UnixListener, net::UnixStream};
+    let (socket, real) = (state.join("daemon.sock"), state.join("real.sock"));
+    std::fs::rename(&socket, &real).unwrap();
+    let relay = UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let frame = |stream: &UnixStream| {
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line
+    };
+    std::thread::spawn(move || {
+        for stream in relay.incoming() {
+            let mut stream = stream.unwrap();
+            let asked = frame(&stream);
+            if asked.is_empty() {
+                continue;
+            }
+            let mut daemon = UnixStream::connect(&real).unwrap();
+            daemon.write_all(asked.as_bytes()).unwrap();
+            let reply = told(&asked, frame(&daemon));
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+}

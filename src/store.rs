@@ -71,7 +71,6 @@ use fixture_gate::configured as configured_gate;
 mod local_day;
 mod messages;
 mod paging;
-mod reads;
 pub mod rebuild;
 mod replay;
 pub(crate) mod retention;
@@ -88,8 +87,9 @@ pub use paging::event_fits_page;
 pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
-/// The one store format this build reads and writes.
-const SCHEMA_VERSION: i64 = 9;
+/// The store format this build writes. No program before it opens this one.
+const SCHEMA_VERSION: i64 = 10;
+const CARRIED_ALONG_FROM: i64 = 9;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
@@ -104,7 +104,9 @@ pub(crate) fn earlier_format(path: &Path) -> Option<i64> {
         Ok(store.pragma_query_value(None, "user_version", |row| row.get(0))?)
     });
     let version = version.ok()?;
-    (1..SCHEMA_VERSION).contains(&version).then_some(version)
+    (1..CARRIED_ALONG_FROM)
+        .contains(&version)
+        .then_some(version)
 }
 
 /// Why this build refuses the store at `path`, if it does.
@@ -132,7 +134,7 @@ fn move_aside(path: &Path) -> String {
 fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<bool> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
-        SCHEMA_VERSION => Ok(true),
+        CARRIED_ALONG_FROM | SCHEMA_VERSION => Ok(true),
         0 => {
             let tables: i64 = connection.query_row(
                 "SELECT count(*) FROM sqlite_schema
@@ -376,6 +378,9 @@ impl Store {
 
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        if version == CARRIED_ALONG_FROM {
+            connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
         let compacted_seq = retention::compacted_seq(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
@@ -530,9 +535,6 @@ impl Store {
         request_id: &str,
         now_ms: u64,
     ) -> StoreResult<Outcome> {
-        if let Command::StateSummary { root, from_ms } = prepared {
-            return self.state_summary(root.as_deref(), *from_ms, now_ms);
-        }
         Ok(match command {
             Command::StatusRecords { after, page_bytes } => {
                 self.status_page(after.as_deref(), *page_bytes)

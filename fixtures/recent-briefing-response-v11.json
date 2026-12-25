@@ -1,1 +1,0 @@
-{"version":11,"request_id":"brief-3","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"briefing","briefing":{"session_id":"claude-code.carol","changed":true,"peers":[],"omitted_peers":0,"recent":{"paths":[{"path":"src/api.rs","age_ms":2400000}],"others":3}}}}

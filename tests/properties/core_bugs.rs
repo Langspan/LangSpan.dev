@@ -119,8 +119,7 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
         left: Vec::new(),
         changes_only,
         confirm,
-        confirm_messages: false,
-        confirm_inflight: false,
+        after_shell: false,
     }
 }
 
@@ -533,6 +532,8 @@ proptest! {
             Command::ConfirmTold {
                 session_id: "me".into(),
                 keys: subset.clone(),
+                notice_ids: Vec::new(),
+                names: Default::default(),
             },
             520,
         );
@@ -548,6 +549,8 @@ proptest! {
             Command::ConfirmTold {
                 session_id: "me".into(),
                 keys: subset,
+                notice_ids: Vec::new(),
+                names: Default::default(),
             },
             530,
         );
@@ -559,6 +562,8 @@ proptest! {
             Command::ConfirmTold {
                 session_id: "me".into(),
                 keys,
+                notice_ids: Vec::new(),
+                names: Default::default(),
             },
             540,
         );

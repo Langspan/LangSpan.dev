@@ -11,7 +11,8 @@ use std::{
     time::Duration,
 };
 
-const HOLDS: &str = "touch \"$HOME/at\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
+pub(crate) const HOLDS: &str =
+    "touch \"$HOME/at\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
 const LINE: &str = "refs/langspan/line";
 
 impl World {

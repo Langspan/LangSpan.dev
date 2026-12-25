@@ -321,8 +321,6 @@ fn brief(
             mid_turn: false,
             changes_only,
             confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
             defer_messages: false,
             recent: false,
             mcp: false,

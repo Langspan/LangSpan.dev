@@ -47,14 +47,14 @@ impl Command {
             | Command::GraphContext { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
-            | Command::StateSummary { .. }
             | Command::StatusRecords { .. }
             | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::Status
-            | Command::StatusLine { .. }
+            | Command::StateSummary { .. }
+            | Command::WorkspaceAt { .. }
             | Command::WorkspaceList { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
@@ -69,7 +69,6 @@ impl Command {
             | Command::SessionResume { .. }
             | Command::SessionSeen { .. }
             | Command::RecordContext { .. }
-            | Command::ForgetTold { .. }
             | Command::ConfirmTold { .. }
             | Command::IntentSet { .. }
             | Command::IntentEnd { .. }
@@ -93,7 +92,6 @@ impl Command {
             | Command::SetPolicy { .. }
             | Command::RecordWait { .. }
             | Command::AcknowledgeInterface { .. }
-            | Command::InterfaceShown { .. }
             | Command::Complete { .. }
             | Command::Observe { .. }
             | Command::ObserveTool { .. }

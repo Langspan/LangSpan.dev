@@ -73,8 +73,12 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
 }
 
 /// Set by a program that starts the coordinator it needs.
-pub(crate) static START: std::sync::OnceLock<fn(&Path, std::time::Instant) -> bool> =
-    std::sync::OnceLock::new();
+pub(crate) static START: std::sync::OnceLock<Starts> = std::sync::OnceLock::new();
+
+pub(crate) struct Starts {
+    pub(crate) one: fn(&Path, std::time::Instant) -> bool,
+    pub(crate) one_beside_an_older_build: Option<fn(&Path) -> bool>,
+}
 
 /// Calls to the coordinator's Unix socket.
 mod ipc {
@@ -97,6 +101,7 @@ mod ipc {
     /// One start may still find the coordinator that is ending. A write it
     /// stored is answered from its receipt, by the same request ID.
     const MOST_STARTS: u32 = 5;
+    const BEING_REPLACED: &str = "the coordinator is from before the last LangSpan update and is being replaced: wait a few seconds, then repeat the same call";
 
     pub(crate) fn call_timeout() -> Duration {
         crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", CALL_TIMEOUT)
@@ -129,9 +134,9 @@ mod ipc {
             match exchange(state_dir, &request, deadline) {
                 Err(ClientError::Unavailable(_))
                     if starts < MOST_STARTS
-                        && super::START.get().is_some_and(|start| {
+                        && super::START.get().is_some_and(|starts| {
                             let left = deadline.saturating_duration_since(Instant::now());
-                            start(state_dir, Instant::now() + left / 2)
+                            (starts.one)(state_dir, Instant::now() + left / 2)
                         }) =>
                 {
                     starts += 1;
@@ -139,6 +144,13 @@ mod ipc {
                 answer => break answer?,
             }
         };
+        if response.version < request.version
+            && (super::START.get())
+                .and_then(|starts| starts.one_beside_an_older_build)
+                .is_some_and(|start| start(state_dir))
+        {
+            return Err(ClientError::Unavailable(BEING_REPLACED.into()));
+        }
         // This build's daemon reads every request this build sends. One that
         // does not, or that speaks another version, is of another build:
         // nothing took effect, and a restart is the way on.
@@ -161,6 +173,14 @@ mod ipc {
         state_dir: &Path,
         deadline: Instant,
     ) -> Result<(String, u32), ClientError> {
+        let (_, version, pid) = who_answers(state_dir, deadline)?;
+        Ok((version, pid))
+    }
+
+    pub(crate) fn who_answers(
+        state_dir: &Path,
+        deadline: Instant,
+    ) -> Result<(u16, String, u32), ClientError> {
         let mut request = Request::new("who", langspan_core::Command::Version);
         let mut answer = exchange(state_dir, &request, deadline)?;
         let is_of_another_build = answer.version != request.version;
@@ -169,7 +189,7 @@ mod ipc {
             answer = exchange(state_dir, &request, deadline)?;
         }
         match answer.outcome {
-            Outcome::Version { version, pid } => Ok((version, pid)),
+            Outcome::Version { version, pid } => Ok((answer.version, version, pid)),
             other => Err(ClientError::Refused(format!(
                 "the coordinator answered {other:?} when asked for its process id"
             ))),
@@ -642,7 +662,7 @@ mod ipc {
 }
 
 pub use ipc::{accepts, call, call_until};
-pub(crate) use ipc::{call_timeout, who_runs};
+pub(crate) use ipc::{call_timeout, who_answers, who_runs};
 
 /// Pages `full_state` reads before it gives up: far more than any real
 /// history, so that a cursor that never ends cannot hold a caller forever.

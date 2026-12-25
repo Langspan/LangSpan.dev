@@ -36,7 +36,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::SessionResume { .. }
         | Command::SessionSeen { .. }
         | Command::RecordContext { .. }
-        | Command::ForgetTold { .. }
         | Command::ConfirmTold { .. }
         | Command::IntentSet { .. }
         | Command::IntentEnd { .. }
@@ -61,7 +60,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveHosts { .. }
         | Command::Recall { .. }
         | Command::StateSummary { .. }
-        | Command::StatusLine { .. }
+        | Command::WorkspaceAt { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
@@ -70,7 +69,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
-        | Command::InterfaceShown { .. }
         | Command::Complete { .. }
         | Command::Observe { .. }
         | Command::ObserveTool { .. }

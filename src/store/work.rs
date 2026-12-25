@@ -42,7 +42,7 @@ pub(crate) fn counted(mut connection: Connection, path: &Path) -> Connection {
     connection
 }
 
-pub(super) fn count(connection: &mut Connection, path: &Path) {
+pub(crate) fn count(connection: &mut Connection, path: &Path) {
     let store = path.to_owned();
     let add = move |event: TraceEvent<'_>| {
         if let TraceEvent::Profile(statement, _) = event {

@@ -3,7 +3,7 @@
 //! whether their stamps show the change.
 
 use super::*;
-use crate::git::observer::{FileKind, Snapshot, diff, scan, scan_with_memo};
+use crate::git::observer::{FileKind, Look, Snapshot, diff, scan, scan_with_memo};
 use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 struct Repo {
@@ -32,7 +32,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
         memo.begin(crate::store::wall_now_ms() + 3_600_000, true);
         let part = scan_with_memo(root, far(), &mut memo, true, &[]).unwrap();
         if part.files.len() == files {
-            return Arc::unwrap_or_clone(part);
+            return plain(&part);
         }
         assert!(
             part.coverage.omitted > 0,
@@ -48,6 +48,7 @@ pub(crate) fn quick(aside: PathBuf, slice: Option<Duration>) -> Memo {
         aside: Some(aside),
         slice,
         settle: Duration::from_millis(5),
+        spare: 0,
         ..Memo::default()
     }
 }
@@ -131,19 +132,19 @@ impl Repo {
         memo.begin(crate::store::wall_now_ms(), true);
         let ask = memo.glance() != before;
         let scanned = scan_with_memo(&self.root, far(), memo, ask, &[]).unwrap();
-        Arc::unwrap_or_clone(scanned)
+        plain(&scanned)
     }
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms(), true);
-        scan_with_memo(&self.root, far(), memo, true, &[]).map(Arc::unwrap_or_clone)
+        scan_with_memo(&self.root, far(), memo, true, &[]).map(|found| plain(&found))
     }
 
     /// Scan until Git's listing and every file are remembered.
     fn borrowing(&self, memo: &mut Memo, known: &Memo) -> Snapshot {
         memo.begin(crate::store::wall_now_ms(), true);
         let found = scan_with_memo(&self.root, far(), memo, true, &[known]).unwrap();
-        Arc::unwrap_or_clone(found)
+        plain(&found)
     }
 
     fn warm(&self, memo: &mut Memo) {
@@ -156,6 +157,10 @@ impl Repo {
         }
         panic!("the checkout was never remembered");
     }
+}
+
+pub(crate) fn plain(look: &Look) -> Snapshot {
+    look.clone().with(|files| files.plain())
 }
 
 fn next_second() {
@@ -738,21 +743,37 @@ fn a_checkout_whose_objects_are_gone_is_an_error_not_a_memory() {
 
 #[test]
 fn everything_is_read_again_once_the_memo_is_old() {
-    let repo = Repo::new("old");
-    let mut memo = repo.quick();
-    repo.warm(&mut memo);
-    let forget = |memo: &mut Memo| {
-        for file in memo.files.values_mut() {
-            if let Content::Read(read) = &mut file.content {
-                read.digest = [0; 32];
+    for spare in [0, 1024] {
+        let repo = Repo::new(&format!("old-{spare}"));
+        let mut memo = Memo {
+            spare,
+            ..repo.quick()
+        };
+        repo.warm(&mut memo);
+        let forget = |memo: &mut Memo| {
+            for file in memo.files.values_mut() {
+                if let Content::Read(read) = &mut file.content {
+                    read.digest = [0; 32];
+                }
             }
-        }
-    };
-    forget(&mut memo);
-    memo.relisted = true;
-    assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
-    memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+            let forgotten = |line: &Line| Line {
+                path: line.path.clone(),
+                entry: line.entry.clone(),
+                digest: [0; 32],
+                size: line.size,
+            };
+            let lines = memo.common.lines.iter().map(forgotten).collect();
+            memo.common = Arc::new(Common::of(lines));
+            let listing = memo.listing.as_mut().unwrap();
+            let index = listing.index.plain();
+            listing.index = Arc::new(Over::of(memo.common.clone(), index));
+        };
+        forget(&mut memo);
+        memo.relisted = true;
+        assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
+        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
+        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+    }
 }
 
 #[test]
@@ -967,9 +988,9 @@ fn a_move_that_outruns_every_look_of_a_scan_is_whole_in_the_next_one() {
     assert!(during.coverage.omitted > 0);
     memo.meanwhile = None;
     memo.begin(crate::store::wall_now_ms(), false);
-    let next = scan_with_memo(&repo.root, far(), &mut memo, false, &[]).unwrap();
+    let next = plain(&scan_with_memo(&repo.root, far(), &mut memo, false, &[]).unwrap());
     assert_eq!(next.files["src/a.rs"].kind, FileKind::Missing);
-    assert_eq!(*next, repo.fresh());
+    assert_eq!(next, repo.fresh());
     assert!(next.files.contains_key("src/a3.rs"));
 }
 
@@ -1051,7 +1072,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     std::thread::sleep(Duration::from_millis(15));
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far(), &[]).unwrap();
-    assert!(memo.read(far(), &[]).unwrap().is_some());
+    assert!(memo.read(None, far(), &[]).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
@@ -1132,7 +1153,8 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
     };
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far(), &[]).unwrap();
-    let read = memo.read(Instant::now(), &[]).map(Option::unwrap);
+    let read = memo.read(None, Instant::now(), &[]);
+    let read = read.map(|read| plain(&read.unwrap()));
     assert_eq!(read.map_err(String::from), Ok(repo.fresh()));
 }
 
@@ -1142,7 +1164,7 @@ fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let mut memo = repo.quick();
     memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far(), &[]).unwrap();
-    let nothing = memo.read(Instant::now() + Duration::from_micros(1), &[]);
+    let nothing = memo.read(None, Instant::now() + Duration::from_micros(1), &[]);
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
 }
 
@@ -1201,15 +1223,26 @@ fn a_merge_that_ends_during_a_scan_is_seen_whole() {
 
 #[test]
 fn an_audit_goes_on_until_every_file_was_read() {
-    let repo = Repo::new("audit");
-    let mut memo = repo.quick();
-    repo.warm(&mut memo);
-    memo.slice = Some(Duration::ZERO);
-    for _ in 0..memo.files.len() {
-        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-        repo.remembering(&mut memo);
+    for spare in [0, 1024] {
+        let repo = Repo::new(&format!("audit-{spare}"));
+        let mut memo = Memo {
+            spare,
+            ..repo.quick()
+        };
+        repo.warm(&mut memo);
+        memo.slice = Some(Duration::ZERO);
+        let files = memo.files.len() + memo.marks.len();
+        for n in 0..files {
+            memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
+            repo.remembering(&mut memo);
+            let mut apart = memo.files.values();
+            let is_left =
+                memo.audited.contains(&false) || apart.any(|file| file.audit != memo.audit);
+            assert!(n > 0 || is_left, "all read at once");
+        }
+        assert!(memo.audited.is_empty());
+        assert!(memo.files.values().all(|file| file.audit == memo.audit));
     }
-    assert!(memo.files.values().all(|file| file.audit == memo.audit));
 }
 
 #[test]
@@ -1516,7 +1549,7 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
         if way == 3 {
             met = random_step(repo, dice);
         }
-        let read = memo.read(far(), &[]);
+        let read = memo.read(None, far(), &[]);
         if way == 4 {
             met = random_step(repo, dice);
         }
@@ -1772,7 +1805,10 @@ fn a_borrowed_file_is_read_once_git_says_otherwise_of_it() {
         next_second();
         other.git(&["update-index", "--force-write-index"]);
         std::thread::sleep(Duration::from_millis(15));
-        let mut memo = other.quick();
+        let mut memo = Memo {
+            spare: 1024,
+            ..other.quick()
+        };
         other.borrowing(&mut memo, &known);
         let Content::Read(borrowed) = &mut memo.files.get_mut("src/a.rs").unwrap().content else {
             panic!("it was not read");
@@ -1805,5 +1841,61 @@ fn the_copy_of_the_index_is_as_old_as_the_index() {
             modified(&repo.root.join(".git/index")),
             "Git reads a file as young as its index again"
         );
+    }
+}
+
+#[test]
+fn checkouts_hold_only_what_differs_from_the_lines_they_share() {
+    let repo = Repo::new("common");
+    for n in 0..40 {
+        repo.write(&format!("many/f{n}.rs"), &format!("fn f{n}() {{}}\n"));
+    }
+    repo.git(&["add", "."]);
+    repo.commit("many");
+    let mut first = repo.quick();
+    repo.warm(&mut first);
+    assert!(first.files.is_empty(), "all of it is on lines");
+    let (other, _, _) = first_scan_and_reads_of_new_worktree(&repo, &first, "other", &[]);
+    let mut second = other.quick();
+    let settle = |memo: &mut Memo| {
+        std::thread::sleep(Duration::from_millis(15));
+        let found = other.borrowing(memo, &first);
+        assert_eq!(found, other.fresh());
+        let look = memo.published.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&memo.common, &look.files.common));
+        (memo.files.len(), look.files.own.len())
+    };
+    settle(&mut second);
+    assert_eq!(settle(&mut second), (0, 0));
+    assert!(Arc::ptr_eq(&second.common, &first.common));
+
+    other.write("many/f3.rs", "fn mine() {}\n");
+    fs::remove_file(other.root.join("many/f4.rs")).unwrap();
+    other.write("many/new.rs", "fn new() {}\n");
+    settle(&mut second);
+    assert_eq!(settle(&mut second), (3, 3));
+    other.git(&["rm", "-rq", "--cached", "many"]);
+    settle(&mut second);
+    other.git(&["reset", "-q", "--hard"]);
+    settle(&mut second);
+    settle(&mut second);
+    assert_eq!(settle(&mut second), (1, 1), "the untracked file alone");
+    assert!(Arc::ptr_eq(&second.common, &first.common), "and none anew");
+}
+
+#[test]
+fn a_file_written_again_right_after_the_look_is_seen_at_its_old_size() {
+    let repo = Repo::new("same-tick");
+    std::thread::sleep(SETTLE + Duration::from_millis(500));
+    let mut memo = Memo {
+        spare: 0,
+        ..Memo::default()
+    };
+    repo.remembering(&mut memo);
+    assert!(memo.files.is_empty(), "every stamp is old enough");
+    for text in ["pub fn b() {}\n", "pub fn c() {}\n", "pub fn d() {}\n"] {
+        repo.write("src/a.rs", text);
+        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+        assert!(memo.files.contains_key("src/a.rs"), "too young for a line");
     }
 }

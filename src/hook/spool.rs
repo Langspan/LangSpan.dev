@@ -285,6 +285,13 @@ pub(crate) struct Pass {
 }
 
 impl Pass {
+    pub(crate) fn given_up(&self) -> Option<String> {
+        (self.spent > 0).then(|| format!(
+            "LangSpan could not pass on {} earlier report(s) of files that agents read or changed here, so the others do not hear of them. Read a file again before you edit it.",
+            self.spent
+        ))
+    }
+
     pub(crate) fn describe(&self) -> Option<String> {
         let mut parts = Vec::new();
         for (count, label) in [
@@ -314,6 +321,7 @@ pub(crate) struct Live<'a> {
     pub request_id: Option<&'a str>,
     /// The files it names, when it is an edit's or a read's.
     pub newer: Option<Superseding<'a>>,
+    pub tells: bool,
 }
 
 /// Send what is owed, least-tried and oldest first, through `send`, at most
@@ -346,6 +354,9 @@ pub(crate) fn resend(
         {
             Some(&mut pass.superseded)
         } else if entry.tries >= MAX_TRIES {
+            if !live.tells {
+                continue;
+            }
             Some(&mut pass.spent)
         } else {
             None
@@ -375,7 +386,7 @@ pub(crate) fn resend(
                 pass.sent += 1;
             }
             Sent::Unreachable => {
-                if counted.tries >= MAX_TRIES {
+                if counted.tries >= MAX_TRIES && live.tells {
                     let _ = fs::remove_file(&kept.path);
                     pass.spent += 1;
                 }

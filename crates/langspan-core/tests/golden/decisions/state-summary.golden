@@ -2,8 +2,14 @@
 {
   "events": [],
   "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
+    "type": "state_summary",
+    "summary": {
+      "active": 0,
+      "waiting": 0,
+      "total": 0,
+      "settled": 0,
+      "snoozed": 0,
+      "refusals_today": 0
+    }
   }
 }

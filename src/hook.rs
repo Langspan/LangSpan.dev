@@ -61,10 +61,10 @@ use context::{
     CODE_SHARE, CODE_SKIPPED, PEER_LINE_LIMIT, compose_context_within, definitions_text,
     has_peer_content, inflight_line, interface_impact_line, render_peers_placed,
 };
-use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
+use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content};
 use context::{compose_context_placed, reply_context_bytes};
 pub(crate) use context::{
-    interface_impact_within, messages_of, render_briefing_placed, session_label, shown_notices,
+    interface_impact_within, messages_of, names_shown, render_briefing_placed, session_label,
 };
 pub(crate) use deny::*;
 pub use lifecycle::*;
@@ -167,6 +167,8 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    /// A shell command ran, and no answered call asked for a look at its work.
+    look_owed: std::cell::Cell<bool>,
     registered: std::cell::Cell<Option<Command>>,
     /// Files a check of this write had no time for.
     unchecked: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -195,6 +197,7 @@ impl<'a> Session<'a> {
             headless: headless_host(source),
             unreachable: Default::default(),
             reached: Default::default(),
+            look_owed: Default::default(),
             registered: Default::default(),
             unchecked: Default::default(),
         }
@@ -236,6 +239,9 @@ impl<'a> Session<'a> {
             }
             _ => {
                 self.reached.set(true);
+                if asks_for_a_look(&request.command) {
+                    self.look_owed.set(false);
+                }
                 Ok(response)
             }
         }
@@ -305,6 +311,17 @@ impl<'a> Session<'a> {
             }
             _ => None,
         })
+    }
+
+    fn ask_for_a_look(&self, ids: &Identities) {
+        if self.look_owed.get() && !self.unreachable.get() {
+            let _ = self.call(
+                wire_id("look", &[self.source, &ids.operation_id]),
+                Command::SessionSeen {
+                    session_id: ids.session_id.clone(),
+                },
+            );
+        }
     }
 
     /// Bind the session to its host's process: at a resume, and whenever the
@@ -379,6 +396,18 @@ impl<'a> Session<'a> {
     }
 }
 
+/// As `touched_workspaces` has it for a hook after a shell command.
+fn asks_for_a_look(command: &Command) -> bool {
+    match command {
+        Command::Brief { after_shell, .. } => *after_shell,
+        Command::ObserveTool { .. }
+        | Command::Complete { .. }
+        | Command::ObserveCheckoutRun { .. }
+        | Command::SessionSeen { .. } => true,
+        _ => false,
+    }
+}
+
 /// The coverage a hook reports for a call that did not reach the daemon.
 fn coverage(error: &client::ClientError) -> &'static str {
     match error {
@@ -411,8 +440,7 @@ mod code_briefing_text;
 /// for each way the renderer leaves one out: a peer line that does not
 /// fit, a path past a line's cut, a task cut short, a notice without room,
 /// and a stale-read list cut short.
-/// Each placed item is in the text; each other one is among the keys the
-/// hook has forgotten.
+/// Each placed item is in the text; the hook confirms no other one.
 #[cfg(test)]
 mod placed_briefing;
 

@@ -71,8 +71,7 @@ pub(in crate::daemon) fn prepare_brief(
         mcp,
         changes_only,
         confirm,
-        confirm_messages,
-        confirm_inflight,
+        after_shell: _,
     } = command
     else {
         return command.clone();
@@ -101,7 +100,7 @@ pub(in crate::daemon) fn prepare_brief(
         state,
         session_id,
         *deliver,
-        *confirm_messages,
+        *confirm,
         !inflight.is_empty(),
     );
     if defer_legacy {
@@ -117,8 +116,6 @@ pub(in crate::daemon) fn prepare_brief(
         left: left.clone(),
         changes_only: *changes_only,
         confirm: *confirm,
-        confirm_messages: *confirm_messages,
-        confirm_inflight: *confirm_inflight,
         defer_messages: defer_legacy,
         inflight,
         mentioned,

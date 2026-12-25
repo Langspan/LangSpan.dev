@@ -398,9 +398,7 @@ fn lifecycle(
         code.as_ref()
             .map(|(matches, coverage)| (matches.as_slice(), coverage))
     };
-    let told = |briefing: &langspan_core::Briefing| {
-        has_content(briefing) && (starting || briefing.changed)
-    };
+    let told = |news: &langspan_core::Briefing| has_content(news) && (starting || news.changed);
     let brief = |kind: &str, deliver: bool| match step(
         kind,
         Command::Brief {
@@ -413,8 +411,7 @@ fn lifecycle(
             mcp: false,
             changes_only: !starting,
             confirm: deliver,
-            confirm_messages: deliver,
-            confirm_inflight: deliver,
+            after_shell: false,
         },
     ) {
         Ok(Response {
@@ -438,9 +435,6 @@ fn lifecycle(
             Err(reply) => return reply,
         }
     };
-    // What the core recorded as told: what the text did not place is
-    // forgotten below (review comment 4711375989).
-    let mut delivered = None;
     let mut output = None;
     let briefing = match preview {
         Some(None) => None,
@@ -457,7 +451,6 @@ fn lifecycle(
                             .iter()
                             .any(|notice| notice.output_key.is_some()))
                     .then_some(guard);
-                    delivered = Some(briefing.clone());
                     Some(briefing).filter(told)
                 }
                 Err(reply) => return reply,
@@ -475,21 +468,10 @@ fn lifecycle(
     let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
     let briefed = context.is_some();
     let context = joined(own_id, context);
-    if let Some(delivered) = &delivered {
-        session.forget_unplaced(
-            wire_id("forget", &[source, &ids.operation_id]),
-            &ids.session_id,
-            delivered,
-            placed.as_ref().filter(|_| deliver),
-        );
-    }
     session.count_placed(&ids, context.as_deref().filter(|_| !config.native_grok));
     let Some(context) = context.clone().filter(|_| briefed) else {
         return nothing_new(context, event_name, &targets_note);
     };
-    if let Some(briefing) = &briefing {
-        targets_note.push_str(&report_shown(&step, briefing, &context));
-    }
     PendingReply {
         session: &session,
         source,
@@ -734,8 +716,8 @@ impl Session<'_> {
     /// End the reply: complete the tool admissions still open, and for a
     /// subagent end its session. A stop carries no identity of its own and
     /// may come more than once for one prompt, so each is a new request;
-    /// repeating one releases nothing more. A session the coordinator never
-    /// saw is not registered just to be stopped.
+    /// repeating one releases nothing more. A session that began in another
+    /// repository is not registered in this one just to be stopped.
     fn stop(&self, own: &str, failure: Option<String>, end_session: bool) -> Reply {
         let nonce = format!(
             "stop-{}-{}",
@@ -855,34 +837,16 @@ impl Session<'_> {
     }
 }
 
-/// Tell the coordinator which interface notices of `briefing` the context
-/// `text` placed showed, so no hold tells them again (issue
-/// #214). Returns a note for the hook's diagnostic when that
-/// fails; the briefing is delivered either way, and the cost of a failure
-/// is one notice told twice.
-fn report_shown(
-    step: &impl Fn(&str, Command) -> Result<Response, Failure>,
-    briefing: &langspan_core::Briefing,
-    text: &str,
-) -> String {
-    let (notice_ids, names) = shown_notices(briefing, text);
-    if notice_ids.is_empty() {
-        return String::new();
-    }
-    match step(
-        "notices-shown",
-        Command::InterfaceShown {
-            session_id: briefing.session_id.clone(),
-            notice_ids,
-            names,
-        },
-    ) {
-        Ok(_) => String::new(),
-        Err(failure) => format!(
-            "; shown interface notices not recorded: {}",
-            failure_reply(failure).detail
-        ),
-    }
+pub(super) fn what_was_told(session_id: &str, placed: &langspan_core::Briefing) -> Option<Command> {
+    let mut keys = langspan_core::briefing_keys(placed);
+    keys.truncate(langspan_core::MAX_TOLD);
+    let notice_ids = placed.interface_notice_ids.clone();
+    (!keys.is_empty() || !notice_ids.is_empty()).then(|| Command::ConfirmTold {
+        session_id: session_id.to_owned(),
+        keys,
+        notice_ids,
+        names: names_shown(placed),
+    })
 }
 
 impl Session<'_> {
@@ -910,8 +874,7 @@ impl Session<'_> {
                     mcp: false,
                     changes_only: true,
                     confirm: true,
-                    confirm_messages: true,
-                    confirm_inflight: true,
+                    after_shell: self.look_owed.get(),
                 },
             )
             .ok()?;
@@ -929,22 +892,6 @@ impl Session<'_> {
         } else {
             (None, None)
         };
-        // What the text did not place was recorded as told: it is not.
-        self.forget_unplaced(
-            wire_id("forget-mid-turn", &[self.source, &ids.operation_id]),
-            &ids.session_id,
-            &briefing,
-            placed.as_ref(),
-        );
-        if let Some(text) = &text {
-            let _ = report_shown(
-                &|kind: &str, command| {
-                    self.call(wire_id(kind, &[self.source, &ids.operation_id]), command)
-                },
-                told,
-                text,
-            );
-        }
         if let Some(placed) = &placed {
             self.confirm_placed(
                 wire_id("confirm-mid-turn", &[self.source, &ids.operation_id]),
@@ -964,42 +911,12 @@ impl Session<'_> {
         session_id: &str,
         placed: &langspan_core::Briefing,
     ) {
-        let mut keys = langspan_core::briefing_keys(placed);
-        keys.truncate(langspan_core::MAX_TOLD);
-        if keys.is_empty() || Instant::now() >= self.deadline {
+        if Instant::now() >= self.deadline {
             return;
         }
-        let _ = self.call(
-            request_id,
-            Command::ConfirmTold {
-                session_id: session_id.to_owned(),
-                keys,
-            },
-        );
-    }
-
-    /// Have the core forget the items of `delivered` that `placed`, what
-    /// this hook's text showed in full, does not hold (review comment
-    /// 4711375989), so the next briefing tells them. Within the deadline;
-    /// a failure leaves them told, as before this record existed.
-    fn forget_unplaced(
-        &self,
-        request_id: String,
-        session_id: &str,
-        delivered: &langspan_core::Briefing,
-        placed: Option<&langspan_core::Briefing>,
-    ) {
-        let keys = unplaced_keys(delivered, placed);
-        if keys.is_empty() || Instant::now() >= self.deadline {
-            return;
+        if let Some(told) = what_was_told(session_id, placed) {
+            let _ = self.call(request_id, told);
         }
-        let _ = self.call(
-            request_id,
-            Command::ForgetTold {
-                session_id: session_id.to_owned(),
-                keys,
-            },
-        );
     }
 
     /// Record that `bytes` of text went into the session's context, at a

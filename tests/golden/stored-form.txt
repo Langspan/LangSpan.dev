@@ -1,4 +1,4 @@
-schema 9
+schema 10
 booted.generation
 booted.type
 branch_observed.observation

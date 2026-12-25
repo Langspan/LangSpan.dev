@@ -308,7 +308,7 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
         !refused.status.success() && said.contains("sender_unknown"),
         "{said}"
     );
-    let forged = json!({"version": 11, "request_id": "m-4", "command": {
+    let forged = json!({"version": 12, "request_id": "m-4", "command": {
         "op": "send_message", "workspace_id": "work", "from": null, "to": null,
         "text": "forged", "paths": [], "sender_source": "terminal",
     }});
@@ -384,7 +384,7 @@ fn what_an_agent_leaves_in_the_environment_is_never_the_owner() {
 fn raw_requests_pass_the_same_gate() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.daemon_pid());
-    let end = json!({"version": 11, "request_id": "e", "command": {
+    let end = json!({"version": 12, "request_id": "e", "command": {
         "op": "intent_end", "session_id": id(BOB)}});
     let end = f.command(&format!("request '{end}'"));
     let error = refused(&f.below_without_a_hook(&f.agent("ends"), &end));

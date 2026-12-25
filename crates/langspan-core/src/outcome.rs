@@ -9,8 +9,8 @@ use crate::{
     ContextUse, DiskObservation, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
     InterfaceNotice, Lease, Message, NameContext, NameRef, Note, Observation, PeerCallers,
     PolicyRow, Recall, RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
-    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
+    StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero,
 };
 
 use crate::RecordedDecision;
@@ -57,12 +57,6 @@ pub enum Outcome {
     ContextRecorded {
         session_id: String,
         context: ContextUse,
-    },
-    /// How many of the named items the session had been told and now has
-    /// not; zero when none was, and nothing is recorded.
-    ToldForgotten {
-        session_id: String,
-        forgotten: u32,
     },
     /// How many of the named items the hook placed are told now; zero when
     /// all were already, and nothing is recorded (issue #531).
@@ -247,11 +241,9 @@ pub enum Outcome {
     },
     StateSummary {
         summary: crate::StateSummary,
-        #[serde(default, skip_serializing_if = "is_zero_u64")]
-        head_seq: u64,
     },
-    StatusLine {
-        line: StatusLine,
+    WorkspaceAt {
+        workspace: Option<Workspace>,
     },
     RefusalRecorded {
         session_id: String,

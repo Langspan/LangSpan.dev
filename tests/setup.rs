@@ -23,6 +23,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use support::older::{Answers, DAEMON, Older};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -362,94 +363,17 @@ fn setup_never_succeeds_beside_a_coordinator_that_does_not_answer() {
     assert!(!shown.contains("Already set up"), "{shown}");
 }
 
-const DAEMON: [&str; 4] = ["-c", "read _", "langspan", "daemon"];
-
 fn setup_meets_a_coordinator(
     version: Option<&'static str>,
     process: [&str; 4],
     ends_by_signal: i32,
 ) -> String {
-    use langspan::protocol::{Request, Response};
-    use langspan_core::{Command, Outcome};
-    use std::io::{BufRead, BufReader};
-    let base = Base::new();
-    let state = base.home().join(".local/state/langspan");
-    fs::create_dir_all(state.parent().unwrap()).unwrap();
-    support::private_dir(&state);
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(state.join("daemon.lock"))
-        .unwrap();
-    lock.try_lock().unwrap();
-    let socket = state.join("daemon.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-    let mut earlier = Process::new("/bin/sh")
-        .args(process)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let waits = earlier.stdin.take();
-    let pid = earlier.id();
-    std::thread::spawn(move || {
-        let mut unanswered = Vec::new();
-        for mut stream in listener.incoming().flatten() {
-            let mut line = String::new();
-            if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
-                continue;
-            }
-            let Some(version) = version else {
-                unanswered.push(stream);
-                continue;
-            };
-            let asked: serde_json::Value = serde_json::from_str(&line).unwrap();
-            let earlier = langspan::protocol::PROTOCOL_VERSION - 1;
-            let outcome = if asked["version"] == earlier {
-                Outcome::Version {
-                    version: version.into(),
-                    pid,
-                }
-            } else {
-                Outcome::Error {
-                    code: "unsupported_version".into(),
-                    message: "restart the daemon after upgrading LangSpan".into(),
-                }
-            };
-            let answer = Response {
-                version: earlier,
-                request_id: asked["request_id"].as_str().unwrap().into(),
-                replayed: false,
-                generation: 0,
-                lease_valid: None,
-                outcome,
-            };
-            let _ = writeln!(stream, "{}", serde_json::to_string(&answer).unwrap());
-        }
-    });
-    let ended = std::thread::spawn(move || {
-        let status = earlier.wait().unwrap();
-        let _ = fs::remove_file(socket);
-        drop(lock);
-        status
-    });
-
-    #[cfg(target_os = "linux")]
-    let since_boot = rustix::time::ClockId::Boottime;
-    #[cfg(not(target_os = "linux"))]
-    let since_boot = rustix::time::ClockId::Monotonic;
-    let now = rustix::time::clock_gettime(since_boot);
-    let started_on_demand_just_now = (now.tv_sec * 1000).to_string();
-    let autostart = state.join("autostart.lock");
-    fs::write(&autostart, started_on_demand_just_now).unwrap();
-    fs::set_permissions(&autostart, fs::Permissions::from_mode(0o600)).unwrap();
-
-    let home = base.home().to_string_lossy().into_owned();
-    let mut shown = String::new();
-    let runs = if ends_by_signal == 15 { 1 } else { 2 };
-    for _ in 0..runs {
+    let shown = meets_a_coordinator(version, process, ends_by_signal, |base| {
+        let home = base.home().to_string_lossy().into_owned();
+        started_by_one_that_is_gone(
+            &base.state_dir(),
+            &format!(" {}", langspan::protocol::PROTOCOL_VERSION),
+        );
         let output = base
             .command(&["setup", "--home", &home, "--yes"], None)
             .env(
@@ -458,32 +382,233 @@ fn setup_meets_a_coordinator(
             )
             .output()
             .unwrap();
-        shown += &text(&output);
-        assert_eq!(output.status.success(), ends_by_signal == 15, "{shown}");
-    }
-    let answer = client::call(&state, &Request::new("read", Command::Version));
-    let _ = rustix::process::kill_process(
-        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
-        rustix::process::Signal::KILL,
-    );
-    let status = ended.join().unwrap();
-    drop(waits);
+        (output.status.success(), text(&output))
+    });
     assert!(
         version.is_none_or(|version| shown.contains(version)),
         "{shown}"
     );
-    assert_eq!(
-        std::os::unix::process::ExitStatusExt::signal(&status),
-        Some(ends_by_signal),
-        "{status}: {shown}"
-    );
+    shown
+}
+
+fn meets_a_coordinator(
+    version: Option<&'static str>,
+    process: [&str; 4],
+    ends_by_signal: i32,
+    run: impl Fn(&Base) -> (bool, String),
+) -> String {
+    let base = Base::new();
+    let state = state_of(&base);
+    let older = Older::answers_at(&state, version, process);
+    let mut shown = String::new();
+    let runs = if ends_by_signal == 15 { 1 } else { 2 };
+    for _ in 0..runs {
+        let (worked, said) = run(&base);
+        shown += &said;
+        assert_eq!(worked, ends_by_signal == 15, "{shown}");
+    }
     if ends_by_signal == 15 {
-        let Outcome::Version { version, .. } = answer.unwrap().outcome else {
+        let ask = langspan::protocol::Request::new("read", langspan_core::Command::Version);
+        let answer = client::call(&state, &ask).unwrap().outcome;
+        let langspan_core::Outcome::Version { version, .. } = answer else {
             panic!("no version: {shown}");
         };
         assert_eq!(version, env!("CARGO_PKG_VERSION"), "{shown}");
     }
+    assert_eq!(older.ended_by(), Some(ends_by_signal), "{shown}");
     shown
+}
+
+fn started_by_one_that_is_gone(state: &Path, protocol: &str) {
+    let mut gone = Process::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    let by_whom = format!("{}{protocol}", gone.id());
+    support::older::started_on_demand_just_now(state, &by_whom);
+}
+
+fn state_of(base: &Base) -> PathBuf {
+    let state = base.state_dir();
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    state
+}
+
+const ENDS_WHEN_LET: &str = "trap 'while [ ! -e \"$1\" ] && kill -0 $PPID; do sleep 0.1; done; trap - TERM; kill -TERM $$' TERM; while kill -0 $PPID; do sleep 0.1; done";
+
+struct Upgraded {
+    older: Older,
+    state: PathBuf,
+    may_end: PathBuf,
+    base: Base,
+}
+
+impl Upgraded {
+    fn beside_an_older_coordinator() -> Self {
+        Self::beside_one_that(Answers::AtOnce)
+    }
+
+    fn beside_one_that(answers: Answers) -> Self {
+        let base = Base::new();
+        let state = state_of(&base);
+        let may_end = base.0.join("may-end");
+        let repo = base.0.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(base.0.join("bin")).unwrap();
+        support::git(&repo, &["init", "--quiet"]);
+        let gate = may_end.to_str().unwrap();
+        let process = ["-c", ENDS_WHEN_LET, "langspan daemon", gate];
+        let older = Older::that(answers, &state, Some("0.1.0"), process);
+        Self {
+            older,
+            state,
+            may_end,
+            base,
+        }
+    }
+
+    fn edits(&self, env: &[(&str, &str)]) -> String {
+        let (base, bin) = (&self.base.0, self.base.0.join("bin"));
+        run_hook_with(env, base, &self.state, 4000, &bin).1
+    }
+
+    fn lets_it_end(&self) {
+        fs::write(&self.may_end, "").unwrap();
+    }
+
+    /// `command` runs while a new coordinator waits for the older one to end.
+    fn meanwhile(&self, command: &str, yes: &str) -> String {
+        let said = self.edits(&[]);
+        assert!(said.contains("is being replaced"), "{said}");
+        let home = self.base.home().to_string_lossy().into_owned();
+        let output = std::thread::scope(|scope| {
+            let run = scope.spawn(|| self.base.run(&[command, "--home", &home, yes], None));
+            support::holds_for("the older one", Duration::from_millis(700), || {
+                self.older.runs()
+            });
+            self.lets_it_end();
+            run.join().unwrap()
+        });
+        assert!(output.status.success(), "{}", text(&output));
+        text(&output)
+    }
+}
+
+#[test]
+fn an_older_coordinator_that_leaves_questions_unanswered_is_replaced_all_the_same() {
+    let upgraded = Upgraded::beside_one_that(Answers::WhoItIsOnlyAtTheFourthQuestion);
+    upgraded.lets_it_end();
+    let said = upgraded.edits(&[]);
+    assert!(said.contains("is being replaced"), "{said}");
+    support::older::replaced(&upgraded.state);
+    assert_eq!(upgraded.older.ended_by(), Some(15));
+}
+
+#[test]
+fn after_an_uninstall_during_a_replacement_no_coordinator_runs() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    let said = upgraded.meanwhile("uninstall", "--apply");
+    assert!(said.contains("Stopped the coordinator."), "{said}");
+    support::holds_for("no coordinator", Duration::from_secs(1), || {
+        daemons_for(&upgraded.base.0).is_empty()
+    });
+    assert_eq!(upgraded.older.ended_by(), Some(15));
+}
+
+#[test]
+fn after_a_setup_during_a_replacement_one_coordinator_of_this_version_runs() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    let said = upgraded.meanwhile("setup", "--yes");
+    let (version, pid) = support::older::replaced(&upgraded.state);
+    assert_eq!(version, env!("CARGO_PKG_VERSION"), "{said}");
+    let one = [i32::try_from(pid).unwrap()];
+    support::wait_until("only one", Duration::from_secs(60), || {
+        daemons_for(&upgraded.base.0) == one
+    });
+    assert_eq!(upgraded.older.ended_by(), Some(15));
+}
+
+#[test]
+fn a_hook_during_the_handover_hears_of_it_and_not_to_run_setup() {
+    let upgraded = Upgraded::beside_one_that(Answers::ButNotWhoItIs);
+    let ours = format!("1 {}", langspan::protocol::PROTOCOL_VERSION);
+    support::older::started_on_demand_just_now(&upgraded.state, &ours);
+    let said = upgraded.edits(&[]);
+    assert!(said.contains("is being replaced"), "{said}");
+    assert!(!said.contains("langspan setup"), "{said}");
+}
+
+#[test]
+fn a_typed_command_replaces_no_coordinator_and_names_setup() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    upgraded.lets_it_end();
+    let status = text(&upgraded.base.run(&["status"], None));
+    assert!(status.contains("run `langspan setup`"), "{status}");
+    let daemon = text(&upgraded.base.run(&["daemon"], None));
+    assert!(daemon.contains("another daemon may own"), "{daemon}");
+    assert!(daemons_for(&upgraded.base.0).is_empty(), "{status}");
+    assert_eq!(upgraded.older.ended_by(), Some(9), "{status}{daemon}");
+}
+
+#[test]
+fn an_edit_never_waits_for_the_older_coordinator_to_end_and_the_next_one_is_admitted() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    for _ in 0..2 {
+        let said = upgraded.edits(&[]);
+        assert!(said.contains("\"unavailable\""), "{said}");
+        assert!(upgraded.older.runs(), "{said}");
+    }
+    upgraded.lets_it_end();
+    support::older::replaced(&upgraded.state);
+    let said = upgraded.edits(&[]);
+    assert!(said.contains("\"admitted\""), "{said}");
+    assert_eq!(upgraded.older.ended_by(), Some(15));
+}
+
+#[test]
+fn two_hooks_at_once_leave_one_coordinator_in_the_place_of_the_older_one() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    upgraded.lets_it_end();
+    let both = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                both.wait();
+                upgraded.edits(&[]);
+            });
+        }
+    });
+    let (_, pid) = support::older::replaced(&upgraded.state);
+    let one = [i32::try_from(pid).unwrap()];
+    support::wait_until("only one", Duration::from_secs(60), || {
+        daemons_for(&upgraded.base.0) == one
+    });
+    let said = upgraded.edits(&[]);
+    assert!(said.contains("\"admitted\""), "{said}");
+    assert_eq!(support::older::replaced(&upgraded.state).1, pid);
+    assert_eq!(upgraded.older.ended_by(), Some(15));
+}
+
+#[test]
+fn a_start_that_an_older_program_lost_holds_no_hook_of_this_build_back() {
+    let base = Base::new();
+    let state = state_of(&base);
+    let (repo, bin) = (base.0.join("repo"), base.0.join("bin"));
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
+    started_by_one_that_is_gone(&state, "");
+    let said = run_hook(&base.0, &state, 4000, &bin).1;
+    assert!(said.contains("\"admitted\""), "{said}");
+}
+
+#[test]
+fn a_hook_that_may_start_no_coordinator_ends_none() {
+    let upgraded = Upgraded::beside_an_older_coordinator();
+    upgraded.lets_it_end();
+    let said = upgraded.edits(&[(langspan::ipc::autostart::ENV, "off")]);
+    assert!(said.contains("\"unavailable\""), "{said}");
+    assert!(daemons_for(&upgraded.base.0).is_empty(), "{said}");
+    assert_eq!(upgraded.older.ended_by(), Some(9), "{said}");
 }
 
 fn setup_with_a_store_of_format(base: &Base, format: i64) -> (bool, String, PathBuf) {
@@ -776,7 +901,7 @@ fn a_write_stored_just_before_the_coordinator_ended_is_not_done_twice() {
     });
     let message = json!({"op": "send_message", "workspace_id": "work", "text": "hello",
         "from": null, "to": null, "paths": []});
-    let request = json!({"version": 11, "request_id": "m1", "command": message}).to_string();
+    let request = json!({"version": 12, "request_id": "m1", "command": message}).to_string();
     let sent = base.run(&["request", &request, "--json"], None);
     assert!(sent.status.success(), "{}", text(&sent));
     ended.join().unwrap();

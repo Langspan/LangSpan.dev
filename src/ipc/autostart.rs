@@ -28,6 +28,7 @@ use std::{
 /// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 const LOCK: &str = "autostart.lock";
+const REPLACES: &str = "LANGSPAN_REPLACES_AN_OLDER_BUILD";
 const STARTED: &str = "coordinator_started_on_demand";
 /// How long after a start that never became ready no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
@@ -228,17 +229,11 @@ pub fn ensure(
     if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
         return Outcome::Running;
     }
-    if disabled() {
-        return Outcome::Skipped("disabled");
+    if let Some(why) = kept_from_starting(state_dir) {
+        return Outcome::Skipped(why);
     }
     if Instant::now() >= deadline {
         return Outcome::Skipped("no_time_left");
-    }
-    if SET_BY_HOSTS_IN_THEIR_SANDBOX
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-    {
-        return Outcome::Skipped("inside_a_sandbox");
     }
     match start(state_dir, executable, home, deadline) {
         Ok(outcome) => outcome,
@@ -253,6 +248,116 @@ pub fn ensure(
 /// came free before any signal; an error when one holds the lock but does
 /// not answer in time.
 pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
+    let mut stopped = false;
+    loop {
+        let ended = stop_if(state_dir, deadline, |_| true)?;
+        stopped |= ended;
+        if !ended && !is_a_start_under_way(state_dir) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("another coordinator is starting; run this again".into());
+        }
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
+    }
+    if stopped {
+        forget_the_last_start(state_dir);
+    }
+    Ok(stopped)
+}
+
+fn is_a_start_under_way(state_dir: &Path) -> bool {
+    let last = fs::File::open(state_dir.join(LOCK)).and_then(|lock| LastStart::read(&lock));
+    let pid = last
+        .ok()
+        .and_then(|last| last.pid.filter(|_| last.is_recent));
+    pid.and_then(|pid| u32::try_from(pid).ok())
+        .is_some_and(|pid| pid != 0 && !is_gone(pid))
+}
+
+fn is_gone(pid: u32) -> bool {
+    let process = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw);
+    process.is_none_or(|process| {
+        rustix::process::test_kill_process(process) == Err(rustix::io::Errno::SRCH)
+    })
+}
+
+fn is_older(protocol: u16) -> bool {
+    protocol < crate::protocol::PROTOCOL_VERSION
+}
+
+pub(crate) fn take_or_replace(state_dir: &Path, lock: &fs::File) -> Result<(), crate::Error> {
+    const AN_OLDER_ONE_ENDS_WITHIN: Duration = Duration::from_millis(RETRY_AFTER_MS - 5_000);
+    if is_a_debug_build_in_the_persons_own(state_dir) {
+        return Err("a debug build runs no coordinator here; give it a --state-dir".into());
+    }
+    let until = Instant::now() + AN_OLDER_ONE_ENDS_WITHIN;
+    let may_replace = std::env::var_os(REPLACES).is_some();
+    loop {
+        let Err(taken) = take(lock, Instant::now() + Duration::from_millis(100)) else {
+            return Ok(());
+        };
+        let soon = until.min(Instant::now() + Duration::from_secs(5));
+        match may_replace.then(|| crate::ipc::client::who_answers(state_dir, soon)) {
+            Some(Ok((protocol, ..))) if is_older(protocol) => {
+                stop_if(state_dir, until, is_older)?;
+            }
+            Some(Err(_)) if Instant::now() < until => {}
+            _ => {
+                return Err(format!("another daemon may own this state directory: {taken}").into());
+            }
+        }
+    }
+}
+
+/// Starts a coordinator that ends the older one by itself (`take_or_replace`).
+/// `false`: it may start none here.
+pub(crate) fn replace_an_older_build(
+    state_dir: &Path,
+    executable: &Path,
+) -> Result<bool, crate::Error> {
+    if kept_from_starting(state_dir).is_some() {
+        return Ok(false);
+    }
+    let directory = fs::canonicalize(state_dir)?;
+    let mut lock = local::private_file(&directory.join(LOCK), true)?;
+    if lock.try_lock().is_ok() {
+        let last = LastStart::read(&lock)?;
+        let is_under_way = last.is_recent && last.is_of_this_protocol;
+        if !is_under_way {
+            spawn_daemon(&directory, executable, None, &mut lock, true)?;
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn is_a_debug_build_in_the_persons_own(state_dir: &Path) -> bool {
+    let of_a_test = ["/tmp", "/private", "/var"];
+    cfg!(debug_assertions)
+        && state_dir.ends_with(".local/state/langspan")
+        && !of_a_test.iter().any(|at| state_dir.starts_with(at))
+}
+
+fn kept_from_starting(state_dir: &Path) -> Option<&'static str> {
+    let mut sandbox = SET_BY_HOSTS_IN_THEIR_SANDBOX.iter();
+    if disabled() {
+        Some("disabled")
+    } else if is_a_debug_build_in_the_persons_own(state_dir) {
+        Some("a_debug_build")
+    } else {
+        sandbox
+            .any(|name| std::env::var_os(name).is_some())
+            .then_some("inside_a_sandbox")
+    }
+}
+
+fn stop_if(
+    state_dir: &Path,
+    deadline: Instant,
+    ends: impl Fn(u16) -> bool,
+) -> Result<bool, crate::Error> {
     let Some(lock) = open_lock(state_dir)? else {
         return Ok(false);
     };
@@ -261,8 +366,11 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
             return Ok(false);
         }
         if crate::ipc::client::accepts(state_dir, probe_deadline(deadline))
-            && let Ok((_, pid)) = crate::ipc::client::who_runs(state_dir, deadline)
+            && let Ok((protocol, _, pid)) = crate::ipc::client::who_answers(state_dir, deadline)
         {
+            if !ends(protocol) {
+                return Ok(false);
+            }
             break pid;
         }
         if Instant::now() >= deadline {
@@ -274,8 +382,14 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
         }
         wait_for_deadline(Instant::now() + Duration::from_millis(20));
     };
-    let own = crate::process::own_command_lines(Duration::from_secs(2));
-    check_that_it_is_a_daemon_of_this_user(own.as_deref(), pid, state_dir)?;
+    let own = first_before(deadline, || {
+        crate::process::own_command_lines(Duration::from_secs(2))
+    });
+    let checked = check_that_it_is_a_daemon_of_this_user(own.as_deref(), pid, state_dir);
+    if checked.is_err() && is_gone(pid) {
+        return Ok(true);
+    }
+    checked?;
     // Checked again after the answer: a free lock means the coordinator
     // ended meanwhile, and the id may now name another process: send nothing.
     if !held(&lock)? {
@@ -284,8 +398,17 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     terminate(pid)
         .map_err(|error| format!("cannot stop the coordinator, process {pid}: {error}"))?;
     wait_for_exit(&lock, pid, deadline)?;
-    forget_the_last_start(state_dir);
     Ok(true)
+}
+
+fn first_before<T>(deadline: Instant, mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+    loop {
+        let answer = ask();
+        if answer.is_some() || Instant::now() >= deadline {
+            return answer;
+        }
+        wait_for_deadline(Instant::now() + Duration::from_millis(20));
+    }
 }
 
 fn check_that_it_is_a_daemon_of_this_user(
@@ -320,23 +443,36 @@ fn terminate(pid: u32) -> std::io::Result<()> {
         .ok()
         .and_then(rustix::process::Pid::from_raw)
         .ok_or(std::io::ErrorKind::InvalidInput)?;
-    rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
-    Ok(())
+    match rustix::process::kill_process(process, rustix::process::Signal::TERM) {
+        Err(rustix::io::Errno::SRCH) => Ok(()),
+        sent => Ok(sent?),
+    }
 }
 
-/// Waits until `deadline` for the coordinator, process `pid`, to free
-/// `daemon.lock`, which it holds until its process ends. A connect that
-/// fails is no such proof: one bounded by a deadline already past fails too.
+/// Waits until `deadline` for the coordinator, process `pid`, to end. It
+/// holds `daemon.lock` until then; the next one may take the lock at once. A
+/// connect that fails is no proof: one bounded by a past deadline fails too.
 fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), crate::Error> {
-    take(lock, deadline).map_err(|error| match error {
-        fs::TryLockError::WouldBlock => format!(
-            "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
-        ),
-        fs::TryLockError::Error(error) => {
-            format!("cannot tell whether the coordinator, process {pid}, stopped: {error}")
+    loop {
+        let soon = deadline.min(Instant::now() + Duration::from_millis(50));
+        match take(lock, soon) {
+            Ok(()) => return Ok(()),
+            Err(fs::TryLockError::Error(error)) => {
+                return Err(format!(
+                    "cannot tell whether the coordinator, process {pid}, stopped: {error}"
+                )
+                .into());
+            }
+            Err(fs::TryLockError::WouldBlock) if is_gone(pid) => return Ok(()),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
+                return Err(format!(
+                    "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
+                )
+                .into());
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
         }
-    })?;
-    Ok(())
+    }
 }
 
 pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLockError> {
@@ -382,6 +518,74 @@ exec /usr/bin/perl -e 'my $PRIO_DARWIN_PROCESS = 4; setpriority($PRIO_DARWIN_PRO
 #[cfg(not(target_os = "macos"))]
 const WITHOUT_THROTTLE: &str = "";
 
+struct LastStart {
+    is_recent: bool,
+    pid: Option<i32>,
+    is_of_this_protocol: bool,
+}
+
+impl LastStart {
+    fn read(lock: &fs::File) -> std::io::Result<Self> {
+        let now = crate::time::clock::now_ms();
+        let mut recorded = String::new();
+        lock.take(64).read_to_string(&mut recorded)?;
+        let mut words = recorded.split(' ');
+        let mut next = || words.next().unwrap_or_default();
+        let (last, pid, protocol) = (next().parse::<u64>(), next(), next());
+        Ok(Self {
+            is_recent: last.is_ok_and(|last| last <= now && now - last < RETRY_AFTER_MS),
+            pid: pid.parse().ok(),
+            is_of_this_protocol: protocol == crate::protocol::PROTOCOL_VERSION.to_string(),
+        })
+    }
+}
+
+fn spawn_daemon(
+    directory: &Path,
+    executable: &Path,
+    home: Option<&Path>,
+    lock: &mut fs::File,
+    replaces: bool,
+) -> Result<u32, crate::Error> {
+    lock.set_len(0)?;
+    lock.rewind()?;
+    lock.write_all(crate::time::clock::now_ms().to_string().as_bytes())?;
+    let log = open_log(directory)?;
+    let mut note = log.try_clone()?;
+    let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
+        command
+            .arg("-c")
+            .arg([WITHOUT_OTHER_FILES, WITHOUT_THROTTLE, r#"exec "$0" "$@""#].concat())
+            .arg(executable)
+            .arg("daemon")
+            .arg("--state-dir")
+            .arg(directory)
+            .env_clear()
+            .envs(environment(directory, home))
+            .envs(replaces.then_some((REPLACES, "1")))
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
+    })
+    .spawn_detached();
+    let pid = child.as_ref().map_or(0, std::process::Child::id);
+    let protocol = crate::protocol::PROTOCOL_VERSION;
+    lock.write_all(format!(" {pid} {protocol}").as_bytes())?;
+    let child = child.map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
+    // It may outlive this process, which then leaves it to init.
+    let _ = std::thread::Builder::new().spawn(move || {
+        let mut child = child;
+        child.wait()
+    });
+    let _ = writeln!(
+        note,
+        "{}",
+        serde_json::json!({"level":"info","event":STARTED,"pid":pid,"by":std::process::id()})
+    );
+    Ok(pid)
+}
+
 fn start(
     state_dir: &Path,
     executable: &Path,
@@ -407,12 +611,8 @@ fn start(
     if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
-    let now = crate::time::clock::now_ms();
-    let mut recorded = String::new();
-    (&lock).take(64).read_to_string(&mut recorded)?;
-    let (last, starting) = recorded.split_once(' ').unwrap_or((&recorded, ""));
-    let recent = (last.parse::<u64>()).is_ok_and(|last| last <= now && now - last < RETRY_AFTER_MS);
-    let starting = starting.parse().ok().filter(|_| recent);
+    let last = LastStart::read(&lock)?;
+    let starting = last.pid.filter(|_| last.is_recent);
     let starting = starting.and_then(rustix::process::Pid::from_raw);
     loop {
         let under_way = starting.is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok());
@@ -428,43 +628,10 @@ fn start(
         }
         wait_for_deadline(Instant::now() + Duration::from_millis(10));
     }
-    if recent {
+    if last.is_recent && last.is_of_this_protocol {
         return Ok(Outcome::Skipped("started_recently"));
     }
-    lock.set_len(0)?;
-    lock.rewind()?;
-    lock.write_all(now.to_string().as_bytes())?;
-    let log = open_log(&directory)?;
-    let mut note = log.try_clone()?;
-    let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
-        command
-            .arg("-c")
-            .arg([WITHOUT_OTHER_FILES, WITHOUT_THROTTLE, r#"exec "$0" "$@""#].concat())
-            .arg(executable)
-            .arg("daemon")
-            .arg("--state-dir")
-            .arg(&directory)
-            .env_clear()
-            .envs(environment(&directory, home))
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log);
-    })
-    .spawn_detached()
-    .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
-    let pid = child.id();
-    lock.write_all(format!(" {pid}").as_bytes())?;
-    // It may outlive this process, which then leaves it to init.
-    let _ = std::thread::Builder::new().spawn(move || {
-        let mut child = child;
-        child.wait()
-    });
-    let _ = writeln!(
-        note,
-        "{}",
-        serde_json::json!({"level":"info","event":STARTED,"pid":pid,"by":std::process::id()})
-    );
+    let pid = spawn_daemon(&directory, executable, home, &mut lock, false)?;
     let ready = loop {
         if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
             break true;
@@ -529,6 +696,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_debug_build_starts_no_coordinator_in_the_persons_own_folder() {
+        let own = Path::new("/nonexistent/person/.local/state/langspan");
+        let program = Path::new("/usr/bin/false");
+        let started = ensure(own, program, None, Instant::now() + Duration::from_secs(1));
+        assert_eq!(started, Outcome::Skipped("a_debug_build"));
+        let free = unnamed_lock();
+        let typed = take_or_replace(own, &free).unwrap_err().to_string();
+        assert!(typed.contains("debug build"), "{typed}");
+    }
+
+    fn unnamed_lock() -> fs::File {
+        let path = std::env::temp_dir().join(format!("ls-lock-{:?}", Instant::now()));
+        let lock = fs::File::create_new(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        lock
+    }
+
+    #[test]
+    fn a_process_that_is_gone_has_ended_although_the_next_one_holds_the_lock() {
+        let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        gone.wait().unwrap();
+        terminate(gone.id()).unwrap();
+        let path = std::env::temp_dir().join(format!("ls-next-{}", gone.id()));
+        let of_the_next = fs::File::create_new(&path).unwrap();
+        let ours = fs::File::open(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        of_the_next.lock().unwrap();
+        let soon = Instant::now() + Duration::from_millis(100);
+        wait_for_exit(&ours, gone.id(), soon).unwrap();
+    }
+
+    #[test]
+    fn a_process_list_that_comes_late_is_waited_for() {
+        let mut asked = 0;
+        let mut late = || {
+            asked += 1;
+            (asked == 3).then_some("the list")
+        };
+        let soon = Instant::now() + Duration::from_secs(10);
+        assert_eq!(first_before(soon, &mut late), Some("the list"));
+        assert_eq!(first_before(Instant::now(), late), None);
+    }
+
+    #[test]
     fn an_unreadable_process_list_is_not_called_a_foreign_process() {
         let of = |own| check_that_it_is_a_daemon_of_this_user(own, 7, Path::new("/state"));
         assert!(of(None).unwrap_err().to_string().contains("cannot be read"));
@@ -576,13 +787,14 @@ mod tests {
         let held = local::private_file(&path, true).unwrap();
         held.try_lock().unwrap();
         let waiting = local::private_file(&path, true).unwrap();
+        let alive = std::process::id();
         let start = Instant::now();
         for deadline in [start + Duration::from_millis(300), start] {
-            let error = wait_for_exit(&waiting, 42, deadline)
+            let error = wait_for_exit(&waiting, alive, deadline)
                 .unwrap_err()
                 .to_string();
             assert!(error.contains("did not stop in time"), "{error}");
-            assert!(error.contains("kill 42"), "{error}");
+            assert!(error.contains(&format!("kill {alive}")), "{error}");
         }
         assert!(start.elapsed() >= Duration::from_millis(300));
         std::thread::scope(|scope| {
@@ -593,7 +805,7 @@ mod tests {
             take(&waiting, Instant::now() + Duration::from_secs(10)).unwrap();
         });
         waiting.unlock().unwrap();
-        wait_for_exit(&waiting, 42, start).unwrap();
+        wait_for_exit(&waiting, alive, start).unwrap();
         fs::remove_dir_all(&directory).unwrap();
     }
 

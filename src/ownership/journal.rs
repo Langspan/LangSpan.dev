@@ -414,14 +414,15 @@ pub enum Origin<'a> {
     /// A shell command, with its snapshot from before it ran.
     Shell {
         snapshot: &'a crate::shell::Snapshot,
+        committed: &'a BTreeMap<String, Option<Vec<u8>>>,
         deadline: Instant,
         /// When the command started (wall-clock ms on this machine).
         started_ms: u64,
     },
 }
 
-/// After a write: record what `session_id` changed in each of `paths`. A
-/// failure records nothing more and is returned for the hook's detail.
+/// After a write: record what `session_id` changed in each of `paths`, and
+/// return how many of them were not recorded.
 pub fn record(
     state_dir: &Path,
     root: &Path,
@@ -452,17 +453,18 @@ pub(crate) fn record_with_edits(
     };
     let directory = workspace_dir(state_dir, root);
     if paths.len() > MAX_PATHS_PER_WRITE {
-        return Ok(0);
+        return Ok(paths.len());
     }
     let kept = match origin {
         Origin::Shell { started_ms, .. } => since(entries_for(state_dir, root, paths), started_ms),
         Origin::Edit { .. } => Vec::new(),
     };
-    let mut recorded = 0;
-    for path in paths {
+    let mut missed = 0;
+    for (index, path) in paths.iter().enumerate() {
         if let Origin::Shell { deadline, .. } = &origin
             && Instant::now() >= *deadline
         {
+            missed = paths.len() - index;
             break;
         }
         let (after, lines, partial) = match read_file(root, path) {
@@ -480,8 +482,14 @@ pub(crate) fn record_with_edits(
                         _ => None,
                     },
                     Origin::Shell {
-                        snapshot, deadline, ..
-                    } => shell_before(state_dir, root, snapshot, path, *deadline),
+                        snapshot,
+                        committed,
+                        deadline,
+                        ..
+                    } => match committed.get(path) {
+                        Some(content) => content.clone(),
+                        None => shell_before(state_dir, root, snapshot, path, *deadline),
+                    },
                 };
                 if let Some(bytes) = &after {
                     let _ = keep_blob(state_dir, bytes);
@@ -514,10 +522,9 @@ pub(crate) fn record_with_edits(
             let name = last_edit_name(state_dir, root, path);
             let _ = write_unflushed(&last_edits(state_dir), &name, &bytes);
         }
-        recorded += 1;
     }
     prune(state_dir, &directory);
-    Ok(recorded)
+    Ok(missed)
 }
 
 /// Of `entries`, those written at or after `started_ms`: where a credit of
@@ -1186,6 +1193,29 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn files_not_reached_in_time_are_counted_as_not_recorded() {
+        let dirs = Dirs::new("late");
+        let snapshot = crate::shell::Snapshot {
+            head: None,
+            branch: None,
+            files: BTreeMap::new(),
+            in_progress: false,
+        };
+        let paths = ["a.txt", "b.txt"].map(String::from);
+        let missed = |deadline| {
+            let origin = Origin::Shell {
+                snapshot: &snapshot,
+                committed: &BTreeMap::new(),
+                deadline,
+                started_ms: 0,
+            };
+            record(&dirs.state, &dirs.root, "a", &paths, origin).unwrap()
+        };
+        assert_eq!(missed(Instant::now()), 2);
+        assert_eq!(missed(Instant::now() + Duration::from_secs(60)), 0);
     }
 
     #[test]

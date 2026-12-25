@@ -3,14 +3,19 @@ use crate::{
     install::user_install::Leftover,
     ownership::{
         commit::git_hook::HookChange,
-        own_folder::{HOOK, HOOK_IS_SET_IN, ON, agrees_no_more, all_folders, places, unfinished},
+        own_folder::{
+            HOOK, HOOK_IS_SET_IN, LINE_LOCK, ON, agrees_no_more, all_folders, places, unfinished,
+        },
     },
+    process::bounded::poll_until,
 };
 use std::{
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+const SWITCHES_ON_IN: Duration = Duration::from_secs(5);
 
 pub(super) fn leftover(
     home: &Path,
@@ -40,6 +45,14 @@ fn hook_not_set(own: &Path, apply: bool) -> Result<Option<PathBuf>, Error> {
     ))
 }
 
+fn locked(own: &Path) -> Option<fs::File> {
+    let lock = fs::File::open(own.join(LINE_LOCK)).ok()?;
+    let (until, look) = (Instant::now() + SWITCHES_ON_IN, Duration::from_millis(20));
+    let free = || Ok(lock.try_lock().is_ok().then_some(()));
+    poll_until(until, look, free).ok()??;
+    Some(lock)
+}
+
 pub(super) fn landing_ends(state_dir: &Path, apply: bool) -> Result<Vec<HookChange>, Error> {
     let change = |path| HookChange {
         path,
@@ -50,6 +63,7 @@ pub(super) fn landing_ends(state_dir: &Path, apply: bool) -> Result<Vec<HookChan
     let mut changes = Vec::new();
     changes.extend(agrees_no_more(state_dir, apply)?.map(change));
     for own in places(state_dir) {
+        let _no_one_switches_it_on = apply.then(|| locked(&own));
         let on = own.join(ON);
         if let Ok(root) = fs::read_to_string(&on) {
             if apply {

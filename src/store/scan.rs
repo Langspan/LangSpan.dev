@@ -5,7 +5,7 @@ use super::{
     baseline::{Previous, VerifiedBaseline},
     paging,
 };
-use crate::git::observer::{FileKind, FileVersion, Snapshot, Unread, repository_id};
+use crate::git::observer::{FileKind, FileVersion, Files, Look, Snapshot, Unread, repository_id};
 use langspan_core::{
     Command, Event, FileState, ObservedFile, Outcome, ScanCoverage, UncoordinatedChange, decide,
 };
@@ -34,7 +34,7 @@ impl Store {
             .workspaces()
             .get(workspace_id)
             .ok_or("cannot store a scan for an unregistered workspace")?;
-        let snapshot = Arc::new(snapshot.clone());
+        let snapshot = Arc::new(snapshot.clone().with(Files::from));
         let checked = VerifiedBaseline::check(
             Path::new(&workspace.root),
             self.previous_scan(workspace_id)?,
@@ -46,7 +46,7 @@ impl Store {
     pub(crate) fn record_verified_scan(
         &mut self,
         workspace_id: &str,
-        snapshot: &Snapshot,
+        snapshot: &Look,
         mut checked: VerifiedBaseline,
         now_ms: u64,
     ) -> StoreResult<usize> {
@@ -181,13 +181,14 @@ impl Store {
     }
 
     pub(crate) fn unlook(&mut self, workspace_id: &str) {
+        self.scans.remove(workspace_id);
         self.behind.remove(workspace_id);
     }
 
     fn validate_branches(
         &self,
         workspace_id: &str,
-        snapshot: &Snapshot,
+        snapshot: &Look,
         now_ms: u64,
     ) -> StoreResult<Branches> {
         let branches = observed_branches(snapshot);
@@ -248,10 +249,10 @@ impl Store {
     }
 }
 
-fn known_but_unread(old: Option<&Snapshot>, new: &Snapshot) -> BTreeSet<String> {
+fn known_but_unread(old: Option<&Look>, new: &Look) -> BTreeSet<String> {
     let unread = new.unread.iter();
     let unread = unread.filter(|(_, why)| **why == Unread::Omitted);
-    let known = unread.filter(|(path, _)| old.is_some_and(|old| old.files.contains_key(*path)));
+    let known = unread.filter(|(path, _)| old.is_some_and(|old| old.files.has(path)));
     known.map(|(path, _)| path.clone()).collect()
 }
 
@@ -283,7 +284,7 @@ pub(super) fn observed_file_state(version: Option<&FileVersion>) -> StoreResult<
     }
 }
 
-fn observed_branches(snapshot: &Snapshot) -> Branches {
+fn observed_branches(snapshot: &Look) -> Branches {
     let mut branches = BTreeMap::from([(
         "HEAD".into(),
         (snapshot.head.clone(), snapshot.head_tree.clone()),
@@ -501,7 +502,7 @@ mod tests {
     #[test]
     fn a_scan_that_found_nothing_new_writes_nothing() {
         let (dir, mut store) = test_store("unchanged");
-        let mut scan = Snapshot {
+        let mut scan: Snapshot = Snapshot {
             root: "/scan-test-ws".into(),
             common_dir: "/scan-test-ws/.git".into(),
             head: Some("1".repeat(40)),
@@ -551,11 +552,11 @@ mod tests {
 
         let moved = written(&store);
         let previous = store.previous_scan("w1").expect("previous scan");
-        let found = Arc::new(scan.clone());
+        let found = Arc::new(scan.clone().with(Files::from));
         let root = Path::new("/scan-test-ws");
         let mut respelled = VerifiedBaseline::check(root, previous, &found).expect("check");
         respelled.respelled = true;
-        let stored = store.record_verified_scan("w1", &scan, respelled, 9);
+        let stored = store.record_verified_scan("w1", &found, respelled, 9);
         stored.expect("scan by a new path");
         assert!(written(&store) > moved, "the new path is stored");
         drop(store);
@@ -600,7 +601,7 @@ mod tests {
     }
 
     fn four(head: char, files: [(char, bool); 4], unread: &[usize]) -> Snapshot {
-        let mut scan = Snapshot {
+        let mut scan: Snapshot = Snapshot {
             root: "/scan-test-ws".into(),
             common_dir: "/scan-test-ws/.git".into(),
             head: Some(head.to_string().repeat(40)),
@@ -714,7 +715,7 @@ mod tests {
             dirty: false,
             conflicted: false,
         };
-        let mut scan = Snapshot {
+        let mut scan: Snapshot = Snapshot {
             root: "/scan-test-ws".into(),
             common_dir: "/scan-test-ws/.git".into(),
             files: (0..5000)

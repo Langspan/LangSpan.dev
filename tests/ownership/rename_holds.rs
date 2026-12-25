@@ -176,6 +176,7 @@ fn uncommitted_caller(w: &Fixture, caller: &str, text: &str) {
     git(&tree, &["add", caller]);
     git(&tree, &["commit", "-qm", "add caller"]);
     fs::write(tree.join(caller), format!("{text}\n")).unwrap();
+    w.register("tree", &tree);
 }
 
 #[test]
@@ -184,6 +185,7 @@ fn a_caller_git_had_no_time_to_confirm_holds_once_and_says_so() {
     let caller = "src/main.rs";
     uncommitted_caller(&w, caller, CALLER);
     support::wait_for("the index to list the caller as uncommitted", WAIT, || {
+        w.cli(&["graph", "references", "tree", "parse_config"]);
         let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
         index
             .query_row(
@@ -244,16 +246,42 @@ fn a_worktree_nobody_works_in_is_looked_at_before_a_rename_goes_through() {
     uncommitted_caller(&w, "src/main.rs", "mod config;\n");
     let index = w.base.join("state/graph.sqlite3");
     support::wait_for("the coordinator to index the worktree", WAIT, || {
+        w.cli(&["graph", "references", "tree", "parse_config"]);
         let index = rusqlite::Connection::open(&index).unwrap();
         let row = "SELECT path FROM inflight_files WHERE path = 'src/main.rs'";
         (index.query_row(row, [], |row| row.get::<_, String>(0))).map_err(|e| e.to_string())
     });
     w.restart();
     fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();
-    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
-    let run = w.write("app", "after", "remove", "src/config.rs", removed);
-    assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    let (tell, heard) = std::sync::mpsc::channel();
+    support::relayed(&w.state_dir(), move |asked, reply| {
+        if asked.contains("\"op\":\"check_calls\"") {
+            let _ = tell.send(reply.contains("\"scan_running\":true"));
+        }
+        reply
+    });
+    let (root, state) = (w.root("app"), w.state_dir());
+    let hook = |phase: &str, tool: &str| {
+        let event = json!({
+            "session_id": "after", "cwd": root, "hook_event_name": phase,
+            "tool_name": tool, "tool_use_id": tool,
+            "tool_input": {
+                "file_path": root.join("src/config.rs"),
+                "content": "pub fn other_name(x: u32) -> u32 { x }\n",
+            },
+        });
+        let mut hook = support::hook_command(&state, "claude-code", "app", &root, &[]);
+        HookRun::of(hook.env("LANGSPAN_TEST_HOOK_BUDGET_MS", "30000"), &event)
+    };
+    assert_eq!(hook("PostToolUse", "Read").coverage, "read_recorded");
+    let run = hook("PreToolUse", "Write");
+    let to_come: Vec<bool> = heard.try_iter().collect();
+    assert_eq!(run.coverage, "held_rename", "{to_come:?} {}", run.detail);
     assert!(run.reason().contains("src/main.rs"), "{}", run.reason());
+    assert!(
+        to_come.len() > 1 && to_come[0] && to_come.last() == Some(&false),
+        "one write asks until the look is over: {to_come:?}"
+    );
 }
 
 fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&Fixture)) {

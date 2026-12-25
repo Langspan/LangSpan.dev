@@ -256,7 +256,7 @@ fn vectors() -> Vec<(String, Value)> {
     let mut vectors: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_str().unwrap().ends_with("-command-v11.json"))
+        .filter(|path| path.to_str().unwrap().ends_with("-command-v12.json"))
         .map(|path| {
             let name = path.file_name().unwrap().to_str().unwrap().to_owned();
             (
@@ -316,7 +316,7 @@ fn a_version_the_daemon_does_not_answer_is_refused() {
 fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_shape() {
     let daemon = Daemon::start();
     let mut largest =
-        br#"{"version":11,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
+        br#"{"version":12,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
     largest.resize(MAX_FRAME_BYTES - 1, b' ');
     largest.push(b'\n');
     let mut over = largest.clone();
@@ -326,7 +326,7 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
         ("request-over-64-kib", &over),
         (
             "request-without-newline",
-            br#"{"version":11,"request_id":"r","command":{"op":"status"}}"#,
+            br#"{"version":12,"request_id":"r","command":{"op":"status"}}"#,
         ),
         (
             "request-not-read",
@@ -356,10 +356,21 @@ fn a_session_older_than_the_coordinator_hears_to_restart() {
     let status = json!({"version": older, "request_id": "r", "command": {"op": "status"}});
     let mut unread = status.clone();
     unread["capabilities"] = json!(["swarms"]);
-    for request in [status, unread] {
+    let hook_of_0_71_0 = [
+        json!({"op": "forget_told", "session_id": "s", "keys": [1]}),
+        json!({"op": "interface_shown", "session_id": "s", "notice_ids": ["n"]}),
+        json!({"op": "status_line", "root": "/app", "from_ms": 0}),
+    ];
+    let hook_of_0_71_0 = hook_of_0_71_0
+        .map(|command| json!({"version": older, "request_id": "r", "command": command}));
+    for request in [status, unread].into_iter().chain(hook_of_0_71_0) {
         let reply = daemon.exchange(&frame(&request));
         let response: Response = serde_json::from_str(&reply).unwrap();
         assert_eq!(response.version, older, "{reply}");
+        let code = error_code(&response.outcome);
+        let refused = code == "unsupported_version"
+            || code == "invalid_request" && response.request_id.is_empty();
+        assert!(refused, "{reply}");
         let sentence = "This session started before LangSpan was updated. Restart the session.";
         assert!(reply.contains(sentence), "{reply}");
     }
@@ -523,8 +534,12 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
 #[test]
 fn the_summary_vector_reads_counts() {
     let daemon = Daemon::start();
-    let vector = include_bytes!("../../fixtures/state-summary-command-v11.json");
-    let request: Value = serde_json::from_slice(vector).unwrap();
+    let vector = include_bytes!("../../fixtures/state-summary-command-v12.json");
+    let mut request: Value = serde_json::from_slice(vector).unwrap();
+    let reply = daemon.exchange(&frame(&request));
+    assert!(reply.contains("unknown_workspace"), "{reply}");
+    let root = daemon.checkout("app", "app", &[("a.rs".into(), "fn a() {}\n".into())]);
+    request["command"]["root"] = root.to_string_lossy().into();
     let reply = daemon.exchange(&frame(&request));
     let response: Response = serde_json::from_str(&reply).unwrap();
     assert!(

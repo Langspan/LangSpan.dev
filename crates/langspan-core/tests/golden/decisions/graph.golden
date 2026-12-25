@@ -187,11 +187,9 @@
     }
   ],
   "outcome": {
-    "type": "interface_acknowledged",
+    "type": "told_confirmed",
     "session_id": "codex.bob",
-    "notice_ids": [
-      "interface-changed"
-    ]
+    "confirmed": 0
   }
 }
 ## interface-shown-unknown-session

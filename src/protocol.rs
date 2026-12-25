@@ -1,4 +1,4 @@
-//! Version 10 of the local IPC contract, one shape for every client (ADR 0037).
+//! Version 12 of the local IPC contract, one shape for every client (ADR 0037).
 //! One bounded JSON line per connection.
 
 use serde::Serialize;

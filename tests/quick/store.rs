@@ -1253,7 +1253,7 @@ fn store_records_and_replays_each_command_by_its_route() {
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with("-command-v11.json"))
+        .filter(|name| name.ends_with("-command-v12.json"))
         .collect();
     files.sort();
     let mut commands: Vec<(String, Command)> = files
@@ -1275,7 +1275,7 @@ fn store_records_and_replays_each_command_by_its_route() {
     ));
     let unrecorded = [
         "status",
-        "status_line",
+        "workspace_at",
         "state_summary",
         "workspace_list",
         "workspace_remove",
@@ -1552,7 +1552,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer.execute_batch("PRAGMA user_version = 9;").unwrap();
+        writer.execute_batch("PRAGMA user_version = 10;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -1585,6 +1585,21 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
     assert_eq!(newest, env!("CARGO_PKG_VERSION"));
     drop(conn);
     let _ = fs::remove_dir_all(&accept_dir);
+}
+
+#[test]
+fn a_store_of_0_71_0_is_carried_along_and_marked_so_that_0_71_0_refuses_it() {
+    let database = Database::new();
+    let path = database.path();
+    write_store_of_format(&path, 9);
+    let store = Store::open(&path).expect("a store of 0.71.0 opens");
+    assert_eq!(store.state().workspaces().len(), 1, "its history is kept");
+    drop(store);
+    let format: i64 = database
+        .connection()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(format, 10);
 }
 
 #[test]
@@ -1845,9 +1860,10 @@ fn nothing_leaves_the_stored_form_under_the_same_schema() {
         .connection()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
+    let the_oldest_format_opened = 9;
     let frozen = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("crates/langspan-core/tests/fixtures")
-        .join(format!("stored-{schema}"));
+        .join(format!("stored-{the_oldest_format_opened}"));
     let frozen = |name: &str| fs::read_to_string(frozen.join(name)).expect("a frozen store");
     let mut state = langspan_core::State::default();
     for line in frozen("events.jsonl").lines() {

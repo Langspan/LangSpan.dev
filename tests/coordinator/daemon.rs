@@ -713,6 +713,18 @@ fn the_socket_check_flags_a_name_too_long_for_macos() {
 }
 
 #[test]
+fn a_step_that_runs_out_of_time_says_what_it_had_written() {
+    let mut command = Process::new("/bin/sh");
+    command.args(["-c", "printf asked; printf refused >&2; sleep 60"]);
+    let step = || support::run_step("the step", Duration::from_secs(2), command);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)).unwrap_err();
+    let said = failed.downcast_ref::<String>().unwrap();
+    for part in ["the step", "2s", "asked", "refused"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
+
+#[test]
 fn the_socket_check_requires_scratch_dir_under_tmp() {
     let managed = support::scratch_dir("lssc");
     let state = managed.join("state");

@@ -2,11 +2,12 @@
 
 use super::Registration;
 use super::unix::{Job, ask_as, now_ms};
+use crate::git::observer::Look;
 use langspan_core::{Command, InterfaceChange};
 use std::{
     collections::VecDeque,
     path::Path,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -16,7 +17,7 @@ pub(super) struct IndexJob {
     pub(super) of: Registration,
     /// Its unobserved paths are kept in the index as they were, never
     /// treated as removed.
-    pub(super) scan: crate::graph::ScanView,
+    pub(super) scan: Arc<Look>,
     /// Every workspace registered when the scan was handed over. The index
     /// forgets the others (`Index::retain`).
     pub(super) live: Vec<String>,
@@ -53,7 +54,7 @@ fn files_per_pass() -> usize {
         })
 }
 
-type Unfinished = VecDeque<(Registration, crate::graph::ScanView)>;
+type Unfinished = VecDeque<(Registration, Arc<Look>)>;
 
 /// A fixture can hold reports after a pass and release them by removing
 /// the gate file. Stop the worker if the fixture never releases it.
@@ -239,7 +240,7 @@ pub(super) fn index_worker(
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
         let again;
-        match index.update(&of.workspace_id, &of.root, of.revision, &job.scan, deadline) {
+        match index.follow(&of.workspace_id, &of.root, of.revision, &job.scan, deadline) {
             Ok(notices) => {
                 again = index.unfinished();
                 last_failure = None;
@@ -363,10 +364,15 @@ mod tests {
         let body = "pub fn live_fn() -> u32 { 1 }\n";
         fs::write(dir.join("lib.rs"), body).unwrap();
         let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
-        let scan = crate::graph::ScanView {
-            files: std::collections::BTreeMap::from([("lib.rs".to_owned(), digest)]),
-            ..crate::graph::ScanView::default()
+        let version = crate::git::observer::FileVersion {
+            digest: Some(digest),
+            kind: crate::git::observer::FileKind::Regular,
+            dirty: false,
+            conflicted: false,
         };
+        let mut scan = Look::default();
+        scan.files.insert("lib.rs", version);
+        let scan = Arc::new(scan);
         let path = dir.join("graph.sqlite3");
         let mut index = crate::graph::Index::open(&path).unwrap();
         let reader = rusqlite::Connection::open(&path).unwrap();
@@ -374,7 +380,7 @@ mod tests {
             .execute_batch("BEGIN; SELECT count(*) FROM files;")
             .unwrap();
         let far = Instant::now() + Duration::from_secs(30);
-        index.update("first", &dir, 0, &scan, far).unwrap();
+        index.follow("first", &dir, 0, &scan, far).unwrap();
         assert!(index.deferred(), "the reader holds the log");
 
         let (jobs, received) = mpsc::sync_channel(0);

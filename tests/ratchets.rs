@@ -1119,8 +1119,9 @@ fn write_executable_replaces_symlink_without_touching_target() {
     support::write_executable(&link, stub);
 
     assert_eq!(says(&real_tool), "real-tool-original\n");
-    let meta = fs::symlink_metadata(&link).unwrap();
-    assert!(!meta.file_type().is_symlink());
+    assert_ne!(fs::read_link(&link).ok().as_ref(), Some(&middle));
+    assert_eq!(fs::read_link(&middle).unwrap(), real_tool);
+    let meta = fs::metadata(&link).unwrap();
     assert!(meta.file_type().is_file());
     assert_eq!(meta.permissions().mode() & 0o111, 0o111);
     assert_eq!(says(&link), "fake-wrapper\n");
@@ -1134,11 +1135,9 @@ fn write_executable_replaces_symlink_without_touching_target() {
     let dangling = dir.join("bin/dangling");
     symlink(&missing_target, &dangling).unwrap();
     support::write_executable(&dangling, stub);
-    assert!(
-        !fs::symlink_metadata(&dangling)
-            .unwrap()
-            .file_type()
-            .is_symlink()
+    assert_ne!(
+        fs::read_link(&dangling).ok().as_ref(),
+        Some(&missing_target)
     );
     assert!(!missing_target.exists());
     assert_eq!(says(&dangling), "fake-wrapper\n");
@@ -1158,13 +1157,17 @@ fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
     );
     support::write_executable(&two, "#!/bin/sh\nkill -TERM $$\n");
     let file = |path: &Path| fs::metadata(path).unwrap();
-    if file(&one).dev() == file(&std::env::current_exe().unwrap()).dev() {
-        assert_eq!(
-            file(&one).ino(),
-            file(&two).ino(),
-            "each stand-in is the same file"
-        );
-    }
+    let (first, second) = (file(&one), file(&two));
+    assert_eq!(
+        (first.dev(), first.ino()),
+        (second.dev(), second.ino()),
+        "each stand-in is the same file"
+    );
+    assert_eq!(
+        first.nlink(),
+        1,
+        "macOS checks a file with two names again, for seconds, once it dropped it from memory"
+    );
 
     let mut child = Command::new(&one)
         .args(["a b", "", "*"])

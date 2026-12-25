@@ -88,10 +88,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             session_id,
             context,
         } => println!("Session {session_id}: {}", context_line(context)),
-        Outcome::ToldForgotten {
-            session_id,
-            forgotten,
-        } => println!("Session {session_id}: {forgotten} briefing item(s) will be told again."),
         Outcome::ToldConfirmed {
             session_id,
             confirmed,
@@ -283,7 +279,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         ),
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
-        Outcome::StatusLine { line } => println!("{}", line.text()),
+        Outcome::WorkspaceAt { workspace: at } => println!("{:?}", at.as_ref().map(|at| &at.root)),
         Outcome::RefusalRecorded { session_id } => {
             println!("Refusal recorded for session {session_id}.")
         }

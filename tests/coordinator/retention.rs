@@ -423,8 +423,7 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
                 left: Vec::new(),
                 changes_only: false,
                 confirm: false,
-                confirm_messages: false,
-                confirm_inflight: false,
+                after_shell: false,
             };
             let id = format!("b{n}-{round}");
             let outcome = run(&mut store, &id, brief, now).outcome;

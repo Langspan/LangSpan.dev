@@ -9,7 +9,7 @@
 //! prints reaches the model, and it shows counts, never paths.
 
 use crate::protocol::{Request, Response};
-use langspan_core::{Command, Outcome, StateSummary};
+use langspan_core::{Command, ErrorCode, Outcome, StateSummary};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::IsTerminal;
@@ -27,10 +27,13 @@ const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
 const BUSY: &str = "◆ langspan  starting or busy · wait a moment";
 
+const NOT_HERE: &str = "◆ langspan  not active here";
+
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
     Summary(StateSummary),
-    NoCounts(&'static str),
+    NoCounts,
+    NotHere,
     Busy,
     Unavailable,
 }
@@ -61,7 +64,8 @@ impl Answer {
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
             Self::Summary(summary) => summary_text(summary, width),
-            Self::NoCounts(message) => (*message).into(),
+            Self::NoCounts => "langspan · status unavailable".into(),
+            Self::NotHere => NOT_HERE.into(),
             Self::Busy => BUSY.into(),
             Self::Unavailable => UNAVAILABLE.into(),
         }
@@ -70,7 +74,7 @@ impl Answer {
     pub fn json(&self) -> Value {
         let summary = match self {
             Self::Summary(summary) => Some(summary),
-            Self::NoCounts(_) | Self::Busy | Self::Unavailable => None,
+            Self::NoCounts | Self::NotHere | Self::Busy | Self::Unavailable => None,
         };
         json!({
             "coordinator": match self {
@@ -123,18 +127,12 @@ pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Ans
     };
     let request = Request::new("read", command);
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline);
-    let without_counts = |outcome| match outcome {
-        Outcome::Error { code, .. } if code == "unknown_workspace" => {
-            Answer::NoCounts("langspan · not set up here")
-        }
-        _ => Answer::NoCounts("langspan · status unavailable"),
-    };
     match answer.map(|response| response.outcome) {
         Ok(Outcome::StateSummary { summary, .. }) => Answer::Summary(summary),
-        Ok(other) => without_counts(other),
-        Err(crate::ipc::client::ClientError::Refused(_)) => {
-            Answer::NoCounts("langspan · status unavailable")
+        Ok(Outcome::Error { code, .. }) if code == ErrorCode::UnknownWorkspace.as_str() => {
+            Answer::NotHere
         }
+        Ok(_) | Err(crate::ipc::client::ClientError::Refused(_)) => Answer::NoCounts,
         Err(_) if matches!(crate::ipc::client::running(state_dir), Ok(true)) => Answer::Busy,
         Err(_) => Answer::Unavailable,
     }
@@ -160,17 +158,10 @@ pub fn status_json(state: &Path, response: &Response) -> Result<String, crate::E
     }
 }
 
-/// The status-line query for `root` resolved as workspace roots are stored
-/// (links followed), so a folder reached through a link still matches. A
-/// root that cannot be resolved (gone, or over 4096 bytes) is made absolute
-/// or kept as given. The daemon applies it to every client's query.
-pub(crate) fn resolved(root: &str, from_ms: u64) -> Command {
-    Command::StatusLine {
-        root: resolved_root(root),
-        from_ms,
-    }
-}
-
+/// `root` as workspace roots are stored (links followed), so a folder
+/// reached through a link still matches. One that cannot be resolved (gone,
+/// or over 4096 bytes) is made absolute or kept as given. The daemon applies
+/// it to every client's query.
 pub(crate) fn resolved_root(root: &str) -> String {
     let given = Path::new(root);
     let path = (root.len() <= 4096)

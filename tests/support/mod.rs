@@ -7,8 +7,12 @@ mod daemon;
 mod exec;
 mod git;
 mod hooks;
+#[cfg(unix)]
+pub mod older;
 mod process;
 mod scratch;
+#[cfg(unix)]
+mod stuck;
 mod waits;
 mod world;
 

@@ -121,6 +121,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                     edit: matches!(operation.phase, Phase::Post(_)),
                 },
             ),
+            tells: report.is_some() && operation.turn_news == TurnNews::All,
         },
     );
     let mut session = Session::new(
@@ -246,9 +247,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             Err(error) => format!("{}; could not be kept to send again: {error}", reply.detail),
         };
     }
-    if let Some(resent) = resent {
-        reply.detail = format!("{}; {resent}", reply.detail);
-    }
+    say_resent(&mut reply, &resent);
     if operation.turn_news != TurnNews::Nothing && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, operation.turn_news, &mut reply);
     }
@@ -270,6 +269,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     reply
 }
 
+fn say_resent(reply: &mut Reply, resent: &super::spool::Pass) {
+    if let Some(said) = resent.describe() {
+        reply.detail = format!("{}; {said}", reply.detail);
+    }
+    if let Some(said) = resent.given_up() {
+        super::own_folder::tell(reply, "PostToolUse", &said);
+    }
+}
+
 fn answered(reply: &Reply) -> bool {
     !matches!(
         reply.coverage,
@@ -279,6 +287,7 @@ fn answered(reply: &Reply) -> bool {
 
 fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
     if answered(reply) {
+        session.ask_for_a_look(ids);
         session.report_liveness(ids, None);
     }
 }
@@ -316,18 +325,17 @@ fn resend_owed(
     config: &Config,
     deadline: Instant,
     live: &super::spool::Live<'_>,
-) -> Option<String> {
+) -> super::spool::Pass {
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) / 2;
     if !super::spool::directory(&config.state_dir).is_dir()
         || !crate::ipc::client::accepts(&config.state_dir, until)
     {
-        return None;
+        return Default::default();
     }
     super::spool::resend(&config.state_dir, live, |entry| {
         resend(config, until, entry)
     })
-    .describe()
 }
 
 /// Make the report an entry stands for, as the run that kept it would have,
@@ -367,6 +375,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
         }
         super::spool::Report::Shell => {
             session.shell_post(&ids, &identity, (false, false, true));
+            session.ask_for_a_look(&ids);
         }
     }
     if session.unreachable.get() {

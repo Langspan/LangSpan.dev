@@ -50,7 +50,7 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 11 and the SQLite schema marker version 9. The daemon answers version 11 only. A session that began
+The current wire protocol is version 12 and the SQLite schema marker version 10. The daemon answers version 12 only. A session that began
 before the upgrade still runs the older build's tools: each of its calls says so and asks
 to restart the session.
 

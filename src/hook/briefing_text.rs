@@ -676,8 +676,7 @@ fn assert_footer_kept(text: &str) {
 }
 
 /// Review comment 4712432083: four near-cap interface lines alone do not
-/// fit a briefing. Only the ones its text shows are reported as told,
-/// in the prompt hook's composed context and in a mid-turn briefing.
+/// fit a briefing. Only the ones its text shows are reported as told.
 #[test]
 fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
     use langspan_core::{InterfaceChange, InterfaceImpact};
@@ -717,19 +716,13 @@ fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
         lines.iter().map(String::len).sum::<usize>() > BRIEFING_LIMIT,
         "the four lines together exceed the cap"
     );
-    for text in [
-        render_briefing(&full),
-        compose_context_within(Some(&full), None, BRIEFING_LIMIT, None).unwrap(),
-    ] {
-        let shown = shown_notices(&full, &text).0;
-        assert!(!shown.is_empty(), "{text}");
-        assert!(shown.len() < 4, "{shown:?}: {text}");
-        for (id, line) in full.interface_notice_ids.iter().zip(&lines) {
-            assert_eq!(shown.contains(id), text.contains(line.as_str()), "{id}");
-        }
+    let (text, placed) = render_briefing_placed(&full, BRIEFING_LIMIT, None);
+    let shown = placed.interface_notice_ids;
+    assert!(!shown.is_empty(), "{text}");
+    assert!(shown.len() < 4, "{shown:?}: {text}");
+    for (id, line) in full.interface_notice_ids.iter().zip(&lines) {
+        assert_eq!(shown.contains(id), text.contains(line.as_str()), "{id}");
     }
-    full.interface_notice_ids.clear();
-    assert!(shown_notices(&full, &render_briefing(&full)).0.is_empty());
 }
 
 #[test]
@@ -752,9 +745,15 @@ fn a_line_counts_the_changes_it_has_no_room_for_and_tells_only_the_others() {
     let mut full = briefing(Vec::new());
     full.interface_changes = vec![impact.clone()];
     full.interface_notice_ids = vec!["n1".into()];
-    let text = render_briefing(&full);
-    let (ids, names) = shown_notices(&full, &text);
-    assert_eq!(ids, ["n1"]);
+    let (text, placed) = render_briefing_placed(&full, BRIEFING_LIMIT, None);
+    let told = lifecycle::what_was_told("codex.t", &placed);
+    let Some(langspan_core::Command::ConfirmTold {
+        notice_ids, names, ..
+    }) = told
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!(notice_ids, ["n1"]);
     assert!((2..20).contains(&names.len()), "{text}");
     assert!(
         names

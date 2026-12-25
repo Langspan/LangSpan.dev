@@ -38,7 +38,9 @@ fn a_missing_root_is_not_scanned_and_only_a_removed_one_is_retired() {
         }
     }
     let state = store.state();
-    let next = |after: Option<&str>| next_workspace(state, after).map(|(id, _)| id);
+    let next = |after: Option<&str>| {
+        next_workspace(state, &langspan_core::live_workspaces(state), after).map(|(id, _)| id)
+    };
     assert_eq!(next(None).as_deref(), Some("a"));
     assert_eq!(
         next(Some("a")).as_deref(),

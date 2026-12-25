@@ -8,6 +8,7 @@ pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::
     placed.checkout_changes.clear();
     placed.notes.clear();
     placed.interface_changes.clear();
+    placed.interface_notice_ids.clear();
     placed.peers.clear();
     placed.sharing = None;
     placed
@@ -16,7 +17,6 @@ pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::
 pub(crate) fn messages_of(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
     langspan_core::Briefing {
         messages: briefing.messages.clone(),
-        interface_notice_ids: Vec::new(),
         omitted_peers: 0,
         omitted_changes: 0,
         unchanged: 0,

@@ -1,1 +1,1 @@
-{"version":11,"request_id":"old","replayed":false,"generation":0,"lease_valid":null,"outcome":{"type":"error","code":"unsupported_version","message":"LangSpan was updated while this coordinator ran. Restart the daemon. (The request is of protocol version 12; this coordinator reads 11.)"}}
+{"version":12,"request_id":"old","replayed":false,"generation":0,"lease_valid":null,"outcome":{"type":"error","code":"unsupported_version","message":"LangSpan was updated while this coordinator ran. Restart the daemon. (The request is of protocol version 13; this coordinator reads 12.)"}}

@@ -27,6 +27,19 @@ fn stated(text: &str, phrase: &str) -> Vec<i64> {
 }
 
 #[test]
+fn a_protocol_no_release_had_comes_with_a_schema_no_release_had() {
+    let of_the_releases = [(10, 4), (11, 9)];
+    let protocol = i64::from(langspan::protocol::PROTOCOL_VERSION);
+    let schema = stated(&read("src/store.rs"), "const SCHEMA_VERSION: i64 = ")[0];
+    for (its_protocol, its_schema) in of_the_releases {
+        assert!(
+            protocol == its_protocol || schema > its_schema,
+            "a program of protocol {its_protocol} could write to the store of this one: raise SCHEMA_VERSION above {its_schema}"
+        );
+    }
+}
+
+#[test]
 fn the_documents_state_the_protocol_and_the_schema_of_the_code() {
     let text = "protocol 10, not 9. the wire protocol is version 10; marker version 4";
     assert_eq!(stated(text, "protocol "), [10]);

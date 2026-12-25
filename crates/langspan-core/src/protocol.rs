@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// The version changes only for a breaking change: a field removed or
 /// redefined. The coordinator answers no other.
-pub const PROTOCOL_VERSION: u16 = 11;
+pub const PROTOCOL_VERSION: u16 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

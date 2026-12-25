@@ -59,6 +59,8 @@ fn told(state: &mut State, now: u64, start: bool, keep: impl Fn(&mut Briefing)) 
         Command::ConfirmTold {
             session_id: "me".into(),
             keys: briefing_keys(&briefing),
+            notice_ids: Vec::new(),
+            names: Default::default(),
         },
         now,
     ));
@@ -485,8 +487,6 @@ fn with_work_in_flight(state: &mut State, now: u64) -> Briefing {
         mcp: false,
         changes_only: true,
         confirm: false,
-        confirm_messages: false,
-        confirm_inflight: false,
         defer_messages: false,
         left: Vec::new(),
         inflight: vec![InflightSymbol {

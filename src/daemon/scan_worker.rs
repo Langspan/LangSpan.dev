@@ -1,7 +1,6 @@
 use super::{Registration, unix::now_ms};
 use crate::{
-    git::observer::{self, Snapshot},
-    graph::ScanView,
+    git::observer::{self, Look},
     store::{Previous, StoreResult, VerifiedBaseline},
 };
 use std::{
@@ -11,24 +10,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) type ScanJob = (Registration, StoreResult<Previous>);
+/// With the only files to look at, or none for all of them.
+pub(super) type ScanJob = (Registration, (StoreResult<Previous>, Vec<String>));
 
 pub(super) struct Scanned {
-    pub(super) snapshot: Arc<Snapshot>,
+    pub(super) snapshot: Arc<Look>,
     pub(super) checked: VerifiedBaseline,
-    pub(super) view: ScanView,
+    pub(super) whole: bool,
 }
 
 impl Scanned {
-    pub(super) fn of(
-        root: &Path,
-        previous: Previous,
-        snapshot: Arc<Snapshot>,
-    ) -> StoreResult<Self> {
+    pub(super) fn of(root: &Path, previous: Previous, snapshot: Arc<Look>) -> StoreResult<Self> {
         Ok(Self {
             checked: VerifiedBaseline::check(root, previous, &snapshot)?,
-            view: ScanView::of(&snapshot),
             snapshot,
+            whole: true,
         })
     }
 }
@@ -53,6 +49,7 @@ struct Kept {
     /// would only begin again.
     whole: bool,
     glance: Option<u64>,
+    looked: Instant,
 }
 
 /// How often Git is asked about a checkout for what no glance shows, such as a
@@ -61,8 +58,7 @@ const ASK_EVERY: Duration = Duration::from_secs(60);
 
 const LONGEST_ASK: Duration = Duration::from_secs(30 * 60);
 
-/// The untracked files Git last named in each checkout. It is asked beside the
-/// scans, which never wait for it, and look closer where they know others.
+/// The untracked files Git last named in each checkout. No scan waits for it.
 #[derive(Default)]
 struct Asked(Mutex<BTreeMap<PathBuf, Answer>>);
 
@@ -119,6 +115,10 @@ impl Asked {
         }
     }
 }
+
+/// So long after its last look a checkout is kept, the last of a repository on.
+const KEEP: Duration = Duration::from_secs(10 * 60);
+
 pub(super) const PATIENCE: Duration = Duration::from_secs(4);
 pub(super) const MOST_PATIENCE: Duration = Duration::from_secs(32);
 /// The longest one scan reads files: the next goes on, and another checkout
@@ -134,7 +134,7 @@ impl Memos {
         }
     }
 
-    fn scan(&mut self, root: &Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &Path) -> StoreResult<Arc<Look>> {
         self.kept.retain(|root, _| root.exists());
         let told = {
             let mut all = self.asked.all();
@@ -154,6 +154,37 @@ impl Memos {
         scanned
     }
 
+    fn look(&mut self, root: &Path, named: &[String]) -> StoreResult<(Arc<Look>, bool)> {
+        if let Some(mut kept) = self.kept.remove(root) {
+            let others: Vec<_> = self.kept.values().map(|other| &other.memo).collect();
+            let look = kept.look_at(named, &others);
+            self.kept.insert(root.to_path_buf(), kept);
+            if let Some(look) = look {
+                return Ok((look, false));
+            }
+        }
+        Ok((self.scan(root)?, true))
+    }
+
+    fn leave(&mut self, now: Instant) {
+        let mut last = BTreeMap::new();
+        for kept in self.kept.values() {
+            let at = last.entry(kept.memo.repository()).or_insert(kept.looked);
+            *at = kept.looked.max(*at);
+        }
+        self.kept.retain(|_, kept| {
+            now < kept.looked + KEEP || last.get(&kept.memo.repository()) == Some(&kept.looked)
+        });
+    }
+
+    fn know(&mut self, root: &Path, last: &Look) {
+        if !self.kept.contains_key(root) {
+            let memo = observer::memo::Memo::sliced(self.aside.clone(), SLICE);
+            let kept = Kept::new(memo.knowing(last.files.common()));
+            self.kept.insert(root.to_path_buf(), kept);
+        }
+    }
+
     fn start_asking(&self) -> std::io::Result<mpsc::Sender<()>> {
         let (asked, (going, stop)) = (self.asked.clone(), mpsc::channel());
         let asker = std::thread::Builder::new().name("langspan-git-asker".into());
@@ -169,16 +200,29 @@ impl Kept {
             patience: PATIENCE,
             whole: false,
             glance: None,
+            looked: Instant::now(),
         }
     }
 
-    /// `told`: the untracked files, where Git was asked since the last scan.
+    fn look_at(&mut self, named: &[String], others: &[&observer::memo::Memo]) -> Option<Arc<Look>> {
+        if named.is_empty() || self.glance.is_none() {
+            return None;
+        }
+        self.looked = Instant::now();
+        self.memo.begin(crate::store::wall_now_ms(), false);
+        let deadline = Instant::now() + self.patience;
+        let look = observer::look_at(named, deadline, &mut self.memo, others);
+        self.glance = self.glance.filter(|_| !self.memo.borrowed_young);
+        look
+    }
+
     fn scan(
         &mut self,
         root: &Path,
         told: Option<BTreeSet<String>>,
         others: &[&observer::memo::Memo],
-    ) -> StoreResult<Arc<Snapshot>> {
+    ) -> StoreResult<Arc<Look>> {
+        self.looked = Instant::now();
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
         let patience = if self.whole {
             self.patience
@@ -190,6 +234,8 @@ impl Kept {
         let moved = told.is_some_and(|told| !self.memo.knows(&told));
         let ask = moved || glance.is_none() || glance != self.glance;
         let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask, others);
+        let first = glance.is_none() && scanned.is_ok();
+        let glance = glance.or_else(|| first.then(|| self.memo.glance_at_rest()).flatten());
         self.glance = glance.filter(|_| scanned.is_ok() && !self.memo.borrowed_young);
         if scanned.is_err() && Instant::now() >= deadline {
             self.patience = (self.patience * 2).min(MOST_PATIENCE);
@@ -216,12 +262,26 @@ pub(super) fn start(
 }
 
 fn run(mut memos: Memos, jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanResult>) {
-    for (of, previous) in jobs {
+    loop {
+        let (of, (previous, named)) = match jobs.recv_timeout(ASK_EVERY) {
+            Ok(job) => job,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                memos.leave(Instant::now());
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        memos.leave(Instant::now());
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
+            let previous = previous.loaded()?;
+            if let Previous::Known { scan, .. } = &previous {
+                memos.know(&of.root, scan);
+            }
             let from = now_ms();
-            let snapshot = memos.scan(&of.root)?;
+            let (snapshot, whole) = memos.look(&of.root, &named)?;
             let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
+            scanned.whole = whole;
             scanned.checked.scanned_from_ms = Some(from);
             Ok(scanned)
         });

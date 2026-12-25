@@ -179,7 +179,6 @@ StandingQuestion
 Standings
 State
 StateSummary
-StatusLine
 StatusPosition
 StatusRecord
 StatusResume
@@ -237,7 +236,6 @@ session_seen_due
 shrink_status
 standing_questions
 state_summary
-status_line
 status_records
 status_view
 validate_calls

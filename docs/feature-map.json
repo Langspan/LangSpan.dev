@@ -49,7 +49,7 @@
           "summary": "Current session buckets across workspaces and the refusals since local midnight.",
           "where": ["`langspan status --json`"],
           "commands": ["status"],
-          "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
+          "modules": ["crates/langspan-core/src/summary.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#read-it-from-a-script"],
           "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs"],
           "verify": "cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'"

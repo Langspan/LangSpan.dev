@@ -50,7 +50,7 @@
 # The interface change and who hears of it.
 {"id":"iface","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}]}}
 {"id":"iface-rename","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}]}}
-{"id":"shown-erin","at_ms":82,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
+{"id":"shown-erin","at_ms":82,"command":{"op":"confirm_told","session_id":"erin","keys":[],"notice_ids":["iface"]}}
 {"id":"alerted-erin","at_ms":83,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
 {"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}}
 #
@@ -78,9 +78,9 @@
 {"id":"checkout-run","at_ms":10203,"command":{"op":"observe_checkout_run","session_id":"alice","command":"git pull","to_branch":"refs/heads/main","to_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","ran_ms":10}}
 {"id":"unreported","at_ms":10204,"command":{"op":"observe_uncoordinated","workspace_id":"work","files":[{"path":"src/upload.rs","state":{"type":"present","digest":"4444444444444444444444444444444444444444444444444444444444444444"}}]}}
 {"id":"brief-codex","at_ms":10205,"command":{"op":"brief","session_id":"codex.0198c0de-0000-7000-8000-000000000001","max_peers":4,"deliver":true}}
+{"id":"brief-codex-in-full-again","at_ms":10300,"command":{"op":"brief","session_id":"codex.0198c0de-0000-7000-8000-000000000001","max_peers":4,"deliver":true,"confirm":true}}
 #
 # Sessions end, leave trails and hand over work.
-{"id":"forget-told","at_ms":10300,"command":{"op":"forget_told","session_id":"bob","keys":[2398305748137872996]}}
 {"id":"intent-end","at_ms":10301,"command":{"op":"intent_end","session_id":"alice"}}
 {"id":"end-alice","at_ms":10302,"command":{"op":"session_end","session_id":"alice"}}
 {"event":{"type":"session_adopted","adoption":{"from":"alice","session_id":"bob","workspace_id":"work","reason":{"kind":"handoff","message_id":"msg-1"},"at_ms":10303,"generation":1}}}

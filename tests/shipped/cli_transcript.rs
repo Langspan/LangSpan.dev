@@ -196,7 +196,6 @@ cases! {
     SessionLiveness => "session attach-pid",
     SessionSeen => "session seen",
     ContextRecorded => "record context",
-    ToldForgotten => "forget told",
     ToldConfirmed => "confirm told",
     MessageOutputConfirmed => "confirm hook output",
     Intent => "intent set",
@@ -237,7 +236,7 @@ cases! {
     UncoordinatedObserved => "observe uncoordinated",
     Recall => "recall",
     StateSummary => "state summary request",
-    StatusLine => "status line",
+    WorkspaceAt => "workspace at",
     RefusalRecorded => "record refusal",
     Policy => "policy",
     Holders => "holders",
@@ -411,11 +410,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op": "record_context", "session_id": "s1", "bytes": 120, "turn": true}),
     );
     t.request(
-        "forget told",
-        "r-h3",
-        json!({"op": "forget_told", "session_id": "s1", "keys": [1]}),
-    );
-    t.request(
         "confirm told",
         "r-h3c",
         json!({"op": "confirm_told", "session_id": "s1", "keys": [1]}),
@@ -554,8 +548,11 @@ fn transcript_of_the_coordination_commands() {
     let message = string(&message, &["message", "message_id"]).to_owned();
     t.case("messages show", &["messages", "show", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
-    t.request("offer message for hook output", "r-b-out",
-        json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
+    t.request(
+        "offer message for hook output",
+        "r-b-out",
+        json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm":true}),
+    );
     t.request("confirm hook output", "r-b-confirm",
         json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
     t.case(
@@ -580,9 +577,9 @@ fn transcript_of_the_coordination_commands() {
     );
     t.request("version", "read", json!({"op": "version"}));
     t.request(
-        "status line",
+        "workspace at",
         "read",
-        json!({"op": "status_line", "root": t.work(), "from_ms": 0}),
+        json!({"op": "workspace_at", "root": t.work()}),
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
@@ -687,7 +684,7 @@ fn transcript_of_the_remaining_outcomes() {
     unread["session_id"] = json!("s3");
     unread["base"][0]["state"]["digest"] = json!(real);
     t.request("admit tool, unread lines", "r-v3", unread);
-    let edited = json!({"version": 11, "request_id": "r-v3e", "command": {"op": "observe",
+    let edited = json!({"version": 12, "request_id": "r-v3e", "command": {"op": "observe",
         "session_id": "s1", "operation_id": "op-3e", "source": "cli", "tool": "Edit",
         "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null}});
     assert_eq!(t.run(&["request", &edited.to_string()]).0, Some(0));
@@ -740,6 +737,6 @@ fn transcript_of_the_remaining_outcomes() {
 
     t.case(
         "state summary request",
-        &["request", r#"{"version":11,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
+        &["request", r#"{"version":12,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
     );
 }

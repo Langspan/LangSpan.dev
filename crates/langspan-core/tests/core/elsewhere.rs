@@ -272,8 +272,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read() {
             mcp: false,
             changes_only: false,
             confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
             defer_messages: false,
             left: Vec::new(),
             inflight: Vec::new(),

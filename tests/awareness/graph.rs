@@ -505,7 +505,7 @@ fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
     w.spawn_daemon();
     let gate = support::fixture_entered(&state, "index-open");
     let mut stream = UnixStream::connect(state.join("daemon.sock")).unwrap();
-    let request = json!({"version": 11, "request_id": "first", "command":
+    let request = json!({"version": 12, "request_id": "first", "command":
         {"op": "graph_references", "workspace_id": "app", "name": "upload", "limit": 10}});
     writeln!(stream, "{request}").unwrap();
     stream
@@ -1957,6 +1957,28 @@ fn a_git_mv_keeps_notes_under_the_new_path() {
     w.wait_for_note("note-upload", "src/transfer.rs");
 }
 
+#[test]
+fn a_note_follows_a_folder_too_large_for_one_scan() {
+    let helper = "fn helper(count: u32) -> u32 {\n    count + 1\n}\n";
+    let w = World::with_files(Vec::new(), &[("pack/zz.rs", helper)]);
+    for n in 0..60 {
+        let blob = fs::File::create(w.work().join(format!("pack/{n:02}.bin"))).unwrap();
+        blob.set_len(4_000_000).unwrap();
+    }
+    git(&w.work(), &["add", "pack"]);
+    git(&w.work(), &["commit", "-qm", "blobs"]);
+    w.prompt("alice");
+    w.wait_for("the first index", "references", "helper", |outcome| {
+        outcome["coverage"]["current_files"] == 1 && outcome["symbols"][0]["path"] == "pack/zz.rs"
+    });
+    let request = ["--request-id", "note-helper"];
+    let note = ["remember", "app", "helper must stay pure", "pack/zz.rs"];
+    let (code, text) = w.cli(&[&note[..], &request].concat());
+    assert_eq!(code, 0, "{text}");
+    git(&w.work(), &["mv", "pack", "moved"]);
+    w.wait_for_note("note-helper", "moved/zz.rs");
+}
+
 /// Roadmap D7: a file with only private definitions, moved whole, takes its
 /// notes along too.
 #[test]
@@ -2405,7 +2427,7 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
         }))
     };
     let brief = json!({"op":"brief","session_id":session,"max_peers":4,
-        "deliver":true,"confirm_messages":true,"confirm_inflight":true});
+        "deliver":true,"confirm":true});
     let apply = |owner: &str, key: &str| {
         json!({"op":"confirm_message_output",
         "session_id":owner,"brief_id":"signature-offer","message_ids":[],"inflight_keys":[key]})
