@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.73.0](https://github.com/Langspan/LangSpan.dev/compare/v0.72.0...v0.73.0) (2026-12-25)
+
+
+### Features
+
+* agents keep their files over a restart, and large projects are scanned without reading every file ([#1975](https://github.com/Langspan/LangSpan.dev/issues/1975)) ([0405b52](https://github.com/Langspan/LangSpan.dev/commit/0405b52280b927b14932375fd1bfa70d2b15f26b))
+
 ## [0.72.0](https://github.com/Langspan/LangSpan.dev/compare/v0.71.0...v0.72.0) (2026-12-25)
 
 
