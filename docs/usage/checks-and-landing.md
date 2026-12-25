@@ -22,7 +22,8 @@ one commit of each finished piece and to run `langspan land HEAD`. Codex's
 sandbox allows neither, so with its usual settings Codex asks you both times.
 If you allow `langspan land HEAD` for good, only the question about the commit
 is left. With approvals set to never, a sandboxed Codex can't commit, so nothing
-lands.
+lands. Before your yes for the project, the first `langspan land HEAD` tells
+Codex what to ask you.
 
 Only what an agent committed in its own folder goes there by
 itself. If it checks out,

@@ -5,7 +5,7 @@ use super::{
 use crate::{
     Error,
     git::landing_policy::{CONFIG_PATH, Policy},
-    ownership::own_folder::{ON, YES, is_off, own_place},
+    ownership::own_folder::{ON, YES, has_agreed, is_off, own_place},
     text::literal,
 };
 use serde::{Deserialize, Serialize};
@@ -426,9 +426,17 @@ pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
     }
 }
 
-pub(crate) fn branch_agreed_on(state_dir: &Path, cwd: &Path) -> Option<String> {
-    let agreed = agreement(state_dir, cwd)?.ok()?;
-    Some(literal(&agreed.policy.onto))
+pub(crate) fn hand_in(state_dir: &Path, cwd: &Path) -> Option<String> {
+    if let Some(Ok(agreed)) = agreement(state_dir, cwd) {
+        let onto = literal(&agreed.policy.onto);
+        return Some(format!("It is checked and goes to {onto}."));
+    }
+    let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
+    place.mains().next()?;
+    let may_ask = has_agreed(state_dir)
+        && !is_off(state_dir, &place.own)
+        && !place.own.join(DECLINED).exists();
+    may_ask.then(|| "Nothing is checked or pushed here yet: the first answer says what to ask the person, once.".into())
 }
 
 pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Standing, Error> {

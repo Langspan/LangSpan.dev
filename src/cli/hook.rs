@@ -1,6 +1,6 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
-use crate::checks::landing::consent::branch_agreed_on;
+use crate::checks::landing::consent::hand_in;
 use crate::cli::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
 use crate::cli::options::switch;
 use crate::cli::setup::start_for_a_hook;
@@ -161,13 +161,13 @@ fn told_to_hand_in(
     };
     let (found, answer) = std::sync::mpsc::channel();
     let state_dir = config.state_dir.clone();
-    std::thread::spawn(move || found.send(branch_agreed_on(&state_dir, &cwd)));
+    std::thread::spawn(move || found.send(hand_in(&state_dir, &cwd)));
     let left = deadline.saturating_duration_since(std::time::Instant::now());
-    let Ok(Some(onto)) = answer.recv_timeout(left) else {
+    let Ok(Some(what_follows)) = answer.recv_timeout(left) else {
         return reply;
     };
     let said = format!(
-        "LangSpan: hand in each finished piece yourself: make one commit of it, then run `langspan land HEAD`, in exactly these words. It is checked and goes to {onto}. If the answer names another commit than yours, name yours instead of HEAD."
+        "LangSpan: hand in each finished piece yourself: make one commit of it, then run `langspan land HEAD`, in exactly these words. {what_follows} If the answer names another commit than yours, name yours instead of HEAD."
     );
     let earlier = crate::hosts::port::context(&reply);
     let context = earlier.map_or_else(|| said.clone(), |earlier| format!("{earlier}\n\n{said}"));

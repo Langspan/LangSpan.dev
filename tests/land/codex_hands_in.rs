@@ -41,7 +41,15 @@ fn a_codex_session_hears_how_to_hand_in_its_work_only_where_it_would_land() {
     world.on();
     world.never_asked();
     let told = world.codex_is_told();
-    assert!(!told.contains(HAND_IN), "not agreed: {told}");
+    assert!(told.contains(HAND_IN), "not agreed: {told}");
+    assert!(told.contains("what to ask the person"), "{told}");
+    fs::write(world.own_place().join("declined"), "").unwrap();
+    let told = world.codex_is_told();
+    assert!(!told.contains(HAND_IN), "declined: {told}");
+    fs::remove_file(world.own_place().join("declined")).unwrap();
+    fs::remove_file(world.base.join("state/landing-agreed")).unwrap();
+    let told = world.codex_is_told();
+    assert!(!told.contains(HAND_IN), "never set up: {told}");
 }
 
 #[test]
