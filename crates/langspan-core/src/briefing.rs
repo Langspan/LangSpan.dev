@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::inflight_budget::select_inflight;
+use crate::messages::mail;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckoutChange, CheckoutNotice, Command,
     Concern, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
@@ -306,7 +307,7 @@ fn brief(
         MESSAGE_BRIEF_BYTES - (UNCOORDINATED_LINE_LIMIT + 4)
     };
     let mut bytes = 0;
-    let owed: Vec<&Message> = (state.messages.owed(me))
+    let owed: Vec<&Message> = mail::owed(state, me)
         .filter(|message| handoffs || !matches!(message.to, Recipient::NextSession { .. }))
         .filter(|message| takes_handoff(state, me, message))
         .filter(|message| reaches(state, &concerned, message, now_ms))

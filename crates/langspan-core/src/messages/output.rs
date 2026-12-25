@@ -1,5 +1,6 @@
 //! A hook's chosen handoff recipient survives a lost reply. Only a confirmed
 //! output records delivery of the messages that reply actually carried.
+use crate::messages::mail;
 use crate::*;
 
 pub fn messages_read(
@@ -70,7 +71,7 @@ fn apply_handoff_offer(
     session: &str,
 ) -> Result<(), CoreError> {
     let me = known_session(state, session)?;
-    let eligible = (state.messages.owed(me))
+    let eligible = mail::owed(state, me)
         .any(|m| m.workspace_id == workspace && m.message_id == id && takes_handoff(state, me, m));
     if !eligible {
         return Err(error(
@@ -100,7 +101,7 @@ pub(crate) fn apply_message_output(state: &mut State, event: &Event) -> Result<(
             ..
         } => {
             let me = known_session(state, session_id)?;
-            let read: Vec<(String, String)> = (state.messages.owed(me))
+            let read: Vec<(String, String)> = mail::owed(state, me)
                 .filter(|message| messages.contains(&message.message_id))
                 .map(|message| (message.workspace_id.clone(), message.message_id.clone()))
                 .collect();

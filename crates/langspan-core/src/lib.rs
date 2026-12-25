@@ -59,6 +59,7 @@ pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
 pub use known::KnownVersions;
+pub use messages::reach::agent;
 pub(crate) use messages::reach::*;
 pub use messages::*;
 pub(crate) use notices::delivery::*;

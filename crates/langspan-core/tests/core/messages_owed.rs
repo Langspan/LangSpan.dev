@@ -204,6 +204,49 @@ fn an_agent_at_work_in_two_folders_hears_a_message_to_everyone_once_and_never_it
 }
 
 #[test]
+fn an_agent_at_work_in_two_folders_hears_a_message_to_it_once_in_either() {
+    let mut state = team();
+    for hears_in in [ELSEWHERE, "bob"] {
+        send(&mut state, "m1", "work", Some("alice"), Some("bob"));
+        state = read_back(&state);
+        assert!(hears_all(&mut state, HELPER).is_empty());
+        assert_eq!(hears_all(&mut state, hears_in), ["m1"]);
+        assert!(!state.has_messages());
+    }
+}
+
+#[test]
+fn a_message_finds_an_agent_that_began_in_another_folder() {
+    for lead in ["bob", "agy"] {
+        let mut state = records::ready_with("work", "/repos/work", &["alice", "agy.w0123456789ab"]);
+        let elsewhere = records::workspace("elsewhere", "/repos/elsewhere");
+        records::run_ok(&mut state, "e", elsewhere, 0);
+        for (id, session, folder) in [
+            ("b", "bob", "elsewhere"),
+            ("w", ELSEWHERE, "work"),
+            ("h", "bob.helper", "work"),
+            ("a", "agy.helper", "work"),
+        ] {
+            records::run_ok(&mut state, id, records::session(session, folder), 0);
+        }
+        send(&mut state, "m1", "work", Some("alice"), Some(lead));
+        for helper in ["bob.helper", "agy.helper"] {
+            assert!(hears_all(&mut state, helper).is_empty());
+        }
+        let hears_in = if lead == "bob" {
+            "bob"
+        } else {
+            "agy.w0123456789ab"
+        };
+        assert_eq!(hears_all(&mut state, hears_in), ["m1"]);
+        assert!(!state.has_messages());
+        send(&mut state, "m2", "work", Some("alice"), Some("bob.helper"));
+        assert!(hears_all(&mut state, ELSEWHERE).is_empty());
+        assert_eq!(hears_all(&mut state, "bob.helper"), ["m2"]);
+    }
+}
+
+#[test]
 fn an_agent_is_owed_until_its_session_in_the_last_folder_ends() {
     let mut state = team();
     end(&mut state, HELPER);
@@ -385,7 +428,8 @@ impl World {
             let sender = (0..SESSIONS).find(|from| Some(name(*from)) == message.from);
             let (owed, reader) = match &message.to {
                 Recipient::Session { session_id } => {
-                    (*session_id == name(session) && !self.gone(session), session)
+                    let owed = *session_id == name(session) && !self.gone(session);
+                    (owed, agent(session))
                 }
                 _ => {
                     let owed = !self.ended(session)
@@ -444,7 +488,7 @@ impl World {
             .map(|(_, message)| message.message_id.clone())
             .collect();
         for id in &placed {
-            let owed = self.owed[session].remove(id) || self.owed[agent(session)].remove(id);
+            let owed = self.owed[agent(session)].remove(id);
             assert!(owed, "{name} was not owed {id}");
         }
         let generation = self.state.generation();

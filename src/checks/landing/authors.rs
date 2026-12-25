@@ -1,6 +1,7 @@
 use super::{
     held::Held,
     line::{Place, REFUSED, first_error, run},
+    own_folder::DAY,
 };
 use crate::{
     Error,
@@ -8,6 +9,7 @@ use crate::{
     ipc::client,
     ownership::line_authors::{Authors, Sent, note_told},
 };
+use langspan_core::Outcome;
 use std::collections::BTreeSet;
 
 pub(super) const REFUSAL_TOLD: &str = "refused-told";
@@ -25,7 +27,7 @@ impl Place {
             if authors.has_heard(piece) {
                 continue;
             }
-            let back = match to.folder == self.root {
+            let back = match to.folder == self.checkout {
                 true => "Repair it, commit and land again.".into(),
                 false => format!(
                     "Run `langspan line back {piece:.10}` in your folder, repair it, commit."
@@ -39,10 +41,11 @@ impl Place {
                 why => format!("is off the line: {why:.120}"),
             };
             let text = format!("{} {how}. {back}", self.names(piece));
-            if !self.delivers(to, &[piece, commit, why], &text) {
-                return Ok(());
+            match self.delivers(to, &[piece, commit, why], &text) {
+                Some(true) => note_told(&self.own, piece)?,
+                Some(false) => {}
+                None => return Ok(()),
             }
-            note_told(&self.own, piece)?;
         }
         let mut waiting = BTreeSet::new();
         let waits = on_line.pieces.iter().filter_map(|(piece, _)| of(piece));
@@ -55,26 +58,35 @@ impl Place {
                 "{0} on {1} takes no pushes from here: it is protected, needs a pull request, or you may not write there. Your pieces are kept on the line. Tell the person: `gh pr create` opens a pull request for a branch, and after `langspan line on` LangSpan tries again.",
                 self.onto, self.remote
             );
+            let mut all_told = true;
             for to in waits.iter().filter(|to| !self.says_itself(to)) {
-                if !self.delivers(to, &[&to.piece, "refused"], &why) {
-                    return Ok(());
+                match self.delivers(to, &[&to.piece, "refused"], &why) {
+                    Some(is_told) => all_told &= is_told,
+                    None => return Ok(()),
                 }
             }
-            std::fs::write(refusal_told, "")?;
+            if all_told {
+                std::fs::write(refusal_told, "")?;
+            }
         }
         let rests = (on_line.pieces.last()).and_then(|(_, last)| held.rests_at(last));
-        if let Some((why, _)) = rests.and_then(|why| why.split_once(". Nobody is blamed")) {
+        let rests = rests.and_then(|why| why.split_once(". Nobody is blamed"));
+        if let Some(why) = rests.map(|(why, _)| why.to_owned()) {
             let text = format!(
                 "{why}. What you committed waits on the line and is not at fault; it lands when {} is repaired.",
                 self.onto
             );
             for to in waits {
                 let session = to.session.clone().unwrap_or_default();
-                let has_heard = held.told.contains(&session) || self.says_itself(to);
-                if !has_heard && !self.delivers(to, &[&to.piece, "broken"], &text) {
-                    return Ok(());
+                let is_told = match held.told.contains(&session) || self.says_itself(to) {
+                    true => Some(true),
+                    false => self.delivers(to, &[&to.piece, "broken", &why], &text),
+                };
+                match is_told {
+                    Some(true) => drop(held.told.insert(session)),
+                    Some(false) => {}
+                    None => return Ok(()),
                 }
-                held.told.insert(session);
             }
         }
         self.is_all_told.set(true);
@@ -91,37 +103,45 @@ impl Place {
         format!("Your piece {:?}", crate::text::clean(&subject, 40))
     }
 
-    fn delivers(&self, to: &Sent, what: &[&str], text: &str) -> bool {
+    fn delivers(&self, to: &Sent, what: &[&str], text: &str) -> Option<bool> {
         let Some(session) = &to.session else {
-            return true;
+            return Some(true);
         };
-        let home = crate::ids::user_workspace_id(&self.root);
-        let workspace = crate::ids::user_workspace_id(&to.folder);
-        let there = session
-            .split_once('.')
-            .filter(|_| workspace != home)
-            .and_then(|(tool, host)| {
-                let there = crate::ids::workspace_session(host, &workspace)?;
-                Some((workspace, format!("{tool}.{there}")))
-            });
-        let (mut heard, mut answers) = (false, Vec::new());
-        for (workspace, to) in there.into_iter().chain([(home, session.clone())]) {
-            let fields = [what, &[&*to]].concat();
-            let to = (&*workspace, &*to);
-            let text = crate::text::clean(text, THE_COORDINATOR_TAKES);
-            let notice = crate::shell::sender::notice(("line", &fields), to, text, vec![]);
-            let Ok(answer) = client::call(&self.state_dir, &notice) else {
-                return false;
+        let text = crate::text::clean(text, THE_COORDINATOR_TAKES);
+        let mut refused = None;
+        let elsewhere = Some(&to.folder).filter(|folder| **folder != self.checkout);
+        for folder in std::iter::once(&self.checkout).chain(elsewhere) {
+            let workspace = crate::ids::user_workspace_id(folder);
+            let ask = |again: &[&str]| {
+                let id = [what, &[&**session, &workspace], again].concat();
+                let to = (&*workspace, &**session);
+                let notice = crate::shell::sender::notice(("line", &id), to, text.clone(), vec![]);
+                client::call(&self.state_dir, &notice).ok()
             };
-            heard |= matches!(answer.outcome, langspan_core::Outcome::MessageSent { .. });
-            answers.push(answer.outcome);
+            let mut answer = ask(&[])?;
+            let is_an_old_refusal =
+                answer.replayed && matches!(answer.outcome, Outcome::Error { .. });
+            if is_an_old_refusal {
+                answer = ask(&[&crate::shell::run_nonce()])?;
+            }
+            match answer.outcome {
+                Outcome::MessageSent { .. } => return Some(true),
+                _ if is_an_old_refusal => {}
+                other => refused = Some(other),
+            }
         }
-        if !heard {
+        if let Some(refused) = refused {
             crate::text::log_line::log_json(&serde_json::json!({
                 "level": "warn", "event": "author_not_told", "piece": to.piece,
-                "detail": format!("{answers:?}"),
+                "detail": format!("{refused:?}"),
             }));
         }
-        true
+        Some(!self.may_still_come(to))
+    }
+
+    fn may_still_come(&self, to: &Sent) -> bool {
+        let used = to.folder.metadata().and_then(|folder| folder.modified());
+        let is_recent = used.is_ok_and(|at| at.elapsed().is_ok_and(|ago| ago < DAY * 7));
+        is_recent && to.folder != self.checkout
     }
 }

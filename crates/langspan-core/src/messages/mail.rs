@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
-use crate::messages::reach::{agent, ended, is_gone, owed_to};
+use crate::messages::reach::{agent, ended, is_gone, owed_to, sessions_of_agent};
 use crate::*;
 
 /// The most messages one list holds: what a session that stays silent can
@@ -120,17 +120,11 @@ impl Mail {
         self.read.is_empty() && self.direct.is_empty() && self.rooms.is_empty()
     }
 
-    /// What `me` has not been given: first what was sent to it, then what
-    /// was sent to everyone, each oldest first. A client's view tells only the
-    /// first kind: it does not say who has read a message to everyone.
-    pub(crate) fn owed<'a>(&'a self, me: &'a Session) -> impl Iterator<Item = &'a Message> {
-        let id = me.session_id.as_str();
-        let viewed = self.read.get(&me.workspace_id).into_iter().flatten().rev();
-        (self.direct.get(&me.workspace_id).into_iter())
+    fn list<'a>(&'a self, workspace: &str) -> impl Iterator<Item = &'a Message> + use<'a> {
+        let viewed = self.read.get(workspace).into_iter().flatten().rev();
+        (self.direct.get(workspace).into_iter())
             .flat_map(|list| list.iter().map(Arc::as_ref))
             .chain(viewed.filter(|message| !matches!(message.to, Recipient::Everyone {})))
-            .filter(move |message| owed_to(message, id, true))
-            .chain(self.rooms.values().flat_map(move |room| room.owed(id)))
     }
 
     pub(crate) fn give(
@@ -300,6 +294,22 @@ fn place(message: &Message) -> Option<(String, usize)> {
     let mark = message.acknowledged.first()?.strip_prefix(PLACE)?;
     let (at, room) = mark.split_once(':')?;
     Some((room.to_owned(), at.parse().ok()?))
+}
+
+/// What `me` has not been given: first what was sent to it, in any folder it
+/// works in, then what was sent to everyone. A client's view tells only the
+/// first kind: it does not say who has read a message to everyone.
+pub(crate) fn owed<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
+    let (id, mail) = (me.session_id.as_str(), &state.messages);
+    let elsewhere: BTreeSet<_> = sessions_of_agent(state, id)
+        .map(|other| other.workspace_id.as_str())
+        .filter(|folder| *folder != me.workspace_id)
+        .collect();
+    let elsewhere = elsewhere.into_iter().flat_map(|folder| mail.list(folder));
+    mail.list(&me.workspace_id)
+        .chain(elsewhere.filter(|message| matches!(message.to, Recipient::Session { .. })))
+        .filter(move |message| owed_to(message, id, true))
+        .chain(mail.rooms.values().flat_map(move |room| room.owed(id)))
 }
 
 /// Place the messages a snapshot held.

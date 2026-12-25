@@ -196,6 +196,7 @@ WorkspaceKept
 WorkspaceSummary
 WrittenLines
 acting_session
+agent
 anchored
 apply
 authority

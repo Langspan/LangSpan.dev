@@ -22,7 +22,7 @@ index	langspan-graph	2
 process	langspan	1
 program-time	tests	19
 pub	langspan	443
-pub	langspan-core	299
+pub	langspan-core	300
 pub	langspan-graph	25
 sleep	langspan	2
 slice	langspan	71

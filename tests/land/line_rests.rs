@@ -159,6 +159,26 @@ fn piece(agent: &Agent, folder: &Path, file: &str) -> String {
 }
 
 #[test]
+fn an_author_hears_of_each_different_reason_why_main_is_broken() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let folder = agent.sent_away();
+    world.during("echo 'error: one'; exit 1\n");
+    let mut told = piece(&agent, &folder, "a.txt");
+    for error in ["error: one", "error: two"] {
+        world.during(&format!("echo '{error}'; exit 1\n"));
+        world.main_gets(&format!("{}.txt", &error[7..]));
+        support::wait_for(error, LIMIT, || {
+            told += &agent.next_call(&folder);
+            let heard = told.contains(error).then_some(());
+            heard.ok_or_else(|| told.clone() + &world.lander_said())
+        });
+    }
+}
+
+#[test]
 fn a_broken_main_is_checked_again_only_when_something_changed() {
     let world = World::new();
     world.on();
