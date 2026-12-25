@@ -47,7 +47,7 @@ An agent takes its own change through, with no owner click: run `sh scripts/land
 release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
 
 `release.yml` publishes the draft Release only when three jobs passed; otherwise the Release stays a draft and nothing reaches npm:
-- `platforms-green`: the commit the release's tag names passed Linux and macOS post-merge, and no issue titled `@latest paused` is open;
+- `platforms-green`: the commit the release's tag names passed Linux and macOS post-merge, and no `@latest paused` issue that the workflow or a member opened is open;
 - `policy-review`: no [hosted policy](security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner) path changed since the last release, or the owner reviewed the change. The run then waits in the environment `next-policy-review`, and its `policy` job lists the paths;
 - `smoke`: on Linux and macOS, the release's own archives install and run and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
 

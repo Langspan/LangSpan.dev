@@ -621,6 +621,64 @@ fn a_failed_install_of_latest_stops_the_next_release() {
     assert!(stop < green.find("scripts/green-sha.sh").unwrap());
 }
 
+const FAKE_GH_ISSUES: &str = r#"#!/bin/sh
+for filter; do :; done
+case "$1 $2" in
+  "issue comment" | "issue create") echo "$*" >> "$STUB_CALLS" ;;
+  *) printf '%s\n' "$STUB_ISSUES" | jq -r "$filter" ;;
+esac
+"#;
+
+#[test]
+fn only_the_workflow_or_a_member_can_pause_latest() {
+    let bin = temp_dir("paused");
+    support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_ISSUES);
+    let calls = bin.join("calls");
+    let run = |step: &str, login: &str, association: &str| {
+        fs::write(&calls, "").unwrap();
+        let issues = serde_json::json!([{
+            "number": 7, "title": "@latest paused: post-publish check failed",
+            "user": {"login": login}, "author_association": association
+        }]);
+        let script = step_script("release.yml", &format!("      - name: {step}\n"));
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("STUB_ISSUES", issues.to_string())
+            .env("STUB_CALLS", &calls)
+            .env("GH_REPO", "o/r")
+            .env("TAG", "v1.2.3")
+            .env("PREVIOUS", "1.2.2")
+            .env("RUN_URL", "https://runs/5")
+            .env("RUNNER_TEMP", &bin)
+            .output()
+            .unwrap();
+        (out, fs::read_to_string(&calls).unwrap())
+    };
+    for (login, association, counts) in [
+        ("github-actions[bot]", "CONTRIBUTOR", true),
+        ("someone", "OWNER", true),
+        ("someone", "MEMBER", true),
+        ("someone", "CONTRIBUTOR", false),
+        ("someone", "NONE", false),
+    ] {
+        let (stop, _) = run("Stop while @latest is paused", login, association);
+        let said = String::from_utf8_lossy(&stop.stderr);
+        assert_eq!(
+            stop.status.success(),
+            !counts,
+            "{login} {association}: {said}"
+        );
+        assert_eq!(said.contains("issue #7 is open"), counts, "{said}");
+        let (pause, did) = run("Open the \"@latest paused\" issue", login, association);
+        assert!(pause.status.success(), "{pause:?}");
+        let own = "issue create --title @latest paused: post-publish check failed for 1.2.3";
+        let expected = if counts { "issue comment 7 " } else { own };
+        assert!(did.starts_with(expected), "{login} {association}: {did}");
+    }
+    let _ = fs::remove_dir_all(&bin);
+}
+
 const FAKE_GH_POLICY: &str = r##"#!/bin/sh
 case "$2" in
   */releases/latest) json='{"tag_name":"v1.0.0"}' ;;
