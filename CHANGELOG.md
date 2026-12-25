@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.74.0](https://github.com/Langspan/LangSpan.dev/compare/v0.73.0...v0.74.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* Codex is set up with one more folder it may write to, and asks you for it once. Agents no longer share your folder after setup.
+
+### Features
+
+* every agent works in its own copy, and where none can be made they take turns ([#1978](https://github.com/Langspan/LangSpan.dev/issues/1978)) ([c82f461](https://github.com/Langspan/LangSpan.dev/commit/c82f46164aa4b7fb0d3abc6bb14c7f6d0c6f4298))
+
 ## [0.73.0](https://github.com/Langspan/LangSpan.dev/compare/v0.72.0...v0.73.0) (2026-12-25)
 
 
