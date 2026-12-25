@@ -110,6 +110,26 @@ pub fn on_a_terminal(program: &str, args: &[&str]) -> Vec<String> {
     vec!["-qec".into(), line.join(" "), "/dev/null".into()]
 }
 
+pub fn parents(listing: &str, from: u32) -> String {
+    let find = |pid: u32| {
+        listing.lines().find_map(|line| {
+            let (one, rest) = line.trim().split_once(char::is_whitespace)?;
+            let (parent, program) = rest.trim_start().split_once(char::is_whitespace)?;
+            let name = program.trim().rsplit('/').next()?;
+            (one.parse() == Ok(pid)).then_some((parent.parse::<u32>().ok()?, name))
+        })
+    };
+    let (mut chain, mut next) = (String::from("pid parent program"), Some(from));
+    for _ in 0..64 {
+        let Some((pid, (parent, name))) = next.and_then(|pid| Some((pid, find(pid)?))) else {
+            break;
+        };
+        chain += &format!("\n{pid} {parent} {name}");
+        next = (parent != pid).then_some(parent);
+    }
+    chain
+}
+
 pub fn answered(command: &mut Command, answer: &str, limit: Duration) -> Result<Ran, String> {
     let typed = |error| format!("type the answer: {error}");
     let (read, mut keyboard) = io::pipe().map_err(typed)?;
