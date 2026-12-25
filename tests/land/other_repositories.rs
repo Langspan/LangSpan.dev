@@ -283,12 +283,15 @@ fn a_rule_for_messages_holds_in_the_folder_and_its_additions_land() {
         "#!/bin/sh\ngrep -q '^feat: ' $1 || { echo 'a message begins with feat:' >&2; exit 1; }\necho >> $1; echo 'Change-Id: I1' >> $1\n",
     );
     let _daemon = world.starts();
-    let folder = folder(&world.agent(ONE));
+    let agent = world.agent(ONE);
+    let folder = folder(&agent);
     fs::write(folder.join("a.txt"), "a\n").unwrap();
     git(&folder, &["add", "a.txt"]);
     let (made, text) = world.git_said(&folder, &["commit", "-m", "a"]);
     assert!(!made && text.contains("begins with feat:"), "{text}");
-    world.commits(&folder, &["-m", "feat: a"]);
+    let (made, text) = world.git_said(&folder, &["commit", "-m", "feat: a"]);
+    assert!(made, "{text}");
+    agent.hears(&folder, "is on the line.");
     world.landed("feat: a");
     let message = git(&world.hub_folder(), &["log", "-1", "--format=%B", "main"]);
     assert!(

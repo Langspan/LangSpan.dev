@@ -49,7 +49,8 @@ impl World {
 
     fn hook_of_0_71(&self, more: &str) -> PathBuf {
         let (person, state) = (self.person(), self.base.join("state"));
-        let program = support::langspan_executable();
+        let program =
+            langspan::install::installed_executable(&support::langspan_executable()).unwrap();
         let program = program.to_str().unwrap();
         let command = format!(
             "git rev-parse -q --verify refs/worktree/langspan/base >/dev/null || exit 0; unset $(git rev-parse --local-env-vars); [ -x '{program}' ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; '{program}' --state-dir '{}' line follow || :",
@@ -232,6 +233,42 @@ fn an_uninstall_takes_the_hook_of_0_71_too() {
     let (done, text) = world.uninstall(false);
     assert!(done && text.contains("hook.langspan-line"), "{text}");
     assert!(!file.exists() && !world.hook_is_set());
+}
+
+#[test]
+fn an_uninstall_takes_the_hook_that_names_an_earlier_place_of_the_program() {
+    let world = World::new();
+    world.on();
+    let file = world.hook_of_0_71("");
+    let old = fs::read_to_string(&file).unwrap();
+    let now = langspan::install::installed_executable(&support::langspan_executable()).unwrap();
+    let before = old.replace(now.to_str().unwrap(), "/opt/before/bin/langspan");
+    assert_ne!(before, old);
+    fs::write(&file, &before).unwrap();
+    let command = before.lines().nth(3).unwrap();
+    let key = "hook.langspan-line.command";
+    git(&world.person(), &["config", key, command]);
+    let (done, text) = world.uninstall(false);
+    assert!(done, "{text}");
+    assert!(!file.exists() && !world.hook_is_set(), "{text}");
+}
+
+#[test]
+fn an_uninstall_keeps_a_changed_third_line_and_a_prefixed_command() {
+    let world = World::new();
+    world.on();
+    let file = world.hook_of_0_71("");
+    let old = fs::read_to_string(&file).unwrap();
+    let changed = old.replace(old.lines().nth(2).unwrap(), "./notify-team");
+    fs::write(&file, &changed).unwrap();
+    let key = "hook.langspan-line.command";
+    let command = format!("./notify-team; {}", old.lines().nth(3).unwrap());
+    git(&world.person(), &["config", key, &command]);
+    let (done, text) = world.uninstall(false);
+    assert!(done, "{text}");
+    assert!(file.exists() && world.hook_is_set(), "{text}");
+    assert_eq!(fs::read_to_string(file).unwrap(), changed);
+    assert_eq!(git(&world.person(), &["config", key]).trim_end(), command);
 }
 
 #[test]

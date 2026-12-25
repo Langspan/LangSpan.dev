@@ -19,7 +19,6 @@ use std::{
 const LISTED: usize = 64 << 20;
 const HOOK: &str = "hook.langspan-line";
 const IS_SET_IN: &str = "hook-is-set-in";
-const FOLLOWS: &str = " line follow || :";
 
 pub(crate) fn folders(state_dir: &Path) -> Vec<PathBuf> {
     let all = below(&state_dir.join(agents::FOLDERS)).flat_map(|one| below(&one));
@@ -169,34 +168,52 @@ pub(crate) fn refusal(path: &Path, by: Instant) -> Option<String> {
     Some(said)
 }
 
-fn hook_is_ours(root: &Path) -> Result<bool, Error> {
+fn is_our_command(command: &str, state: &str) -> bool {
+    let program = command
+        .split_once("[ -x ")
+        .and_then(|(_, rest)| rest.split_once(" ] || "))
+        .map(|(program, _)| program)
+        .filter(|program| program.trim_end_matches('\'').ends_with("langspan"));
+    program.is_some_and(|program| {
+        command
+            == format!(
+                "git rev-parse -q --verify refs/worktree/langspan/base >/dev/null || exit 0; unset $(git rev-parse --local-env-vars); \
+                 [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
+                 {program} --state-dir {state} line follow || :"
+            )
+    })
+}
+
+fn hook_is_ours(root: &Path, is_ours: &dyn Fn(&str) -> bool) -> Result<bool, Error> {
     let ask = [
         "config",
         "--local",
+        "--null",
         "--get-regexp",
         r"^hook\.langspan-line\.",
     ];
     let (status, said) = git::run_with_env(root, &ask, &[], soon(), 65536)?;
     let said = String::from_utf8(said)?;
-    let ours = |line: &str| {
-        let command = line.strip_prefix("hook.langspan-line.command ");
-        line == "hook.langspan-line.event post-commit" || command.is_some_and(is_our_command)
+    let mut entries: Vec<_> = said.split_terminator('\0').collect();
+    entries.sort_unstable();
+    let [command, "hook.langspan-line.event\npost-commit"] = entries.as_slice() else {
+        return Ok(false);
     };
-    Ok(status.success() && said.lines().count() == 2 && said.lines().all(ours))
-}
-
-pub(super) fn is_our_command(command: &str) -> bool {
-    command.contains("refs/worktree/langspan/base") && command.ends_with(FOLLOWS)
+    let command = command.strip_prefix("hook.langspan-line.command\n");
+    Ok(status.success() && command.is_some_and(is_ours))
 }
 
 pub(crate) fn hooks_go(state_dir: &Path, apply: bool) -> Result<Vec<PathBuf>, Error> {
-    let mut gone = super::git_hook::follow_files_go(state_dir, apply)?;
+    let state = std::path::absolute(state_dir)?;
+    let state = crate::hosts::vendor::quote(&state.to_string_lossy());
+    let is_ours = |command: &str| is_our_command(command, &state);
+    let mut gone = super::git_hook::follow_files_go(state_dir, &is_ours, apply)?;
     for own in places(state_dir) {
         let note = own.join(IS_SET_IN);
         let Ok(root) = fs::read_to_string(&note).map(PathBuf::from) else {
             continue;
         };
-        if root.is_dir() && hook_is_ours(&root)? {
+        if root.is_dir() && hook_is_ours(&root, &is_ours)? {
             if apply {
                 let ask = ["config", "--local", "--remove-section", HOOK];
                 git::output(&root, &ask, soon(), 4096)?;

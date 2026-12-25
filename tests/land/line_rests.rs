@@ -280,6 +280,19 @@ fn a_check_without_a_result_is_tried_twice() {
     let (landed, text) = world.line(&world.person(), &["land"]);
     assert!(landed, "{text}");
     assert_eq!(world.on_main(), ["a.txt", "base"]);
+
+    let world = World::new();
+    world.on();
+    world.during("kill -9 $$\n");
+    world.piece(&world.folder("one"), "a.txt");
+    world.piece(&world.folder("two"), "b.txt");
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(!landed && text.contains("no result"), "{text}");
+    assert!(world.has("a.txt") && world.has("b.txt"), "{text}");
+    world.during("");
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(landed, "{text}");
+    assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
 }
 
 #[test]

@@ -177,6 +177,24 @@ fn local_line_leaves_a_topic_branch_to_its_writer() {
 }
 
 #[test]
+fn setup_names_both_folder_permissions_even_when_off_everywhere() {
+    let world = World::new();
+    assert!(world.line(&world.base, &["off", "everywhere"]).0);
+    let mut setup = world.setup_of("codex,claude-code");
+    let shown = support::terminal::answered(&mut setup, "n\n").1;
+    let (plan, _) = shown
+        .split_once("Set this up?")
+        .unwrap_or_else(|| panic!("{shown}"));
+    for key in [
+        "Off on this whole machine",
+        "permissions.additionalDirectories",
+        "sandbox_workspace_write.writable_roots",
+    ] {
+        assert!(plan.contains(key), "{plan}");
+    }
+}
+
+#[test]
 fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
     let world = World::new();
     let daemon = world.coordinator();
@@ -564,6 +582,7 @@ fn a_commit_waits_while_a_landing_has_set_the_line_aside() {
     assert!(world.line(&person, &["off"]).0);
     let line = git(&person, &["rev-parse", "refs/langspan/line"]);
     let aside = ["update-ref", "refs/langspan/line-aside", line.trim()];
+    let lock = world.another_landing();
     git(&person, &aside);
     git(&person, &["update-ref", "-d", "refs/langspan/line"]);
     fs::write(folder.join("second.txt"), "x\n").unwrap();
@@ -573,8 +592,7 @@ fn a_commit_waits_while_a_landing_has_set_the_line_aside() {
     assert!(!followed && text.contains("a landing is at work"), "{text}");
     let refs = git(&person, &["for-each-ref", "refs/langspan/line"]);
     assert_eq!(refs, "");
-    git(&person, &["update-ref", "refs/langspan/line", line.trim()]);
-    git(&person, &["update-ref", "-d", "refs/langspan/line-aside"]);
+    drop(lock);
     let (followed, text) = world.line(&folder, &["follow", "unseen"]);
     assert!(
         followed && world.has("first.txt") && world.has("second.txt"),

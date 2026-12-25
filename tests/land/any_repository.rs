@@ -264,6 +264,7 @@ fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
     world.lands("both pieces to land", "b.txt");
     let told = agent.next_call(&folder) + &agent.next_call(&folder);
     assert!(told.contains("b.txt"), "{told}");
+    assert!(told.contains("is on the line."), "{told}");
     assert!(!told.contains("nothing lands now"), "{told}");
 }
 
@@ -320,12 +321,22 @@ fn landing_writes_nothing_into_the_persons_hooks_and_settings_and_theirs_run() {
     let before = hooks();
     world.on();
     let _daemon = world.coordinator();
-    let (_, said) = piece(&world.agent(ONE), "a.txt");
+    let agent = world.agent(ONE);
+    let (folder, said) = piece(&agent, "a.txt");
     assert!(said.contains("is on the line."), "{said}");
     world.lands("the piece to land", "a.txt");
     assert!(hooks() == before);
     let ran = fs::read_to_string(world.base.join("ran")).unwrap();
     assert_eq!(ran.lines().count(), 1, "{ran}");
+    fs::write(folder.join("b.txt"), "b\n").unwrap();
+    let said = agent.commits(&folder, "b.txt");
+    assert_eq!(said.matches("is on the line.").count(), 1, "{said}");
+    world.lands("the second piece to land", "b.txt");
+    assert!(hooks() == before);
+    assert_eq!(
+        fs::read_to_string(world.base.join("ran")).unwrap(),
+        ran.repeat(2)
+    );
 }
 
 #[test]

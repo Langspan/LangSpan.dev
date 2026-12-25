@@ -256,10 +256,11 @@ fn a_start_that_goes_on_keeps_what_the_person_chose_meanwhile() {
 #[test]
 fn a_start_takes_no_commit_of_the_person_and_adds_no_hook() {
     let world = World::after_setup();
-    world.made("one.txt", "1\n");
+    let commit = world.made("one.txt", "1\n");
     let (started, text) = world.line(&world.person(), &["start"]);
     assert!(started && world.is_on(), "{text}");
     assert!(!world.has("one.txt"), "on the line: {text}");
+    assert_eq!(git(&world.person(), &["rev-parse", "HEAD"]).trim(), commit);
     assert!(!world.person().join(".git/hooks/post-commit").exists());
     assert_eq!(world.on_main(), ["base"]);
 }

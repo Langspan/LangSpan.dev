@@ -150,7 +150,7 @@ fn every_record_the_coordinator_logs_starts_with_when_it_was_written() {
     let root = Root::new();
     let before = wall_ms();
     let mut daemon = start(&root.0, None);
-    fs::remove_dir_all(root.0.join("state")).unwrap();
+    fs::rename(root.0.join("state"), root.0.join("moved")).unwrap();
     let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
     let after = wall_ms();
     let records: Vec<serde_json::Map<String, serde_json::Value>> = log
@@ -221,7 +221,7 @@ fn a_coordinator_starts_although_someone_asks_whether_one_runs() {
 fn a_coordinator_exits_within_ten_seconds_when_its_state_directory_is_removed() {
     let root = Root::new();
     let mut daemon = start(&root.0, None);
-    fs::remove_dir_all(root.0.join("state")).unwrap();
+    fs::rename(root.0.join("state"), root.0.join("moved")).unwrap();
     let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
     let line = stopping_line(&log);
     assert_eq!(line["reason"], "state_directory_removed", "{log}");

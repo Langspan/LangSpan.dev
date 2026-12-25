@@ -227,15 +227,21 @@ fn a_commit_outlives_a_folder_that_somebody_deleted() {
     let world = World::new();
     world.on();
     world.never_asked();
-    let _daemon = world.coordinator();
+    let daemon = world.coordinator();
     let one = world.agent(ONE);
     let folder = one.sent_away();
+    drop(daemon);
     let only_here = a_commit_held_in(&folder, &world);
+    assert!(!world.has("a.txt"));
     fs::remove_dir_all(&folder).unwrap();
+    let _daemon = world.coordinator();
     support::wait_until("the folder to be made again", LIMIT, || {
         folder.join(".git/HEAD").exists()
     });
+    let turn = fs::File::open(world.place().join("lock")).unwrap();
+    turn.lock().unwrap();
     over(&one, &folder);
+    drop(turn);
     looked(&world);
     support::wait_until("its notes to go", LIMIT, || !world.notes(&folder).exists());
     assert!(saved(&world).contains(&only_here));

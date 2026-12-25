@@ -149,6 +149,14 @@ impl Keeper {
                 None => Instant::now(),
             };
             if local_only(&self.state_dir, &own) {
+                let git = root.join(".git");
+                if (waits
+                    || git.join(super::commits::ASIDE).exists()
+                    || git.join("reftable").is_dir())
+                    && let Ok(place) = super::line::Place::at(&self.state_dir, &root)
+                {
+                    let _ = place.has_its_line();
+                }
                 if waits {
                     let _ = fs::remove_file(own.join(CALLED));
                 }

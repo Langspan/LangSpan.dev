@@ -108,24 +108,51 @@ fn aside() -> (World, PathBuf) {
 }
 
 #[test]
+fn local_landing_recovers_the_line_of_a_killed_lander() {
+    let (world, _) = aside();
+    assert!(world.line(&world.person(), &["off"]).0);
+    let (ok, text) = world.bring_in();
+    assert!(ok && world.person().join("a.txt").exists(), "{text}");
+}
+
+#[test]
+fn the_local_keeper_recovers_the_line_of_a_killed_lander() {
+    let (world, _) = aside();
+    assert!(world.line(&world.person(), &["off"]).0);
+    let lock = world.another_landing();
+    fs::write(world.mark(), "").unwrap();
+    let _daemon = world.coordinator();
+    support::wait_until("the keeper to look", LIMIT, || !world.mark().exists());
+    assert!(!world.has("a.txt"));
+    drop(lock);
+    support::wait_until("the original line", LIMIT, || world.has("a.txt"));
+    world.stayed_local();
+}
+
+#[test]
 fn no_folder_starts_on_a_temporary_line() {
     let (world, _) = aside();
+    let lock = world.another_landing();
     let path = world.place_for("next");
     let (ok, text) = world.line(&world.person(), &["folder", path.to_str().unwrap()]);
     assert!(
         !ok && text.contains("landing is at work") && !path.exists(),
         "{text}"
     );
+    drop(lock);
+    assert!(world.folder("next").join("a.txt").exists());
 }
 
 #[test]
 fn no_commit_is_collected_on_a_temporary_line() {
     let (world, folder) = aside();
+    let lock = world.another_landing();
     fs::write(folder.join("b.txt"), "b").unwrap();
     git(&folder, &["add", "b.txt"]);
     git(&folder, &["commit", "-qm", "b"]);
     let (ok, text) = world.line(&folder, &["follow", "unseen"]);
     assert!(!ok && text.contains("landing is at work"), "{text}");
+    drop(lock);
     let person = world.person();
     git(
         &person,

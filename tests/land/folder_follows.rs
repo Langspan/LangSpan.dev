@@ -82,6 +82,50 @@ fn a_folder_moves_in_the_agents_own_next_call_and_the_agent_hears_it() {
     let told = one.runs(&from_the_persons_checkout).unwrap();
     assert!(!told.contains("you have open"), "told twice: {told}");
     assert_eq!(held(&mine), before);
+    git(&mine, &["checkout", "--", "shared.txt"]);
+    one.runs(&from_the_persons_checkout).unwrap();
+    assert_eq!(head(&mine), tip(&world));
+}
+
+fn folder_behind_the_line() -> (World, std::path::PathBuf) {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("first");
+    world.made("new.txt", "new\n");
+    let person = world.person();
+    let line = git(
+        &person,
+        &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "line"],
+    );
+    git(&person, &["update-ref", "refs/langspan/line", line.trim()]);
+    (world, folder)
+}
+
+#[test]
+fn settle_leaves_a_folder_off_a_temporary_line() {
+    let (world, folder) = folder_behind_the_line();
+    let _lock = world.another_landing();
+    git(
+        &world.person(),
+        &["update-ref", "refs/langspan/line-aside", "HEAD^"],
+    );
+    let (ok, text) = world.line(&folder, &["settle"]);
+    assert!(!ok && text.contains("landing is at work"), "{text}");
+    assert!(!folder.join("new.txt").exists());
+}
+
+#[test]
+fn a_dirty_folder_does_not_mark_the_new_line_as_seen() {
+    let (world, folder) = folder_behind_the_line();
+    let seen = world.notes(&folder).join("langspan-line-seen");
+    let before = fs::read(&seen).unwrap();
+    fs::write(folder.join("shared.txt"), "mine\n").unwrap();
+    assert!(world.line(&folder, &["settle"]).0);
+    assert_eq!(fs::read(&seen).unwrap(), before);
+    git(&folder, &["checkout", "--", "shared.txt"]);
+    assert!(world.line(&folder, &["settle"]).0);
+    assert_eq!(head(&folder), tip(&world));
+    assert_ne!(fs::read(&seen).unwrap(), before);
 }
 
 #[test]

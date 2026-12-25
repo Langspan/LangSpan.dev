@@ -928,7 +928,7 @@ fn plan_and_apply(
         );
     }
     let agreed = own_folder::has_agreed(&state_dir);
-    plan::show_landing(&state_dir, &vendors, lands || agreed);
+    plan::show_landing(&state_dir, &vendors, mode, agreed);
     let here = std::env::current_dir()?;
     let question = lands.then(|| known(&state_dir, &here)).flatten();
     super::landing_yes::show_in_setup(question.as_ref());

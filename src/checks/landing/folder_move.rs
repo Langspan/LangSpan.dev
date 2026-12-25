@@ -1,4 +1,4 @@
-use super::line::{commit_at, run, soon};
+use super::line::{LINE_TIP, commits_at, run, soon};
 use super::own_folder::{Folder, listed};
 use crate::ownership::own_folder::{FOLLOWED, GIVEN, PLAN};
 use crate::{
@@ -236,9 +236,10 @@ impl Folder {
         run(&self.place.root, &["update-ref", &name, commit]).map(|_| ())
     }
 
-    pub(super) fn sees_main(&self) -> Result<(), Error> {
+    pub(super) fn sees_main(&self) -> Result<String, Error> {
         let name = format!("refs/remotes/{}/{}", self.place.remote, self.place.onto);
-        if let Some(main) = commit_at(&self.place.root, &name) {
+        let mut ids = commits_at(&self.place.root, &[LINE_TIP, &name])?;
+        if let Some(main) = ids.pop().flatten() {
             self.hold("main", &main)?;
             let lock = format!(
                 "{}.lock",
@@ -248,7 +249,10 @@ impl Folder {
             self.agents()?
                 .write((&name, &lock), main.as_bytes(), None, || Ok(true))?;
         }
-        Ok(())
+        match ids.pop().flatten() {
+            Some(tip) => Ok(tip),
+            None => self.place.tip(),
+        }
     }
 
     pub(super) fn recover(&self) -> Result<(), Error> {

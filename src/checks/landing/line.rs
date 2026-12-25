@@ -346,8 +346,7 @@ impl Place {
     }
 
     pub(super) fn folder_lock(&self) -> Result<File, Error> {
-        let lock = self.lock()?;
-        self.is_whole()?;
+        let lock = self.has_its_line()?;
         let is_same =
             saved(&self.own).is_none_or(|to| to == (self.remote.clone(), self.onto.clone()));
         if !is_same || self.local() != self.main.starts_with("refs/heads/") {
@@ -629,8 +628,7 @@ pub(crate) fn waiting_here(state: &Path) -> Option<String> {
 }
 
 fn bring_in(place: &Place) -> Result<String, Error> {
-    let _lock = place.lock()?;
-    place.is_whole()?;
+    let _lock = place.has_its_line()?;
     if !place.local() {
         return Err(busy(
             "landing was switched on just now: finished work goes in by itself",
@@ -695,8 +693,7 @@ fn start_local(state: &Path, cwd: &Path) -> Result<(), Error> {
     if !place.root.join(".git").is_dir() || found_check::has(&place.root, "HEAD", ".gitmodules") {
         return Err("Agent folders need the main checkout without submodules.".into());
     }
-    let _turn = place.turn()?;
-    place.is_whole()?;
+    let _turn = place.turn_with(place.has_its_line()?)?;
     if !has_agreed(state) {
         return Err("Run `langspan setup` first.".into());
     }
@@ -1287,6 +1284,19 @@ mod tests {
         let refused = |place: &Place| place.folder_lock().is_err_and(|why| is_busy(&why));
         let local = seen();
         assert!(!refused(&local));
+        let aside = "refs/langspan/line-aside";
+        let tree = run(&root, &["write-tree"]).unwrap();
+        let set_aside = || run(&root, &["update-ref", aside, &tree]).unwrap();
+        set_aside();
+        let lander = local.lander().unwrap();
+        assert!(refused(&local));
+        assert!(bring_in(&local).is_err_and(|why| is_busy(&why)));
+        drop(lander);
+        local.folder_lock().unwrap();
+        local.is_whole().unwrap();
+        set_aside();
+        assert_eq!(bring_in(&local).unwrap(), "No finished commits wait.");
+        local.is_whole().unwrap();
         std::fs::remove_file(own.join(OFF)).unwrap();
         assert!(refused(&local));
         assert!(bring_in(&local).is_err_and(|why| is_busy(&why)));

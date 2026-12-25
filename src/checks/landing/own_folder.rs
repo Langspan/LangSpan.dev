@@ -322,13 +322,17 @@ pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let Some(_lock) = folder.place.lock_while(waits)? else {
         return Ok(());
     };
+    folder.place.is_whole()?;
     let line = line_now(&folder.place.common);
     folder.recover()?;
-    let news = folder.catches_up();
+    let mut dirty = false;
+    let news = folder.catches_up(&mut dirty);
     if is_cut_off() {
         return news.map(drop);
     }
-    fs::write(folder.git.join(LINE_SEEN), line)?;
+    if !dirty {
+        fs::write(folder.git.join(LINE_SEEN), line)?;
+    }
     let news = news.unwrap_or_else(|why| format!("langspan: this folder stays as it is: {why}"));
     match news.is_empty() {
         true => Ok(()),
@@ -458,7 +462,7 @@ impl Folder {
         }
         let done = self.give(writer, said)?;
         if done && is_asked {
-            let news = self.catches_up()?;
+            let news = self.catches_up(&mut false)?;
             if !news.is_empty() {
                 said.push(news);
             }
@@ -873,9 +877,9 @@ impl Folder {
         Ok(open.map(str::to_owned).collect())
     }
 
-    fn catches_up(&self) -> Result<String, Error> {
-        self.sees_main()?;
-        let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
+    fn catches_up(&self, dirty: &mut bool) -> Result<String, Error> {
+        let tip = self.sees_main()?;
+        let head = self.commit("HEAD")?;
         let is_all_given = self.base()? == head;
         if head == tip || !is_all_given {
             return Ok(String::new());
@@ -898,6 +902,7 @@ impl Folder {
                 "langspan: this folder now stands on {tip:.10} of the line. Others changed {theirs}."
             ));
         }
+        *dirty = true;
         let both: Vec<_> = theirs.filter(|one| open.contains(*one)).collect();
         let both = match both.is_empty() {
             true => String::new(),

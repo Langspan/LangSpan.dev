@@ -133,11 +133,13 @@ fn only_the_set_that_was_shown_is_approved_and_never_by_yes_alone() {
     let installed = codex.base.home().join(".codex/hooks.json");
     let hooks = fs::read(&installed).unwrap();
     fs::remove_file(&installed).unwrap();
-    let before = codex.base.snapshot_of_setup();
+    let until = Instant::now() + Duration::from_secs(10);
+    langspan::ipc::autostart::stop(&codex.base.state_dir(), until).unwrap();
+    let before = codex.base.snapshot();
     let (ok, shown) = codex.setup(&["--yes", "--trust-codex-hooks", "0123456789abcdef"]);
     assert!(!ok, "{shown}");
     assert!(shown.contains("nothing was changed or approved"), "{shown}");
-    assert!(codex.base.snapshot_of_setup() == before, "{shown}");
+    assert!(codex.base.snapshot() == before, "{shown}");
     fs::write(&installed, hooks).unwrap();
     assert_eq!(shown_set(&shown), set);
     assert_eq!(codex.writes(), Vec::<Value>::new(), "{shown}");

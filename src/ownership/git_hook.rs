@@ -338,12 +338,20 @@ fn ours(path: &Path) -> bool {
     path.ends_with(PRE_PUSH) && fs::read_to_string(path).is_ok_and(|text| text.contains(MARKER))
 }
 
-pub(super) fn follow_files_go(state_dir: &Path, apply: bool) -> Result<Vec<PathBuf>, crate::Error> {
+pub(super) fn follow_files_go(
+    state_dir: &Path,
+    is_ours: &dyn Fn(&str) -> bool,
+    apply: bool,
+) -> Result<Vec<PathBuf>, crate::Error> {
+    let above = format!(
+        "#!/bin/sh\n{MARKER}\n# Written by `langspan line on`; `langspan uninstall` removes it.\n"
+    );
     let is_as_written = |path: &PathBuf| {
         let text = fs::read_to_string(path).unwrap_or_default();
-        let begins = text.starts_with(&format!("#!/bin/sh\n{MARKER}\n"));
-        let command = text.lines().nth(3).unwrap_or_default();
-        begins && text.lines().count() == 4 && super::left_by_0_71::is_our_command(command)
+        let command = text.strip_prefix(&above);
+        command
+            .and_then(|command| command.strip_suffix('\n'))
+            .is_some_and(is_ours)
     };
     let mut files = written(state_dir);
     files.retain(|path| path.ends_with("post-commit") && is_as_written(path));

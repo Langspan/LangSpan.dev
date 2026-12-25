@@ -82,20 +82,32 @@ fn plan_codex_root(
     let header = format!("[{TABLE}]\n");
     let block = format!("\n{OURS}\n{header}{ROOTS} = [{quoted}]\n");
     let line = format!("{ROOTS} = [{quoted}] {OURS}\n");
-    let (first, only) = (format!("[{quoted}, "), format!("[{quoted}]"));
     let list = format!("{ROOTS} = [");
+    let marked = format!("{list}\n{OURS}\n{quoted}");
+    let first = format!("{marked}, ");
+    let only = format!("{marked}]");
     let after = if !allowed {
-        [(&block, ""), (&line, ""), (&first, "["), (&only, "[]")]
-            .into_iter()
-            .find(|(ours, _)| text.contains(*ours))
-            .map(|(ours, rest)| text.replacen(ours, rest, 1))
+        if !text.contains(OURS) {
+            return Ok((text.to_owned(), None));
+        }
+        let config: toml::Table = toml::from_str(text)?;
+        let keep = config
+            .get(TABLE)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|table| table.len() > 1);
+        let rest = if keep { header.as_str() } else { "" };
+        [
+            (&block, rest),
+            (&line, ""),
+            (&first, &list),
+            (&only, &format!("{list}]")),
+        ]
+        .into_iter()
+        .find(|(ours, _)| text.contains(*ours))
+        .map(|(ours, rest)| text.replacen(ours, rest, 1))
     } else if !before.is_empty() || text.contains(&list) {
-        let more = if before.is_empty() {
-            &quoted
-        } else {
-            &format!("{quoted}, ")
-        };
-        Some(text.replacen(&list, &format!("{list}{more}"), 1))
+        let more = if before.is_empty() { &marked } else { &first };
+        Some(text.replacen(&list, more, 1))
     } else if text.contains(&header) {
         Some(text.replacen(&header, &format!("{header}{line}"), 1))
     } else {
@@ -144,6 +156,42 @@ pub(crate) fn codex_may_write(state_dir: &Path) -> bool {
 mod tests {
     use super::{plan_codex_root, roots};
     use std::path::Path;
+
+    fn plan(text: &str, install: bool) -> String {
+        let server = super::super::McpServer {
+            executable: "/bin/langspan".into(),
+            state_dir: "/s".into(),
+        };
+        let folders = (server.state_dir.as_path(), install, true);
+        super::plan_codex(
+            Some(text),
+            install.then_some(&server),
+            folders,
+            Path::new("config.toml"),
+        )
+        .unwrap()
+        .0
+    }
+
+    #[test]
+    fn codex_keeps_personal_keys_under_the_table_setup_created() {
+        let with = plan("[other]\nx = 1\n", true);
+        let with = with.replace("folders\"]\n", "folders\"]\nnetwork_access = true\n");
+        let after = plan(&with, false);
+        let parsed: toml::Table = toml::from_str(&after).unwrap();
+        assert_eq!(parsed[super::TABLE]["network_access"].as_bool(), Some(true));
+        assert_eq!(roots(&after), Some(vec![]));
+    }
+
+    #[test]
+    fn codex_keeps_an_unmarked_root() {
+        for more in ["", ", \"/other\""] {
+            let before = format!(
+                "[sandbox_workspace_write]\nwritable_roots = [\"/s/codex-folders\"{more}]\n"
+            );
+            assert_eq!(plan(&plan(&before, true), false), before);
+        }
+    }
 
     #[test]
     fn codex_gets_one_more_root_and_its_file_back_as_it_was() {

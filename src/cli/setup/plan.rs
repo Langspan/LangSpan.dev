@@ -62,26 +62,27 @@ impl Mode {
     }
 }
 
-pub(super) fn show_landing(state_dir: &Path, vendors: &[Vendor], on: bool) {
+pub(super) fn show_landing(state_dir: &Path, vendors: &[Vendor], mode: Mode, agreed: bool) {
     println!("Landing:");
-    if !on {
+    if !mode.lands() && !agreed {
         println!(
             "  Not switched on: only you can agree to it. Run `langspan setup` in a terminal of your own, without --yes, and answer there."
         );
-        return;
-    }
-    if is_off_everywhere(state_dir) {
+    } else if is_off_everywhere(state_dir) {
         println!(
             "  Off on this whole machine, as you chose. `langspan line on everywhere` turns it on."
         );
+    } else {
+        println!(
+            "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
+        );
+        println!(
+            "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
+        );
+    }
+    if !mode.lands() {
         return;
     }
-    println!(
-        "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
-    );
-    println!(
-        "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
-    );
     for (vendor, tool, file, key, folders) in [
         (
             Vendor::ClaudeCode,

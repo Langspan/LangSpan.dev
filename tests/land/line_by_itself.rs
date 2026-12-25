@@ -39,9 +39,11 @@ impl World {
     pub(crate) fn coordinator_with(&self, setting: &str, value: &str) -> Owned {
         let state = self.base.join("state");
         let mut command = self.command(support::langspan_executable(), &self.base);
+        if setting != "LANGSPAN_TEST_IDLE_EXIT_MS" || value == "0" {
+            command.env("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", "300");
+        }
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
-            .env("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", "300")
             .env(setting, value)
             .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
@@ -533,16 +535,23 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
     let (mine, theirs) = (one.sent_away(), two.sent_away());
     let mut told = String::new();
+    let mut other = String::new();
     for (agent, folder, file, text) in [
         (&one, &mine, "a.txt", "a\n"),
         (&two, &theirs, "bad.txt", "BROKEN\n"),
         (&one, &mine, "b.txt", "b\n"),
         (&two, &theirs, "c.txt", "c\n"),
     ] {
-        told += &agent.write(&folder.join(file), text).unwrap();
+        let heard = agent.write(&folder.join(file), text).unwrap();
+        let replies = if folder == &mine {
+            &mut other
+        } else {
+            &mut told
+        };
+        *replies += &heard;
         let done = agent.commits(folder, file);
         assert!(done.contains("is on the line."), "{done}");
-        told += &done;
+        *replies += &done;
     }
     for piece in ["a.txt", "b.txt", "c.txt"] {
         world.lands("the good pieces to land", piece);
@@ -569,7 +578,18 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         "{told}"
     );
     assert!(!told.contains("ghp_"), "{told}");
-    assert!(!one.next_call(&mine).contains("bad.txt"));
+    let next = one.next_call(&mine);
+    assert!(!next.contains("bad.txt"));
+    other += &next;
+    let rejection = r#"Your piece \"bad.txt\" fails the check"#;
+    assert!(told.contains(rejection), "{told}");
+    assert!(
+        !other.contains(rejection)
+            && !other.contains(off_the_line)
+            && !other.contains("ghp_")
+            && !other.contains(r#"error: \\\"[redacted"#),
+        "{other}"
+    );
     assert_eq!(held(&person), before);
 
     let back = told
@@ -579,11 +599,17 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         .split('`')
         .next()
         .unwrap();
+    assert!(!other.contains(&format!("line back {back}")), "{other}");
     let (whole, text) = world.line(&theirs, &["back", back]);
     assert!(whole, "{text}");
     two.write(&theirs.join("bad.txt"), "repaired\n").unwrap();
     two.commits(&theirs, "bad.txt");
     world.lands("the repaired piece to land", "bad.txt");
+    let after = two.next_call(&theirs);
+    assert!(
+        !after.contains("taken out") && !after.contains("is off the line"),
+        "{after}"
+    );
 }
 
 #[test]
