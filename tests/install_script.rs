@@ -371,11 +371,12 @@ fn nothing_the_install_started_goes_on_after_it() {
     let fixture = Fixture::new("after");
     support::write_prewarmed_executable(
         fixture.base.join("stubs/sleep"),
-        "#!/bin/sh\necho $$ >> \"$HOME/sleeps\"\nexec /bin/sleep \"$@\"\n",
+        "#!/bin/sh\ntrap '' TERM\necho $$ >> \"$HOME/sleeps\"\nexec /bin/sleep \"$@\"\n",
     );
     let output = fixture.run("Darwin", "arm64", &[], false);
     assert!(output.status.success(), "{output:?}");
     let sleeps = fs::read_to_string(fixture.base.join("home/sleeps")).unwrap_or_default();
+    assert!(!sleeps.is_empty(), "the install limits what it starts");
     support::wait_until(
         "each sleep to end",
         std::time::Duration::from_secs(10),

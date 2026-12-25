@@ -180,11 +180,10 @@ bounded() {
 	"$@" >"$tmp/gh.out" 2>&1 &
 	pid=$!
 	(
-		waits=
-		trap 'kill $waits; exit' TERM
-		sleep "$limit" &
-		waits=$!
-		wait "$waits"
+		while [ "$limit" -gt 0 ]; do
+			sleep 1
+			limit=$((limit - 1))
+		done
 		kill "$pid"
 	) >/dev/null 2>&1 &
 	watcher=$!
