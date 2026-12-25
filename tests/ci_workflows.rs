@@ -1844,10 +1844,13 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
             format!(
                 "\n    if: needs.{platform}.outputs.code == 'true' && needs.{platform}.outputs.fast != 'true'\n"
             ),
-            "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
+            match platform {
+"macos" => "\n        shard: [1, 2, 3, 4, 5, 6, 7, 8]\n".into(),
+_ => "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
+},
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
             match platform {
-                "macos" => "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/6\n".into(),
+                "macos" => "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/8\n".into(),
                 _ => "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}\n".into(),
             },
         ] {
