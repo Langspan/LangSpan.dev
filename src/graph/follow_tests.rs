@@ -50,7 +50,7 @@ impl Checkout {
             conflicted: false,
         };
         self.look.unobserved.remove(path);
-        self.look.files.insert(path, version);
+        self.look.files.insert(path, version.into());
     }
 
     fn write(&mut self, path: &str, text: &str, dirty: bool) {
@@ -82,9 +82,12 @@ impl Checkout {
     }
 
     fn try_follow(&self, index: &mut Index) -> Result<Vec<Notice>, Failure> {
-        let far = Instant::now() + Duration::from_secs(60);
+        self.follow_until(index, Instant::now() + Duration::from_secs(60))
+    }
+
+    fn follow_until(&self, index: &mut Index, end: Instant) -> Result<Vec<Notice>, Failure> {
         let look = Arc::new(self.look.clone());
-        index.follow("w", &self.dir, self.revision, &look, far)
+        index.follow("w", &self.dir, self.revision, &look, end)
     }
 
     fn follow(&self, index: &mut Index) -> Vec<Notice> {
@@ -120,7 +123,7 @@ fn held(index: &Index) -> Vec<String> {
         "SELECT 'inflight', path, name, signature, renamed_from, fresh FROM inflight",
         "SELECT 'compared', path, digest, head_object FROM inflight_files",
         "SELECT 'total', files, behind, partial, blind FROM totals",
-        "SELECT 'summary', unread FROM scan_summary",
+        "SELECT 'summary', unread, changed FROM scan_summary",
         "SELECT 'retry', path, stage, version, failures, next_pass FROM retries",
     ] {
         let mut statement = index.connection.prepare(sql).unwrap();
@@ -203,6 +206,51 @@ fn whatever_comes_between_two_looks_the_index_ends_as_a_fresh_one() {
     }
 }
 
+#[test]
+fn an_index_with_schema_16_is_rebuilt() {
+    let mut checkout = Checkout::of("schema-16", 1);
+    let index = checkout.settled("graph.sqlite3");
+    index
+        .connection
+        .pragma_update(None, "user_version", 16)
+        .unwrap();
+    drop(index);
+    let rebuilt = checkout.open("graph.sqlite3");
+    assert!(rebuilt.symbol("w", "same", 10).unwrap().is_empty());
+}
+
+#[test]
+fn a_pass_without_time_says_that_files_are_left() {
+    let mut checkout = Checkout::of("no-time", 1);
+    checkout.write("a.rs", SAME, false);
+    let mut index = checkout.open("graph.sqlite3");
+    checkout.follow_until(&mut index, Instant::now()).unwrap();
+    assert_eq!(index.settled["w"].unfinished.len(), 2);
+    assert!(index.unfinished());
+    assert!(index.symbol("w", "same", 10).unwrap().is_empty());
+    checkout.follow(&mut index);
+    assert_eq!(index.settled["w"].unfinished.len(), 0);
+    assert!(!index.unfinished());
+    assert_eq!(index.symbol("w", "same", 10).unwrap().len(), 2);
+}
+
+#[test]
+fn a_pass_without_time_to_compare_with_head_says_that_work_is_left() {
+    let mut checkout = Checkout::of("no-time-to-compare", 1);
+    let mut index = checkout.settled("graph.sqlite3");
+    let inflight = |index: &Index| {
+        let count = "SELECT count(*) FROM inflight";
+        let row = |row: &rusqlite::Row<'_>| row.get::<_, i64>(0);
+        index.connection.query_row(count, [], row).unwrap()
+    };
+    checkout.show("f0.rs", SAME, true);
+    checkout.follow_until(&mut index, Instant::now()).unwrap();
+    assert_eq!(index.settled["w"].unfinished.len(), 0);
+    assert_eq!((inflight(&index), index.unfinished()), (0, true));
+    checkout.follow(&mut index);
+    assert_eq!((inflight(&index), index.unfinished()), (1, false));
+}
+
 struct Sliced {
     held: Checkout,
     root: PathBuf,
@@ -252,7 +300,7 @@ impl Sliced {
         let far = Instant::now() + Duration::from_secs(60);
         let mut told = Vec::new();
         for _ in 0..50 {
-            self.memo.begin(crate::store::wall_now_ms(), true);
+            self.memo.begin(crate::store::wall_now_ms());
             let scan = scan_with_memo(&self.root, far, &mut self.memo, true, &[]).unwrap();
             told.extend(self.index.follow("w", &self.root, 0, &scan, far).unwrap());
             each(&self.index, &scan);
@@ -319,7 +367,7 @@ fn a_folder_that_moved_unseen_and_is_read_in_several_scans_keeps_every_move() {
 
 fn one_slice_and_a_restart(sliced: &mut Sliced) {
     let far = Instant::now() + Duration::from_secs(60);
-    sliced.memo.begin(crate::store::wall_now_ms(), true);
+    sliced.memo.begin(crate::store::wall_now_ms());
     let scan = scan_with_memo(&sliced.root, far, &mut sliced.memo, true, &[]).unwrap();
     assert!(scan.coverage.omitted > 0, "it was read at once");
     let told = sliced.index.follow("w", &sliced.root, 0, &scan, far);
@@ -412,11 +460,7 @@ fn a_moved_file_is_found_once_it_is_read_and_until_then_the_answer_says_it_is_no
     });
 }
 
-#[test]
-fn a_rename_waits_for_a_caller_with_open_edits_whose_folder_moved_and_then_finds_it() {
-    let mut sliced = Sliced::of("moved-caller", &FOLDER);
-    sliced.write("old/b.rs", "pub fn b() { c(); c(); }\n");
-    sliced.read(|_, _| {});
+fn a_rename_waits_for(sliced: &mut Sliced, path: &str) {
     let of = crate::ids::registration::Registration {
         workspace_id: "w".into(),
         root: sliced.root.clone(),
@@ -424,17 +468,34 @@ fn a_rename_waits_for_a_caller_with_open_edits_whose_folder_moved_and_then_finds
     };
     let names = ["c".to_owned()];
     let callers = |index: &Index| index.inflight_callers(&of, &names).unwrap();
-    let caller = |path: &str| vec![("c".to_owned(), path.to_owned())];
-    assert_eq!(callers(&sliced.index), (caller("old/b.rs"), true));
-    sliced.rename("old", "new");
+    let caller = vec![("c".to_owned(), path.to_owned())];
     let mut waits = 0;
     sliced.read(|index, _| {
         let (found, all_read) = callers(index);
-        assert!(!all_read || found == caller("new/b.rs"), "{found:?}");
+        assert!(!all_read || found == caller, "{found:?}");
         waits += usize::from(!all_read);
     });
     assert!(waits > 0, "it was read at once");
-    assert_eq!(callers(&sliced.index), (caller("new/b.rs"), true));
+    assert_eq!(callers(&sliced.index), (caller, true));
+}
+
+#[test]
+fn a_rename_waits_for_a_caller_with_open_edits_whose_folder_moved() {
+    let mut sliced = Sliced::of("moved-caller", &FOLDER);
+    sliced.write("old/b.rs", "pub fn b() { c(); c(); }\n");
+    sliced.read(|_, _| {});
+    sliced.rename("old", "new");
+    a_rename_waits_for(&mut sliced, "new/b.rs");
+}
+
+#[test]
+fn a_rename_waits_for_a_caller_in_a_changed_file_that_is_still_unread() {
+    let mut sliced = Sliced::of("unread-caller", &FOLDER);
+    for name in ["d", "e", "f"] {
+        sliced.write(&format!("{name}.rs"), "pub fn other() {}\n");
+    }
+    sliced.write("z.rs", "fn z() { c(); }\n");
+    a_rename_waits_for(&mut sliced, "z.rs");
 }
 
 #[test]
@@ -584,7 +645,6 @@ fn a_first_map_reads_no_more_rows_for_a_file_of_a_large_checkout_than_of_a_small
         let names = (1..files).map(|n| format!("f{n}.rs"));
         checkout.look.unobserved.extend(names);
         let mut index = checkout.open("graph.sqlite3");
-        index.files_per_pass = 15;
         index.connection.set_prepared_statement_cache_capacity(0);
         let path = checkout.dir.join("graph.sqlite3");
         work::count(&mut index.connection, &path);
@@ -602,4 +662,15 @@ fn a_first_map_reads_no_more_rows_for_a_file_of_a_large_checkout_than_of_a_small
     });
     let [small, large] = work;
     assert!(small > 0 && large < small * 5 / 4, "{small} {large}");
+}
+
+#[test]
+fn a_pass_with_time_enough_parses_every_file() {
+    let mut checkout = Checkout::of("whole", 1);
+    for n in 1..1_200 {
+        checkout.write(&format!("f{n}.rs"), &format!("fn f{n}() {{}}\n"), false);
+    }
+    let mut index = checkout.open("graph.sqlite3");
+    checkout.follow(&mut index);
+    assert!(!index.unfinished() && index.left.is_empty());
 }

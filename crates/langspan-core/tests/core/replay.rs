@@ -375,6 +375,7 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::IntentSet { .. } => 17,
         Event::IntentEnded { .. } => 61,
         Event::LeaseGranted { .. } => 22,
+        Event::LeaseKept { .. } => 226,
         Event::LeaseCompleted { .. } => 27,
         Event::LeaseExpired { .. } => 34,
         Event::OperationObserved { .. } => 25,

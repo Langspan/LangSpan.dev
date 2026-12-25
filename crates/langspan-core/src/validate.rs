@@ -432,7 +432,7 @@ pub(crate) fn validate_workspace(state: &State, workspace: &Workspace) -> Result
 
 fn validate_no_parent_claims(state: &State, workspace: &Workspace) -> Result<(), CoreError> {
     for lease in state.leases.values() {
-        if lease.status != LeaseStatus::Active || lease.generation != state.generation {
+        if lease.status != LeaseStatus::Active {
             continue;
         }
         let Some(parent) = state.workspaces.get(&lease.workspace_id) else {

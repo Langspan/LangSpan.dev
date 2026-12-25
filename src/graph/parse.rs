@@ -23,6 +23,7 @@ pub(super) struct ParsedFile {
     pub(super) graph: FileGraph,
     /// The digest of each symbol's body.
     pub(super) bodies: Vec<String>,
+    pub(super) sha256: String,
 }
 
 pub(super) enum Parsed {
@@ -58,7 +59,12 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
         .iter()
         .map(|symbol| hex(bytes.get(symbol.bytes.clone()).unwrap_or_default()))
         .collect();
-    Parsed::File(Box::new(ParsedFile { graph, bodies }))
+    let sha256 = hex(&bytes);
+    Parsed::File(Box::new(ParsedFile {
+        graph,
+        bodies,
+        sha256,
+    }))
 }
 
 /// Parse each of `files`, a path with its scanned digest, and `write` each in
@@ -67,11 +73,12 @@ pub(super) fn parse_each<E>(
     root: &Path,
     files: &[(&str, &str)],
     deadline: Instant,
+    start_batch: bool,
     write: impl FnMut(usize, Parsed) -> Result<(), E>,
 ) -> Result<(), E> {
     let one = |at: usize| {
         let (path, digest) = files.get(at)?;
-        (Instant::now() < deadline).then(|| parse(root, path, digest))
+        (start_batch && at < AHEAD || Instant::now() < deadline).then(|| parse(root, path, digest))
     };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let threads = (cores / 2).clamp(1, MAX_THREADS).min(files.len());
@@ -204,7 +211,7 @@ mod tests {
             .collect();
         let run = |deadline, stop_at: usize| {
             let mut seen = Vec::new();
-            let ended = parse_each(&root, &files, deadline, |at, parsed| {
+            let ended = parse_each(&root, &files, deadline, false, |at, parsed| {
                 let Parsed::File(file) = parsed else {
                     return Err(format!("{at} was not parsed"));
                 };

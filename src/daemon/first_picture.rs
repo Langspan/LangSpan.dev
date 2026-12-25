@@ -13,10 +13,12 @@ use std::{
 const LONGEST: Duration = Duration::from_secs(60);
 static LOOKING: Mutex<()> = Mutex::new(());
 static WAITING: Mutex<BTreeSet<Owed>> = Mutex::new(BTreeSet::new());
+static WITHOUT_A_COPY: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Owed {
     root: PathBuf,
+    workspace_id: String,
     picture_for: Option<String>,
 }
 
@@ -42,6 +44,7 @@ pub(super) fn owed(state: &State, state_dir: &Path, command: &Command) -> Option
     let workspace = state.workspaces().get(workspace_id)?;
     Some(Owed {
         root: PathBuf::from(&workspace.root),
+        workspace_id: workspace_id.to_owned(),
         picture_for,
     })
 }
@@ -54,11 +57,18 @@ pub(super) fn take(state_dir: &Path, owed: Owed) {
     let look = move || {
         let _turn = lock(&LOOKING);
         lock(&WAITING).remove(&owed);
-        let Owed { root, picture_for } = owed;
+        let Owed {
+            root,
+            workspace_id,
+            picture_for,
+        } = owed;
         if picture_for.is_some() {
             push_hook::complete(&root, &state_dir, Instant::now() + LONGEST);
         }
-        crate::shell::keep_a_copy(&state_dir, &root, Instant::now() + LONGEST);
+        let result = crate::shell::keep_a_copy(&state_dir, &root, Instant::now() + LONGEST);
+        if let Some(line) = copy_warning(&root, &workspace_id, result) {
+            crate::text::log_line::log_json(&line);
+        }
         if let Some(session_id) = picture_for
             && !take_picture(&state_dir, &root, &session_id, Instant::now() + LONGEST)
         {
@@ -72,4 +82,43 @@ pub(super) fn take(state_dir: &Path, owed: Owed) {
             "level": "warn", "event": "first_picture_not_taken", "detail": error.to_string()
         }));
     }
+}
+
+fn copy_warning(
+    root: &Path,
+    workspace_id: &str,
+    result: Result<bool, crate::git::GitError>,
+) -> Option<serde_json::Value> {
+    match result {
+        Ok(true) => {
+            lock(&WITHOUT_A_COPY).remove(root);
+        }
+        Err(why) if lock(&WITHOUT_A_COPY).insert(root.to_owned()) => {
+            return Some(serde_json::json!({
+                "level": "warn", "event": "index_copy_not_kept", "workspace_id": workspace_id,
+                "detail": why.to_string()
+            }));
+        }
+        Ok(false) | Err(_) => {}
+    }
+    None
+}
+
+#[test]
+fn warning_once_across_a_skipped_turn() {
+    let root = Path::new("/absent/checkout");
+    let skipped = crate::shell::keep_a_copy(root, root, Instant::now() + LONGEST);
+    assert!(skipped.is_ok());
+    let failed = || Err(crate::git::GitError::TimedOut);
+    let lines: Vec<_> = [failed(), failed(), skipped, failed()]
+        .into_iter()
+        .filter_map(|result| copy_warning(root, "app", result))
+        .collect();
+    assert_eq!(lines.len(), 1);
+    let line = lines.first().unwrap();
+    assert_eq!(line.get("event").unwrap(), "index_copy_not_kept");
+    assert_eq!(line.get("workspace_id").unwrap(), "app");
+    assert!(copy_warning(root, "app", Ok(true)).is_none());
+    assert!(copy_warning(root, "app", failed()).is_some());
+    assert!(!line.to_string().contains(root.to_str().unwrap()));
 }

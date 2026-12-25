@@ -126,7 +126,6 @@ PromptTargets
 RANK_CANDIDATES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
-REFUSAL_RETENTION_MS
 RankInputs
 RankReason
 Recall
@@ -209,6 +208,7 @@ inflight_told
 inside_quotes
 is_graph_name
 is_qualifier
+lease_expiries
 live_lease
 live_sessions
 live_workspaces

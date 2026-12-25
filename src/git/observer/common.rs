@@ -1,24 +1,24 @@
 //! What the checkouts of one repository share: each holds only what differs.
 
-use super::{Entry, FileKind, FileVersion, Indexed, Mode, ReadFile, Snapshot};
+use super::{Entry, FileKind, FileVersion, Indexed, Mode, ReadFile, Snapshot, Version};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeMap};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 /// A file as it is wherever the index holds `entry` and nobody changed it.
 pub(crate) struct Line {
     pub(super) path: Box<str>,
     pub(super) entry: Entry,
-    pub(super) digest: [u8; 32],
     pub(super) size: u64,
 }
 
 impl Line {
     pub(super) fn read(&self) -> ReadFile {
         ReadFile {
-            digest: self.digest,
+            digest: None,
             size: self.size,
             kind: self.entry.kind(),
             executable: self.entry.mode == Mode::Executable,
@@ -32,9 +32,15 @@ pub(crate) struct Common {
     pub(super) lines: Vec<Line>,
     pub(super) folders: Vec<Box<str>>,
     pub(super) rules: Vec<Box<str>>,
+    misnamed: Mutex<BTreeMap<PathBuf, BTreeSet<String>>>,
 }
 
 impl Common {
+    /// By checkout the files that do not hold the blob a scan took them for.
+    pub(crate) fn misnamed(&self) -> MutexGuard<'_, BTreeMap<PathBuf, BTreeSet<String>>> {
+        self.misnamed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(super) fn of(lines: Vec<Line>) -> Self {
         let folders = folders_of(lines.iter().map(|line| &*line.path));
         let rules = lines.iter().map(|line| &line.path);
@@ -43,6 +49,7 @@ impl Common {
             rules: rules.cloned().collect(),
             folders: folders.into_iter().map(Into::into).collect(),
             lines,
+            misnamed: Mutex::default(),
         }
     }
 
@@ -89,10 +96,11 @@ impl OnLine for Indexed {
     }
 }
 
-impl OnLine for FileVersion {
+impl OnLine for Version {
     fn on(line: &Line) -> Self {
         Self {
-            digest: Some(crate::ids::sha256::hex(&line.digest)),
+            digest: None,
+            blob: Some(line.entry.object.clone()),
             kind: line.entry.kind(),
             dirty: false,
             conflicted: false,
@@ -106,7 +114,7 @@ pub(crate) struct Over<V> {
     pub(super) own: BTreeMap<String, Option<V>>,
 }
 
-pub(crate) type Files = Over<FileVersion>;
+pub(crate) type Files = Over<Version>;
 
 pub(crate) type Look = Snapshot<Files>;
 
@@ -122,6 +130,27 @@ impl<V> Default for Over<V> {
 impl<V: OnLine> From<BTreeMap<String, V>> for Over<V> {
     fn from(all: BTreeMap<String, V>) -> Self {
         Self::of(Arc::default(), all)
+    }
+}
+
+impl From<BTreeMap<String, FileVersion>> for Files {
+    fn from(all: BTreeMap<String, FileVersion>) -> Self {
+        let all = all.into_iter().map(|(path, held)| (path, held.into()));
+        Self::from(all.collect::<BTreeMap<String, Version>>())
+    }
+}
+
+impl Over<Indexed> {
+    pub(super) fn apart_from_lines(&self) -> usize {
+        let could_be_line = |held: &Indexed| {
+            let looked_at = !held.conflicted && !held.skip_worktree && !held.assumed;
+            looked_at && held.entry.mode != Mode::Gitlink
+        };
+        let own = self.own.iter();
+        own.filter(|(path, held)| {
+            held.as_ref().is_none_or(could_be_line) || self.common.at(path).is_some()
+        })
+        .count()
     }
 }
 
@@ -253,6 +282,8 @@ pub(crate) struct Stored {
     version: FileVersion,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     blob: Option<(Box<str>, u64, bool)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<Box<str>>,
 }
 
 impl Files {
@@ -262,13 +293,15 @@ impl Files {
 
     pub(crate) fn stored(&self, wanted: impl Fn(&str) -> bool) -> Vec<(&str, Stored)> {
         let all = self.iter().filter(|(path, _)| wanted(path));
-        let stored = all.map(|(path, version)| {
+        let stored = all.map(|(path, mut version)| {
             let line = self.common.line(path);
             let line = line.filter(|_| !self.own.contains_key(path));
             let blob = line.map(|Line { entry, size, .. }| {
                 (entry.object.clone(), *size, entry.mode == Mode::Executable)
             });
-            (path, Stored { version, blob })
+            let id = version.blob.take().filter(|_| blob.is_none());
+            let version = version.into();
+            (path, Stored { version, blob, id })
         });
         stored.collect()
     }
@@ -276,15 +309,15 @@ impl Files {
     pub(crate) fn from_stored(all: BTreeMap<String, Stored>) -> Self {
         let mut own = BTreeMap::new();
         let mut lines = Vec::new();
-        for (path, Stored { version, blob }) in all {
-            let digest = version
-                .digest
-                .as_deref()
-                .and_then(crate::ids::sha256::from_hex);
+        for (path, Stored { version, blob, id }) in all {
             let regular = version.kind == FileKind::Regular;
-            let (Some((object, size, executable)), Some(digest), false) =
-                (blob, digest, version.dirty || version.conflicted)
+            let (Some((object, size, executable)), false) =
+                (blob, version.dirty || version.conflicted)
             else {
+                let version = Version {
+                    blob: id,
+                    ..version.into()
+                };
                 own.insert(path, Some(version));
                 continue;
             };
@@ -296,7 +329,6 @@ impl Files {
             lines.push(Line {
                 path: path.into(),
                 entry: Entry { object, mode },
-                digest,
                 size,
             });
         }

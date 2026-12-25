@@ -176,7 +176,7 @@ pub(super) fn rewritten_paths<'a>(
     deadline: Instant,
 ) -> Result<BTreeSet<String>, GitError> {
     let encoding = "working-tree-encoding";
-    let arguments = ["check-attr", "-z", "--stdin", "filter", encoding];
+    let arguments = ["check-attr", "-z", "--stdin", "filter", "ident", encoding];
     let paths = paths.flat_map(|path| [path, "\0"]).collect();
     let (status, told) =
         crate::git::run_with_input(root, &arguments, &[], paths, deadline, usize::MAX)?;

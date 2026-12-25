@@ -3,7 +3,7 @@
 
 use super::compact::delete_workspaces;
 use super::*;
-use crate::git::observer::{FileKind, FileVersion};
+use crate::git::observer::{BLOB, FileKind, Unread, Version};
 use langspan_core::InterfaceChange;
 use langspan_graph::{Change, FileGraph, Language, Symbol, SymbolKind};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, Transaction, params};
@@ -179,7 +179,7 @@ CREATE INDEX files_changed ON files(workspace_id, path) WHERE dirty;
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 CREATE TABLE contents (
     id INTEGER PRIMARY KEY, project INTEGER NOT NULL, key TEXT NOT NULL,
-    partial INTEGER NOT NULL, UNIQUE (project, key));
+    partial INTEGER NOT NULL, sha256 TEXT NOT NULL, UNIQUE (project, key));
 CREATE TABLE mentions (
     name TEXT NOT NULL, project INTEGER NOT NULL, content INTEGER NOT NULL,
     lines TEXT NOT NULL, PRIMARY KEY (name, project, content)) WITHOUT ROWID;
@@ -206,12 +206,12 @@ CREATE TRIGGER content_gone AFTER DELETE ON contents BEGIN
     DELETE FROM symbols WHERE content = old.id;
 END;
 CREATE VIEW defined AS
-    SELECT r.workspace_id, f.path, f.digest, s.*
+    SELECT r.workspace_id, f.path, s.*
     FROM roots r CROSS JOIN symbols s USING (project)
     CROSS JOIN files f INDEXED BY files_by_content
     ON f.content = s.content AND f.workspace_id = r.workspace_id;
 CREATE VIEW mentioned AS
-    SELECT r.workspace_id, f.path, f.digest, m.name, m.lines
+    SELECT r.workspace_id, f.path, m.content, m.name, m.lines
     FROM roots r CROSS JOIN mentions m USING (project)
     CROSS JOIN files f INDEXED BY files_by_content
     ON f.content = m.content AND f.workspace_id = r.workspace_id;
@@ -219,7 +219,8 @@ CREATE TABLE unread (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 CREATE TABLE scan_summary (
-    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
+    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL,
+    changed INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE roots (
     workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
     revision INTEGER NOT NULL, project INTEGER NOT NULL) WITHOUT ROWID;
@@ -308,8 +309,10 @@ fn content_of(
     if let Some((id, _)) = known_content(tx, project, key)? {
         return Ok(id);
     }
-    tx.prepare_cached("INSERT INTO contents(project, key, partial) VALUES (?1, ?2, ?3)")?
-        .execute(params![project, key, file.graph.partial])?;
+    tx.prepare_cached(
+        "INSERT INTO contents(project, key, partial, sha256) VALUES (?1, ?2, ?3, ?4)",
+    )?
+    .execute(params![project, key, file.graph.partial, file.sha256])?;
     let id = tx.last_insert_rowid();
     let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
@@ -421,13 +424,14 @@ impl Index {
             connection,
             checkpoint_pending: false,
             log_held: false,
-            files_per_pass: FILES_PER_PASS,
+            files_per_pass: usize::MAX,
             settled: HashMap::new(),
             complete: false,
             left: BTreeSet::new(),
             came: HashMap::new(),
             watched: Default::default(),
             unfinished: false,
+            misnamed: Vec::new(),
         }
     }
 
@@ -876,15 +880,17 @@ pub(super) fn read_exact_version(
         .take(max as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= max && crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes)) == digest)
-        .then_some(bytes)
+    let same = match digest.strip_prefix(BLOB) {
+        Some(id) => crate::git::observer::blob_id(&bytes, id.len()).as_deref() == Some(id),
+        None => crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes)) == digest,
+    };
+    (bytes.len() <= max && same).then_some(bytes)
 }
 
-/// Regular files in a supported language, with the digest the scan recorded.
-fn indexable<'a>(files: impl Iterator<Item = (&'a str, FileVersion)>) -> BTreeMap<String, String> {
+fn indexable<'a>(files: impl Iterator<Item = (&'a str, Version)>) -> BTreeMap<String, String> {
     files
         .filter(|(path, v)| v.kind == FileKind::Regular && Language::for_path(path).is_some())
-        .filter_map(|(path, v)| Some((path.to_owned(), v.digest?)))
+        .filter_map(|(path, v)| Some((path.to_owned(), v.content()?)))
         .collect()
 }
 
@@ -898,8 +904,8 @@ pub struct ScanBlind {
     /// Supported-language files the scan did not read, the first `MAX_UNREAD`
     /// in path order.
     pub unread: BTreeSet<String>,
-    /// How many there are in all.
     pub count: u32,
+    pub changed_and_to_be_read: bool,
 }
 
 /// One complete scan as the indexer needs it.
@@ -934,11 +940,12 @@ impl ScanView {
 
     pub(super) fn seen(snapshot: &Look, among: Option<&BTreeSet<String>>) -> Self {
         let mut blind = ScanBlind::default();
-        for path in snapshot.unread.keys() {
+        for (path, why) in &snapshot.unread {
             if Language::for_path(path).is_none() {
                 continue;
             }
             blind.count += 1;
+            blind.changed_and_to_be_read |= *why == Unread::Changed;
             if blind.unread.len() < MAX_UNREAD {
                 blind.unread.insert(path.clone());
             }
@@ -993,9 +1000,8 @@ pub(super) fn write_scan_blind(
         }
     }
     tx.execute(
-        "INSERT INTO scan_summary VALUES (?1, ?2)
-         ON CONFLICT(workspace_id) DO UPDATE SET unread = excluded.unread",
-        params![workspace_id, blind.count],
+        "REPLACE INTO scan_summary VALUES (?1, ?2, ?3)",
+        params![workspace_id, blind.count, blind.changed_and_to_be_read],
     )?;
     Ok(())
 }

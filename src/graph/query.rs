@@ -1,6 +1,6 @@
 //! Read queries over the index: definitions, mentions and what depends on them.
 
-use super::{write::aside, *};
+use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,7 +15,8 @@ const IN_FILES: &str = "files f CROSS JOIN symbols s ON s.name = ?2 AND s.conten
 
 type Mentions = Vec<(String, u32)>;
 
-const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported, digest";
+const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported,
+    (SELECT sha256 FROM contents WHERE id = s.content)";
 
 /// The index holds no planner statistics, so to avoid a sort SQLite will walk every
 /// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
@@ -114,20 +115,14 @@ impl Index {
         }
         let snapshot = self.connection.unchecked_transaction()?;
         let all_read = self.query_one(
-            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1)
+            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1 AND NOT changed)
              AND NOT EXISTS(SELECT 1 FROM files f INDEXED BY files_changed
                  WHERE f.workspace_id = ?1 AND f.dirty
                  AND f.behind AND f.oversize_digest IS NOT f.scan_digest
                  AND NOT EXISTS(SELECT 1 FROM retries r WHERE r.workspace_id = ?1
                      AND r.path = f.path AND r.stage = ?2 AND r.version = f.scan_digest
-                     AND r.failures >= ?3))
-             AND NOT EXISTS(SELECT 1 FROM files WHERE workspace_id = ?4)",
-            params![
-                of.workspace_id,
-                Retries::INDEX,
-                Retries::ATTEMPTS,
-                aside(&of.workspace_id)
-            ],
+                     AND r.failures >= ?3))",
+            params![of.workspace_id, Retries::INDEX, Retries::ATTEMPTS],
             |row| row.get(0),
         )?;
         let callers = self.query_all(
@@ -156,8 +151,8 @@ impl Index {
         let among = serde_json::to_string(&among.into_iter().collect::<Vec<_>>())?;
         self.query_all(
             &format!(
-                "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
-                 WHERE f.workspace_id = ?1 AND f.path = d.value
+                "SELECT f.path, c.sha256 FROM json_each(?3) d CROSS JOIN files f
+                 JOIN contents c ON c.id = f.content WHERE f.workspace_id = ?1 AND f.path = d.value
                  AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2 AND {OWN}
                              AND m.content = f.content) ORDER BY f.path"
             ),
@@ -302,7 +297,7 @@ impl Index {
         )?;
         Ok(match common {
             true => IN_FILES,
-            false => "defined WHERE workspace_id = ?1 AND name = ?2",
+            false => "defined s WHERE workspace_id = ?1 AND name = ?2",
         })
     }
 
@@ -377,7 +372,7 @@ impl Index {
     ) -> Result<Vec<SymbolRef>, Failure> {
         let there = format!("SELECT {SYMBOL} FROM {IN_FILES} AND path = ?3");
         let anywhere =
-            format!("SELECT {SYMBOL} FROM defined WHERE workspace_id = ?1 AND name = ?2 LIMIT 1");
+            format!("SELECT {SYMBOL} FROM defined s WHERE workspace_id = ?1 AND name = ?2 LIMIT 1");
         let mut found = Vec::new();
         for (name, path) in asked {
             found.extend(self.query_all::<_, Vec<_>>(
@@ -413,7 +408,7 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<NameRef>, Failure> {
         self.query_all(
-            "SELECT m.path, m.name, l.value, m.digest
+            "SELECT m.path, m.name, l.value, (SELECT sha256 FROM contents WHERE id = m.content)
              FROM (SELECT * FROM mentioned WHERE workspace_id = ?1 AND name = ?2
                    ORDER BY path LIMIT ?3) m, json_each(m.lines) l
              ORDER BY m.path, l.value LIMIT ?3",
@@ -471,7 +466,7 @@ impl Index {
         let asked = serde_json::json!({"name": name, "own": own, "peers": peers}).to_string();
         let more: Vec<SymbolRef> = self.query_all(
             &format!(
-                "SELECT {SYMBOL} FROM defined
+                "SELECT {SYMBOL} FROM defined s
                  WHERE workspace_id = ?1 AND name = json_extract(?2, '$.name')
                  AND (path IN (SELECT value FROM json_each(?2, '$.own'))
                       OR path IN (SELECT value FROM json_each(?2, '$.peers')))

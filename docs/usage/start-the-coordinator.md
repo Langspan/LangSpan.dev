@@ -40,7 +40,7 @@ admission. If a request returns
 
 If requests keep timing out, run `langspan doctor`. When the state owner's
 queue fills or misses its status deadline, doctor names it. Run doctor again
-to see whether the queue has drained. Restarting ends active leases.
+to see whether the queue has drained.
 
 ### The environment it keeps
 

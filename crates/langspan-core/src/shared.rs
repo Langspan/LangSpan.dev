@@ -85,10 +85,12 @@ pub(crate) fn normalized_within(
         .collect())
 }
 
-pub fn live_lease(state: &State, lease: &Lease, now_ms: u64) -> bool {
-    lease.status == LeaseStatus::Active
-        && lease.generation == state.generation
-        && lease.expires_at_ms > now_ms
+pub fn live_lease(lease: &Lease, now_ms: u64) -> bool {
+    lease.status == LeaseStatus::Active && lease.expires_at_ms > now_ms
+}
+
+pub(crate) fn live_and_given_since_the_start(state: &State, lease: &Lease, now_ms: u64) -> bool {
+    live_lease(lease, now_ms) && lease.generation == state.generation
 }
 
 pub(crate) fn take_all<T: Default>(value: &mut T) -> T {

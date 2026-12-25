@@ -1,4 +1,4 @@
-schema 11
+schema 12
 booted.generation
 booted.type
 branch_observed.observation
@@ -143,6 +143,8 @@ lease_granted.lease.session_id
 lease_granted.lease.status
 lease_granted.lease.workspace_id
 lease_granted.type
+lease_kept.lease_id
+lease_kept.type
 message_sent.at_ms
 message_sent.generation
 message_sent.message

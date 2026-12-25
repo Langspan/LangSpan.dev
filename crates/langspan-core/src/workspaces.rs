@@ -118,9 +118,11 @@ fn registered<'a>(state: &'a State, id: &str) -> Result<&'a Workspace, CoreError
 
 /// Refuse move/remove while an admission is active.
 fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreError> {
-    if let Some(lease) = state.leases.values().find(|l| {
-        l.workspace_id == id && lease_relation(state, l, now_ms) == LeaseRelation::Current
-    }) {
+    if let Some(lease) = state
+        .leases
+        .values()
+        .find(|l| l.workspace_id == id && lease_relation(l, now_ms) == LeaseRelation::Current)
+    {
         return Err(error(
             "workspace_busy",
             &format!(

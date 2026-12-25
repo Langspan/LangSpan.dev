@@ -28,7 +28,7 @@ fn stated(text: &str, phrase: &str) -> Vec<i64> {
 
 #[test]
 fn a_protocol_no_release_had_comes_with_a_schema_no_release_had() {
-    let of_the_releases = [(10, 4), (11, 9)];
+    let of_the_releases = [(10, 4), (11, 9), (12, 11)];
     let protocol = i64::from(langspan::protocol::PROTOCOL_VERSION);
     let schema = stated(&read("src/store.rs"), "const SCHEMA_VERSION: i64 = ")[0];
     for (its_protocol, its_schema) in of_the_releases {

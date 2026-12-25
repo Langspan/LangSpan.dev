@@ -202,6 +202,20 @@ pub(crate) fn exchange<T: Send + 'static>(
     + Send
     + 'static,
 ) -> Result<T, crate::Error> {
+    exchange_with_status(program, configure, deadline, interact).map(|(value, _)| value)
+}
+
+pub(crate) fn exchange_with_status<T: Send + 'static>(
+    program: &std::path::Path,
+    configure: impl FnOnce(&mut Command),
+    deadline: Instant,
+    interact: impl FnOnce(
+        std::process::ChildStdin,
+        std::process::ChildStdout,
+    ) -> Result<T, crate::Error>
+    + Send
+    + 'static,
+) -> Result<(T, Option<ExitStatus>), crate::Error> {
     let mut command = Command::new(program);
     configure(&mut command);
     command
@@ -221,10 +235,13 @@ pub(crate) fn exchange<T: Send + 'static>(
         })?;
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?
     })();
-    if result.is_err() || !matches!(wait_until(&mut child, deadline), Ok(Some(_))) {
-        stop(child, &group)?;
+    if result.is_ok()
+        && let Ok(Some(status)) = wait_until(&mut child, deadline)
+    {
+        return result.map(|value| (value, Some(status)));
     }
-    result
+    stop(child, &group)?;
+    result.map(|value| (value, None))
 }
 
 pub(crate) fn poll_until<T>(

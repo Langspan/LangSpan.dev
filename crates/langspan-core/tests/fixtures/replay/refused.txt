@@ -13,7 +13,7 @@
 16: events.jsonl line 33: invalid_event: A lease-granted event cannot reuse an existing lease ID
 17: events.jsonl line 28: invalid_event: A tool batch record must belong to the current daemon generation
 18: events.jsonl line 20: invalid_event: A source observation names sorted, unique files in the current generation
-19: events.jsonl line 34: invalid_event: Only an active lease in the current generation can end
+19: events.jsonl line 34: invalid_event: Only an active lease can end, and only one that a coordinator's start ended goes on
 20: events.jsonl line 23: invalid_event: A wait record names 1 to 8 paths, at most one holder and at most 60000 milliseconds
 21: events.jsonl line 14: invalid_event: A policy record sets conflict to refuse, or to wait for 1 to 2000 milliseconds
 22: events.jsonl line 25: invalid_event: Observation must match its session's workspace and the current generation
@@ -24,3 +24,4 @@
 27: events.jsonl line 67: invalid_event: A move names the workspace's current root and a different new one
 28: events.jsonl line 85: invalid_event: This session cannot take the pending handoff
 29: events.jsonl line 85: invalid_event: This session cannot take the pending handoff
+30: events.jsonl line 226: invalid_event: Only an active lease can end, and only one that a coordinator's start ended goes on

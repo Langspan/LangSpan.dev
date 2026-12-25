@@ -20,7 +20,7 @@ const FORMATTED: &str = "fn a() {}\n";
 
 struct Fixture {
     base: PathBuf,
-    _daemon: support::Owned,
+    daemon: support::Owned,
 }
 
 #[derive(Debug)]
@@ -42,10 +42,12 @@ impl Fixture {
         git(&main, &["worktree", "add", "-q", "-b", "lane", "../wt"]);
         fs::write(base.join("fmt.sh"), SQUEEZE_SPACES_FORMATTER).unwrap();
         let daemon = support::coordinator(&base.join("state"));
-        Self {
-            base,
-            _daemon: daemon,
-        }
+        Self { base, daemon }
+    }
+
+    fn restart(&mut self) {
+        self.daemon.stop();
+        self.daemon = support::coordinator(&self.base.join("state"));
     }
 
     fn main(&self) -> PathBuf {
@@ -285,4 +287,34 @@ fn a_commit_all_after_cd_is_checked_against_the_worktrees_journal() {
     let reason = held.reason.unwrap();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("a.rs"), "{reason}");
+}
+
+#[test]
+fn a_first_write_in_a_second_folder_over_a_restart_gives_the_file_back() {
+    let mut f = Fixture::new();
+    f.start_in_main_checkout(ALICE);
+    fs::remove_file(f.file()).unwrap();
+    let write = |f: &Fixture, phase| f.file_tool_from_main_checkout(ALICE, phase, "Write", "w");
+    let pre = write(&f, "PreToolUse");
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    f.restart();
+    fs::write(f.file(), "fn  b()  {}\n").unwrap();
+    let post = write(&f, "PostToolUse");
+    assert!(post.detail.contains("admission completed"), "{post:?}");
+    f.peer_writes_the_file(BOB);
+}
+
+#[test]
+fn a_first_command_in_a_second_folder_over_a_restart_gives_the_file_back() {
+    let mut f = Fixture::new();
+    f.start_in_main_checkout(ALICE);
+    let same = format!("printf '{}' > a.rs", UNFORMATTED.replace('\n', "\\n"));
+    let run = |f: &Fixture, phase| f.bash(ALICE, phase, "same", &f.worktree(), &same);
+    let pre = run(&f, "PreToolUse");
+    assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    f.restart();
+    f.run_between_hooks(&f.worktree(), &same);
+    let post = run(&f, "PostToolUse");
+    assert_eq!(post.coverage, "shell_unchanged", "{post:?}");
+    f.peer_writes_the_file(BOB);
 }

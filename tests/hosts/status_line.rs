@@ -202,7 +202,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     );
     let blocked: Value = serde_json::from_str(&text(&output)).unwrap();
     assert_eq!(blocked["summary"]["waiting"], 1);
-    assert_eq!(fixture.coverage(&alice_event), "unknown");
+    assert_eq!(fixture.coverage(&alice_event), "denied");
     assert_eq!(fixture.refusals().len(), 1);
     let mut bob_post = bob_event.clone();
     bob_post["hook_event_name"] = json!("PostToolUse");

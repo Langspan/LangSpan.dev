@@ -284,8 +284,8 @@ which holds the compatibility policy).
   reports a version and the executable's differs or is unknown, the finding
   needs attention and `doctor` exits 1. The text says which side is older and
   what to do: `kill PID`, and the next agent step starts the coordinator again; or upgrade the binary the
-  hooks name, or install them again from the coordinator's. A restart ends
-  the leases sessions hold, so the text says to restart between agents'
+  hooks name, or install them again from the coordinator's. Nothing
+  coordinates edits meanwhile, so the text says to restart between agents'
   turns. `doctor` restarts nothing itself.
 - **Homebrew.** Hooks and MCP entries name the stable
   `$(brew --prefix)/opt/langspan/bin/langspan`, so after `brew upgrade` they

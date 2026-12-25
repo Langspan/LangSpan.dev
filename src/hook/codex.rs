@@ -367,10 +367,6 @@ mod tests {
         let session = "00000000-0000-4000-8000-000000000001";
         let ids = hook::identities_for(SOURCE, session, "call_example");
         assert_eq!(ids.operation_id, "lsh1-op-f499381dc1577d650e005317bd5d5604");
-        assert_eq!(
-            ids.register,
-            "lsh1-register-803f6e2e16f18067d8661ddfb883b96d"
-        );
         assert_eq!(ids.admit, "lsh1-admit-d0a315ddc01821242d510eb916a32e34");
         assert_eq!(
             ids.complete,

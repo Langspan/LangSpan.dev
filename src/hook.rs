@@ -97,7 +97,6 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
     Identities {
         session_id: format!("{source}.{host_session}"),
         operation_id: wire_id("op", &fields),
-        register: wire_id("register", &fields),
         admit: wire_id("admit", &fields),
         complete: wire_id("complete", &fields),
     }
@@ -229,9 +228,12 @@ impl<'a> Session<'a> {
                 Err(Failure::Transport(late, message.clone()))
             }
             Outcome::Error { code, message } => {
-                let is_unchecked = code == ErrorCode::StaleSession.as_str()
-                    && matches!(request.command, Command::AdmitTool { .. });
-                if is_unchecked && let Some(register) = self.registered.take() {
+                let needs_a_session = code == ErrorCode::StaleSession.as_str()
+                    && matches!(
+                        request.command,
+                        Command::AdmitTool { .. } | Command::ObserveTool { .. }
+                    );
+                if needs_a_session && let Some(register) = self.registered.take() {
                     self.call_by(wire_id("again", &[&request.request_id]), register, by)?;
                     return self.call_by(request.request_id, request.command, by);
                 }
@@ -276,7 +278,8 @@ impl<'a> Session<'a> {
             parent: self.parent.map(str::to_owned),
             headless: self.headless,
         };
-        match self.call(ids.register.clone(), register.clone()) {
+        let run = wire_id("register", &[&ids.session_id, &crate::shell::run_nonce()]);
+        match self.call(run, register.clone()) {
             Err(Failure::Rejected(why)) if !self.config.registered => {
                 self.unreachable.set(true);
                 return Err(Failure::Transport("timeout", why));

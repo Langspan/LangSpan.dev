@@ -32,8 +32,13 @@ included) of the lines the write added and removed, counted as multisets
 against the file as it was just before the write:
 
 - an edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`):
-  the pre-tool hook keeps the files it names; the post-tool hook of a
-  successful call compares. For a string replacement, the journal applies the
+  the pre-tool hook keeps the files it names, and their versions in the call's
+  edit mark (ADR 0011); the post-tool hook of a successful call compares. Once
+  the mark is finished, a second run of that hook (settings can name LangSpan
+  twice) records nothing: another session may have written the file since. The
+  hook reads the file first and the mark second, and finishes the mark before
+  the coordinator ends the call's hold, so an unfinished mark means no other
+  session has written yet. For a string replacement, the journal applies the
   stated edit to the pre-tool bytes. If the edit cannot be replayed, the
   journal uses the observed before-and-after delta, as for other edit tools.
   When both snapshots use CRLF, replay also accepts CRLF for line breaks
@@ -562,8 +567,9 @@ Writes are recorded only by the hooks (`before_edit`, `before_shell`,
   goes, a Mac's disk may lose the last writes in its own cache: the
   coordinator's last commits, these entries and the agent's edit itself,
   which its host does not sync. Lost entries make their lines no session's,
-  and a torn version does not match its name and is not used. The journal
-  is never the only copy of a line in the checkout.
+  and a torn version does not match its name, is not used, and is kept again
+  when an edit meets that content next. The journal is never the only copy of a
+  line in the checkout.
 - A shell call with a Git staging or commit step costs two or three Git
   listings, a read of the journal entries of the files they list, and one
   coordinator call when another session has entries there, inside the

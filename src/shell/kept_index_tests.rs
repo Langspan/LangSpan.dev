@@ -62,6 +62,10 @@ impl Checkout {
     }
 
     fn asked_as(&self, copy: super::Copy, root: &Path, git_dir: &Path) -> Vec<u8> {
+        self.listing(copy, root, git_dir).bytes
+    }
+
+    fn listing(&self, copy: super::Copy, root: &Path, git_dir: &Path) -> super::Listing {
         let state = self.0.join("state");
         let deadline = Instant::now() + Duration::from_secs(30);
         status(copy, &state, (root, git_dir), &STATUS, deadline, 1 << 20).unwrap()
@@ -72,6 +76,8 @@ impl Checkout {
         let places = (&*state, &*root, &*root.join(".git"));
         let deadline = Instant::now() + Duration::from_secs(30);
         super::unix::status(super::Copy::Find, places, &STATUS, deadline, 1 << 20)
+            .unwrap()
+            .map(|listing| listing.bytes)
     }
 
     fn plain(&self) -> Vec<u8> {
@@ -96,6 +102,11 @@ impl Checkout {
             }
             times(&folder, then);
         }
+    }
+
+    fn keeps(&self) -> Result<bool, crate::git::GitError> {
+        let by = Instant::now() + Duration::from_secs(30);
+        crate::shell::keep_a_copy(&self.0.join("state"), &self.root(), by)
     }
 
     fn copies(&self) -> Vec<PathBuf> {
@@ -548,8 +559,7 @@ fn what_a_stopped_hook_or_a_removed_checkout_left_is_never_read_and_goes() {
     times(&half, hours(1));
     times(&gone, hours(25));
     times(&copy, hours(1));
-    let root = checkout.root();
-    checkout.asked_as(super::Copy::Keep, &root, &root.join(".git"));
+    checkout.keeps().unwrap();
     assert_eq!(checkout.asked(), checkout.plain());
     let mut left = checkout.copies();
     left.sort();
@@ -597,7 +607,8 @@ fn a_copy_is_judged_by_the_earlier_of_two_clocks() {
             .unwrap();
         assert!(asked.status.success(), "{asked:?}");
         assert!(has_the_cache(&making.index()));
-        making.publish(&folder.join("kept"), Some(20));
+        let result = making.publish(&folder.join("kept"), Some(20));
+        assert_eq!(matches!(result, super::unix::Publication::TooSoon), behind);
         assert_eq!(folder.join("kept").exists(), expected, "behind: {behind}");
     }
 }
@@ -883,7 +894,8 @@ fn a_copy_cut_off_is_not_kept_and_one_being_made_is_waited_for() {
     let places = (&*state, &*root, &*root.join(".git"));
     let ask = |time| {
         let deadline = Instant::now() + time;
-        super::unix::status(super::Copy::Make, places, &STATUS, deadline, 1 << 20)
+        let asked = super::unix::status(super::Copy::Make, places, &STATUS, deadline, 1 << 20);
+        asked.ok().flatten().map(|listing| listing.bytes)
     };
     checkout.settle();
     assert_eq!(ask(Duration::ZERO), None);
@@ -907,7 +919,7 @@ fn a_copy_cut_off_is_not_kept_and_one_being_made_is_waited_for() {
 #[test]
 fn a_copy_the_coordinator_makes_runs_no_program_of_the_repository() {
     let checkout = Checkout::new("programs");
-    let (state, root) = (checkout.0.join("state"), checkout.root());
+    let root = checkout.root();
     let ran = checkout.0.join("ran");
     fs::write(root.join(".gitattributes"), "* filter=own\n").unwrap();
     checkout.commit();
@@ -915,7 +927,7 @@ fn a_copy_the_coordinator_makes_runs_no_program_of_the_repository() {
     for name in ["core.fsmonitor", "filter.own.clean", "filter.own.process"] {
         checkout.git(&["config", name, &program]);
     }
-    crate::shell::keep_a_copy(&state, &root, Instant::now() + Duration::from_secs(30));
+    checkout.keeps().unwrap();
     assert!(!ran.exists());
     assert_eq!(checkout.copies().len(), 1);
 }
@@ -923,9 +935,9 @@ fn a_copy_the_coordinator_makes_runs_no_program_of_the_repository() {
 #[test]
 fn a_copy_the_coordinator_makes_starts_no_monitor_of_gits_own() {
     let checkout = Checkout::new("monitor");
-    let (state, root) = (checkout.0.join("state"), checkout.root());
+    let root = checkout.root();
     checkout.git(&["config", "core.fsmonitor", "true"]);
-    crate::shell::keep_a_copy(&state, &root, Instant::now() + Duration::from_secs(30));
+    checkout.keeps().unwrap();
     let monitor = |ask: &str| {
         let mut git = std::process::Command::new("git");
         let git = git.args(["fsmonitor--daemon", ask]).current_dir(&root);
@@ -937,4 +949,62 @@ fn a_copy_the_coordinator_makes_starts_no_monitor_of_gits_own() {
     }
     assert!(!started);
     assert_eq!(checkout.copies().len(), 1);
+}
+
+fn may(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_setting_git_may_not_read_costs_the_copy_and_not_the_listing() {
+    let checkout = Checkout::new("warns");
+    let (root, settings) = (checkout.root(), checkout.0.join("excludes"));
+    fs::write(&settings, "").unwrap();
+    may(&settings, 0o000);
+    checkout.git(&["config", "core.excludesFile", settings.to_str().unwrap()]);
+    fs::write(root.join("new.txt"), "a\n").unwrap();
+    checkout.settle();
+    next_second();
+    for _ in 0..2 {
+        assert!(listed(&checkout.asked()).contains(&"? new.txt".to_owned()));
+        assert!(checkout.keeps().is_err());
+        assert_eq!(checkout.answer_of_the_copy(), None);
+    }
+}
+
+#[test]
+fn a_folder_git_may_not_look_into_is_warned_of_each_time_and_seen_once_it_opens() {
+    for kept_before in [false, true] {
+        let checkout = Checkout::new(&format!("closed-{kept_before}"));
+        let (root, folder) = (checkout.root(), checkout.root().join("one"));
+        fs::write(root.join("new.txt"), "a\n").unwrap();
+        fs::write(folder.join("inside.txt"), "a\n").unwrap();
+        checkout.settle();
+        next_second();
+        if kept_before {
+            checkout.keeps().unwrap();
+            assert!(checkout.answer_of_the_copy().is_some());
+        }
+        may(&folder, 0o000);
+        let make = || checkout.listing(super::Copy::Make, &root, &root.join(".git"));
+        let closed = [make(), make(), make()];
+        may(&folder, 0o755);
+        for closed in closed {
+            assert!(closed.warned, "kept before: {kept_before}");
+            let closed = listed(&closed.bytes);
+            assert!(closed.contains(&"? new.txt".to_owned()), "{closed:?}");
+            assert!(!closed.contains(&"? one/inside.txt".to_owned()));
+        }
+        let open = listed(&checkout.asked());
+        assert!(open.contains(&"? one/inside.txt".to_owned()), "{open:?}");
+        assert_eq!(open, listed(&checkout.plain()));
+    }
+}
+
+#[test]
+fn a_change_too_recent_for_a_copy_is_no_failure() {
+    let checkout = Checkout::new("recent");
+    checkout.settle();
+    checkout.keeps().unwrap();
 }

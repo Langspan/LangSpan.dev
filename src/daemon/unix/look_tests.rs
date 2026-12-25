@@ -1,4 +1,8 @@
-use super::prune_tests::{Harness, snapshot_of};
+use super::{
+    owner::READ_AGAIN_EVERY,
+    prune_tests::{Harness, snapshot_of},
+};
+use crate::daemon::scan_worker::Looked;
 use langspan_core::{Command, Outcome, SourceOrigin, ToolIdentity, ToolResult};
 
 const FILE: &str = "src/lib.rs";
@@ -33,11 +37,11 @@ fn changed(session_id: &str, tool: &str) -> Command {
     }
 }
 
-struct Looks(Harness);
+struct Looks(Harness, Vec<String>);
 
 impl Looks {
     fn new(tag: &str) -> Self {
-        Self(Harness::new(tag, &[("app", BODY)]).0)
+        Self(Harness::new(tag, &[("app", BODY)]).0, Vec::new())
     }
 
     fn within(&mut self, ms: u64) -> Vec<(String, Vec<String>)> {
@@ -45,7 +49,8 @@ impl Looks {
         for _ in 0..ms / 100 {
             self.0.clock.advance(100);
             self.0.step(None);
-            if let Ok((of, (previous, named))) = self.0.scan_jobs.try_recv() {
+            if let Ok((of, (previous, Looked { named, again }))) = self.0.scan_jobs.try_recv() {
+                self.1.extend(again);
                 looks.push((of.workspace_id.clone(), named));
                 let snapshot = snapshot_of(&of.root, BODY);
                 self.0.deliver_after(previous.unwrap(), of, snapshot);
@@ -114,6 +119,30 @@ fn an_edit_the_host_names_asks_for_a_look_at_its_files_alone() {
     let seen: Vec<_> = looks.within(500).into_iter().map(|(_, at)| at).collect();
     let one_whole = [vec![FILE.to_owned()], Vec::new()];
     assert_eq!(seen, one_whole, "a shell call can change any file");
+}
+
+#[test]
+fn a_file_a_session_read_is_read_again_every_half_hour_and_no_other() {
+    let mut looks = Looks::new("again");
+    looks.says("in", begins("s1", "app"));
+    let read = Command::ObserveSource {
+        session_id: "s1".into(),
+        files: vec![langspan_core::ObservedFile {
+            path: FILE.into(),
+            state: langspan_core::FileState::Missing,
+        }],
+        origin: SourceOrigin::Read,
+    };
+    looks.says("read", read);
+    looks.within(20_000);
+    let half_an_hour = READ_AGAIN_EVERY.as_millis() as u64;
+    for round in 1..3 {
+        assert!(looks.1.is_empty(), "{round}: {:?}", looks.1);
+        looks.0.clock.advance(half_an_hour - 40_000 * (2 - round));
+        looks.within(40_000);
+        assert_eq!(std::mem::take(&mut looks.1), [FILE], "{round}");
+        looks.within(40_000);
+    }
 }
 
 #[test]

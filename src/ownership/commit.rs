@@ -1053,7 +1053,7 @@ mod tests {
         git(&["commit", "-q", "-m", "start"]);
         let write = |session: &str, operation: &str, path: &str, content: &str| {
             let paths = vec![path.to_owned()];
-            journal::before_edit(&state, operation, &root, &paths);
+            journal::before_edit(&state, operation, session, &root, &paths).unwrap();
             fs::write(root.join(path), content).unwrap();
             journal::record(
                 &state,
@@ -1132,7 +1132,7 @@ mod tests {
         let state = std::env::temp_dir().join(format!("ls-autocrlf-state-{}", private_name()));
         fs::create_dir_all(&state).unwrap();
         let paths = vec!["f.txt".to_owned()];
-        journal::before_edit(&state, "op-1", &repo.0, &paths);
+        journal::before_edit(&state, "op-1", "claude-code.me", &repo.0, &paths).unwrap();
         fs::write(repo.0.join("f.txt"), "one, mine\ntwo\n").unwrap();
         journal::record(
             &state,

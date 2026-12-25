@@ -162,18 +162,26 @@ fn daemon_coordinates_two_sessions_and_recovers_original_grants() {
     let retry = f.call("edit-a", admission);
     assert!(retry.replayed);
     assert_eq!(retry.outcome, first.outcome);
-    assert_eq!(retry.lease_valid, Some(false));
+    assert_eq!(retry.lease_valid, Some(true));
     assert!(retry.generation > generation);
+    let complete = Command::Complete {
+        session_id: "alice".into(),
+        lease_id: "edit-a".into(),
+    };
     assert!(matches!(
-        f.call(
-            "old-complete",
-            Command::Complete {
-                session_id: "alice".into(),
-                lease_id: "edit-a".into()
-            }
-        )
-        .outcome,
+        f.call("not-registered-again", complete.clone()).outcome,
         Outcome::Error { .. }
+    ));
+    let again = Command::SessionRegister {
+        session_id: "alice".into(),
+        workspace_id: "w".into(),
+        parent: None,
+        headless: false,
+    };
+    f.call("alice-again", again);
+    assert!(matches!(
+        f.call("old-complete", complete).outcome,
+        Outcome::Completed { .. }
     ));
 }
 

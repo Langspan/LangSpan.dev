@@ -261,6 +261,34 @@ fn busy_reader_exhausts_the_original_hook_budget() {
 }
 
 #[test]
+fn a_restart_just_before_the_report_of_an_edit_leaves_no_hold() {
+    let mut f = Fixture::new();
+    f.start(&[]);
+    let [pre, post] =
+        ["PreToolUse", "PostToolUse"].map(|phase| f.event(phase, ALICE, "edit", "a.txt"));
+    assert_eq!(f.claude(&pre).coverage, "admitted");
+    let (state, proxy) = (f.state_dir(), f.base.join("proxy"));
+    support::private_dir(&proxy);
+    let mut restarted = false;
+    let restarting = |request: &Request| {
+        if matches!(request.command, Command::ObserveTool { .. }) && !restarted {
+            restarted = true;
+            f.stop();
+            f.start(&[]);
+        }
+        Some(client::call(&state, request).unwrap())
+    };
+    let run = with_reader(&proxy, restarting, || answered(&post, &proxy));
+    let lease = identities(ALICE, "edit").admit;
+    let status = f.lease_status(&lease);
+    assert!(
+        restarted && status == LeaseStatus::Completed,
+        "{status:?} {}",
+        run.detail
+    );
+}
+
+#[test]
 fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
     let f = Fixture::new();
     let proxy = f.base.join("proxy");

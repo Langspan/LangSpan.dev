@@ -1,4 +1,4 @@
-user_version = 15
+user_version = 17
 
 -- index files_by_baseline on files
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
@@ -21,7 +21,7 @@ CREATE INDEX symbols_by_content ON symbols(content);
 -- table contents on contents
 CREATE TABLE contents (
     id INTEGER PRIMARY KEY, project INTEGER NOT NULL, key TEXT NOT NULL,
-    partial INTEGER NOT NULL, UNIQUE (project, key));
+    partial INTEGER NOT NULL, sha256 TEXT NOT NULL, UNIQUE (project, key));
 
 -- table files on files
 CREATE TABLE files (
@@ -67,7 +67,8 @@ CREATE TABLE roots (
 
 -- table scan_summary on scan_summary
 CREATE TABLE scan_summary (
-    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
+    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL,
+    changed INTEGER NOT NULL) WITHOUT ROWID;
 
 -- table symbols on symbols
 CREATE TABLE symbols (
@@ -132,14 +133,14 @@ END;
 
 -- view defined on defined
 CREATE VIEW defined AS
-    SELECT r.workspace_id, f.path, f.digest, s.*
+    SELECT r.workspace_id, f.path, s.*
     FROM roots r CROSS JOIN symbols s USING (project)
     CROSS JOIN files f INDEXED BY files_by_content
     ON f.content = s.content AND f.workspace_id = r.workspace_id;
 
 -- view mentioned on mentioned
 CREATE VIEW mentioned AS
-    SELECT r.workspace_id, f.path, f.digest, m.name, m.lines
+    SELECT r.workspace_id, f.path, m.content, m.name, m.lines
     FROM roots r CROSS JOIN mentions m USING (project)
     CROSS JOIN files f INDEXED BY files_by_content
     ON f.content = m.content AND f.workspace_id = r.workspace_id;

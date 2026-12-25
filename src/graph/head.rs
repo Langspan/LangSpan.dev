@@ -21,8 +21,8 @@ impl Index {
     /// Bring the workspace's in-flight set up to the scan (roadmap C7): for
     /// each file that differs from `HEAD` and is indexed at its scanned
     /// content, the exported symbols that `HEAD` lacks or has with another
-    /// signature. Reads at most `BLOBS_PER_PASS` blobs from Git and stops at
-    /// `deadline`. Returns whether nothing was left to compare or retry when
+    /// signature. Reads at most `BLOBS_PER_PASS` blobs from Git and stops when
+    /// `time` is up. Returns whether nothing was left to compare or retry when
     /// it began.
     pub(super) fn update_inflight(
         &mut self,
@@ -30,7 +30,7 @@ impl Index {
         root: &Path,
         scan: &ScanView,
         pass: i64,
-        deadline: Instant,
+        time: PassTime,
     ) -> Result<bool, Failure> {
         let compared: BTreeMap<String, (String, Option<String>)> = self.query_all(
             "SELECT path, digest, head_object FROM inflight_files WHERE workspace_id = ?1",
@@ -77,9 +77,10 @@ impl Index {
         }
 
         let settled = retries.exhausted(&due);
-        let mut reads = 0;
+        let (mut reads, deadline) = (0, time.ends());
         for (failures, (path, head_object, digest, partial, version)) in retries.order(due) {
             if Instant::now() >= deadline || reads >= self.files_per_pass.min(BLOBS_PER_PASS) {
+                self.unfinished |= failures == 0;
                 break;
             }
             let inflight = if partial {

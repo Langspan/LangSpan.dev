@@ -136,3 +136,10 @@
 {"id":"sub-edit","at_ms":2460602,"command":{"op":"observe_tool","session_id":"reader.sub","operation":{"operation_id":"op-sub","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"paths":["src/late0/f00.rs"],"result":"succeeded"}}
 {"id":"sub-read","at_ms":2460603,"command":{"op":"observe_source","session_id":"reader.sub","files":[{"path":"src/late0/f00.rs","state":{"type":"present","digest":"7777777777777777777777777777777777777777777777777777777777777777"}},{"path":"src/only-read.rs","state":{"type":"present","digest":"8888888888888888888888888888888888888888888888888888888888888888"}}],"origin":"read"}}
 {"id":"sub-end","at_ms":2460604,"command":{"op":"session_end","session_id":"reader.sub"}}
+{"id":"finished","at_ms":2460605,"command":{"op":"admit","session_id":"reader","paths":["src/api.rs"],"ttl_ms":30000}}
+{"id":"finished-end","at_ms":2460606,"command":{"op":"complete","session_id":"reader","lease_id":"finished"}}
+{"id":"short","at_ms":2460607,"command":{"op":"admit","session_id":"reader","paths":["src/other.rs"],"ttl_ms":1}}
+{"id":"over-restart","at_ms":2460608,"command":{"op":"admit","session_id":"reader","paths":["src/over.rs"],"ttl_ms":60000}}
+{"event":{"type":"booted","generation":3}}
+{"event":{"type":"clock_anchored","anchor":{"generation":3,"clock_ms":2460700,"wall_ms":1795002560700}}}
+{"event":{"type":"lease_kept","lease_id":"over-restart"}}

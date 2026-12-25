@@ -79,7 +79,8 @@ impl Store {
                 .then(|| observed_file_state(change.before.as_ref()))
                 .transpose()?;
             let after = observed_file_state(change.after.as_ref())?;
-            if before.as_ref().is_some_and(|b| *b != after) {
+            let bytes_dropped = change.before_unknown && change.before.is_some();
+            if bytes_dropped || before.as_ref().is_some_and(|b| *b != after) {
                 content_changes.push(ObservedFile {
                     path: change.path.clone(),
                     state: after.clone(),
@@ -239,11 +240,23 @@ impl Store {
         }
         Ok(row.map_or(Previous::None, |row| Previous::Stored { row, parts }))
     }
+
+    pub(crate) fn known_to_sessions<'a>(
+        &'a self,
+        workspace_id: &'a str,
+    ) -> impl Iterator<Item = &'a langspan_core::KnownVersion> {
+        let activity = self.state.activity().iter();
+        let here = activity.filter(move |(session, _)| {
+            let session = self.state.sessions().get(*session);
+            session.is_some_and(|session| session.workspace_id == workspace_id)
+        });
+        here.flat_map(|(_, activity)| activity.known.iter())
+    }
 }
 
 fn known_but_unread(old: Option<&Look>, new: &Look) -> BTreeSet<String> {
     let unread = new.unread.iter();
-    let unread = unread.filter(|(_, why)| **why == Unread::Omitted);
+    let unread = unread.filter(|(_, why)| **why != Unread::TooLarge);
     let known = unread.filter(|(path, _)| old.is_some_and(|old| old.files.has(path)));
     known.map(|(path, _)| path.clone()).collect()
 }
@@ -754,6 +767,128 @@ mod tests {
         };
         store.execute("rm", &remove, &remove, 3).expect("remove");
         assert_eq!(rows(&store), 0);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_event_tells_the_sha_256_of_bytes_nobody_read_and_null_for_a_blob_git_dropped() {
+        use crate::git::observer::{Version, blob_id};
+        let (dir, mut store) = test_store("dropped-blob");
+        let root = dir.join("checkout");
+        std::fs::create_dir(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let git = |arguments: &[&str]| crate::git::test_support::git(&root, arguments);
+        git(&["init", "-q"]);
+        let register = Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: root.to_str().unwrap().into(),
+        };
+        store.execute("reg", &register, &register, 0).unwrap();
+        let session = Command::SessionRegister {
+            session_id: "codex.s2".into(),
+            workspace_id: "work".into(),
+            parent: None,
+            headless: false,
+        };
+        store.execute("s1", &session, &session, 0).unwrap();
+        let sha_256 = |text: &str| {
+            let digest = crate::ids::sha256::digest(text.as_bytes());
+            Some(crate::ids::sha256::hex(&digest))
+        };
+        let id = |text: &str| blob_id(text.as_bytes(), 40).unwrap();
+        let write = |path: &str, text: &str| {
+            std::fs::write(root.join(path), text).unwrap();
+            git(&["hash-object", "-w", path]);
+        };
+        let of_git = |text: &str| Version {
+            digest: None,
+            blob: Some(id(text).into()),
+            kind: ObsFileKind::Regular,
+            dirty: false,
+            conflicted: false,
+        };
+        let read = |text: &str| Version {
+            digest: sha_256(text),
+            blob: None,
+            ..of_git(text)
+        };
+        let mut record = |files: [(&str, Version); 4], at: u64| {
+            let look = Arc::new(Snapshot {
+                root: root.to_str().unwrap().into(),
+                common_dir: root.join(".git").to_str().unwrap().into(),
+                files: Files::from(BTreeMap::from(
+                    files.map(|(path, version)| (path.to_owned(), version)),
+                )),
+                ..Look::default()
+            });
+            let last = store.previous_scan("work").unwrap();
+            let checked = VerifiedBaseline::check(&root, last, &look);
+            store
+                .record_verified_scan("work", &look, checked.unwrap(), at)
+                .unwrap();
+        };
+        let first = ["kept", "dropped", "same", "was read"];
+        for (path, text) in ["a", "b", "c", "d"].into_iter().zip(first) {
+            write(path, text);
+        }
+        record(
+            [
+                ("a", of_git("kept")),
+                ("b", of_git("dropped")),
+                ("c", read("same")),
+                ("d", read("was read")),
+            ],
+            1,
+        );
+        let dropped = |text: &str| {
+            let id = id(text);
+            let object = root.join(".git/objects").join(&id[..2]).join(&id[2..]);
+            std::fs::remove_file(object).unwrap();
+        };
+        write("a", "new a");
+        write("b", "new b");
+        write("d", "only on disk");
+        dropped("dropped");
+        dropped("only on disk");
+        record(
+            [
+                ("a", of_git("new a")),
+                ("b", of_git("new b")),
+                ("c", of_git("same")),
+                ("d", of_git("only on disk")),
+            ],
+            2,
+        );
+        let Outcome::Events { events } = store.events(0, 1000).unwrap() else {
+            panic!("no events");
+        };
+        let digest = |state: FileState| match state {
+            FileState::Present { digest, .. } => Some(digest),
+            FileState::Missing => None,
+        };
+        let told = events.into_iter().filter_map(|record| match record.event {
+            Event::DiskObserved { observation: seen } => {
+                Some((seen.path, seen.before.map(digest), digest(seen.after)))
+            }
+            _ => None,
+        });
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            [
+                ("a".into(), Some(sha_256("kept")), sha_256("new a")),
+                ("b".into(), None, sha_256("new b")),
+                (
+                    "d".into(),
+                    Some(sha_256("was read")),
+                    sha_256("only on disk")
+                ),
+            ]
+        );
+        let by_hand = store.state().uncoordinated().get("work");
+        let by_hand = by_hand.into_iter().flatten().flat_map(|seen| &seen.files);
+        let by_hand: Vec<_> = by_hand.map(|file| file.path.as_str()).collect();
+        assert_eq!(by_hand, ["a", "b", "d"], "nobody says that nothing changed");
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }

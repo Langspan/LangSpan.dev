@@ -1,8 +1,8 @@
 {
   "clock_anchor": {
-    "clock_ms": 0,
-    "generation": 2,
-    "wall_ms": 1795000100000
+    "clock_ms": 2460700,
+    "generation": 3,
+    "wall_ms": 1795002560700
   },
   "conflict_waits": {
     "work": 400
@@ -119,14 +119,14 @@
         "generation": 2,
         "known": [
           {
-            "at_ms": 60600,
+            "at_ms": 0,
             "path": "src/early.rs",
             "state": {
               "type": "missing"
             }
           },
           {
-            "at_ms": 2460600,
+            "at_ms": 0,
             "path": "src/late0/f00.rs",
             "state": {
               "type": "missing"
@@ -143,7 +143,7 @@
         "generation": 2,
         "known": [
           {
-            "at_ms": 2460603,
+            "at_ms": 0,
             "path": "src/late0/f00.rs",
             "state": {
               "digest": "7777777777777777777777777777777777777777777777777777777777777777",
@@ -254,7 +254,7 @@
         }
       ]
     },
-    "generation": 2,
+    "generation": 3,
     "intents": {},
     "interface_notices": {
       "work": [
@@ -309,32 +309,26 @@
       ]
     },
     "leases": {
-      "lease-alice": {
-        "expires_at_ms": 30040,
-        "generation": 1,
-        "lease_id": "lease-alice",
-        "operation": {
-          "input_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "operation_id": "op-a1",
-          "source": "test",
-          "tool": "Edit"
-        },
+      "finished": {
+        "expires_at_ms": 2490605,
+        "generation": 2,
+        "lease_id": "finished",
         "paths": [
           "src/api.rs"
         ],
-        "session_id": "alice",
+        "session_id": "reader",
         "status": "completed",
         "workspace_id": "work"
       },
-      "short-lease": {
-        "expires_at_ms": 66,
-        "generation": 1,
-        "lease_id": "short-lease",
+      "over-restart": {
+        "expires_at_ms": 2520608,
+        "generation": 2,
+        "lease_id": "over-restart",
         "paths": [
-          "src/other.rs"
+          "src/over.rs"
         ],
-        "session_id": "bob",
-        "status": "expired",
+        "session_id": "reader",
+        "status": "active",
         "workspace_id": "work"
       }
     },
@@ -896,7 +890,7 @@
           "start_token": "new"
         },
         "session_id": "bob",
-        "status": "alive"
+        "status": "unknown"
       }
     },
     "sessions": {
@@ -908,7 +902,7 @@
       },
       "bob": {
         "generation": 2,
-        "last_contact_wall_ms": 1795000100010,
+        "last_contact_wall_ms": 1795000100011,
         "session_id": "bob",
         "workspace_id": "work"
       },
@@ -945,7 +939,7 @@
       },
       "reader.sub": {
         "generation": 2,
-        "last_contact_wall_ms": 1795002560601,
+        "last_contact_wall_ms": 1795002560602,
         "parent": "reader",
         "session_id": "reader.sub",
         "workspace_id": "work"
@@ -1015,6 +1009,10 @@
     "alice": {
       "pid": 4,
       "start_token": "t"
+    },
+    "bob": {
+      "pid": 4,
+      "start_token": "new"
     }
   },
   "workspace_revisions": {

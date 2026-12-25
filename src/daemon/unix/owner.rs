@@ -7,7 +7,7 @@ use super::{
 use super::{AskedToStop, Inputs, Response, now_ms};
 use crate::daemon::{
     first_picture,
-    scan_worker::{MOST_PATIENCE, PATIENCE},
+    scan_worker::{Looked, MOST_PATIENCE, PATIENCE},
 };
 use crate::hosts::vendor::Vendor;
 use crate::time::clock::Clock;
@@ -56,6 +56,10 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
+/// So often a file that a session read or edited is read again though no stamp
+/// moved, for what none shows: a write through a memory map that is still open.
+pub(super) const READ_AGAIN_EVERY: Duration = Duration::from_secs(30 * 60);
+
 /// How often each checkout with a live session is looked at, however long
 /// nothing stirs, and how long a look counts in one without.
 const LONGEST_REST: Duration = Duration::from_secs(30);
@@ -73,6 +77,7 @@ pub(super) struct Owner {
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
     looked: BTreeMap<String, Instant>,
+    read_again: BTreeMap<String, Instant>,
     /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
     /// When a scan last found something, or a session last asked for one.
@@ -161,6 +166,7 @@ impl Owner {
             next_scan,
             next_urgent: next_scan,
             looked: BTreeMap::new(),
+            read_again: BTreeMap::new(),
             unread: BTreeMap::new(),
             stirred: next_scan,
             unindexed: BTreeMap::new(),
@@ -596,8 +602,11 @@ impl Owner {
                 self.settled.insert(of.workspace_id.clone());
             }
             let previous = self.parts.store.previous_scan(&of.workspace_id);
-            let asked = (previous, named.into_iter().collect());
-            match self.parts.scan_sender.try_send((of, asked)) {
+            let asked = Looked {
+                named: named.into_iter().collect(),
+                again: self.due_again(&of.workspace_id, now),
+            };
+            match self.parts.scan_sender.try_send((of, (previous, asked))) {
                 Ok(()) => {
                     self.scan_pending = true;
                 }
@@ -612,6 +621,17 @@ impl Owner {
         } else {
             self.next_scan = self.scan_began + self.scan_every;
         }
+    }
+
+    fn due_again(&mut self, id: &str, now: Instant) -> Vec<String> {
+        let last = self.read_again.entry(id.to_owned()).or_insert(now);
+        if now < *last + READ_AGAIN_EVERY {
+            return Vec::new();
+        }
+        *last = now;
+        let known = self.parts.store.known_to_sessions(id);
+        let known: BTreeSet<_> = known.map(|version| version.path.clone()).collect();
+        known.into_iter().collect()
     }
 
     /// Puts each checkout without a live session, once its last look is old,
@@ -639,6 +659,7 @@ impl Owner {
         self.named.remove(workspace_id);
         self.settled.remove(workspace_id);
         self.looked.remove(workspace_id);
+        self.read_again.remove(workspace_id);
         self.unread.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);

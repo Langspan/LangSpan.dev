@@ -836,6 +836,7 @@ impl Session<'_> {
     /// admission already ended) is not.
     fn release(&self, ids: &Identities, record: &crate::shell::Record) -> Result<(), Failure> {
         if record.admitted {
+            self.attach(ids)?;
             match self.call(
                 ids.complete.clone(),
                 Command::Complete {
@@ -865,7 +866,8 @@ fn journal_unavailable(out: &mut impl std::io::Write, error: &str) {
 }
 
 #[cfg(test)]
-mod log_line_tests {
+mod tests {
+    use super::*;
     #[test]
     fn a_journal_unavailable_record_reaches_stderr_in_one_write() {
         let mut out = crate::text::log_line::recorder::WriteRecorder::default();
@@ -876,5 +878,59 @@ mod log_line_tests {
             out.single_line(),
             serde_json::json!({"event":"journal_unavailable","detail":error})
         );
+    }
+
+    #[test]
+    fn warning_before_a_command_gives_no_credit_for_a_newly_visible_file() {
+        use crate::{git::test_support::git, shell};
+        use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+        let base = std::env::temp_dir().join(shell::run_nonce());
+        let (state, root) = (base.join("state"), base.join("work"));
+        let folder = root.join("closed");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir(&state).unwrap();
+        let root = root.canonicalize().unwrap();
+        git(&root, &["init", "-q"]);
+        fs::write(root.join("tracked"), "old").unwrap();
+        git(&root, &["add", "tracked"]);
+        git(&root, &["commit", "-qm", "start"]);
+        fs::write(root.join("visible"), "old").unwrap();
+        let hidden = ["hidden", "staged", "staged-and-changed", "announced"];
+        for hidden in hidden {
+            fs::write(folder.join(hidden), "someone else's").unwrap();
+        }
+        let by = Instant::now() + Duration::from_secs(30);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
+        let before = shell::snapshot(&state, &root, by);
+        let run = new_shell_record("me".into(), &root, before, vec![], false, None);
+        worktree::before_shell(&state, &root, run.before.as_ref().unwrap(), by);
+        shell::start(&state, "operation", &run).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut run = shell::load(&state, "operation").unwrap();
+        let before = run.before.as_ref().unwrap();
+        assert!(before.warned);
+        assert!(!before.files.contains_key("closed/hidden"));
+        for path in ["tracked", "visible"] {
+            fs::write(root.join(path), "new").unwrap();
+        }
+        git(
+            &root,
+            &["add", "closed/staged", "closed/staged-and-changed"],
+        );
+        fs::write(folder.join("staged-and-changed"), "more of it").unwrap();
+        git(&root, &["add", "-N", "closed/announced"]);
+        let after = shell::snapshot(&state, &root, by).unwrap();
+        let codes = hidden.map(|name| &*after.files[&format!("closed/{name}")].codes[0]);
+        assert_eq!(codes, ["??", "A ", "AM", " A"]);
+        let (changed, unsure) =
+            shell::changed(before, &after, |_| None, |_| Default::default()).unwrap();
+        run.contested = unsure;
+        let paths = run.attributed(&changed);
+        worktree::record_shell((&state, &root), &run, before, &paths, by).unwrap();
+        let mut recorded = worktree::session_paths(&state, &root, "me", by);
+        recorded.sort();
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(recorded, ["tracked", "visible"]);
+        assert_eq!(paths, ["tracked", "visible"]);
     }
 }

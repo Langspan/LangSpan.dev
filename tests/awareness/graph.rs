@@ -1957,13 +1957,12 @@ fn a_git_mv_keeps_notes_under_the_new_path() {
 #[test]
 fn a_note_follows_a_folder_too_large_for_one_scan() {
     let helper = "fn helper(count: u32) -> u32 {\n    count + 1\n}\n";
-    let w = World::with_files(Vec::new(), &[("pack/zz.rs", helper)]);
-    for n in 0..60 {
+    let read_once_moved = (".gitignore", "/pack/*.bin\n");
+    let w = World::with_files(Vec::new(), &[read_once_moved, ("pack/zz.rs", helper)]);
+    for n in 0..30 {
         let blob = fs::File::create(w.work().join(format!("pack/{n:02}.bin"))).unwrap();
         blob.set_len(4_000_000).unwrap();
     }
-    git(&w.work(), &["add", "pack"]);
-    git(&w.work(), &["commit", "-qm", "blobs"]);
     w.prompt("alice");
     w.wait_for("the first index", "references", "helper", |outcome| {
         outcome["coverage"]["current_files"] == 1 && outcome["symbols"][0]["path"] == "pack/zz.rs"

@@ -25,8 +25,15 @@ pub struct Entry {
     pub state: FileState,
 }
 
+impl Entry {
+    fn is_not_in_head(&self) -> bool {
+        let is_new = |code: &String| code == "??" || code.contains('A');
+        self.codes.iter().any(is_new)
+    }
+}
+
 /// What Git reports as differing, with each such file's content version. A
-/// file not listed is, on disk, as it is in `HEAD`.
+/// warning means Git may have missed untracked files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub head: Option<String>,
@@ -34,6 +41,8 @@ pub struct Snapshot {
     /// detached, or in a record written before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default)]
+    pub warned: bool,
     pub files: BTreeMap<String, Entry>,
     /// A merge, rebase, cherry-pick or revert is under way, or a file is
     /// conflicted. Nothing is denied then.
@@ -151,7 +160,7 @@ pub(crate) fn differing(
         )
         .ok()
     })?;
-    let (head, entries) = parse_status(&listing).ok()?;
+    let (head, entries) = parse_status(&listing.bytes).ok()?;
     let paths = entries
         .into_iter()
         .filter_map(|(_, path)| path.strip_prefix(prefix.as_str()))
@@ -191,21 +200,24 @@ pub(crate) fn wants_a_copy(state_dir: &Path, root: &Path, deadline: Instant) -> 
         .is_ok_and(|git_dir| super::kept_index::is_due(state_dir, root, &git_dir))
 }
 
-pub(crate) fn keep_a_copy(state_dir: &Path, root: &Path, deadline: Instant) {
-    if let Ok(git_dir) = git_dir_of_top(root, deadline) {
-        let Ok(filters) = crate::git::filter_overrides(root, deadline) else {
-            return;
-        };
-        let filters = filters.iter().map(String::as_str);
-        let args: Vec<&str> = filters
-            .chain(["-c", "core.fsmonitor=false"])
-            .chain(STATUS)
-            .collect();
-        let keep = super::kept_index::Copy::Keep;
-        let places = (root, git_dir.as_path());
-        let _ =
-            super::kept_index::status(keep, state_dir, places, &args, deadline, MAX_STATUS_BYTES);
-    }
+pub(crate) fn keep_a_copy(
+    state_dir: &Path,
+    root: &Path,
+    deadline: Instant,
+) -> Result<bool, crate::git::GitError> {
+    let Ok(git_dir) = git_dir_of_top(root, deadline) else {
+        return Ok(false);
+    };
+    let filters = crate::git::filter_overrides(root, deadline)?;
+    let filters = filters.iter().map(String::as_str);
+    let args: Vec<&str> = filters
+        .chain(["-c", "core.fsmonitor=false"])
+        .chain(STATUS)
+        .collect();
+    let keep = super::kept_index::Copy::Keep;
+    let places = (state_dir, root, git_dir.as_path());
+    super::kept_index::from_copy(keep, places, &args, deadline, MAX_STATUS_BYTES)
+        .map(|copy| copy.is_some())
 }
 
 /// Snapshot the workspace at `root`, which must be the top level of a Git
@@ -234,9 +246,10 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
         MAX_STATUS_BYTES,
     )
     .map_err(|e| format!("git status: {e}"))?;
-    let (head, entries) = parse_status(&listing).map_err(|e| e.to_string())?;
+    let (head, entries) = parse_status(&listing.bytes).map_err(|e| e.to_string())?;
     let mut snapshot = Snapshot {
         head,
+        warned: listing.warned,
         branch: checked_out_branch(&git_dir),
         files: BTreeMap::new(),
         in_progress,
@@ -365,6 +378,7 @@ pub fn changed(
         let (differs, sure) = match (before.files.get(path), after.files.get(path)) {
             (Some(old), Some(new)) => (old.state != new.state, true),
             (Some(old), None) => (current(path).ok_or(UNVERSIONED)? != old.state, stayed),
+            (None, Some(new)) if before.warned && new.is_not_in_head() => (true, false),
             (None, Some(new)) => match unchanged.get(path) {
                 Some(same) => (!same, true),
                 None => (true, told(new)),

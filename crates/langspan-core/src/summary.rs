@@ -55,7 +55,7 @@ fn paused(state: &State, now_ms: u64) -> BTreeSet<&str> {
     let mut held: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
     for lease in state.leases.values() {
         let holder = state.sessions.get(lease.session_id.as_str());
-        if live_lease(state, lease, now_ms)
+        if live_lease(lease, now_ms)
             && holder.and_then(|s| doing(state, s, now_ms, true)) == Some(Doing::Working)
         {
             for path in &lease.paths {
@@ -108,7 +108,7 @@ pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u6
     let editing: BTreeSet<_> = state
         .leases
         .values()
-        .filter(|l| !l.paths.is_empty() && live_lease(state, l, now_ms))
+        .filter(|l| !l.paths.is_empty() && live_lease(l, now_ms))
         .map(|l| l.session_id.as_str())
         .collect();
     for session in state.sessions.values().filter(|s| ours(&s.workspace_id)) {

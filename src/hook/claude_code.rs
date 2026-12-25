@@ -479,18 +479,18 @@ mod tests {
         );
         assert_eq!(ids.admit, "lsh1-admit-887b5271ce369e6b398b1f0163a28fe9");
         assert_eq!(ids.operation_id, "lsh1-op-7b1f4e085dccc9999494f3c8a32e1792");
-        for id in [&ids.admit, &ids.complete, &ids.register, &ids.operation_id] {
+        for id in [&ids.admit, &ids.complete, &ids.operation_id] {
             langspan_core::validate_request_id(id).unwrap();
         }
         langspan_core::validate_request_id(&ids.session_id).unwrap();
         assert_eq!(identities("s", "t"), identities("s", "t"));
-        let distinct = [ids.admit, ids.complete, ids.register, ids.operation_id];
+        let distinct = [ids.admit, ids.complete, ids.operation_id];
         assert_eq!(
             distinct
                 .iter()
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
-            4
+            3
         );
     }
 

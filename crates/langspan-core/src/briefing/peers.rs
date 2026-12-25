@@ -150,7 +150,7 @@ pub(super) fn peers<'a>(
     now_ms: u64,
 ) -> Peers<'a> {
     let held = |id: &str| -> BTreeSet<&str> {
-        let live = (state.leases.of_session(id)).filter(|lease| live_lease(state, lease, now_ms));
+        let live = (state.leases.of_session(id)).filter(|lease| live_lease(lease, now_ms));
         live.flat_map(|lease| lease.paths.iter().map(String::as_str))
             .collect()
     };

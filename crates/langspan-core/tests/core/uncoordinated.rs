@@ -6,8 +6,8 @@
 use crate::records;
 
 use langspan_core::{
-    BRIEF_HORIZON_MS, Briefing, Command, FileState, ObservedFile, Outcome, SourceOrigin, State,
-    apply, decide,
+    BRIEF_HORIZON_MS, Briefing, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin,
+    State, apply, decide,
 };
 use records::{Brief, ok, run};
 use serde_json::json;
@@ -215,6 +215,45 @@ fn a_change_a_session_reported_or_is_editing_or_with_no_codex_session_is_not_rec
             .uncoordinated
             .is_empty()
     );
+}
+
+#[test]
+fn a_hold_from_before_a_restart_is_no_proof_of_who_wrote_meanwhile() {
+    let written_by = |restarted: bool| {
+        let mut state = ready(true);
+        let admit = Command::Admit {
+            session_id: CODEX.into(),
+            paths: vec!["src/b.rs".into()],
+            ttl_ms: 60_000,
+        };
+        ok(run(&mut state, "admit", admit, 100));
+        if restarted {
+            let lease_id = "admit".into();
+            for event in [
+                Event::Booted { generation: 2 },
+                Event::LeaseKept { lease_id },
+            ] {
+                apply(&mut state, &event).unwrap();
+            }
+            register(&mut state, CODEX, "work");
+        }
+        let change = records::Change::default().of("save", "function", "removed");
+        let interface = Command::ObserveInterface {
+            workspace_id: "work".into(),
+            path: "src/b.rs".into(),
+            changes: vec![change],
+            unwatched: false,
+        };
+        let Outcome::InterfaceObserved { notice } = run(&mut state, "interface", interface, 200)
+        else {
+            panic!("the change is kept");
+        };
+        let files = vec![file("src/b.rs", "b")];
+        let (_, unexplained) = recorded(observe(&mut state, "scan", files, 300));
+        (notice.by_session, unexplained)
+    };
+    assert_eq!(written_by(false), (Some(CODEX.into()), vec![]));
+    assert_eq!(written_by(true), (None, vec!["src/b.rs".into()]));
 }
 
 #[test]

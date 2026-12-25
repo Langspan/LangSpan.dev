@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use crate::{
+    line_rests::HOLDS,
     own_folders::{World, held, said},
     support::{self, Owned, git},
 };
@@ -362,7 +363,7 @@ fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
-    let slow = "#!/bin/sh\nwhile [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
+    let slow = format!("#!/bin/sh\n{HOLDS}");
     support::write_executable(world.person().join(".git/hooks/post-checkout"), slow);
     let agent = world.agent("0c0c0c0c-3333-4333-8333-000000000003");
     let write = || {
@@ -475,7 +476,7 @@ fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
     let _daemon = world.coordinator();
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let mine = one.sent_away();
-    world.during("while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    world.during(HOLDS);
     for (file, text) in [("bad.txt", "BROKEN\n"), ("good.txt", "good\n")] {
         one.write(&mine.join(file), text).unwrap();
         assert!(one.commits(&mine, file).contains("is on the line."));

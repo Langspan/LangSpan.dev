@@ -313,46 +313,81 @@ fn event_count(connection: &Connection) -> i64 {
         .expect("count committed events")
 }
 
-#[test]
-fn restart_retains_history_and_intent_but_never_revives_a_grant() {
-    let database = Database::new();
-    let command = admission("session", "src/api.rs", 100);
-    let first_generation;
-    let original;
-    {
-        let mut store = Store::open(&database.path()).expect("initialize store");
-        first_generation = store.state().generation();
-        register(&mut store);
-        execute(
-            &mut store,
-            "intent",
-            Command::IntentSet {
-                ttl_ms: None,
-                session_id: "session".into(),
-                paths: vec!["src/api.rs".into()],
-                summary: "update API".into(),
-            },
-            1,
-        );
-        original = store.execute("grant", &command, &command, 2).unwrap();
-        assert_eq!(original.lease_valid, Some(true));
-    }
+fn clock(store: &Store) -> u64 {
+    store.state().clock_anchor().unwrap().clock_ms
+}
 
-    let mut reopened = Store::open(&database.path()).expect("recover store");
-    assert_eq!(reopened.state().generation(), first_generation + 1);
-    assert_eq!(
-        reopened.state().intents()["session"].generation,
-        first_generation
-    );
-    assert_eq!(
-        reopened.state().leases()["grant"].status,
-        LeaseStatus::Invalidated
-    );
-    let replay = reopened.replay("grant", &command, 3).unwrap().unwrap();
+#[test]
+fn a_hold_goes_on_over_a_restart_to_its_own_end() {
+    let database = Database::new();
+    let command = admission("session", "src/api.rs", 30_000);
+    let mut store = Store::open(&database.path()).expect("initialize store");
+    register(&mut store);
+    register_others(&mut store, 1);
+    let now = clock(&store);
+    let intent = Command::IntentSet {
+        ttl_ms: None,
+        session_id: "session".into(),
+        paths: vec!["src/api.rs".into()],
+        summary: "update API".into(),
+    };
+    execute(&mut store, "intent", intent, now);
+    let original = store.execute("grant", &command, &command, now).unwrap();
+    let first_generation = store.state().generation();
+    drop(store);
+
+    let mut store = Store::open(&database.path()).expect("recover store");
+    let state = store.state();
+    assert_eq!(state.generation(), first_generation + 1);
+    assert_eq!(state.intents()["session"].generation, first_generation);
+    let replay = store.replay("grant", &command, now + 1).unwrap().unwrap();
     assert_eq!(replay.outcome, original.outcome);
     assert!(replay.replayed);
-    assert_eq!(replay.lease_valid, Some(false));
-    assert_eq!(replay.generation, first_generation + 1);
+    assert_eq!(replay.lease_valid, Some(true));
+    let again = Command::SessionRegister {
+        session_id: "other-0".into(),
+        workspace_id: "workspace".into(),
+        parent: None,
+        headless: false,
+    };
+    execute(&mut store, "again", again, now + 1);
+    let other = admission("other-0", "src/api.rs", 30_000);
+    let refused = execute(&mut store, "early", other.clone(), now + 29_999);
+    assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
+    let replay = store.replay("grant", &command, now + 30_000).unwrap();
+    assert_eq!(replay.unwrap().lease_valid, Some(false));
+    let granted = execute(&mut store, "late", other, now + 30_000);
+    assert!(matches!(granted, Outcome::Admitted { .. }), "{granted:?}");
+}
+
+#[test]
+fn a_restart_revives_no_hold_that_ran_out_or_was_given_before_a_reboot_or_an_update() {
+    let grant = |given_at: fn(u64) -> u64, format: Option<u32>| {
+        let database = Database::new();
+        let mut store = Store::open(&database.path()).unwrap();
+        register(&mut store);
+        let now = given_at(clock(&store));
+        let command = admission("session", "src/api.rs", 30_000);
+        execute(&mut store, "grant", command, now);
+        drop(store);
+        if let Some(format) = format {
+            set_format(&Connection::open(database.path()).unwrap(), format);
+        }
+        let store = Store::open(&database.path()).unwrap();
+        store.state().leases()["grant"].status.clone()
+    };
+    assert_eq!(grant(|now| now, None), LeaseStatus::Active);
+    for (given_at, format, why) in [
+        ((|_| 1) as fn(u64) -> u64, None, "ran out, as after a sleep"),
+        (
+            |now| now + 3_600_000,
+            None,
+            "given on the clock before a reboot",
+        ),
+        (|now| now, Some(11), "given by 0.72.0"),
+    ] {
+        assert_eq!(grant(given_at, format), LeaseStatus::Invalidated, "{why}");
+    }
 }
 
 #[test]
@@ -1552,7 +1587,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer.execute_batch("PRAGMA user_version = 11;").unwrap();
+        writer.execute_batch("PRAGMA user_version = 12;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -1907,7 +1942,7 @@ fn nothing_leaves_the_stored_form_under_the_same_schema() {
         .unwrap();
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/langspan-core/tests/fixtures");
-    for schema in [langspan::store::OLDEST_FORMAT, schema] {
+    for schema in [langspan::store::OLDEST_FORMAT, 11, schema] {
         let frozen = |name: &str| {
             let file = fixtures.join(format!("stored-{schema}")).join(name);
             fs::read_to_string(file).expect("a frozen store")

@@ -72,6 +72,14 @@ expiry rule that produces a counterexample. Revisit if replay or expiry can
 authorize a new operation.
 [Existing receipt model](../evidence/hot-path/model/HookReceipts.tla)
 
+**Amended 25 December 2026.** A lease that has not run out goes on over a restart,
+to its own deadline. Before, a file refused to a second session was given to it once
+the coordinator had restarted, while the first was still writing. After a reboot the
+clock starts again, and after an update the store may mean something else, so both
+end every lease. If an update is cut off after it converted the store and before it ended
+the leases, they go on to their own ends, at most 60 s. A lease from before the restart
+is no proof of who wrote meanwhile.
+
 ## Consequences and limits
 
 This slice can be run and tested on Linux with two logical sessions and through

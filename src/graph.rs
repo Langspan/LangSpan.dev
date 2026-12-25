@@ -6,7 +6,7 @@
 //! extracted from, so each worktree is indexed as it is on disk. One thread
 //! writes; the daemon's request path reads. See ADR 0008.
 
-use crate::git::observer::{Files, Look, Snapshot};
+use crate::git::observer::{BLOB, Files, Look, Snapshot};
 use head::Retries;
 use langspan_core::InterfaceChange;
 use parse::Parsed;
@@ -19,16 +19,13 @@ use std::{
 };
 use write::{add_file_and_say_if_known, put_aside, same_view, write_file, write_scan_blind};
 
-const SCHEMA: i64 = 15;
-/// Files parsed in one pass. The rest wait for the next.
-pub(crate) const FILES_PER_PASS: usize = 1000;
+const SCHEMA: i64 = 17;
 pub(crate) const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
     connection: Connection,
     checkpoint_pending: bool,
     log_held: bool,
-    /// `FILES_PER_PASS`, except where a test sets another.
     files_per_pass: usize,
     /// The scan each workspace's index already matches in full: nothing was
     /// left to parse, compare or retry. The same scan again has no work, so
@@ -36,10 +33,32 @@ pub struct Index {
     settled: HashMap<String, Settled>,
     complete: bool,
     left: BTreeSet<String>,
+    misnamed: Vec<String>,
     came: HashMap<String, BTreeSet<String>>,
-    /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
     watched: std::collections::HashSet<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PassTime {
+    Until(Instant),
+    /// Parsing and comparing with `HEAD` each have this much, and parsing one batch.
+    Slice(std::time::Duration),
+}
+
+impl PassTime {
+    fn ends(self) -> Instant {
+        match self {
+            Self::Until(end) => end,
+            Self::Slice(slice) => Instant::now() + slice,
+        }
+    }
+}
+
+impl From<Instant> for PassTime {
+    fn from(end: Instant) -> Self {
+        Self::Until(end)
+    }
 }
 
 type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -97,15 +116,10 @@ pub use head::InflightRow;
 pub use write::{ScanBlind, ScanView};
 
 impl Index {
-    /// Bring one workspace's index up to `scan.files`, the indexable paths
-    /// of its latest complete scan with their content digests. A path in
-    /// `scan.unobserved` was listed but not versioned by that scan (a
-    /// partial scan, a file over the size bound): it keeps what the index
-    /// already holds for it and is not treated as removed. Parses at most
-    /// `FILES_PER_PASS` files and stops at `deadline`; what is left is picked
-    /// up by the next call. `revision` is the workspace's registration revision when
-    /// the scan was taken (`daemon::Registration`). Returns the interface
-    /// changes it found.
+    /// Bring one workspace's index up to `scan.files`. A path in
+    /// `scan.unobserved` keeps what the index holds for it and is not treated
+    /// as removed. What is left at `deadline` is for the next call. `revision`
+    /// is the workspace's registration when the scan was taken.
     pub fn update(
         &mut self,
         workspace_id: &str,
@@ -116,7 +130,7 @@ impl Index {
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
         self.settled.remove(workspace_id);
-        self.bring_up(workspace_id, root, revision, (scan, None), deadline)
+        self.bring_up(workspace_id, root, revision, (scan, None), deadline.into())
     }
 
     fn bring_up(
@@ -125,10 +139,10 @@ impl Index {
         root: &Path,
         revision: u32,
         scan: (&ScanView, Option<&BTreeSet<String>>),
-        deadline: Instant,
+        time: PassTime,
     ) -> Result<Vec<Notice>, Failure> {
         (self.unfinished, self.complete) = (false, false);
-        let done = self.pass(workspace_id, root, revision, scan, deadline);
+        let done = self.pass(workspace_id, root, revision, scan, time);
         let restored = self.cache_for(0);
         let notices = done?;
         restored?;
@@ -141,7 +155,7 @@ impl Index {
         root: &Path,
         revision: u32,
         (scan, among): (&ScanView, Option<&BTreeSet<String>>),
-        deadline: Instant,
+        time: PassTime,
     ) -> Result<Vec<Notice>, Failure> {
         self.start_again_at(workspace_id, root, revision, &scan.common_dir)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
@@ -193,16 +207,16 @@ impl Index {
             .iter()
             .filter(|(failures, _)| *failures == 0)
             .count();
-        let most = self.files_per_pass.max(pending.len() / 8);
-        let due: Vec<_> = pending.into_iter().take(most).collect();
-        let mut tried = 0;
+        let due: Vec<_> = pending.into_iter().take(self.files_per_pass).collect();
+        let (mut tried, mut misnamed) = (0, Vec::new());
         self.cache_for(due.len())?;
         let batch = self.connection.unchecked_transaction()?;
         let paths: Vec<(&str, &str)> = due
             .iter()
             .map(|(_, (path, digest))| (path.as_str(), digest.as_str()))
             .collect();
-        parse::parse_each(root, &paths, deadline, |at, parsed| {
+        let start_batch = matches!(time, PassTime::Slice(_));
+        parse::parse_each(root, &paths, time.ends(), start_batch, |at, parsed| {
             let Some((failures, (path, digest))) = due.get(at) else {
                 return Ok(());
             };
@@ -213,6 +227,7 @@ impl Index {
                 Parsed::File(file) => file,
                 Parsed::Never => return retries.give_up(&batch, path, digest),
                 Parsed::Moved => {
+                    misnamed.extend(digest.starts_with(BLOB).then(|| path.to_string()));
                     retries.failed(&batch, path, digest, *failures)?;
                     return Ok(());
                 }
@@ -246,12 +261,13 @@ impl Index {
         })?;
         batch.commit()?;
         self.left = left.into_iter().map(str::to_owned).collect();
-        self.unfinished = tried > 0 && tried < untried;
+        self.misnamed = misnamed;
+        self.unfinished = tried < untried;
         let unwatched = !self.watched.contains(workspace_id);
         if tried == untried && !scan.reads_on {
             self.watched.insert(workspace_id.to_owned());
         }
-        settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
+        settled &= self.update_inflight(workspace_id, root, scan, pass, time)?;
         self.checkpoint_after_batch();
         self.complete = settled;
         for notice in &mut notices {
@@ -342,7 +358,7 @@ impl Index {
     /// Whether the last `update` stopped with files it had not tried yet, so
     /// that another with the same scan would go on at once.
     pub(crate) fn unfinished(&self) -> bool {
-        self.unfinished && self.files_per_pass == FILES_PER_PASS
+        self.unfinished && self.files_per_pass == usize::MAX
     }
 
     pub(crate) fn follow(
@@ -351,7 +367,7 @@ impl Index {
         root: &Path,
         revision: u32,
         scan: &Arc<Look>,
-        deadline: Instant,
+        time: impl Into<PassTime>,
     ) -> Result<Vec<Notice>, Failure> {
         self.retry_checkpoint()?;
         let known = self.settled.remove(workspace_id);
@@ -380,7 +396,14 @@ impl Index {
         }
         let view = ScanView::seen(scan, among.as_ref());
         let asked = (&view, among.as_ref());
-        let notices = self.bring_up(workspace_id, root, revision, asked, deadline)?;
+        let notices = self.bring_up(workspace_id, root, revision, asked, time.into())?;
+        let common = scan.files.common();
+        let misnamed = std::mem::take(&mut self.misnamed);
+        if !misnamed.is_empty() {
+            let mut told = common.misnamed();
+            let told = told.entry(PathBuf::from(&scan.root)).or_default();
+            told.extend(misnamed);
+        }
         let left = std::mem::take(&mut self.left);
         self.settled
             .insert(workspace_id.to_owned(), done(self.complete, left));
@@ -811,7 +834,7 @@ mod review_regressions {
         let mut read_whole = |index: &mut Index| {
             let mut moves = Vec::new();
             loop {
-                memo.begin(crate::store::wall_now_ms(), true);
+                memo.begin(crate::store::wall_now_ms());
                 let scan = observer::scan_with_memo(&root, far, &mut memo, true, &[]).unwrap();
                 let notices = index
                     .update("w", &root, 0, &ScanView::seen(&scan, None), far)
@@ -1561,7 +1584,6 @@ mod review_regressions {
             .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
             .collect();
         let (dir, mut index) = repo("head-starve", &committed);
-        assert_eq!(index.files_per_pass, FILES_PER_PASS);
         index.set_files_per_pass(PER_PASS);
         for (n, path) in paths.iter().enumerate() {
             if n % 2 == 1 && n != last {
@@ -1583,7 +1605,8 @@ mod review_regressions {
     /// before a good file: it is still indexed and gets its entry.
     #[test]
     fn unreadable_working_files_beyond_the_pass_budget_do_not_starve_a_later_file() {
-        let paths: Vec<String> = (0..=FILES_PER_PASS)
+        const PER_PASS: usize = 1000;
+        let paths: Vec<String> = (0..=PER_PASS)
             .map(|n| format!("src/a{n:03}.rs"))
             .chain(["src/zz.rs".into()])
             .collect();
@@ -1592,6 +1615,7 @@ mod review_regressions {
             .map(|path| (path.as_str(), b"pub fn upload() {}\n".as_slice()))
             .collect();
         let (dir, mut index) = repo("work-starve", &committed);
+        index.set_files_per_pass(PER_PASS);
         for path in &paths {
             fs::write(dir.0.join(path), GATE).unwrap();
         }

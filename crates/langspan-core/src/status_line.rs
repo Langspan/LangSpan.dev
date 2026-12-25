@@ -17,7 +17,7 @@ use crate::{State, Workspace};
 pub(crate) const REFUSAL_QUARTER_MS: u64 = 15 * 60 * 1000;
 /// Refusals older than this, before the newest one, are dropped: no day is
 /// longer.
-pub const REFUSAL_RETENTION_MS: u64 = 48 * 60 * 60 * 1000;
+pub(crate) const REFUSAL_RETENTION_MS: u64 = 48 * 60 * 60 * 1000;
 /// Paths one `WriteRefused` event keeps.
 pub const REFUSAL_PATHS: usize = 8;
 
