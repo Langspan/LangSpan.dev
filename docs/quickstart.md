@@ -62,9 +62,10 @@ explains each problem.
    change.
 3. Run `langspan`. It shows who is working and what was refused.
 
-In Claude Code, Grok Build and Antigravity, each session gets its own copy of
-the project at its first edit: that edit is refused once, and the agent goes on
-in its copy. Your own folder stays yours. Codex works in your folder.
+After your yes to `langspan setup`, in a project with a Git remote and at least
+one commit, each session in Claude Code, Grok Build and Antigravity gets its own
+copy of the project at its first edit: that edit is refused once, and the agent
+goes on in its copy. Your own folder stays yours. Codex works in your folder.
 
 Each agent is told what the others are changing. When one changes a function,
 the agents that work on files that name it hear about it.

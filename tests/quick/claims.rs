@@ -38,10 +38,7 @@ fn a_figure_in_the_readme_fails_naming_it() {
         ("It used 1.5 times the tokens.", "1.5 times"),
         ("It ran 40 trials.", "40 trials"),
     ] {
-        let (code, stderr) = run(|text| {
-            assert!(text.contains("## FAQ"), "README has no FAQ");
-            text.replacen("## FAQ", &format!("{added}\n\n## FAQ"), 1)
-        });
+        let (code, stderr) = run(|text| format!("{text}\n{added}\n"));
         assert_eq!(code, 1, "{added}: {stderr}");
         assert!(stderr.contains(named), "{added}: {stderr}");
     }
