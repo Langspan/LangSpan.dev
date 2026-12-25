@@ -295,6 +295,7 @@ impl Memo {
         others: &[&Self],
     ) -> Result<(), GitError> {
         self.asked_ms = self.now_ms;
+        crate::git::agents::see(root, deadline)?;
         let within = (deadline, self.limits);
         let dot_git = stamp_of(&root.join(".git"));
         let held = self.found.take().filter(|found| {
@@ -1023,6 +1024,8 @@ impl Memo {
             stamp
         };
         let found = self.found.as_ref()?;
+        let until = Instant::now() + SETTLE;
+        crate::git::agents::see(&found.place.identity.root, until).ok()?;
         let candidates = self.candidates.as_ref()?;
         let root = open_root(&found.place.identity.root).ok()?;
         let mut seen = std::hash::DefaultHasher::new();

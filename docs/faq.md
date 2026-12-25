@@ -90,14 +90,13 @@ agent has to sort it out.
 
 Worktrees keep agents out of each other's files, but the surprise is still
 there when you merge. LangSpan tells each agent what the others are working on,
-before anything is merged. It also makes the worktrees for you; Codex stays in
-your project folder. It can still miss something, such as a change made seconds
-ago.
+before anything is merged. It also makes a copy of the project for each agent.
+It can still miss something, such as a change made seconds ago.
 
 ### Where do the copies live, and what about my `.env` files?
 
-In `~/.local/state/langspan/folders` on your computer. They're Git worktrees,
-so each one starts with what's in Git. Name your `.env` in a
+In `~/.local/state/langspan/folders` on your computer. They're Git clones that
+share your project's history on disk, so each one starts with what's in Git. Name your `.env` in a
 `.worktreeinclude` file in the project, one pattern per line as in
 `.gitignore`, and LangSpan copies it along. Your agent installs the
 dependencies there, as after a fresh clone. When the session
@@ -106,9 +105,9 @@ ignores are left in it, it stays for seven days (`retention_days`).
 
 ### How does it see a rename that isn't committed?
 
-It looks at the files on disk in every worktree of the project where an agent
-has worked. It doesn't see private helper functions, separate clones or other
-computers.
+It looks at the files on disk in every copy and worktree of the project where an
+agent has worked. It doesn't see private helper functions, clones you made
+yourself or other computers.
 
 ## After a session ends
 
@@ -135,8 +134,9 @@ writing a message, and tests and pushes what they finish.
 
 The time before the pull request. CI finds a clash once the work is done.
 LangSpan tells the agents about each other while they're still writing. You can
-use only that part: `langspan line off` turns the pushing off, and your agents
-then work in your folder.
+use only that part: `langspan line off` turns the pushing off. Your agents keep
+their copies, and `langspan line land` brings their commits into your folder
+when you want them.
 
 ## Setup, cost and privacy
 

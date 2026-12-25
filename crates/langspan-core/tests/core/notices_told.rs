@@ -18,6 +18,205 @@ fn ready() -> State {
     records::ready_with("main", "/repos/app", &["alice", "bob"])
 }
 
+fn rename(state: &mut State, name: &str) -> Vec<Event> {
+    run(
+        state,
+        "rename",
+        Command::ObserveInterface {
+            workspace_id: "main".into(),
+            path: "orders.rs".into(),
+            unwatched: false,
+            changes: vec![
+                Change {
+                    before: Some(format!("fn {name}()")),
+                    after: Some("fn read_order()".into()),
+                    after_name: Some("read_order".into()),
+                    ..Change::default()
+                }
+                .of(name, "function", "renamed"),
+            ],
+        },
+        2000,
+    )
+    .1
+}
+
+fn prompt(session: &str, summary: &str) -> Command {
+    Command::SessionPrompt {
+        session_id: session.into(),
+        summary: summary.into(),
+        line_digests: vec![],
+    }
+}
+
+#[test]
+fn task_rename_reaches_a_reader_once_after_confirmation_and_replays() {
+    let mut state = ready();
+    edited(&mut state, "bob", "orders.rs", 900);
+    let mut replay = state.clone();
+    let mut events = run(
+        &mut state,
+        "p",
+        prompt("alice", "extend parse_order for refunds"),
+        1000,
+    )
+    .1;
+    events.extend(rename(&mut state, "parse_order"));
+    let ask = BriefPrepared {
+        max_peers: 8,
+        deliver: true,
+        mid_turn: true,
+        changes_only: true,
+        confirm: true,
+        ..Default::default()
+    }
+    .of("alice");
+    let (Outcome::Briefing { briefing }, delivery) = run(&mut state, "tool", ask, 3000) else {
+        panic!()
+    };
+    assert_eq!(briefing.interface_notice_ids, ["rename"]);
+    assert!(briefing.changed);
+    let impact = &briefing.interface_changes[0];
+    assert!(impact.affected.is_empty());
+    assert_eq!(impact.changes[0].after_name.as_deref(), Some("read_order"));
+    events.extend(delivery);
+    events.extend(
+        run(
+            &mut state,
+            "shown",
+            Command::ConfirmTold {
+                session_id: "alice".into(),
+                keys: langspan_core::briefing_keys(&briefing),
+                notice_ids: briefing.interface_notice_ids,
+                names: ["parse_order".into()].into(),
+            },
+            3100,
+        )
+        .1,
+    );
+    for event in events {
+        apply(&mut replay, &event).unwrap();
+    }
+    assert_eq!(state, replay);
+    assert!(
+        brief(&mut replay, "again", 4000)
+            .interface_changes
+            .is_empty()
+    );
+}
+
+#[test]
+fn task_rename_needs_a_whole_code_name_even_in_a_later_prompt() {
+    for (name, text, expected) in [
+        (
+            "parse_order",
+            "parse_orders pre_parse_order parse_order2 éparse_order",
+            false,
+        ),
+        ("order", "change order", false),
+        ("get", "get refunds", false),
+        ("a_B", "use a_B", false),
+        ("Update", "Update the README", false),
+        ("order", "change `order`", true),
+        ("get", "get(x)", true),
+        ("parse_order", "parse_orders or api.parse_order?", true),
+        ("parseOrder", "use parseOrder", true),
+        ("ParseOrder", "ParseOrder drops refunds", true),
+    ] {
+        let mut state = ready();
+        rename(&mut state, name);
+        run(&mut state, "p", prompt("alice", text), 2100);
+        assert_eq!(
+            brief(&mut state, "b", 2200).interface_changes.len(),
+            usize::from(expected),
+            "{text}"
+        );
+        assert!(
+            brief(&mut state, "late", 2001 + langspan_core::BRIEF_HORIZON_MS)
+                .interface_changes
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn task_rename_only_reaches_live_peers_with_a_recorded_task() {
+    let mut state = ready();
+    run(
+        &mut state,
+        "w2",
+        records::workspace("other", "/repos/other"),
+        1,
+    );
+    run(&mut state, "s", records::session("outside", "other"), 2);
+    run(
+        &mut state,
+        "child",
+        records::SessionRegister {
+            parent: Some("bob".into()),
+            ..Default::default()
+        }
+        .of("helper", "main"),
+        3,
+    );
+    for id in ["bob", "helper", "outside", "alice"] {
+        run(
+            &mut state,
+            &format!("p-{id}"),
+            prompt(id, "parse_order"),
+            100,
+        );
+    }
+    edited(&mut state, "bob", "orders.rs", 1000);
+    rename(&mut state, "parse_order");
+    let mut ended = state.clone();
+    run(
+        &mut ended,
+        "end",
+        Command::SessionEnd {
+            session_id: "alice".into(),
+        },
+        2100,
+    );
+    let sees = |state: &State, id: &str, now| {
+        let ask = BriefPrepared {
+            max_peers: 8,
+            ..Default::default()
+        }
+        .of(id);
+        let Outcome::Briefing { briefing } = decide(state, &ask, "peek", now).outcome else {
+            panic!()
+        };
+        !briefing.interface_changes.is_empty()
+    };
+    assert!(!sees(&ended, "alice", 3000));
+    for id in ["bob", "helper", "outside"] {
+        assert!(!sees(&state, id, 3000), "{id}");
+    }
+    run(&mut state, "changed", prompt("alice", "unrelated"), 2200);
+    assert!(!sees(&state, "alice", 3000));
+    run(
+        &mut state,
+        "no-summary",
+        records::session("quiet", "main"),
+        2300,
+    );
+    assert!(!sees(&state, "quiet", 3000));
+    run(
+        &mut state,
+        "intent",
+        Command::IntentSet {
+            session_id: "quiet".into(),
+            paths: vec!["refund.rs".into()],
+            ttl_ms: Some(1000),
+            summary: "extend parse_order".into(),
+        },
+        2400,
+    );
+    assert!(sees(&state, "quiet", 3000));
+    assert!(!sees(&state, "quiet", 3500));
+}
+
 fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     run(
         state,

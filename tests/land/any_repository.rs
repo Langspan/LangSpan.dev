@@ -5,7 +5,7 @@ use crate::{
     own_folders::{World, said},
     support::{self, git},
 };
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeSet, fs, path::PathBuf};
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
@@ -208,7 +208,9 @@ fn a_main_that_takes_no_pushes_is_asked_once() {
     support::wait_until("the lander to end", LIMIT, || !called.exists());
     let asked = || fs::read_to_string(world.base.join("asked")).unwrap();
     assert_eq!(asked(), "x\n", "{}", world.lander_said());
-    assert_eq!(world.lander_said().matches(plain).count(), 1);
+    let of_the_lander = |line: &&str| line.contains(plain) && !line.ends_with("Tell the person.");
+    let said = world.lander_said();
+    assert_eq!(said.lines().filter(of_the_lander).count(), 1, "{said}");
 
     fs::remove_file(hook).unwrap();
     world.on();
@@ -245,7 +247,8 @@ fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
     world.on();
     let _daemon = world.coordinator();
     world.during("echo error: broken; exit 1\n");
-    let (folder, _) = piece(&world.agent(ONE), "a.txt");
+    let agent = world.agent(ONE);
+    let (folder, _) = piece(&agent, "a.txt");
     support::wait_until("the lander to say so", LIMIT, || {
         world.lander_said().contains("itself fails its check")
     });
@@ -259,17 +262,15 @@ fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
     fs::remove_file(world.base.join("during")).unwrap();
     world.line(&world.person(), &["land"]);
     world.lands("both pieces to land", "b.txt");
-    let told = fs::read_to_string(world.base.join("told")).unwrap();
+    let told = agent.next_call(&folder) + &agent.next_call(&folder);
+    assert!(told.contains("b.txt"), "{told}");
     assert!(told.contains("is on the line."), "{told}");
     assert!(!told.contains("nothing lands now"), "{told}");
 }
 
 #[test]
 fn a_lander_and_its_check_end_when_the_project_is_deleted() {
-    for (check, says) in [
-        ("sleep 300\n", ""),
-        ("sleep 1\nexit 1\n", "itself fails its check"),
-    ] {
+    for (check, says) in [("sleep 300\n", ""), ("exit 1\n", "itself fails its check")] {
         let world = World::new();
         world.on();
         let _daemon = world.coordinator();
@@ -296,71 +297,59 @@ impl World {
         file
     }
 
-    fn first_on_path(&mut self) {
+    pub(crate) fn first_on_path(&mut self) {
         let mut path = std::ffi::OsString::from(self.base.join("bin"));
         path.push(":");
         path.push(&self.path);
         self.path = path;
     }
-
-    fn git_that_runs_no_hook_of_the_settings(&mut self) {
-        let text =
-            "#!/bin/sh\nPATH=${PATH#*:} exec git -c hook.langspan-line.enabled=false \"$@\"\n";
-        self.script("bin/git", text);
-        self.first_on_path();
-    }
 }
 
 #[test]
-fn a_hook_of_the_persons_own_stays_and_runs_beside_ours() {
-    for old in [false, true] {
-        let mut world = World::new();
-        if old {
-            world.git_that_runs_no_hook_of_the_settings();
-        }
-        let theirs = "#!/bin/sh\nbasename \"$PWD\" >> \"$HOME/ran\"\n";
-        let hook = world.script("person/.git/hooks/post-commit", theirs);
-        let before = fs::read(&hook).unwrap();
-        world.on();
-        let _daemon = world.coordinator();
-        let agent = world.agent(ONE);
-        let (folder, said) = piece(&agent, "a.txt");
-        assert_eq!(said.matches("is on the line.").count(), 1, "{old}: {said}");
-        fs::write(folder.join("b.txt"), "b\n").unwrap();
-        let said = agent.commits(&folder, "b.txt");
-        assert_eq!(said.matches("is on the line.").count(), 1, "{old}: {said}");
-        world.lands("both pieces to land", "b.txt");
-        assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
-        assert_eq!(fs::read(&hook).unwrap(), before);
-        let settings = world.person().join(".git/config");
-        let entry = || {
-            fs::read_to_string(&settings)
-                .unwrap()
-                .contains("langspan-line")
-        };
-        assert!(entry());
-        let (off, text) = world.line(&world.person(), &["off"]);
-        assert!(off, "{text}");
-        let (gone, text) = world.uninstall(false);
-        assert!(gone && !entry(), "{text}");
-        assert_eq!(fs::read(&hook).unwrap(), before);
-        let ran = fs::read_to_string(world.base.join("ran")).unwrap();
-        assert_eq!(ran.lines().count(), 2, "{ran}");
-    }
+fn landing_writes_nothing_into_the_persons_hooks_and_settings_and_theirs_run() {
+    let world = World::new();
+    let theirs = "#!/bin/sh\nbasename \"$PWD\" >> \"$HOME/ran\"\n";
+    world.script("person/.git/hooks/post-commit", theirs);
+    let settings = world.person().join(".git/config");
+    let hooks = || {
+        let all = fs::read_dir(world.person().join(".git/hooks")).unwrap();
+        let all = all.map(|one| one.unwrap().path());
+        let read = |file: PathBuf| (fs::read(&file).unwrap(), file);
+        let hooks: BTreeSet<_> = all.map(read).collect();
+        (hooks, fs::read(&settings).unwrap())
+    };
+    let before = hooks();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let (folder, said) = piece(&agent, "a.txt");
+    assert!(said.contains("is on the line."), "{said}");
+    world.lands("the piece to land", "a.txt");
+    assert!(hooks() == before);
+    let ran = fs::read_to_string(world.base.join("ran")).unwrap();
+    assert_eq!(ran.lines().count(), 1, "{ran}");
+    fs::write(folder.join("b.txt"), "b\n").unwrap();
+    let said = agent.commits(&folder, "b.txt");
+    assert_eq!(said.matches("is on the line.").count(), 1, "{said}");
+    world.lands("the second piece to land", "b.txt");
+    assert!(hooks() == before);
+    assert_eq!(
+        fs::read_to_string(world.base.join("ran")).unwrap(),
+        ran.repeat(2)
+    );
 }
 
 #[test]
 fn commit_checks_in_a_tracked_hooks_path_run_and_reach_the_agent() {
-    let mut world = World::new();
-    world.git_that_runs_no_hook_of_the_settings();
+    let world = World::new();
     world.script("person/.githooks/pre-commit", NO_TWO);
     world.project(&[]);
     world.set(&[("core.hooksPath", ".githooks")]);
     world.on();
     let _daemon = world.coordinator();
     let agent = world.agent(ONE);
-    let (folder, told) = piece(&agent, "a.txt");
-    assert!(told.contains("is on the line."), "{told}");
+    let (folder, text) = piece(&agent, "a.txt");
+    assert!(text.contains("is on the line."), "{text}");
     fs::write(folder.join("b.txt"), "two\n").unwrap();
     git(&folder, &["add", "b.txt"]);
     let mut commit = world.command("git", &folder);
@@ -369,7 +358,7 @@ fn commit_checks_in_a_tracked_hooks_path_run_and_reach_the_agent() {
 }
 
 const STAND_IN_FOR_LFS: &str = r#"#!/bin/sh
-store=$(git rev-parse --path-format=absolute --git-common-dir)/lfs/objects
+store=$(git config lfs.storage || echo "$(git rev-parse --path-format=absolute --git-common-dir)/lfs")/objects
 mkdir -p "$store" "$HOME/lfs-hub"
 case $1 in
 clean) cat > "$store/new.$$"; id=$(git hash-object --no-filters "$store/new.$$"); mv "$store/new.$$" "$store/$id"; echo "oid $id";;

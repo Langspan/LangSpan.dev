@@ -122,6 +122,7 @@ pub(crate) fn read(
     if wanted.is_empty() {
         return Some(Vec::new());
     }
+    let agents = crate::git::agents::guarded(root).ok()?;
     crate::process::bounded::exchange(
         Path::new("git"),
         |command| {
@@ -129,6 +130,7 @@ pub(crate) fn read(
             command.args(["cat-file", "--batch"]);
             command.env("GIT_TERMINAL_PROMPT", "0");
             command.env("GIT_NO_LAZY_FETCH", "1");
+            command.envs(agents.map(|agents| ("GIT_DIR", agents.git)));
         },
         deadline,
         move |mut ask, answers| {

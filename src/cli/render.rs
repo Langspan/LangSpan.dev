@@ -1,5 +1,6 @@
 //! What the `langspan` command prints.
 
+mod at_work;
 mod decisions;
 mod graph;
 mod intents;
@@ -13,6 +14,7 @@ use graph::print_graph;
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown};
 use recall::print_recall;
+pub(crate) use state::print_at_work;
 use state::print_status;
 use std::path::Path;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};

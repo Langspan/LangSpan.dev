@@ -2,6 +2,7 @@ use super::*;
 
 use crate::hook_workspace::{GIT_FAILED, GIT_SLOW, resolve_workspace};
 use crate::ids::derived_from;
+use crate::ownership::worktree::refusal_in_an_old_folder;
 
 /// Resolves the session identity in `config`'s workspace.
 /// The host session keeps its plain LangSpan session where it began; in another workspace
@@ -78,7 +79,25 @@ pub(crate) fn resolve_and_enter(
         .filter(|t| t.starts_with('/') && t.len() <= 4096)
         .and_then(|t| Path::new(t).ancestors().skip(1).find(|dir| dir.is_dir()))
         .and_then(Path::to_str);
+    not_an_old_folder(target_dir.or(cwd), deadline)?;
     enter_first(config, source, (target_dir, cwd), id, deadline).map(|(entered, _)| entered)
+}
+
+fn not_an_old_folder(
+    place: Option<&str>,
+    deadline: crate::hook_workspace::HookDeadline,
+) -> Result<(), Reply> {
+    let place = place.filter(|_| deadline.pre_tool);
+    let why = place.and_then(|place| refusal_in_an_old_folder(Path::new(place), deadline.by));
+    let next = "Nothing goes to main from this folder any more, a newer LangSpan replaced it. Go on in the person's checkout,";
+    match why {
+        Some(why) => Err(Reply::deny(
+            "denied_old_folder",
+            (next, &why),
+            "an old folder",
+        )),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn resolve_shell<'a>(
@@ -90,6 +109,7 @@ pub(crate) fn resolve_shell<'a>(
     deadline: crate::hook_workspace::HookDeadline,
 ) -> Result<(Entered, Option<&'a str>), Reply> {
     let moved = leading_cd(command).filter(|dir| Path::new(dir).is_dir());
+    not_an_old_folder(moved.or(cwd), deadline)?;
     if deadline.pre_tool
         && let Some(refused) =
             super::push_route::check(&config.state_dir, command, moved.or(cwd), deadline.by)
@@ -127,18 +147,23 @@ fn enter_first<'a>(
 
 pub(crate) type Entered = (Config, String, Option<String>);
 
-fn leading_cd(command: &str) -> Option<&str> {
+pub(super) fn leading_cd(command: &str) -> Option<&str> {
     const PLAIN: &str = "/._-+@,:=%";
     let rest = command.trim_start().strip_prefix("cd")?;
     if !rest.starts_with([' ', '\t']) {
         return None;
     }
     let rest = rest.trim_start_matches([' ', '\t']);
+    let quoted = rest
+        .strip_prefix('\'')
+        .and_then(|rest| rest.split_once('\''))
+        .filter(|(_, rest)| rest.starts_with([' ', '\t']));
     let end = rest.find([' ', '\t']).unwrap_or(rest.len());
-    let (dir, rest) = rest.split_at(end);
-    let plain = dir
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || PLAIN.contains(c));
+    let (dir, rest) = quoted.unwrap_or(rest.split_at(end));
+    let plain = quoted.is_some()
+        || dir
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || PLAIN.contains(c));
     if !dir.starts_with('/') || dir.len() > 4096 || !plain {
         return None;
     }
@@ -187,6 +212,7 @@ mod leading_cd_tests {
             leading_cd("  cd\t/w/x_y.z  &&  sh fmt.sh a.rs"),
             Some("/w/x_y.z")
         );
+        assert_eq!(leading_cd("cd '/w x/ö' && ls"), Some("/w x/ö"));
     }
 
     #[test]
@@ -200,6 +226,10 @@ mod leading_cd_tests {
             "cd ~/w && cargo fmt",
             "cd $HOME/w && cargo fmt",
             "cd \"/w x\" && cargo fmt",
+            "cd '/w x && cargo fmt",
+            "cd 'w x' && cargo fmt",
+            "cd '/w'x && cargo fmt",
+            "cd '/w'\\''x' && cargo fmt",
             "cd /w* && cargo fmt",
             "cdx /w && cargo fmt",
             "cd /w && cd /v && cargo fmt",

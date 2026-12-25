@@ -914,7 +914,7 @@ fn an_agents_own_folder_takes_its_workspace_along_unless_it_runs_or_left_notes()
     in_runtime(|| {
         let body = "pub fn one() {}\n";
         let ids = ["theirs", "folders/app/a", "folders/app/b", "folders/app/c"];
-        let (mut h, dirs) = Harness::new("own", &ids.map(|id| (id, body)));
+        let (mut h, dirs) = Harness::new("prune-own", &ids.map(|id| (id, body)));
         let session = |id: &str, workspace: &str| Command::SessionRegister {
             session_id: id.into(),
             workspace_id: workspace.into(),

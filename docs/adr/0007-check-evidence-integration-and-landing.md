@@ -581,12 +581,12 @@ index, `HEAD`, local branches or configuration.
   with a stored receipt (two a second). Two processes landing under the same
   request ID share one place and one turn, as they shared one turn before.
 - An MCP check's output goes to the adapter's log, not to the tool result.
-- **Shallow clones are refused.** `integrate check` and `land` stop before
-  fetching when `git rev-parse --is-shallow-repository` is not `false`: the
-  merge base of a cut-off history can be missing or wrong, and a wrong combine
-  would be checked and landed as if it were right. The message says to run
-  `git fetch --unshallow`. Test:
-  `integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do`.
+- **Shallow clones land like others** (amended 25 December 2026). Each commit
+  is merged against the commit before it, never against a base that Git looks
+  for, so a cut-off history cannot make a wrong combine. Only a commit whose
+  own parent is cut off is refused, with `git fetch --unshallow` as the way
+  out. Tests: `a_clone_without_its_old_history_lands_like_any_other`,
+  `a_commit_whose_parent_is_cut_off_puts_nothing_old_back`.
 - The temporary checkout of a combined result (`git worktree add`) still runs
   the repository's smudge filters. A combined check in a repository whose
   required filter is not installed is therefore expected to fail to start;

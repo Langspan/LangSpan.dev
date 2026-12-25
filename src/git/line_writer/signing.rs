@@ -1,5 +1,9 @@
 use super::{Answer, Git, LineWriter, Seen};
-use std::{ffi::OsString, fs, io, os::unix::fs::PermissionsExt, path::Path, time::Duration};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 fn limit() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_SIGN_LIMIT_MS", Duration::from_secs(20))
@@ -22,35 +26,43 @@ impl Signing {
         }
     }
 
-    /// They stay from one landing to the next: macOS examines a new program file before its
-    /// first start, all in one queue.
     pub(super) fn scripts_that_never_ask(
         &self,
-        place: &Path,
-    ) -> io::Result<Vec<(&'static str, String)>> {
+        programs: &Path,
+    ) -> Result<Vec<(&'static str, String)>, crate::Error> {
         let mut settings = Vec::new();
+        let [gpg, gpgsm] = USUAL;
         for (name, program, usual) in [
-            ("gpg.program", &self.openpgp, "gpg"),
-            ("gpg.openpgp.program", &self.openpgp, "gpg"),
-            ("gpg.x509.program", &self.x509, "gpgsm"),
+            ("gpg.program", &self.openpgp, gpg),
+            ("gpg.openpgp.program", &self.openpgp, gpg),
+            ("gpg.x509.program", &self.x509, gpgsm),
         ] {
-            let program = program.as_deref().unwrap_or(usual).replace('\'', r"'\''");
-            let program = match program.strip_prefix("~/") {
-                Some(below) => format!("\"$HOME\"/'{below}'"),
-                None => format!("'{program}'"),
-            };
-            let script = place.join(name);
-            let text = format!("#!/bin/sh\nexec {program} --batch --pinentry-mode error \"$@\"\n");
-            if !fs::read_to_string(&script).is_ok_and(|there| there == text) {
-                let new = place.join(format!("{name}.new"));
-                fs::write(&new, text)?;
-                fs::set_permissions(&new, fs::Permissions::from_mode(0o700))?;
-                fs::rename(new, &script)?;
-            }
+            let script = script_for(programs, program.as_deref().unwrap_or(usual))?;
             settings.push((name, script.display().to_string()));
         }
         Ok(settings)
     }
+}
+
+const USUAL: [&str; 2] = ["gpg", "gpgsm"];
+
+fn script_for(programs: &Path, program: &str) -> Result<PathBuf, crate::Error> {
+    let quoted = program.replace('\'', r"'\''");
+    let quoted = match quoted.strip_prefix("~/") {
+        Some(below) => format!("\"$HOME\"/'{below}'"),
+        None => format!("'{quoted}'"),
+    };
+    let text = format!(
+        "#!/bin/sh\n[ $# -gt 0 ] || exit 0\nexec {quoted} --batch --pinentry-mode error \"$@\"\n"
+    );
+    let name = crate::ids::wire_id("signs", &[&text]);
+    crate::git::program::shared(programs, &name, &text)
+}
+
+pub(crate) fn write_usual_scripts(programs: &Path) -> Result<(), crate::Error> {
+    USUAL
+        .iter()
+        .try_for_each(|program| script_for(programs, program).map(drop))
 }
 
 pub(super) fn never_asks() -> [(String, OsString); 2] {
@@ -122,7 +134,7 @@ impl LineWriter {
     pub(crate) fn try_to_sign(&self) -> Option<Result<(), String>> {
         let mut turn = super::lock(&self.turn);
         let tried = Git::new(self, &mut turn).and_then(|mut git| {
-            let (line, _) = git.line()?;
+            let (line, _, _) = git.line(&[])?;
             let wanted = git.signing.wanted;
             let ask = format!("commit-tree {}^{{tree}} -S -m try", line.base);
             Ok((wanted, wanted.then(|| git.run_within(limit(), &ask, ""))))
@@ -142,24 +154,46 @@ impl LineWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt;
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
     #[test]
-    fn a_script_is_written_again_only_for_another_program() {
+    fn each_program_has_one_script_and_its_first_start_does_not_reach_the_program() {
         let place = std::env::temp_dir().join(format!("ls-signs-{}", std::process::id()));
-        fs::create_dir_all(&place).unwrap();
+        let (program, reached) = (place.join("key program"), place.join("reached"));
+        fs::create_dir_all(place.join("scripts")).unwrap();
+        fs::write(
+            &program,
+            format!("#!/bin/sh\n: > '{}'\n", reached.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
         let mut signing = Signing::default();
-        let mut written = |program: &str| {
+        let scripts = place.join("scripts");
+        let mut names = |program: &str| {
             signing.read("gpg.program", Some(program));
-            signing.scripts_that_never_ask(&place).unwrap();
-            let script = place.join("gpg.program");
-            let text = fs::read_to_string(&script).unwrap();
-            assert!(text.contains(program), "{text}");
-            script.metadata().unwrap().ino()
+            let settings = signing.scripts_that_never_ask(&scripts).unwrap();
+            settings
+                .into_iter()
+                .map(|(_, script)| script)
+                .collect::<Vec<_>>()
         };
-        let first = written("/bin/one");
-        assert_eq!(written("/bin/one"), first);
-        assert_ne!(written("/bin/two"), first);
+        let first = names(program.to_str().unwrap());
+        assert_eq!(first[0], first[1]);
+        assert!(!reached.exists(), "nobody signs yet");
+        let written = |script: &str| fs::metadata(script).unwrap().modified().unwrap();
+        let at = written(&first[0]);
+        let other = names("/bin/two");
+        assert!(other[0] != first[0] && other[2] == first[2]);
+        assert_eq!(names(program.to_str().unwrap()), first);
+        assert_eq!(written(&first[0]), at, "it is not written again");
+        assert!(
+            Command::new(&first[0])
+                .arg("-x")
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(reached.exists());
         fs::remove_dir_all(place).unwrap();
     }
 }

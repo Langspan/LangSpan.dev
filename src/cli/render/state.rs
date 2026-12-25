@@ -29,6 +29,19 @@ fn print_about_the_coordinator(state_dir: &std::path::Path) {
         println!("{older}");
     }
     crate::cli::setup::show_news_until_a_terminal_showed_it(state_dir);
+    #[cfg(unix)]
+    if let Some(waiting) = crate::checks::landing::waiting_here(state_dir) {
+        println!("{waiting}");
+    }
+}
+
+pub(crate) fn print_at_work(summary: &StatusSummary, state_dir: &std::path::Path) {
+    let columns = rustix::termios::tcgetwinsize(std::io::stdout())
+        .ok()
+        .map(|size| usize::from(size.ws_col))
+        .filter(|columns| *columns > 0);
+    print!("{}", super::at_work::text(summary, columns.unwrap_or(80)));
+    print_about_the_coordinator(state_dir);
 }
 
 pub(super) fn print_status(

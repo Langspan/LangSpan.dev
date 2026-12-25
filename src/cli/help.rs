@@ -72,21 +72,11 @@ Usage: langspan --help
                                  from your own terminal, as is off
   line off [everywhere]          Turn landing off in this repository, or on the whole
                                  machine until line on everywhere
-  line folder PATH [SESSION]     Make a folder that lands by itself
+  line folder PATH [SESSION]     Make a folder for the pieces of one agent
   line follow                    Bring this folder up to the newest state
   line back COMMIT               Have a commit that did not land in this folder again
   line land [waiting|watch]      Check and push what waits: once, until nothing
                                  waits, or until stopped
-  catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
-           [--timeout-s N]
-                                 Bring this checkout's branch up to date with the
-                                 remote's BRANCH (default: the same name) file by file:
-                                 a file nobody edits takes the new version, an edited
-                                 one gets the change merged into its working copy. Any
-                                 conflict with an edit changes nothing (exit 1). The
-                                 sessions editing those files are told.
-                                 --timeout-s: the fetch and every Git step together
-                                 (default 600, at most 3600)
   graph references WORKSPACE NAME [--limit N]
                                  Where a name is defined and where it is mentioned
   policy WORKSPACE               The coordination policy table in effect: each kind

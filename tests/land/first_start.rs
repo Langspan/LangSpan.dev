@@ -12,7 +12,6 @@ use std::{
     net::TcpListener,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
@@ -24,7 +23,7 @@ pub(crate) struct Landing<'a> {
 }
 
 impl World {
-    fn after_setup() -> Self {
+    pub(crate) fn after_setup() -> Self {
         let world = Self::new();
         fs::write(world.base.join("state/landing-agreed"), "").unwrap();
         world
@@ -255,33 +254,14 @@ fn a_start_that_goes_on_keeps_what_the_person_chose_meanwhile() {
 }
 
 #[test]
-fn the_new_commit_hook_is_started_once_before_any_commit_and_does_nothing() {
+fn a_start_takes_no_commit_of_the_person_and_adds_no_hook() {
     let world = World::after_setup();
-    let person = world.person();
-    let bin = world.base.join("bin");
-    fs::create_dir(&bin).unwrap();
-    let git_that_notes =
-        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nPATH=${PATH#*:} exec git \"$@\"\n";
-    support::write_executable(bin.join("git"), git_that_notes);
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let commit = world.made("one.txt", "1\n");
-    let mut start = world.command(support::langspan_executable(), &person);
-    let started = start.args(["line", "start"]).env("PATH", path).status();
-    assert!(started.unwrap().success() && world.is_on());
-    support::wait_until("the new hook to run", LIMIT, || {
-        let calls = fs::read_to_string(world.base.join("calls")).unwrap();
-        calls.contains("rev-parse -q --verify refs/worktree/langspan/base")
-    });
-    let hook = person.join(".git/hooks/post-commit");
-    support::wait_until("the new hook to end", LIMIT, || {
-        let all = Command::new("ps").args(["-axo", "command="]).output();
-        !String::from_utf8_lossy(&all.unwrap().stdout).contains(hook.to_str().unwrap())
-    });
-    assert_eq!(git(&person, &["rev-parse", "HEAD"]).trim(), commit);
-    assert!(
-        !world.has("one.txt"),
-        "a commit of the person is on the line"
-    );
+    let (started, text) = world.line(&world.person(), &["start"]);
+    assert!(started && world.is_on(), "{text}");
+    assert!(!world.has("one.txt"), "on the line: {text}");
+    assert_eq!(git(&world.person(), &["rev-parse", "HEAD"]).trim(), commit);
+    assert!(!world.person().join(".git/hooks/post-commit").exists());
     assert_eq!(world.on_main(), ["base"]);
 }
 
@@ -298,24 +278,6 @@ fn a_commit_hook_of_the_person_runs_only_at_their_commit() {
     let runs = fs::read_to_string(world.base.join("runs-of-theirs")).unwrap();
     assert_eq!(runs, "run\n");
     assert_eq!(fs::read(theirs).unwrap(), before);
-}
-
-#[test]
-#[cfg(target_os = "macos")]
-fn the_line_starts_though_its_commit_hook_cannot_be_started() {
-    let world = World::after_setup();
-    let hooks = world.person().join(".git/hooks");
-    let nothing_new_runs = "everyone deny execute,file_inherit,only_inherit";
-    let mut chmod = world.command("chmod", &world.base);
-    let denied = chmod.args(["+a", nothing_new_runs]).arg(&hooks).status();
-    assert!(denied.unwrap().success());
-    let (started, text) = world.line(&world.person(), &["start"]);
-    assert!(started && world.is_on(), "{text}");
-    let started = Command::new(hooks.join("post-commit")).status();
-    assert_eq!(
-        started.unwrap_err().kind(),
-        std::io::ErrorKind::PermissionDenied
-    );
 }
 
 #[test]
@@ -353,7 +315,9 @@ fn a_commit_waits_only_while_a_start_is_at_work() {
 impl World {
     fn on_while(&self, meanwhile: impl FnOnce()) -> (bool, String) {
         let program = self.base.join("slow-upload-pack");
-        let waits = "#!/bin/sh\ntouch \"$HOME/fetches\"\nwhile [ ! -e \"$HOME/goes-on\" ]; do sleep 0.05; done\nexec git-upload-pack \"$@\"\n";
+        let waits = support::until_there("$HOME/goes-on");
+        let waits =
+            format!("#!/bin/sh\ntouch \"$HOME/fetches\"\n{waits}\nexec git-upload-pack \"$@\"\n");
         support::write_executable(&program, waits);
         let person = self.person();
         let program = program.to_str().unwrap();

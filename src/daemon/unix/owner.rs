@@ -9,6 +9,7 @@ use crate::daemon::{
     first_picture,
     scan_worker::{Looked, MOST_PATIENCE, PATIENCE},
 };
+use crate::git::agents::{CODEX_FOLDERS, FOLDERS};
 use crate::hosts::vendor::Vendor;
 use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome};
@@ -709,7 +710,7 @@ impl Owner {
 
     fn remove_own_folders_that_are_gone(&mut self, now: u64) {
         let parts = &self.parts;
-        let folders = parts.directory.join("folders");
+        let folders = [FOLDERS, CODEX_FOLDERS].map(|kind| parts.directory.join(kind));
         let state = parts.store.state();
         let runs_in = |id: &str| {
             state.session_liveness().iter().any(|(session, seen)| {
@@ -718,7 +719,11 @@ impl Owner {
             })
         };
         let gone: Vec<Command> = (state.workspaces().values())
-            .filter(|one| Path::new(&one.root).starts_with(&folders))
+            .filter(|one| {
+                folders
+                    .iter()
+                    .any(|all| Path::new(&one.root).starts_with(all))
+            })
             .filter(|one| {
                 Path::new(&one.root).try_exists().is_ok_and(|there| !there)
                     && !runs_in(&one.workspace_id)

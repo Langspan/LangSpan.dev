@@ -4,9 +4,9 @@
 //! - `line^2`, the main commit under the line;
 //! - `line^3`, if there are any, the list of the known pieces that are not on it.
 
-mod signing;
+pub(crate) mod signing;
 
-use super::{Locks, MERGE_SETTINGS, identity, network_env, oid::Oid, run_fed, said};
+use super::{Locks, MERGE_SETTINGS, agents, identity, network_env, oid::Oid, said};
 use crate::process::bounded;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -85,6 +85,7 @@ impl<E: std::error::Error> From<E> for Answer {
 }
 
 type Waiting = (Piece, mpsc::Sender<Answer>);
+type Ids = Vec<Option<String>>;
 type Log = HashMap<String, Seen>;
 type Known = HashMap<String, String>;
 type Kept = BTreeMap<String, (String, String)>;
@@ -118,9 +119,9 @@ pub struct LineWriter {
     root: PathBuf,
     git: PathBuf,
     main: String,
-    state: PathBuf,
     /// Git runs here, and so writes nothing into the person's checkout.
     own: PathBuf,
+    programs: PathBuf,
     unsigned: bool,
     waiting: Mutex<Vec<Waiting>>,
     /// Locked as long as the writer lives or a Git that has it as its input.
@@ -171,12 +172,17 @@ impl LineWriter {
             root: root.to_owned(),
             git,
             main: main.to_owned(),
-            state,
+            programs: state,
             own,
             unsigned: false,
             waiting: Mutex::default(),
             turn: Mutex::new(turn),
         })
+    }
+
+    pub(crate) fn programs(mut self, directory: PathBuf) -> Self {
+        self.programs = directory;
+        self
     }
 
     pub fn waiting(&self) -> usize {
@@ -220,12 +226,7 @@ impl LineWriter {
 
     fn land(&self, turn: &mut File, group: &[Waiting]) -> Result<Vec<Answer>, Answer> {
         let mut git = Git::new(self, turn)?;
-        let (old, main) = git.line()?;
-        let names = group.iter().flat_map(|(piece, _)| {
-            let base = piece.base.as_ref().unwrap_or(&piece.commit);
-            [&*piece.commit, base]
-        });
-        let ids = git.ids(&names.collect::<Vec<_>>())?;
+        let (old, main, ids) = git.line(group)?;
         let tips = ids.iter().flatten().chain([&old.tip]);
         let (log, mut known) = git.look(tips, &main)?;
         if log.contains_key(&old.base) {
@@ -268,9 +269,17 @@ impl LineWriter {
     }
 
     pub fn remake(&self, bad: &[String]) -> Result<Remade, Answer> {
+        self.rebuild(bad, false)
+    }
+
+    pub(crate) fn remake_all(&self) -> Result<Remade, Answer> {
+        self.rebuild(&[], true)
+    }
+
+    fn rebuild(&self, bad: &[String], keep_all: bool) -> Result<Remade, Answer> {
         let mut turn = lock(&self.turn);
         let mut git = Git::new(self, &mut turn)?;
-        let (old, main) = git.line()?;
+        let (old, main, _) = git.line(&[])?;
         let (log, known) = git.look([&old.tip], &main)?;
         let mut gone = BTreeMap::new();
         for (commit, seen) in &log {
@@ -310,6 +319,9 @@ impl LineWriter {
         for (id, commit) in gone {
             line.keep(id, commit, "main gave it up");
             back.push((id.clone(), Answer::MainGaveUp));
+        }
+        if keep_all && let Some((_, why)) = back.first() {
+            return Err(why.clone());
         }
         let off = (line.kept.iter()).filter(|(_, (_, why))| why != HELD);
         let off = off.map(|(id, (commit, why))| (id.clone(), commit.clone(), why.clone()));
@@ -527,7 +539,8 @@ impl<'a> Git<'a> {
         }
         git.signing.wanted &= !writer.unsigned;
         if !writer.unsigned {
-            for (name, value) in git.signing.scripts_that_never_ask(&writer.state)? {
+            let scripts = git.signing.scripts_that_never_ask(&writer.programs);
+            for (name, value) in scripts.map_err(|error| Answer::NotNow(error.to_string()))? {
                 let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
                 git.settings.push(format!("--config-env={name}={at}"));
                 git.environment.push((at, value.into()));
@@ -564,7 +577,7 @@ impl<'a> Git<'a> {
         let env: Vec<_> = env.map(|(name, value)| (&**name, &**value)).collect();
         let limits = (Instant::now() + limit, OUTPUT_LIMIT);
         let input = self.turn.try_clone()?.into();
-        let ran = run_fed(&self.writer.own, &all, &env, input, limits, Locks::None);
+        let ran = agents::run(&self.writer.own, &all, &env, input, limits, Locks::None);
         ran.map_err(|error| Answer::NotNow(format!("git {ask:.40}: {error}")))
     }
 
@@ -593,18 +606,25 @@ impl<'a> Git<'a> {
         Ok(output.lines().map(str::to_owned).collect())
     }
 
-    fn ids(&mut self, names: &[&str]) -> Result<Vec<Option<String>>, Answer> {
-        let known = |name: &&str| Oid::is_valid(name) || name.starts_with("refs/");
-        let name = |name| if known(name) { name } else { &"-" };
-        let names: String = names.iter().map(|one| format!("{}\n", name(one))).collect();
+    fn line(&mut self, group: &[Waiting]) -> Result<(Line, String, Ids), Answer> {
+        let [tip, base, list] = [1, 2, 3].map(|nth| format!("{LINE}^{nth}"));
+        let line = [self.writer.main.as_str(), LINE, &tip, &base, &list];
+        let pieces = group.iter().flat_map(|(piece, _)| {
+            let base = piece.base.as_deref().unwrap_or(&piece.commit);
+            [piece.commit.as_str(), base]
+        });
+        let names = line.into_iter().chain(pieces).map(|name| {
+            let known = Oid::is_valid(name) || name.starts_with("refs/");
+            format!("{}\n", if known { name } else { "-" })
+        });
+        let names: String = names.collect();
         let found = self.lines("cat-file --batch-check", names)?.into_iter();
         let id = |line: String| line.split_once(" commit ").map(|(id, _)| id.to_owned());
-        Ok(found.map(id).collect())
-    }
-
-    fn line(&mut self) -> Result<(Line, String), Answer> {
-        let [tip, base, list] = [1, 2, 3].map(|nth| format!("{LINE}^{nth}"));
-        let found = self.ids(&[&self.writer.main, LINE, &tip, &base, &list])?;
+        let mut found: Ids = found.map(id).collect();
+        if found.len() != line.len() + 2 * group.len() {
+            return Err(Answer::NotNow(format!("there is no {}", self.writer.main)));
+        }
+        let ids = found.split_off(line.len());
         let [Some(main), state, tip, base, list] = &*found else {
             return Err(Answer::NotNow(format!("there is no {}", self.writer.main)));
         };
@@ -619,7 +639,7 @@ impl<'a> Git<'a> {
                 line.kept.insert(next(), (next(), next()));
             }
         }
-        Ok((line, main.clone()))
+        Ok((line, main.clone(), ids))
     }
 
     fn look<'b>(

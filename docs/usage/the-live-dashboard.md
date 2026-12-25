@@ -4,7 +4,29 @@ LangSpan has no screen of its own: your agents' status bars show it, and `langsp
 
 ## Watch from a terminal
 
-`langspan status` lists sessions and open edits. In a terminal, `langspan` alone prints the same below the tools that are connected.
+Once a tool is connected, run `langspan` in a terminal. The session heard
+from most recently comes first.
+
+```text
+2 at work
+  Claude Code  shop (main)  now     Add a page that shows the newest users.
+  Codex        shop (main)  2m ago  Rename fetch_user to load_user
+3 open sessions are idle.
+
+Details: langspan status. Every command: langspan --help
+Connected: Claude Code, Codex
+```
+
+Each line shows the tool, folder, branch when known, time since last contact
+and [task line](automatic-peer-briefings.md#the-task-line). LangSpan groups
+subagents with their open parent and shows up to 12 lines. It counts the rest.
+
+A session counts as working for 30 minutes after its last step, for up to
+2 hours during a reply, or while it holds an open file edit. Ended sessions
+never count. If none are working, you see `Nobody is at work.`
+
+Run `langspan status` for session details and open edits. It tells you if
+it left anything out to fit the reply.
 
 ## Read it from a script
 

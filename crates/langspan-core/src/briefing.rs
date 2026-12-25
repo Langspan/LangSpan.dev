@@ -9,6 +9,7 @@ mod peers;
 mod task_line;
 
 pub(crate) use delivery::apply_briefing_delivered;
+pub(crate) use task_line::current_task;
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};

@@ -17,7 +17,7 @@ pub struct StateSummary {
 
 /// What a session of this coordinator run is doing.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Doing {
+pub(crate) enum Doing {
     /// The host ended it, or its process is gone.
     Over,
     Working,
@@ -25,7 +25,7 @@ enum Doing {
 }
 
 /// `None` for a session of an earlier run that has not come back.
-fn doing(state: &State, session: &Session, now_ms: u64, editing: bool) -> Option<Doing> {
+pub(crate) fn doing(state: &State, session: &Session, now_ms: u64, editing: bool) -> Option<Doing> {
     if session.generation != state.generation {
         return None;
     }
@@ -79,6 +79,14 @@ fn paused(state: &State, now_ms: u64) -> BTreeSet<&str> {
     refused.map(|(id, _)| id.as_str()).collect()
 }
 
+pub(crate) fn editing(state: &State, now_ms: u64) -> BTreeSet<&str> {
+    let leases = state.leases.values();
+    leases
+        .filter(|l| !l.paths.is_empty() && live_lease(l, now_ms))
+        .map(|l| l.session_id.as_str())
+        .collect()
+}
+
 pub(crate) fn decide_state_summary(
     state: &State,
     root: Option<&str>,
@@ -105,12 +113,7 @@ pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u6
         ..StateSummary::default()
     };
     let paused = paused(state, now_ms);
-    let editing: BTreeSet<_> = state
-        .leases
-        .values()
-        .filter(|l| !l.paths.is_empty() && live_lease(l, now_ms))
-        .map(|l| l.session_id.as_str())
-        .collect();
+    let editing = editing(state, now_ms);
     for session in state.sessions.values().filter(|s| ours(&s.workspace_id)) {
         let id = session.session_id.as_str();
         let bucket = match doing(state, session, now_ms, editing.contains(id)) {

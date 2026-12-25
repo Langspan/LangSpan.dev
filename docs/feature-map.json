@@ -259,18 +259,6 @@
           "verify": "langspan land COMMIT says for each commit whether it is on the branch"
         },
         {
-          "id": "catch-up",
-          "name": "Catch up",
-          "status": "released",
-          "summary": "Bring your checkout up to date file by file.",
-          "where": ["`langspan catch-up`"],
-          "commands": ["catch-up"],
-          "modules": ["src/checks/integrate/catch_up.rs"],
-          "docs": ["docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
-          "tests": ["tests/ownership/catch_up.rs"],
-          "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
-        },
-        {
           "id": "releases",
           "name": "Releases",
           "status": "released",

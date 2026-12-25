@@ -56,7 +56,7 @@ pub(super) fn ref_stamps(root: &Path, others: &[String]) -> Option<Stamps> {
             if elsewhere || !shared.iter().any(|kind| name.starts_with(kind)) {
                 return None;
             }
-            refs.push(common.join(name));
+            refs.extend([common.join(name), own.join(name)]);
         }
     }
     Some(stamps)

@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ASIDE: &str = "refs/langspan/line-aside";
+pub(super) const ASIDE: &str = "refs/langspan/line-aside";
 const THE_ONE_BEFORE: Duration = Duration::from_secs(60 * 60);
 const LOOK: Duration = Duration::from_millis(20);
 
@@ -67,7 +67,7 @@ fn land_as_it_stands(
     }
     if place.is_off() {
         let (_lander, is_fetched) = place.lander_after_the_one_before(say)?;
-        place.puts_the_line_back()?;
+        place.puts_the_line_back(&place.lock()?)?;
         let Some(waits) = place.sets_the_line_aside()? else {
             return Ok(None);
         };
@@ -75,7 +75,7 @@ fn land_as_it_stands(
             place.lands(is_fetched, &|| false, say)?;
             folder.report(&given, say)
         });
-        place.puts_the_line_back()?;
+        place.puts_the_line_back(&place.lock()?)?;
         if waits != "0" {
             say(format!(
                 "The line is off: {waits} piece(s) wait on it until the person runs `langspan line on`."
@@ -111,12 +111,14 @@ impl Folder {
     fn of_named_commits(place: Place) -> Result<Self, Error> {
         let git = place.own.join("named");
         local::private_directory(&git)?;
-        let root = place.root.clone();
+        let root = place.here.clone();
+        let agents = git::agents::of(&root)?;
         Ok(Self {
             made_by: reverts::mine_commits(&root, soon())?,
             place,
             root,
             git,
+            agents,
         })
     }
 
@@ -131,7 +133,7 @@ impl Folder {
         };
         let chain = commits.iter().map(|name| {
             let own = self.commit(name)?;
-            let from = self.commit(&format!("{own}^"))?;
+            let from = self.commit(&format!("{own}^")).map_err(|_| format!("{own:.10} has no commit before it here. If this clone was made with --depth, run `git fetch --unshallow`, then land it again"))?;
             Ok((own, from))
         });
         let chain = chain.collect::<Result<Vec<_>, Error>>()?;
@@ -142,6 +144,9 @@ impl Folder {
             self.place.call()?;
         }
         for (own, from) in chain {
+            if let Some(agents) = &self.agents {
+                agents.hand_over(&own, soon())?;
+            }
             let why = match self.finish(&turn.writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {
                     given.own.push(own);
@@ -167,7 +172,7 @@ impl Folder {
 
     fn report(&self, given: &Given, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
         let off = self.off_the_line()?;
-        let sent = sent_from(&self.place.own, &self.root.canonicalize()?);
+        let sent = sent_from(&self.place.own, &self.root.canonicalize()?)?;
         let mut all = given.all;
         for own in &given.own {
             let piece = named(&self.root, own);
@@ -254,8 +259,7 @@ impl Place {
         Ok(Some(waits))
     }
 
-    fn puts_the_line_back(&self) -> Result<(), Error> {
-        let _lock = self.lock()?;
+    fn puts_the_line_back(&self, _lock: &File) -> Result<(), Error> {
         let Some(aside) = self.aside() else {
             return Ok(());
         };
@@ -278,11 +282,12 @@ impl Place {
         whole.ok_or_else(|| busy("a landing is at work here: run this again when it is done"))
     }
 
-    pub(super) fn has_its_line(&self) -> Result<(), Error> {
+    pub(super) fn has_its_line(&self) -> Result<File, Error> {
+        let lock = self.lock()?;
         if let Err(busy) = self.is_whole() {
             let _lander = self.lander().map_err(|_| busy)?;
-            self.puts_the_line_back()?;
+            self.puts_the_line_back(&lock)?;
         }
-        Ok(())
+        Ok(lock)
     }
 }

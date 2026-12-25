@@ -262,6 +262,38 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
+#[cfg(unix)]
+#[track_caller]
+pub fn copy_of_folder(
+    name: &str,
+    recipe: &str,
+    to: &std::path::Path,
+    make: impl FnOnce(&std::path::Path),
+) {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    let version = BuildHasherDefault::<DefaultHasher>::default().hash_one(recipe);
+    let once = linked_exec::made_once(&format!("{name}-{version:x}"), |fresh| {
+        std::fs::create_dir(fresh).unwrap();
+        make(fresh);
+    });
+    let how = match cfg!(target_os = "macos") {
+        true => "-cRp",
+        false => "-Rp",
+    };
+    let all = std::fs::read_dir(&once).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(how)
+        .args(all.map(|one| one.unwrap().path()))
+        .arg(to)
+        .output()
+        .unwrap();
+    assert!(
+        copied.status.success(),
+        "copy {}: {copied:?}",
+        once.display()
+    );
+}
+
 pub fn gate_checks() -> &'static std::path::Path {
     static BINARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     BINARY.get_or_init(|| {

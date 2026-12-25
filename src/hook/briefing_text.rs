@@ -800,6 +800,10 @@ fn a_rename_is_said_with_its_new_name_in_the_briefing() {
         "{text}"
     );
     assert!(!text.contains("changed from"), "{text}");
+    full.interface_changes[0].affected.clear();
+    let task_only = render_briefing(&full);
+    assert!(task_only.contains(r#"was renamed to "load_user""#));
+    assert!(!task_only.contains("Your files"), "{task_only}");
 }
 
 /// Roadmap D7: a rename says what links the two names, and a definition

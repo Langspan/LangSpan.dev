@@ -11,29 +11,74 @@ workspace.
 
 ## Landing by itself
 
-After the yes to `langspan setup`, landing is on in every repository where
-agents work: each Claude Code, Grok Build and Antigravity session works in a
-folder of its own, what it commits goes into one line, is checked together with what else waits, and is pushed to the main
-branch when it passes. Before the first check and push in a repository LangSpan
-asks you once more.
+After you say yes to `langspan setup`, each agent gets its own folder.
+Finished commits wait in one line per project. The next agent starts with
+those commits, even if the project has no remote.
 
-A Codex session stays in your checkout. LangSpan tells it at its start to make
-one commit of each finished piece and to run `langspan land HEAD`. Codex's
-sandbox allows neither, so with its usual settings Codex asks you both times.
-If you allow `langspan land HEAD` for good, only the question about the commit
-is left. With approvals set to never, a sandboxed Codex can't commit, so nothing
-lands. Before your yes for the project, the first `langspan land HEAD` tells
-Codex what to ask you.
+Without a remote, before you agree to the push, or while automatic landing
+is off, LangSpan runs no landing check and pushes nothing. Run `langspan`
+or `langspan status` in the project to see how many commits wait. To bring
+them into your branch, run `langspan line land` in your own terminal in the
+main checkout. If you committed changes while work waited, LangSpan tries to
+apply the waiting commits on top of yours before Git fast-forwards to
+`refs/langspan/line^1`. If edits block the update, save them first. If the
+commits clash, the whole line stays in place for you to review and merge.
+Bringing them in leaves automatic landing off. When nothing waits, the next
+folder starts at the latest commit on your branch.
 
-Only what an agent committed in its own folder goes there by
-itself. If it checks out,
+With automatic landing on and your agreement to the check and push,
+LangSpan checks the waiting commits together and pushes them to the main
+branch when they pass.
+
+The folder is a small clone under LangSpan's state directory. It uses the
+objects of your repository, and on APFS and Btrfs unchanged files take no extra
+room. A subagent gets one too, at its first write; one that only reads gets
+none. Codex gets one once setup has allowed its sandbox to write there.
+Start Codex in your own checkout: started directly inside an agent's folder, it
+cannot commit there, because its sandbox protects the `.git` where it starts.
+
+A folder begins at the newest commit of the line. The agent is told which one,
+and which files are not committed in your checkout, because they are not there. If somebody
+deletes the folder of a session that still runs, it is made again.
+
+A plain `git commit` is all an agent does. The coordinator sees the commit,
+puts it on the line, and the agent hears the result with a later call. LangSpan
+adds nothing to your Git hooks for this.
+
+When the line has moved on, the folder follows at the agent's next write or
+shell command, if nothing in it is unfinished. Otherwise the folder stays, and
+the agent is told that main has moved on and which of its open files others
+changed.
+
+When LangSpan can't make a folder after setup, agents take turns writing in
+your checkout. The next agent hears who is writing and can go ahead when
+that agent commits, finishes its answer or ends its session. The same holds
+on a branch other than the one that lands. Commits on that branch stay there.
+
+A folder goes after its session ends, once everything in it is on the main
+branch. Otherwise it stays for `retention_days`; what was committed there is
+then kept as long again under `refs/langspan/left` in your repository.
+
+Folders that LangSpan 0.71.0 made stay as they are, and nothing goes to the main
+branch from them any more. An agent that writes in one is told which commits to
+land with `langspan land` and which files are not committed. `langspan doctor`
+names each one that still holds work.
+
+At startup Codex also hears how to hand in work from your checkout. If it
+cannot use a folder of its own, it makes one commit per finished piece and
+runs `langspan land HEAD`. Its sandbox may ask you to allow each command.
+With approvals set to never, a sandbox that protects Git cannot commit there.
+Before you agree to landing for the project, the first hand-in tells Codex
+what to ask you.
+
+Only what an agent committed in its own folder goes there by itself. If it checks out,
 merges or rebases a branch of yours, nothing goes to the main branch from that
 folder, and the agent is told which commit stopped it. A `git cherry-pick` is
 the way to send one of your commits on purpose.
 
 | Command | What it does |
 | --- | --- |
-| `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
+| `langspan line off` | Stops automatic checks and pushes for this repository. Agents keep their folders. It stays off after updates, restarts and another setup. |
 | `langspan line off everywhere` | Turns it off on the whole machine, in new repositories too, and stays off the same way. |
 | `langspan line on everywhere` | Ends that. A repository you turned off on its own stays off. |
 | `langspan line on` | Turns it on again, and asks for your yes to the check and the push if it is missing. |
@@ -41,7 +86,12 @@ the way to send one of your commits on purpose.
 Only a person can run these, in a terminal of their own. No flag gives the yes:
 you type the answer there, or give it in your tool's own dialog.
 
-Nothing reaches the main branch without a check. While `.langspan/land.json` is
+Your commit hooks run in the agent's folder. Hooks that need `node_modules`,
+such as lefthook's, do nothing where it is missing, so the agent is told to
+install the packages first. A commit made without them is held to the agreed
+check only, which runs in a checkout of the line.
+
+LangSpan checks every automatic push. While `.langspan/land.json` is
 missing, commits wait on the line and the agent asks you once which command
 checks the project. If the repository already shows one, such as `cargo test`,
 the agent proposes it. The commit that adds the file is itself checked with the
@@ -86,9 +136,9 @@ From then on, finished work that passes goes there by itself.
   In a repository without a remote there is nothing to agree to; run the check in
   a Git pre-commit hook there.
 
-A repository without a remote or without a commit is left alone. If landing
-can't start for another reason, such as submodules or a signing key that is
-locked, the agent tells you once.
+Before the first commit, with submodules or with Git older than 2.45, agents
+take turns writing in your checkout after setup. If landing can't start
+for another reason, such as a locked signing key, the agent tells you once.
 
 ## Land your own commits under the repository's gate
 

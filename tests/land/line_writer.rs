@@ -1402,6 +1402,23 @@ fn a_line_that_somebody_else_moved_stays_where_it_is() {
 }
 
 #[test]
+fn one_lookup_for_the_line_and_the_piece() {
+    let repo = Repo::new(&[("a", "a\n")]);
+    lands_alone(&repo, "", |_| {});
+    let calls = calls(&repo);
+    let reads = calls
+        .iter()
+        .take_while(|call| !call.contains("fast-import"));
+    assert_eq!(
+        reads
+            .filter(|call| call.contains("cat-file --batch-check"))
+            .count(),
+        1,
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn git_flushes_what_it_writes_before_the_line_moves() {
     let repo = Repo::new(&[("a", "a\n")]);
     let trace = repo.base.join("trace");

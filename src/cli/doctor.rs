@@ -169,13 +169,10 @@ pub fn findings(
         }
     }
     first.append(&mut findings);
-    if let Some(root) = root {
-        first.extend(stale_copy::unregistered_findings(
-            state_dir,
-            coordinator_state.as_ref(),
-            root,
-        ));
-    }
+    first.extend(crate::ownership::left_by_0_71::finding(state_dir));
+    let state = coordinator_state.as_ref();
+    let copies = |root| stale_copy::unregistered_findings(state_dir, state, root);
+    first.extend(root.into_iter().flat_map(copies));
     Ok(first)
 }
 

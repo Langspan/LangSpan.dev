@@ -106,7 +106,22 @@
         }
       }
     },
-    "summary": {}
+    "summary": {
+      "at_work": [
+        [
+          [
+            "claude-code.alice",
+            "app",
+            null,
+            null,
+            2000,
+            0
+          ]
+        ],
+        0,
+        0
+      ]
+    }
   }
 }
 ## workspace-at

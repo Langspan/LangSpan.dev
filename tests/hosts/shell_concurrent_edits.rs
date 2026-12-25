@@ -115,10 +115,7 @@ impl Fixture {
     fn held_command(&self, call: &str, then: &str) -> (String, PathBuf) {
         let signal = self.base.join(format!("go-{call}"));
         (
-            format!(
-                "while [ ! -f '{}' ]; do sleep 0.02; done; {then}",
-                signal.display()
-            ),
+            format!("{}; {then}", support::until_there(signal.to_str().unwrap())),
             signal,
         )
     }

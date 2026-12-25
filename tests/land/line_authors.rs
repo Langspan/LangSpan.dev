@@ -1,8 +1,8 @@
 #![cfg(unix)]
 
 use super::line_by_itself::{Agent, LIMIT};
-use super::line_rests::HOLDS;
 use super::own_folders::{World, said};
+use super::shared_clones::{subagent, subagents_folder};
 use crate::support::{
     self, git,
     older::{self, DAEMON, Older},
@@ -32,7 +32,7 @@ impl World {
 }
 
 impl Agent<'_> {
-    fn hears(&self, at: &Path, what: &str) {
+    pub(crate) fn hears(&self, at: &Path, what: &str) {
         self.hears_after(String::new(), at, what);
     }
 
@@ -77,6 +77,40 @@ fn bad_pieces_in_a_row_do_not_hold_the_good_one_behind_them() {
     assert!(landed, "{text}");
     assert_eq!(text.matches("is taken out").count(), 2, "{text}");
     assert_eq!(world.on_main(), ["good.txt", "base"]);
+}
+
+#[test]
+fn the_parent_hears_once_when_a_subagent_ends_during_the_check() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let parent = world.agent(ONE);
+    subagent(&parent, "worker", "SubagentStart", "", &json!({}));
+    let folder = subagents_folder(&parent, "worker");
+    world.holds_the_check();
+    fs::write(folder.join("bad.txt"), "BROKEN\n").unwrap();
+    world.commit(&folder, "bad.txt", "worker change");
+    support::wait_until("the check to run", LIMIT, || world.base.join("at").exists());
+    let notes = world.place().join("authors");
+    let sent = fs::read_to_string(&notes).unwrap();
+    assert!(
+        sent.contains(&format!("claude-code.{ONE}.worker")),
+        "{sent}"
+    );
+    subagent(&parent, "worker", "SubagentStop", "", &json!({}));
+    world.check_goes_on();
+    support::wait_until("the refusal to be sent", LIMIT, || {
+        fs::read_to_string(&notes).unwrap().contains("\"told\"")
+    });
+    let told = parent.next_call(&world.person());
+    assert_eq!(told.matches(OFF_THE_LINE).count(), 1, "{told}");
+    assert!(
+        told.contains("worker change") && told.contains("error: broken"),
+        "{told}"
+    );
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    assert!(told.contains(name), "{told}");
+    parent.hears_no_more_of(&world.person(), OFF_THE_LINE);
 }
 
 #[test]
@@ -134,7 +168,7 @@ fn an_author_whose_session_began_in_another_repository_hears() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
-    let agent = world.agent_that_starts(ONE, &world.cloned("hub", "another"));
+    let agent = world.agent_that_starts(("claude-code", ONE), &world.cloned("hub", "another"));
     let folder = agent.sent_away();
     let told = world.a_bad_piece_of(&agent, &folder);
     agent.hears_after(told, &folder, OFF_THE_LINE);
@@ -258,7 +292,9 @@ fn the_author_hears_though_the_folder_is_gone() {
     let folder = agent.sent_away();
     world.a_bad_piece_of(&agent, &folder);
     agent.event("SessionEnd", &world.person(), "", &json!({}));
-    support::wait_until("the folder to go", LIMIT, || !folder.exists());
+    let ended = world.notes(&folder).join("langspan-ended");
+    support::wait_until("the end to be noted", LIMIT, || ended.exists());
+    fs::remove_dir_all(&folder).unwrap();
     assert!(world.has("bad.txt"), "it waits for the person");
     fs::write(&yes, agreed).unwrap();
     world.on();
@@ -397,7 +433,11 @@ fn a_hook_that_replaces_the_coordinator_before_main_moves_lands_every_piece_once
     World::new().is_upgraded_while(|world| {
         support::write_executable(
             world.base.join("hub/hooks/pre-receive"),
-            format!("#!/bin/sh\nHOME='{}'\n{HOLDS}", world.base.display()),
+            format!(
+                "#!/bin/sh\nHOME='{}'\ntouch \"$HOME/at\"; {}\n",
+                world.base.display(),
+                support::until_there("$HOME/go")
+            ),
         );
     });
 }
@@ -418,9 +458,8 @@ fn two_names_that_are_one_file_here_hold_no_other_piece() {
     let other = format!("100644,{},Readme.md", blob.trim());
     git(&folder, &["config", "core.ignorecase", "false"]);
     git(&folder, &["update-index", "--add", "--cacheinfo", &other]);
-    let mut twice = world.command("git", &folder);
-    let (made, text) = said(twice.args(["commit", "-m", "twice"]));
-    assert!(made && text.contains("is on the line."), "{text}");
+    let text = world.commits(&folder, &["-m", "twice"]);
+    assert!(text.contains("is on the line."), "{text}");
     world.piece(&folder, "c.txt");
     let (landed, text) = world.line(&world.person(), &["land"]);
     assert!(landed, "{text}");

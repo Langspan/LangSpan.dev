@@ -865,7 +865,7 @@ mod review_regressions {
 
     #[test]
     fn an_answer_and_its_coverage_come_from_one_snapshot() {
-        let (dir, mut index) = setup("snapshot");
+        let (dir, mut index) = setup("references-snapshot");
         pass(&dir, &mut index, &CHAIN);
         let reader = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
         let (found, coverage) = reader

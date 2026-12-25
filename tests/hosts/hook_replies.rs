@@ -448,20 +448,21 @@ fn a_hook_reports_a_reply_that_cannot_be_written() {
 /// whole, and gets the reply the same event gets sent at once.
 #[test]
 fn an_event_sent_in_pieces_is_read_whole() {
-    let fixture = Fixture::new();
-    let body = PRE_EDIT.replace("/work/demo", fixture.root().to_str().unwrap());
-    let in_pieces = fixture.hook("claude-code", &[], Stdio::piped(), |mut stdin| {
-        for piece in body.as_bytes().chunks(body.len() / 3 + 1) {
-            stdin.write_all(piece).unwrap();
-            stdin.flush().unwrap();
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    });
+    let sent_in = |pieces: usize| {
+        let fixture = Fixture::new();
+        let body = PRE_EDIT.replace("/work/demo", fixture.root().to_str().unwrap());
+        let its_time = ["--budget-ms", "4000"];
+        fixture.hook("claude-code", &its_time, Stdio::piped(), |mut stdin| {
+            for piece in body.as_bytes().chunks(body.len() / pieces + 1) {
+                stdin.write_all(piece).unwrap();
+                stdin.flush().unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        })
+    };
+    let in_pieces = sent_in(3);
     assert!(in_pieces.contains("hookSpecificOutput"), "{in_pieces}");
-    assert_eq!(
-        in_pieces,
-        Fixture::new().reply("claude-code", None, PRE_EDIT)
-    );
+    assert_eq!(in_pieces, sent_in(1));
 }
 
 /// `read_stdin_until`: a host that never closes stdin gets an answer when

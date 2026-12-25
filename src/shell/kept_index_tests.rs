@@ -615,7 +615,7 @@ fn a_copy_is_judged_by_the_earlier_of_two_clocks() {
 
 #[test]
 fn an_index_of_an_unknown_version_or_in_two_parts_is_not_judged() {
-    use super::super::index_times::settled;
+    use crate::git::index_times::settled;
     let checkout = Checkout::new("unknown");
     let own = checkout.root().join(".git/index");
     checkout.git(&["config", "core.untrackedCache", "true"]);
@@ -848,7 +848,7 @@ fn an_edit_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
 
 #[test]
 fn every_index_format_tells_whether_what_it_noted_is_settled() {
-    use super::super::index_times::settled;
+    use crate::git::index_times::settled;
     for (format, version, hash) in [("sha1", "2", 20), ("sha1", "4", 20), ("sha256", "2", 32)] {
         let checkout = Checkout::new("formats");
         let root = checkout.root();

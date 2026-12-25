@@ -2,7 +2,7 @@
 
 /// True when Git's text says the host decided, rather than that it could not
 /// be reached: HTTP 401 or 403, or a refusal, denial or protection rule.
-pub fn permanent(said: &str) -> bool {
+pub(crate) fn permanent(said: &str) -> bool {
     let lower = said.to_ascii_lowercase();
     [
         "error: 401",

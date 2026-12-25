@@ -151,22 +151,27 @@ fn another_address_or_check_is_asked_about_again() {
 
 #[test]
 fn nothing_is_pushed_when_the_address_or_the_yes_changes_during_the_check() {
-    let config = |more: &str| format!("git -C \"$HOME/person\" config {more}\n");
+    let world = World::new();
+    git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+    let place = world.own_place();
+    world.made("a.txt", "x\n");
+    let config = |more: &str| format!("git -C \"$HOME/person\" config {more}");
     for change in [
         config("remote.origin.url ../other"),
         config("remote.origin.pushurl ../other"),
         config("url.../other.insteadOf ../hub"),
         config("url.../other.pushInsteadOf ../hub"),
         config("remote.$(cd \"$HOME/hub\" && pwd -P).url ../other"),
-        "touch \"$PLACE/declined\"\n".to_owned(),
-        "rm \"$PLACE/agreed\"\n".to_owned(),
+        "touch \"$PLACE/declined\"".to_owned(),
+        "rm \"$PLACE/agreed\"".to_owned(),
     ] {
-        let world = World::new();
-        git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
-        let place = support::line_place(&world.base.join("state"), &world.person());
-        world.during(&format!("PLACE='{}'\n{change}", place.display()));
-        let (done, text) = world.lands_now("a.txt");
-        assert!(!done, "{change}: {text}");
+        world.is_as_at_the_start();
+        world.during(&format!(
+            "PLACE='{}'\n{change} && touch \"$HOME/ran\"\n",
+            place.display()
+        ));
+        let (done, text) = world.land(&["HEAD"]);
+        assert!(!done && world.has_run(), "{change}: {text}");
         assert_eq!(world.on_main(), ["base"], "{change}");
         let other = git(&world.base.join("other"), &["log", "--format=%s", "main"]);
         assert_eq!(other.trim(), "base", "{change}");

@@ -15,7 +15,7 @@ overlapping edits there, and each agent commits only its own lines with
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
 Bare `langspan` shows the same plan before setup and changes nothing. After
-setup it prints a short status.
+setup it shows [who is at work](the-live-dashboard.md).
 
 ## Run setup
 
@@ -42,7 +42,7 @@ The plan is about a screen long:
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
 | Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
-| Landing | Agents work in folders of their own; what they commit goes into one line, is checked together and is pushed to the main branch when it passes. `langspan line off` turns it off in a repository. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`. In a repository that names its check, the plan also asks for [your yes to the first check and push](checks-and-landing.md#your-yes-once-per-repository) there. |
+| Landing | Agents work in folders of their own. Their commits wait in one line. `langspan line off` stops automatic checks and pushes. Bring waiting commits into your checkout with `langspan line land`. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`, and for Codex `config.toml` gets it under `sandbox_workspace_write.writable_roots`. Uninstall takes both out again. In a repository that names its check, the plan also asks for [your yes to the first check and push](checks-and-landing.md#your-yes-once-per-repository) there. |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a

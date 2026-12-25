@@ -76,7 +76,7 @@ const GIT_LISTS: &[&str] = &[
 pub(crate) struct Written {
     pub(crate) known: Vec<PathBuf>,
     pub(crate) unknown: Vec<PathBuf>,
-    pub(crate) stashes: Vec<PathBuf>,
+    pub(crate) stashes: Vec<(PathBuf, bool)>,
 }
 
 #[derive(Clone)]
@@ -188,7 +188,7 @@ impl Written {
         let first = after.next().map(|word| word.text.as_str());
         match name {
             "stash" if matches!(first, Some("list" | "show")) => {}
-            "stash" => self.stashes.push(here.dir),
+            "stash" => self.stashes.push((here.dir, here.is_known)),
             "branch" | "tag" | "remote" | "config" | "worktree" if lists || first.is_none() => {}
             "branch" => self.put(here),
             name if GIT_WRITING.contains(&name) => self.put(here),

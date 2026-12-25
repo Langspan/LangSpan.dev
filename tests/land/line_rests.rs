@@ -11,8 +11,6 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const HOLDS: &str =
-    "touch \"$HOME/at\"; while [ -d \"$HOME\" ] && [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n";
 const LINE: &str = "refs/langspan/line";
 
 impl World {
@@ -27,7 +25,8 @@ impl World {
     }
 
     pub(crate) fn holds_the_check(&self) {
-        self.during(HOLDS);
+        let holds = support::until_there("$HOME/go");
+        self.during(&format!("touch \"$HOME/at\"; {holds}"));
     }
 
     pub(crate) fn lands_while_the_check_holds(&self) -> Child {
@@ -46,12 +45,31 @@ impl World {
         runs.lines().count()
     }
 
-    fn rests_after(&self, runs: usize) {
+    fn rested_after(&self, runs: usize) {
         support::wait_until("the lander to rest", LIMIT, || !self.mark().exists());
         assert_eq!(self.runs(), runs, "{}", self.lander_said());
-        support::holds_for("no other check", Duration::from_secs(2), || {
-            self.runs() == runs
+    }
+
+    fn ended_after(&self, runs: usize) {
+        self.rested_after(runs);
+        let lander = self.last_lander().unwrap();
+        support::wait_until("the lander to end", LIMIT, || !support::alive(lander));
+        assert_eq!(self.runs(), runs, "{}", self.lander_said());
+    }
+
+    fn rests_after(&self, runs: usize) {
+        self.rested_after(runs);
+        let before = self.last_lander().unwrap();
+        support::wait_until("the next lander to look and end", LIMIT, || {
+            let next = self.last_lander().filter(|next| *next != before);
+            next.is_some_and(|next| !support::alive(next))
         });
+        assert_eq!(self.runs(), runs, "{}", self.lander_said());
+    }
+
+    fn last_lander(&self) -> Option<i32> {
+        let lander = fs::read_to_string(self.place().join("land.lock"));
+        lander.ok()?.parse().ok()
     }
 
     fn main_is_repaired(&self) {
@@ -88,7 +106,8 @@ fn waits_for_the_turn(lander: &mut Child) {
 fn a_held_check_nobody_noted_ends_with_the_folder_of_its_test() {
     let world = World::new();
     world.piece(&world.folder("one"), "a.txt");
-    world.during(&format!("echo $$ > \"$HOME/check\"; {HOLDS}"));
+    let holds = support::until_there("$HOME/go");
+    world.during(&format!("echo $$ > \"$HOME/check\"; {holds}"));
     let mut lander = world.lander().stdout(Stdio::null()).spawn().unwrap();
     let check = number(&world.base.join("check"));
     lander.kill().unwrap();
@@ -237,9 +256,9 @@ fn the_coordinator_may_end_while_main_is_broken_and_the_next_one_looks_once() {
     world.main_is_broken();
     world.piece(&world.folder("one"), "a.txt");
     world.ends_after("the check to fail", |_| world.runs() >= 4);
-    world.rests_after(4);
+    world.ended_after(4);
     world.ends_after("the next one to look", |_| !world.mark().exists());
-    world.rests_after(4);
+    world.ended_after(4);
     world.main_is_repaired();
     let _daemon = world.coordinator();
     world.lands("the piece that waited", "a.txt");
@@ -253,11 +272,27 @@ fn a_check_without_a_result_is_tried_twice() {
     world.during("echo run >> \"$HOME/runs\"; kill -9 $$\n");
     world.piece(&world.folder("one"), "a.txt");
     world.ends_after("the check to be tried", |_| world.runs() >= 4);
-    world.rests_after(4);
+    world.ended_after(4);
+    let said = world.lander_said();
+    assert!(said.contains("gave no result: it was killed"), "{said}");
+    assert!(world.has("a.txt"), "{said}");
     world.during("");
     let (landed, text) = world.line(&world.person(), &["land"]);
     assert!(landed, "{text}");
     assert_eq!(world.on_main(), ["a.txt", "base"]);
+
+    let world = World::new();
+    world.on();
+    world.during("kill -9 $$\n");
+    world.piece(&world.folder("one"), "a.txt");
+    world.piece(&world.folder("two"), "b.txt");
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(!landed && text.contains("no result"), "{text}");
+    assert!(world.has("a.txt") && world.has("b.txt"), "{text}");
+    world.during("");
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(landed, "{text}");
+    assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
 }
 
 #[test]
@@ -275,7 +310,7 @@ fn a_setting_the_person_changes_counts_from_the_next_round_on() {
     git(&person, &["config", "core.sshCommand", "ssh -v"]);
     support::person_agreed(&world.place(), &there, "main", json!(["sh", "check.sh"]));
 
-    world.during(HOLDS);
+    world.holds_the_check();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let mut lander = world.lander();
     let mut lander = lander.env("PATH", path).spawn().unwrap();
@@ -291,17 +326,6 @@ fn a_setting_the_person_changes_counts_from_the_next_round_on() {
         .map(|one| one.contains("BatchMode=yes"))
         .collect();
     assert_eq!(never_asks, [false, true, true], "{log}");
-}
-
-#[test]
-fn nothing_lands_from_a_clone_without_its_history() {
-    let world = World::new();
-    world.piece(&world.folder("one"), "a.txt");
-    let base = world.is("main") + "\n";
-    fs::write(world.person().join(".git/shallow"), base).unwrap();
-    let (landed, text) = world.line(&world.person(), &["land"]);
-    assert!(!landed && text.contains("this clone is shallow"), "{text}");
-    assert_eq!(world.on_main(), ["base"]);
 }
 
 #[test]
@@ -355,12 +379,59 @@ fn a_landing_asks_git_as_often_for_five_pieces_as_for_one() {
     let is_counted = |call: &&str| !call.ends_with("--git-common-dir");
     let count = |calls: &String| calls.lines().filter(is_counted).count();
     let counts: Vec<_> = asked.iter().map(count).collect();
-    assert_eq!(counts[1..], [27, 27], "{}", asked[1]);
+    assert_eq!(counts[1..], [25, 25], "{}", asked[1]);
+}
+
+#[test]
+fn to_follow_a_commit_and_to_move_the_folder_start_git_only_so_often() {
+    let world = World::new();
+    let folder = world.folder("one");
+    world.piece(&folder, "first.txt");
+    let trace = world.base.join("trace");
+    for file in ["second.txt", "third.txt"] {
+        fs::write(folder.join(file), "x\n").unwrap();
+        git(&folder, &["add", file]);
+        git(&folder, &["commit", "-qm", file]);
+        for (form, count) in [(&["follow", "unseen"][..], 24), (&["settle"], 6)] {
+            fs::create_dir(&trace).unwrap();
+            let mut line = world.command(support::langspan_executable(), &folder);
+            let line = line.env("GIT_TRACE2_EVENT", &trace);
+            let (done, text) = said(line.arg("line").args(form));
+            assert!(done, "{text}");
+            let processes = fs::read_dir(&trace).unwrap().flatten();
+            let started = processes.map(|one| {
+                let events = fs::read_to_string(one.path()).unwrap();
+                let is_start = |line: &&str| line.contains(r#""event":"start""#);
+                events.lines().find(is_start).unwrap_or_default().to_owned()
+            });
+            let mut started: Vec<_> = started.collect();
+            started.sort();
+            assert_eq!(started.len(), count, "{form:?} {}", started.join("\n"));
+            fs::remove_dir_all(&trace).unwrap();
+        }
+        assert!(world.has(file));
+    }
+}
+
+#[test]
+fn what_waits_for_a_file_ends_with_the_folder() {
+    let world = World::new();
+    let folder = world.base.join("waits");
+    fs::create_dir(&folder).unwrap();
+    let waits = support::until_there(folder.join("go").to_str().unwrap());
+    let mut waits = support::Owned::spawn(world.command("sh", &world.base).args(["-c", &waits]));
+    support::holds_for("the wait", Duration::from_millis(300), || {
+        waits.child().try_wait().unwrap().is_none()
+    });
+    fs::remove_dir(folder).unwrap();
+    support::wait_until("the wait to end", LIMIT, || {
+        waits.child().try_wait().unwrap().is_some()
+    });
 }
 
 const BY_FLAGS: &str = r#"echo run >> "$HOME/runs"
 if [ -e "$HOME/pause" ] && [ "$(grep -c run "$HOME/runs")" = 2 ]; then
-  touch "$HOME/at"; while [ -d "$HOME" ] && [ ! -f "$HOME/go" ]; do sleep 0.1; done
+  touch "$HOME/at"; HOLDS
 fi
 if [ -e "$HOME/machine" ]; then echo 'error: machine'; exit 1; fi
 if [ -e "$HOME/broken" ] && [ ! -e repaired.txt ]; then echo 'error: broken'; exit 1; fi
@@ -369,25 +440,32 @@ if ls bad-*.txt; then echo 'error: bad'; exit 1; fi
 const MOVED: &str = "main moves";
 
 impl World {
-    fn is_as_at_the_start(&self) {
+    pub(super) fn is_as_at_the_start(&self) {
         let start = self.base.join("start");
-        let copies = if cfg!(target_os = "macos") {
-            "cp -cRp"
+        let entries = fs::read_dir(&self.base)
+            .unwrap()
+            .map(|one| one.unwrap().path());
+        let entries = entries.filter(|path| path != &start);
+        let mut copy = self.command("cp", &self.base);
+        copy.arg(if cfg!(target_os = "macos") {
+            "-cRp"
         } else {
-            "cp -a"
-        };
-        let all = "find . -mindepth 1 -maxdepth 1 ! -name start -exec";
-        let script = if start.exists() {
-            format!("{all} rm -rf {{}} + && {copies} start/. .")
+            "-a"
+        });
+        if start.exists() {
+            let (removed, text) = said(self.command("rm", &self.base).arg("-rf").args(entries));
+            assert!(removed, "{text}");
+            copy.args(["start/.", "."]);
         } else {
-            format!("mkdir start && {all} {copies} {{}} start/ \\;")
-        };
-        let (copied, text) = said(self.command("sh", &self.base).args(["-c", &script]));
+            fs::create_dir(&start).unwrap();
+            copy.args(entries).arg(&start);
+        }
+        let (copied, text) = said(&mut copy);
         assert!(copied, "{text}");
     }
 }
 
-fn row(main: &str, columns: &[&[&str]]) -> Vec<(Vec<String>, usize)> {
+fn run_row(main: &str, columns: &[&[&str]]) -> Vec<(Vec<String>, usize)> {
     let world = World::new();
     let folder = world.folder("one");
     let flag = |name: &str| fs::write(world.base.join(name), "").unwrap();
@@ -395,7 +473,7 @@ fn row(main: &str, columns: &[&[&str]]) -> Vec<(Vec<String>, usize)> {
         let (ended, text) = said(&mut world.lander());
         assert!(ended && !world.mark().exists(), "{text}");
     };
-    world.during(BY_FLAGS);
+    world.during(&BY_FLAGS.replace("HOLDS", &support::until_there("$HOME/go")));
     world.piece(&folder, "a.txt");
     match main {
         "good" => {}
@@ -433,44 +511,43 @@ fn row(main: &str, columns: &[&[&str]]) -> Vec<(Vec<String>, usize)> {
     columns.iter().map(cell).collect()
 }
 
-#[test]
-fn what_comes_meets_every_state_of_main_as_the_table_of_adr_0054_says() {
-    let (good, bad) = (["b.txt"], ["bad-b.txt"]);
+type Row<'a> = [(&'a [&'a str], usize); 5];
+
+fn meets(main: &str, row: Row) {
     let repair = ["repaired.txt", "bad-b.txt"];
-    let comes = [&[][..], &good, &bad, &repair, &[MOVED]];
-    let (a, b) = (["a.txt", "base"], ["b.txt", "a.txt", "base"]);
-    let (none, r) = (["base"], ["repaired.txt", "a.txt", "base"]);
-    let moved = ["a.txt", "repaired.txt", "base"];
-    let table = [
-        (
-            "good",
-            [(&a[..], 1), (&b, 1), (&a, 3), (&r, 4), (&moved, 1)],
-        ),
-        (
-            "fails once",
-            [(&none, 4), (&none, 7), (&none, 7), (&r, 9), (&moved, 3)],
-        ),
-        (
-            "fails twice",
-            [(&none, 4), (&none, 8), (&none, 8), (&r, 10), (&moved, 5)],
-        ),
-        (
-            "failed by the machine",
-            [(&none, 4), (&b, 5), (&a, 10), (&r, 10), (&moved, 5)],
-        ),
-    ];
-    let wrong_in = |(main, expected): (&str, [(&[&str], usize); 5])| {
-        let mut wrong = String::new();
-        for ((comes, is), (on, runs)) in comes.iter().zip(row(main, &comes)).zip(expected) {
-            if (is.0.iter().map(|one| &**one).collect::<Vec<_>>(), is.1) != (on.to_vec(), runs) {
-                wrong += &format!("{main}, {comes:?}: {is:?} and not {on:?} {runs}\n");
-            }
-        }
-        wrong
-    };
-    let wrong = std::thread::scope(|scope| {
-        let rows = table.map(|one| scope.spawn(move || wrong_in(one)));
-        rows.map(|one| one.join().unwrap()).concat()
-    });
-    assert_eq!(wrong, "");
+    let comes = [&[][..], &["b.txt"], &["bad-b.txt"], &repair, &[MOVED]];
+    let met = run_row(main, &comes);
+    let on: Vec<_> = (row.iter())
+        .map(|(on, runs)| (on.iter().map(|one| (*one).to_owned()).collect(), *runs))
+        .collect();
+    assert_eq!(met, on, "{main}, {comes:?}");
+}
+
+const A: [&str; 2] = ["a.txt", "base"];
+const B: [&str; 3] = ["b.txt", "a.txt", "base"];
+const NONE: [&str; 1] = ["base"];
+const R: [&str; 3] = ["repaired.txt", "a.txt", "base"];
+const AFTER_IT: [&str; 3] = ["a.txt", "repaired.txt", "base"];
+
+#[test]
+fn what_comes_meets_a_good_main() {
+    meets("good", [(&A, 1), (&B, 1), (&A, 3), (&R, 4), (&AFTER_IT, 1)]);
+}
+
+#[test]
+fn what_comes_meets_a_main_that_fails_once() {
+    let row: Row = [(&NONE, 4), (&NONE, 7), (&NONE, 7), (&R, 9), (&AFTER_IT, 3)];
+    meets("fails once", row);
+}
+
+#[test]
+fn what_comes_meets_a_main_that_fails_twice() {
+    let row: Row = [(&NONE, 4), (&NONE, 8), (&NONE, 8), (&R, 10), (&AFTER_IT, 5)];
+    meets("fails twice", row);
+}
+
+#[test]
+fn what_comes_meets_a_main_that_the_machine_failed() {
+    let row: Row = [(&NONE, 4), (&B, 5), (&A, 10), (&R, 10), (&AFTER_IT, 5)];
+    meets("failed by the machine", row);
 }

@@ -3,14 +3,9 @@
 //! an object, a ref under `refs/langspan/`, or a temporary detached worktree
 //! in the system temporary directory. The owner's working tree, index, HEAD
 //! and branches are never changed. See ADR 0007.
-//!
-//! The one exception is `catch_up`, which the owner runs to bring the
-//! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
 pub(crate) use transport::{FetchError, push_candidate, remote_tip};
-
-pub mod catch_up;
 
 use crate::git::oid::Oid;
 use crate::{git, git::revision, process::group::ProcessGroup};
@@ -34,20 +29,15 @@ fn oid(text: String) -> Result<String, String> {
         .map_err(|_| "Git did not return an object ID".into())
 }
 
-fn tree_of(root: &Path, commit: &str, deadline: Instant) -> Result<String, String> {
-    oid(text(
-        root,
-        &["rev-parse", "--verify", &format!("{commit}^{{tree}}")],
-        deadline,
-    )?)
-}
-
 pub(crate) fn is_ancestor(
     root: &Path,
     ancestor: &str,
     of: &str,
     deadline: Instant,
 ) -> Result<bool, String> {
+    if ancestor == of && Oid::is_valid(ancestor) {
+        return Ok(true);
+    }
     let args = ["merge-base", "--is-ancestor", ancestor, of];
     match git::run_with_env(root, &args, &[], deadline, 256)?.0.code() {
         Some(0) => Ok(true),
@@ -91,37 +81,6 @@ impl OwnTempDir {
 impl Drop for OwnTempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(crate) enum Merge {
-    Clean(String),
-    Conflict(Vec<String>),
-}
-
-const CONFLICT_PATHS: usize = 64;
-
-fn merge_tree(
-    root: &Path,
-    ours: &str,
-    theirs: &str,
-    deadline: Instant,
-) -> Result<Merge, crate::Error> {
-    let mut args = git::MERGE_SETTINGS.to_vec();
-    args.extend(["merge-tree", "--write-tree", "--name-only", "--no-messages"]);
-    args.extend(["-z", ours, theirs]);
-    let (status, output) = git::run_with_env(root, &args, &[], deadline, 1024 * 1024)?;
-    let output = String::from_utf8(output).map_err(|_| "Git output is not UTF-8")?;
-    let mut fields = output.split_terminator('\0');
-    let tree = oid(fields.next().unwrap_or_default().to_owned());
-    match status.code() {
-        Some(0) => Ok(Merge::Clean(tree?)),
-        Some(1) => {
-            let paths = fields.filter(|path| !path.is_empty());
-            let paths = paths.take(CONFLICT_PATHS).map(str::to_owned);
-            Ok(Merge::Conflict(paths.collect()))
-        }
-        _ => Err(format!("Git could not combine {theirs}").into()),
     }
 }
 

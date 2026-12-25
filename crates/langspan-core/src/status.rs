@@ -47,6 +47,9 @@ pub struct StatusSummary {
     /// none; its process probe is in the view's `session_liveness`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_hook_age_ms: BTreeMap<String, u64>,
+    /// Newest rows (session, folder, branch, task, age in ms, helpers), overflow and idle counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_work: Option<(Vec<crate::at_work::AtWork>, u32, u32)>,
 }
 
 /// The bounded view: every open admission, the sessions that hold one, were
@@ -108,6 +111,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
             }
     });
     summary.omitted_sessions = (sessions.len() - shown_sessions.len()) as u64;
+    summary.at_work = Some(crate::at_work::overview(state, now_ms));
     summary.last_hook_age_ms = activity
         .iter()
         .filter(|(id, a)| {

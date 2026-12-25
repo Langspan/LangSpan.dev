@@ -177,6 +177,7 @@ pub(crate) fn git(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, crate::Error> {
+    crate::git::run_as_the_agent();
     match words {
         ["commit", paths @ ..] => commit_mine(state_dir, paths, options, json),
         _ => git_hook(state_dir, words, apply, options, json),

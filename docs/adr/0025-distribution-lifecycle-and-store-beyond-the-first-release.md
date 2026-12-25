@@ -306,8 +306,8 @@ test fail. `tests/coordinator/no_network.rs` (macOS) runs the local commands and
 coordinator under `sandbox-exec` with every IP connection, bind and
 listener denied, after a control shows the sandbox refuses a loopback
 connection a plain process makes. `dashboard`, `websocket` and `remote`
-(which serve on loopback or reach a remote) and `land`, `ship` and
-`catch-up` (which push or fetch) are not in it. `tests/shipped/binary_versions.rs`
+(which serve on loopback or reach a remote) and `land` and
+`ship` (which push or fetch) are not in it. `tests/shipped/binary_versions.rs`
 checks that hooks installed before an upgrade keep working once the binary
 is replaced and the coordinator restarted. A real `brew upgrade` from
 v0.16.1 to v0.16.2 on macOS arm64 kept the `opt` path that hooks name and

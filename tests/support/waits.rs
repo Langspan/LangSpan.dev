@@ -34,6 +34,15 @@ pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut()
     });
 }
 
+/// A shell command that waits until `file`, a path as the shell reads it, is
+/// there. It ends as well once the folder of `file` is gone, so that nothing a
+/// test started waits for ever after the test cleaned up.
+pub fn until_there(file: &str) -> String {
+    format!(
+        "awaited=\"{file}\"; while [ -d \"${{awaited%/*}}\" ] && [ ! -e \"$awaited\" ]; do sleep 0.1; done"
+    )
+}
+
 #[cfg(unix)]
 pub fn fixture_entered(state: &std::path::Path, name: &str) -> std::path::PathBuf {
     let path = state.join(name);

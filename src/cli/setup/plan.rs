@@ -1,4 +1,5 @@
 use super::{FilePlan, Mode, Planned};
+use crate::git::agents::{CODEX_FOLDERS, FOLDERS};
 use crate::install::{self as hooks, Vendor};
 use crate::ownership::own_folder::is_off_everywhere;
 use crate::text::literal;
@@ -61,31 +62,49 @@ impl Mode {
     }
 }
 
-pub(super) fn show_landing(state_dir: &Path, claude: bool, on: bool) {
+pub(super) fn show_landing(state_dir: &Path, vendors: &[Vendor], mode: Mode, agreed: bool) {
     println!("Landing:");
-    if !on {
+    if !mode.lands() && !agreed {
         println!(
             "  Not switched on: only you can agree to it. Run `langspan setup` in a terminal of your own, without --yes, and answer there."
         );
-        return;
-    }
-    if is_off_everywhere(state_dir) {
+    } else if is_off_everywhere(state_dir) {
         println!(
             "  Off on this whole machine, as you chose. `langspan line on everywhere` turns it on."
         );
+    } else {
+        println!(
+            "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
+        );
+        println!(
+            "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
+        );
+    }
+    if !mode.lands() {
         return;
     }
-    println!(
-        "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
-    );
-    println!(
-        "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
-    );
-    if claude {
-        println!(
-            "  So that Claude Code may write in those folders, its settings.json gets {} under permissions.additionalDirectories.",
-            literal(state_dir.join("folders").display())
-        );
+    for (vendor, tool, file, key, folders) in [
+        (
+            Vendor::ClaudeCode,
+            "Claude Code",
+            "settings.json",
+            "permissions.additionalDirectories",
+            FOLDERS,
+        ),
+        (
+            Vendor::Codex,
+            "Codex",
+            "config.toml",
+            "sandbox_workspace_write.writable_roots",
+            CODEX_FOLDERS,
+        ),
+    ] {
+        if vendors.contains(&vendor) {
+            println!(
+                "  So that {tool} may write in those folders, its {file} gets {} under {key}.",
+                literal(state_dir.join(folders).display())
+            );
+        }
     }
 }
 

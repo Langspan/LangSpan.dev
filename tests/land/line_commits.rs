@@ -1,7 +1,6 @@
 #![cfg(unix)]
 
 use super::line_by_itself::LIMIT;
-use super::line_rests::HOLDS;
 use super::own_folders::{World, said};
 use crate::support::{self, git};
 use std::{
@@ -36,7 +35,7 @@ impl World {
 
     pub(crate) fn is_checked(&self, commit: &str) -> Child {
         let _ = fs::remove_file(self.base.join("at"));
-        self.during(HOLDS);
+        self.holds_the_check();
         let mut landing = self.landing(&[commit]);
         let landing = landing.stdout(Stdio::null()).stderr(Stdio::null());
         let landing = landing.spawn().unwrap();
@@ -306,21 +305,6 @@ fn a_push_whose_answer_was_lost_is_settled_by_what_main_holds() {
         assert_eq!(main.contains(&"a.txt".to_owned()), is_taken, "{main:?}");
         assert!(done || text.contains("push to"), "{text}");
     }
-}
-
-#[test]
-fn a_shallow_clone_is_refused_before_anything_is_fetched() {
-    let world = World::new();
-    world.made("a.txt", "x\n");
-    git(&world.person(), &["push", "-q", "origin", "main"]);
-    let hub = format!("file://{}", world.base.join("hub").display());
-    let shallow = world.base.join("shallow");
-    git(&world.base, &["clone", "-q", "--depth=1", &hub, "shallow"]);
-    let mut land = world.command(support::langspan_executable(), &shallow);
-    let (done, text) = said(land.args(["land", "HEAD"]));
-    assert!(!done && text.contains("this clone is shallow"), "{text}");
-    let refs = git(&shallow, &["for-each-ref", "refs/langspan"]);
-    assert_eq!(refs, "");
 }
 
 #[test]

@@ -521,7 +521,7 @@ fn user_install(
                     );
                     plans.extend(missing.planned(tool, PROFILE, profile).flatten());
                 }
-                let file = codex_tools(files.mcp.clone(), original, server);
+                let file = codex_tools(files.mcp.clone(), original, server, folders, &mut notes);
                 plans.extend(missing.planned(tool, TOOLS, file));
                 if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
@@ -576,7 +576,7 @@ fn user_install(
             .tools
             .push("The program and its state stay, because a tool still calls it.".into());
     } else if let Some(leftover) = &leftover {
-        let (removed, lines) = leftover.finish(&executable, apply)?;
+        let (removed, lines) = own_folders::end(leftover, &state_dir, purge, &executable, apply)?;
         changed += removed;
         for line in lines {
             println!("{line}");
@@ -682,16 +682,19 @@ fn codex_tools<'a>(
     path: PathBuf,
     original: Option<Vec<u8>>,
     server: Option<&'a crate::install::user_install::McpServer>,
+    folders: (&'a std::path::Path, bool, bool),
+    notes: &mut Vec<String>,
 ) -> Result<FilePlan<'a>, crate::Error> {
     use crate::install::{self as hooks, user_install};
     let target = path.clone();
     let plan = move |now: Option<&[u8]>| -> Result<_, crate::Error> {
         let existing = hooks::parse_text(&target, now)?;
-        let planned = user_install::plan_codex(existing.as_deref(), server)
-            .map_err(|e| format!("{}: {e}", target.display()))?;
-        Ok((existing, planned))
+        let (planned, note) =
+            user_install::own_folders::plan_codex(existing.as_deref(), server, folders, &target)?;
+        Ok((existing, planned, note))
     };
-    let (existing, planned) = plan(original.as_deref())?;
+    let (existing, planned, note) = plan(original.as_deref())?;
+    notes.extend(note);
     Ok(FilePlan {
         path,
         tool: hooks::Vendor::Codex.display_name(),
@@ -859,6 +862,13 @@ fn preview(home: &UserHome) -> Result<u8, crate::Error> {
     plan_and_apply(&mut options, false, false, true)
 }
 
+fn chosen_vendors(options: &BTreeMap<String, String>) -> Vec<crate::install::Vendor> {
+    let hosts = options.get("--hosts").map_or("", String::as_str).split(',');
+    hosts
+        .filter_map(|name| crate::install::Vendor::from_name(name.trim()))
+        .collect()
+}
+
 fn plan_and_apply(
     options: &mut BTreeMap<String, String>,
     yes: bool,
@@ -887,9 +897,8 @@ fn plan_and_apply(
         );
     }
     let tools = chosen_tools(options);
-    let takes_claude = options
-        .get("--hosts")
-        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"));
+    let vendors = chosen_vendors(options);
+    let takes_claude = vendors.contains(&crate::install::Vendor::ClaudeCode);
     let takes_status_line = takes_claude || options.get("--grok").is_some_and(|grok| grok == "yes");
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
@@ -919,7 +928,7 @@ fn plan_and_apply(
         );
     }
     let agreed = own_folder::has_agreed(&state_dir);
-    plan::show_landing(&state_dir, takes_claude, lands || agreed);
+    plan::show_landing(&state_dir, &vendors, mode, agreed);
     let here = std::env::current_dir()?;
     let question = lands.then(|| known(&state_dir, &here)).flatten();
     super::landing_yes::show_in_setup(question.as_ref());

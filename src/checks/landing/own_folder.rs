@@ -1,149 +1,313 @@
-use super::gate_log;
-use super::included::{copy_included, persons};
-use super::line::{LINE, Place, commit_at, named, run, soon};
+use super::clone;
+use super::folder_move::killed_here;
+use super::included::{checks_need_packages, copy_included};
+use super::line::{LINE, Place, commit_at, is_busy, named, run, soon};
 use crate::{
     Error,
     checks::integrate::is_ancestor,
     git::{
         self, MERGE_SETTINGS,
+        agents::{self, Agents, BUSY, hidden},
         line_writer::{Answer, LineWriter, Piece},
     },
     ownership::line_authors,
+    ownership::nothing_lost::{Safe, has_files, left, let_go, outside_git, put_back, save},
     ownership::own_folder::{
-        ENDED, FOLLOWED, GIVEN, HOOK, HOOK_IS_SET_IN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log,
-        made_for, outside_git, retention_days,
+        BEGINS, ENDED, FAILED, FOLLOWED, GIVEN, LINE_SEEN, MADE_IN, PLAN, RETURNED, SESSION,
+        SETTLED, STAYS, first_notice, head_log, line_now, local_only, own_place, retention_days,
     },
+    time::clock::UnixMs,
 };
 use std::{
     collections::BTreeSet,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-pub(super) const BASE: &str = "refs/worktree/langspan/base";
-const BACK: &str = "refs/worktree/langspan/back/";
-pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
+const A_CALL_WAITS: Duration = Duration::from_millis(300);
+const NAMED: usize = 5;
 pub(super) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-const BUSY: [&str; 5] = [
-    "rebase-merge",
-    "rebase-apply",
-    "MERGE_HEAD",
-    "CHERRY_PICK_HEAD",
-    "REVERT_HEAD",
-];
-
-pub(super) fn set_hook(state_dir: &Path, root: &Path, own: &Path) -> Result<(), Error> {
-    use crate::ownership::commit::git_hook::{follow_file, runs_configured_hooks};
-    let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"));
-    let program = quoted(&crate::install::installed_executable(
-        &std::env::current_exe()?,
-    )?);
-    let state = quoted(&std::path::absolute(state_dir)?);
-    let command = format!(
-        "git rev-parse -q --verify {BASE} >/dev/null || exit 0; unset $(git rev-parse --local-env-vars); \
-         [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
-         {program} --state-dir {state} line follow || :"
-    );
-    let old_git = own.join(NO_HOOK_IN_OLD_GIT);
-    if follow_file(root, state_dir, &command, soon())?.is_none() {
-        let _ = fs::remove_file(old_git);
-        return Ok(());
-    }
-    if git::only_one() && runs_configured_hooks() {
-        let _ = fs::remove_file(old_git);
-    } else {
-        fs::write(old_git, "")?;
-    }
-    let top = root.to_str().ok_or("the path is not UTF-8")?;
-    fs::write(own.join(HOOK_IS_SET_IN), top)?;
-    let command_before_event = [("command", &*command), ("event", "post-commit")];
-    for (key, value) in command_before_event {
-        let key = format!("{HOOK}.{key}");
-        let set = run(root, &["config", "--local", "--get", &key]);
-        if set.ok().as_deref() != Some(value) {
-            run(root, &["config", "--local", &key, value])?;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn make(
     state_dir: &Path,
     cwd: &Path,
     path: &Path,
     session: Option<&str>,
 ) -> Result<String, Error> {
-    let place = Place::at(state_dir, cwd)?;
-    if session.is_none() || place.tip().is_err() {
+    let place = Place::for_folder(state_dir, cwd)?;
+    let made = make_in(&place, state_dir, path, session);
+    let failed = path.with_extension(FAILED);
+    let failed = place
+        .own
+        .join(failed.file_name().ok_or("a folder needs a name")?);
+    match &made {
+        Ok(_) if failed.exists() => fs::remove_file(failed)?,
+        Err(why) if session.is_some() && !is_busy(why) => fs::write(failed, why.to_string())?,
+        _ => {}
+    }
+    made
+}
+
+fn begins_with(place: &Place, name: &str, unsaved: &str, folder: &Path) -> Result<String, Error> {
+    let names: Vec<_> = unsaved
+        .split_terminator('\0')
+        .filter_map(|one| one.get(3..))
+        .collect();
+    let (count, first) = (
+        names.len(),
+        names.iter().take(3).copied().collect::<Vec<_>>(),
+    );
+    let without = match count {
+        0 => String::new(),
+        _ => format!(
+            ", without what is not committed in {}: {count} files, such as {}. What you wrote there stays there; write it again here",
+            place.root.display(),
+            crate::text::clean(&first.join(", "), usize::MAX)
+        ),
+    };
+    let tip = crate::text::clean(name, 90);
+    let checks = checks_need_packages(&place.root, folder)?.unwrap_or_default();
+    Ok(format!("It began at {tip}{without}.{checks}"))
+}
+
+fn make_in(
+    place: &Place,
+    state_dir: &Path,
+    path: &Path,
+    session: Option<&str>,
+) -> Result<String, Error> {
+    if !place.local() && (session.is_none() || place.tip().is_err()) {
         place.fetch()?;
     }
-    let _lock = place.lock()?;
-    if session.is_some() && Folder::at(state_dir, path).is_ok_and(|made| made.is_ready()) {
+    let _lock = place.folder_lock()?;
+    let made = agents::of(path).ok().flatten();
+    let is_ready = |made: &Agents| made.head().is_ok() && made.ours.join(GIVEN).exists();
+    if session.is_some() && made.as_ref().is_some_and(is_ready) {
         return Ok(format!("{} is ready.", path.display()));
     }
-    set_hook(state_dir, &place.root, &place.own)?;
+    let begun = Instant::now();
     let path = std::path::absolute(path)?;
-    let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
+    let above = path.parent().ok_or("a folder needs a place")?;
+    fs::create_dir_all(above)?;
+    let path = above
+        .canonicalize()?
+        .join(path.file_name().ok_or("a folder needs a name")?);
+    let making = hidden(&path).filter(|_| path.starts_with(&place.state_dir));
+    let making = making.ok_or_else(|| {
+        let all = place.state_dir.join(agents::FOLDERS);
+        format!("a folder can only be two levels below {}", all.display())
+    })?;
     let tip = place.tip()?;
-    let persons = persons(&place.root)?;
-    let deleted = made_for(&persons).find(|(_, folder, _)| *folder == path);
-    let sent = deleted.and_then(|(git, ..)| fs::read_to_string(git.join(SENT)).ok());
-    let (status, said) = git::network(
-        &place.root,
-        &[
-            "worktree", "add", "--force", "--quiet", "--detach", name, &tip,
-        ],
-        soon(),
-    )?;
-    if !status.success() {
-        return Err(format!("Git could not make the folder: {said}").into());
+    let ask = ["log", "-1", "--format=%T %h \"%s\" by %an", &tip];
+    let said = run(&place.root, &ask)?;
+    let (tree, name) = said.split_once(' ').ok_or("the line has no tree")?;
+    let ours = agents::ours_of(&path).ok_or("a folder needs a place")?;
+    if agents::folder_of(&ours).as_ref() != Some(&path) {
+        return Err("only a folder of Codex can have a name that begins with codex-".into());
     }
-    copy_included(&persons, &path)?;
-    run(&path, &["update-ref", BASE, &tip])?;
-    let folder = Folder::at(state_dir, &path)?;
-    let git_goes_on_with_a_log_that_is_there = folder.git.join("logs/HEAD");
-    fs::create_dir_all(folder.git.join("logs"))?;
+    let mut again = String::new();
+    if session.is_some() && ours.join(GIVEN).exists() {
+        again = format!("Your folder {} was gone and is made again.", path.display());
+    }
+    if path.exists() && (session.is_none() || path.join(".git").symlink_metadata().is_ok()) {
+        return Err(format!("{} is there already", path.display()).into());
+    }
+    let moved_away_with_work = ours.join(GIVEN).exists().then_some(&making);
+    for (nth, there) in [&path].into_iter().chain(moved_away_with_work).enumerate() {
+        if there.exists() && fs::remove_dir(there).is_err() {
+            let now = UnixMs::now().as_millis();
+            let aside = path.with_extension(format!("aside-{now}{nth}"));
+            fs::rename(there, &aside)?;
+            again += &format!(" What was there is in {}.", aside.display());
+        }
+    }
+    let earlier = [GIVEN, SETTLED].map(|note| (note, fs::read(ours.join(note))));
+    clone::clear_away(&making)?;
+    fs::create_dir_all(&making)?;
+    let status = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--no-renames",
+        "-z",
+    ];
+    let person = &*place.root;
+    let (made, unsaved) = std::thread::scope(|scope| {
+        let unsaved = scope.spawn(|| run(person, &status).map_err(|why| why.to_string()));
+        let made = clone::make((person, &place.common), &making, &path, (&tip, tree));
+        (made, unsaved.join())
+    });
+    let ours = match made {
+        Ok(made) => made.ours,
+        Err(why) => {
+            clone::clear_away(&making)?;
+            return Err(why);
+        }
+    };
+    let unsaved = unsaved.map_err(|_| "the look at the person's checkout was cut off")??;
+    copy_included(&place.checkout, &making)?;
+    let begins = begins_with(place, name, &unsaved, &making)?;
+    fs::write(ours.join(BEGINS), &begins)?;
+    let git = making.join(".git");
+    let git_goes_on_with_a_log_that_is_there = git.join("logs/HEAD");
+    fs::create_dir_all(git.join("logs"))?;
     let log = File::options()
         .create(true)
         .append(true)
         .open(git_goes_on_with_a_log_that_is_there);
     log?;
     if let Some(session) = session {
-        folder.note(SESSION, session)?;
+        fs::write(ours.join(SESSION), format!("{session}\n"))?;
     }
-    if let Some(sent) = sent {
-        folder.note(SENT, sent.trim_end())?;
+    for (note, earlier) in earlier {
+        if let Ok(earlier) = earlier {
+            fs::write(ours.join(note), earlier)?;
+        }
     }
-    folder.note(GIVEN, &tip)?;
-    Ok(format!(
-        "{name} is ready. Work there; a plain `git commit` finishes a piece."
-    ))
+    let mut given = File::options()
+        .create(true)
+        .append(true)
+        .open(ours.join(GIVEN))?;
+    writeln!(given, "{tip}")?;
+    drop(given);
+    fs::write(ours.join(FOLLOWED), &tip)?;
+    fs::write(ours.join(LINE_SEEN), line_now(&place.common))?;
+    fs::rename(making, &path)?;
+    fs::write(
+        place.own.join(MADE_IN),
+        begun.elapsed().as_millis().to_string(),
+    )?;
+    if !again.is_empty() {
+        let folder = Folder::at(state_dir, &path)?;
+        folder.says(&tip, &format!("langspan: {again} {begins}"))?;
+    }
+    let name = path.display();
+    let finishes = match session {
+        Some(_) => "a plain `git commit` finishes",
+        None => "`git commit` and then `langspan line follow` finish",
+    };
+    Ok(format!("{name} is ready. Work there; {finishes} a piece."))
 }
 
-pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
-    let folder = Folder::at(state_dir, cwd)?;
-    let turn = folder.place.turn()?;
-    if folder.place.is_off() {
-        let said = "langspan: the line is off: this commit stays here and does not go to main. Tell the person.";
-        return Ok((false, said.into()));
+const UNTOLD: &str = "langspan-untold";
+
+#[derive(Default)]
+struct Said {
+    all: Vec<String>,
+    trouble: Vec<String>,
+    is_tried_again: bool,
+}
+
+impl Said {
+    fn push(&mut self, text: String) {
+        self.all.push(text);
     }
-    fs::write(
-        folder.git.join(FOLLOWED),
-        head_log(&folder.git).len().to_string(),
-    )?;
-    folder.recover()?;
-    let mut said = Vec::new();
-    let given = folder.give(&turn.writer, &mut said)?;
-    let moved = given && folder.move_to_line(&mut said)?;
-    folder.tell_returned(given, &mut said)?;
-    said.extend(folder.place.asks(&folder.git.to_string_lossy())?);
-    said.extend(folder.place.stuck());
-    Ok((moved, said.join("\n")))
+
+    fn trouble(&mut self, text: String) {
+        self.trouble.push(text.clone());
+        self.all.push(text);
+    }
+
+    fn passes(&mut self, text: String) {
+        self.is_tried_again = true;
+        self.trouble(text);
+    }
+}
+
+fn is_in_a_sandbox() -> bool {
+    let sandbox = ["CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"];
+    sandbox.iter().any(|name| std::env::var_os(name).is_some())
+}
+
+/// Reads only: nothing else is allowed there.
+fn seen_from_a_sandbox(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
+    let own = agents::of(cwd)?.ok_or("not a folder of an agent")?;
+    let head = own.head()?;
+    let noted = |file| fs::read_to_string(own.ours.join(file)).unwrap_or_default();
+    let line = own_place(
+        &std::path::absolute(state_dir)?,
+        &own.identity()?.common_dir,
+    );
+    let (goes, said) = if local_only(state_dir, &line) && noted(FOLLOWED) != head {
+        (true, STAYS)
+    } else if noted(FOLLOWED) != head {
+        (
+            true,
+            "langspan: LangSpan puts this commit on the line by itself. You are told if it cannot.",
+        )
+    } else if noted(GIVEN).lines().last() == Some(&head) {
+        (true, "langspan: this commit was given to the line.")
+    } else {
+        (
+            false,
+            "langspan: this commit is not on the line, and LangSpan does not try again. Do what you were told about it, then commit.",
+        )
+    };
+    Ok((goes, said.into()))
+}
+
+pub(super) fn follow(
+    state_dir: &Path,
+    cwd: &Path,
+    is_asked: bool,
+) -> Result<(bool, String), Error> {
+    if is_in_a_sandbox() {
+        return seen_from_a_sandbox(state_dir, cwd);
+    }
+    let folder = Folder::found(state_dir, cwd)?;
+    if let Err(why) = folder.agents()?.follow(soon()) {
+        folder.says_once_why_not(&why, is_asked)?;
+        return Err(why.into());
+    }
+    let turn = folder.place.turn_with(folder.place.folder_lock()?)?;
+    let head = folder.commit("HEAD")?;
+    if !is_asked && folder.noted(FOLLOWED).first() == Some(&head) {
+        return Ok((true, String::new()));
+    }
+    let mut said = Said::default();
+    let done = folder.goes_on(&turn.writer, is_asked, &mut said);
+    let done = done.or_else(|why| match is_asked {
+        true => Err(why),
+        false => {
+            said.passes(format!(
+                "langspan: what you committed is not on the line: {why}. LangSpan tries again by itself."
+            ));
+            Ok(false)
+        }
+    })?;
+    if done && folder.place.local() && (is_asked || first_notice(&folder.git, &head).is_some()) {
+        said.push(STAYS.into());
+    }
+    let untold = folder.git.join(UNTOLD);
+    let hears = if is_asked { &said.trouble } else { &said.all };
+    let earlier = fs::read_to_string(&untold).unwrap_or_default();
+    let hears = hears.join("\n");
+    let earlier = earlier.lines().filter(|line| !hears.contains(line));
+    let hears = earlier.chain(hears.lines()).collect::<Vec<_>>().join("\n");
+    let is_heard = hears.is_empty() || folder.tells(&head, &hears);
+    if !is_heard {
+        fs::write(untold, hears + "\n")?;
+    } else if untold.exists() {
+        fs::remove_file(untold)?;
+    }
+    if said.is_tried_again {
+        let _ = fs::remove_file(folder.git.join(FOLLOWED));
+    } else if is_heard && folder.busy().is_none() {
+        let now = folder.commit("HEAD")?;
+        let has_only_moved = folder.base().is_ok_and(|given| given == now);
+        fs::write(
+            folder.git.join(FOLLOWED),
+            if has_only_moved { now } else { head },
+        )?;
+    }
+    Ok((done, said.all.join("\n")))
 }
 
 pub(super) fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Error> {
+    if is_in_a_sandbox() {
+        return Err(format!("this sandbox allows no change to the line. Run `langspan line back {id}` in your folder as a command of its own: then LangSpan does it for you.").into());
+    }
     let folder = Folder::at(state_dir, cwd)?;
     let _turn = folder.place.turn()?;
     folder.recover()?;
@@ -152,106 +316,214 @@ pub(super) fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Err
 
 pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let folder = Folder::at(state_dir, cwd)?;
-    let _lock = folder.place.lock()?;
-    folder.recover()
+    let is_cut_off = || folder.git.join(PLAN).exists();
+    let no_longer = Instant::now() + A_CALL_WAITS;
+    let waits = || is_cut_off() || Instant::now() < no_longer;
+    let Some(_lock) = folder.place.lock_while(waits)? else {
+        return Ok(());
+    };
+    folder.place.is_whole()?;
+    let line = line_now(&folder.place.common);
+    folder.recover()?;
+    let mut dirty = false;
+    let news = folder.catches_up(&mut dirty);
+    if is_cut_off() {
+        return news.map(drop);
+    }
+    if !dirty {
+        fs::write(folder.git.join(LINE_SEEN), line)?;
+    }
+    let news = news.unwrap_or_else(|why| format!("langspan: this folder stays as it is: {why}"));
+    match news.is_empty() {
+        true => Ok(()),
+        false => folder.says(&folder.commit("HEAD")?, &news),
+    }
 }
 
-pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
-    let folder = Folder::at(state_dir, path)?;
-    if folder.place.is_called() {
+pub(super) fn clear(
+    state_dir: &Path,
+    (path, session): (&Path, &str),
+    goes: bool,
+) -> Result<bool, Error> {
+    let person = agents::known_as(path)?.identity()?.common_dir;
+    let person = person.parent().ok_or("a repository without a checkout")?;
+    let place = Place::at(state_dir, person)?;
+    if place.is_called() {
         return Ok(false);
     }
-    for cache in outside_git(path)?.0 {
-        fs::remove_dir_all(cache)?;
-    }
-    let _lock = folder.place.lock()?;
-    if folder.place.is_called() {
+    let _lock = place.lock()?;
+    let going = hidden(path).ok_or("the folder's path is not UTF-8")?;
+    let gone = going.with_extension("gone");
+    put_back(&going, path)?;
+    let agents = agents::known_as(path)?;
+    let owner = fs::read_to_string(agents.ours.join(SESSION))?;
+    if owner.trim_end() != session {
         return Ok(false);
     }
-    let (_, others) = outside_git(path)?;
-    if !folder.is_done()? || others && !folder.is_over(retention_days(state_dir))? {
+    let mut others = false;
+    if agents.is_there() {
+        let (caches, ignored) = outside_git(&agents)?;
+        for cache in caches {
+            fs::remove_dir_all(cache)?;
+        }
+        others = ignored;
+    }
+    let days = retention_days(state_dir);
+    let is_over = || -> Result<bool, Error> {
+        let ended = agents.ours.join(ENDED).metadata()?.modified()?;
+        let age = ended.elapsed().unwrap_or_default();
+        Ok(days.is_some_and(|days| age >= DAY * days))
+    };
+    if !goes || others && !is_over()? {
         return Ok(false);
     }
-    let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
-    let common = git::identity(path, soon())?.common_dir;
-    let (status, _) = git::network(
-        &common,
-        &[
-            "-c",
-            "status.showUntrackedFiles=all",
-            "worktree",
-            "remove",
-            name,
-        ],
-        soon(),
-    )?;
-    Ok(status.success())
+    let made_until_now = |agents: &Agents| (agents.head().ok(), head_log(agents));
+    let before = made_until_now(&agents);
+    let left = left(&agents, Safe::OnMain)?;
+    if left.files || !left.named.is_empty() && !is_over()? {
+        return Ok(false);
+    }
+    save(&agents, &[left.named, left.logged].concat())?;
+    if agents.is_there() {
+        clone::clear_away(&going)?;
+        fs::create_dir_all(going.parent().ok_or("no parent")?)?;
+        fs::rename(path, &going)?;
+        let now = agents.at(&going);
+        let has_more = has_files(&now).unwrap_or(true)
+            || !others && outside_git(&now).map_or(true, |(_, others)| others);
+        if made_until_now(&now) != before || has_more {
+            fs::rename(&going, path)?;
+            return Ok(false);
+        }
+        fs::rename(going, &gone)?;
+        killed_here("gone");
+    }
+    clone::clear_away(&gone)?;
+    let_go(&agents, days)?;
+    Ok(true)
+}
+
+pub(super) fn listed(all: &[&str]) -> String {
+    let more = all.len().saturating_sub(NAMED);
+    let first = all.iter().take(NAMED).copied().collect::<Vec<_>>();
+    let more = match more {
+        0 => String::new(),
+        _ => format!(" and {more} more"),
+    };
+    crate::text::clean(&first.join(", "), 200) + &more
 }
 
 pub(super) struct Folder {
     pub(super) place: Place,
     pub(super) root: PathBuf,
     pub(super) git: PathBuf,
+    pub(super) agents: Option<Agents>,
     pub(super) made_by: Vec<(String, String)>,
 }
 
 impl Folder {
     fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
-        let place = Place::at(state_dir, cwd)?;
-        let root = place.root.clone();
-        let git = PathBuf::from(run(&root, &["rev-parse", "--absolute-git-dir"])?);
-        if commit_at(&root, BASE).is_none() {
-            return Err("this is not a folder that `langspan line folder` made".into());
+        let folder = Self::found(state_dir, cwd)?;
+        folder.agents()?.follow(soon())?;
+        Ok(folder)
+    }
+
+    fn says_once_why_not(&self, why: &git::GitError, is_asked: bool) -> Result<(), Error> {
+        let head = self.agents()?.head()?;
+        let is_final = matches!(why, git::GitError::Invalid(_)) && !is_asked;
+        let text = format!("langspan: what you committed is not on the line: {why}");
+        if is_final && self.tells(&head, &text) {
+            fs::write(self.git.join(FOLLOWED), head)?;
         }
+        Ok(())
+    }
+
+    fn found(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
+        let place = Place::for_folder(state_dir, cwd)?;
+        let root = place.here.clone();
+        let agents = agents::of(&root)?;
+        let agents = agents.ok_or("this is not a folder that `langspan line folder` made")?;
         Ok(Self {
             place,
             root,
-            git,
+            git: agents.ours.clone(),
+            agents: Some(agents),
             made_by: Vec::new(),
         })
     }
 
-    fn is_ready(&self) -> bool {
-        self.git.join(GIVEN).exists()
+    pub(super) fn agents(&self) -> Result<&Agents, Error> {
+        Ok(self.agents.as_ref().ok_or("not a folder of an agent")?)
     }
 
-    fn is_over(&self, retention_days: Option<u32>) -> Result<bool, Error> {
-        let age = self
-            .git
-            .join(ENDED)
-            .metadata()?
-            .modified()?
-            .elapsed()
-            .unwrap_or_default();
-        Ok(retention_days.is_some_and(|days| age >= DAY * days))
+    fn goes_on(&self, writer: &LineWriter, is_asked: bool, said: &mut Said) -> Result<bool, Error> {
+        if is_asked {
+            self.recover()?;
+        }
+        let done = self.give(writer, said)?;
+        if done && is_asked {
+            let news = self.catches_up(&mut false)?;
+            if !news.is_empty() {
+                said.push(news);
+            }
+        }
+        if self.place.local() && !self.place.has_remote_base() {
+            return Ok(done);
+        }
+        let asks = self.place.asks(&self.git.to_string_lossy())?;
+        for news in asks.into_iter().chain(self.place.stuck()) {
+            said.trouble(news);
+        }
+        Ok(done)
     }
 
-    fn is_done(&self) -> Result<bool, Error> {
-        let sent = self.sent();
-        let off = self.off_the_line()?;
-        let comes_back = |(id, _, _): &(String, _, _)| sent.iter().any(|(copy, _)| copy == id);
-        Ok(self.busy().is_none()
-            && !self.moves()
-            && self.returned()?.is_empty()
-            && !off.iter().any(comes_back)
-            && self.chain()?.is_empty())
+    fn tells(&self, head: &str, text: &str) -> bool {
+        let to = line_authors::Sent {
+            piece: head.into(),
+            commit: head.into(),
+            session: self.noted(SESSION).into_iter().next(),
+            folder: self.root.clone(),
+        };
+        self.place.delivers(&to, &[head, text], text) == Some(true)
+    }
+
+    fn says(&self, head: &str, text: &str) -> Result<(), Error> {
+        if !self.tells(head, text) {
+            let mut untold = File::options()
+                .create(true)
+                .append(true)
+                .open(self.git.join(UNTOLD))?;
+            writeln!(untold, "{text}")?;
+            let _ = fs::remove_file(self.git.join(FOLLOWED));
+        }
+        Ok(())
     }
 
     pub(super) fn commit(&self, name: &str) -> Result<String, Error> {
-        commit_at(&self.root, name).ok_or_else(|| format!("there is no commit {name}").into())
+        let no_commit = || format!("there is no commit {name}");
+        let Some(agents) = &self.agents else {
+            return Ok(commit_at(&self.root, name).ok_or_else(no_commit)?);
+        };
+        Ok(agents.commit(name, soon())?.ok_or_else(no_commit)?)
     }
 
-    fn not_on_main(&self) -> Result<String, Error> {
-        let (head, base) = (self.commit("HEAD")?, self.commit(BASE)?);
-        let mut ask = format!("{head}\n^{base}\n^{}\n", self.place.tip()?);
-        for main in self.place.mains().chain(self.noted(GIVEN)) {
-            ask += &format!("^{main}\n");
+    fn base(&self) -> Result<String, Error> {
+        Ok(self.noted(GIVEN).pop().ok_or("this folder is on no line")?)
+    }
+
+    fn not_on_main(&self) -> Result<(String, String), Error> {
+        let (head, base) = (self.commit("HEAD")?, self.base()?);
+        let mut ask = format!("{head}\n^{base}\n");
+        for one in self.place.reached()?.into_iter().chain(self.noted(GIVEN)) {
+            ask += &format!("^{one}\n");
         }
-        Ok(ask)
+        let how = ["rev-list", "--reverse", "--parents", "--stdin"];
+        let made = self.fed(&how, ask.clone(), None)?;
+        Ok((ask, made))
     }
 
-    fn chain(&self) -> Result<Vec<(String, String)>, Error> {
-        let (head, base) = (self.commit("HEAD")?, self.commit(BASE)?);
+    fn chain(&self, ask: String, parents: &str) -> Result<Vec<(String, String)>, Error> {
+        let (head, base) = (self.commit("HEAD")?, self.base()?);
         let how = [
             "rev-list",
             "--first-parent",
@@ -259,12 +531,20 @@ impl Folder {
             "--ignore-missing",
             "--stdin",
         ];
-        let made = self.fed(&how, self.not_on_main()?, None)?;
+        let made = self.fed(&how, ask, None)?;
         let Some(first) = made.lines().next() else {
             return Ok(Vec::new());
         };
-        let shared = self.commit(&format!("{first}^"))?;
-        let again = !is_ancestor(&self.root, &base, &head, soon())?
+        let parent = parents.lines().find_map(|line| {
+            let mut ids = line.split_ascii_whitespace();
+            (ids.next()? == first).then_some(ids.next()?)
+        });
+        let shared = match parent {
+            Some(id) => id.to_owned(),
+            None => self.commit(&format!("{first}^"))?,
+        };
+        let again = shared != base
+            && !is_ancestor(&self.root, &base, &head, soon())?
             && is_ancestor(&self.root, &shared, &base, soon())?
             && self.all_own(&shared, &base)?
             && self.same_files(&shared, &base, &head)?;
@@ -276,12 +556,7 @@ impl Folder {
         Ok(made.collect())
     }
 
-    fn somebody_elses(&self) -> Result<Option<String>, Error> {
-        let made = self.fed(
-            &["rev-list", "--reverse", "--parents", "--stdin"],
-            self.not_on_main()?,
-            None,
-        )?;
+    fn somebody_elses(&self, made: &str) -> Result<Option<String>, Error> {
         if made.is_empty() {
             return Ok(None);
         }
@@ -294,7 +569,7 @@ impl Folder {
             return Ok(None);
         };
         let no_merge = own.iter().filter(|(_, parents)| !parents.contains(' '));
-        let own: Vec<_> = no_merge.map(|(id, _)| *id).collect();
+        let own: Vec<_> = no_merge.map(|(id, _)| format!("{id:.10}")).collect();
         let format = "--format=%(refname:short)";
         let kinds = ["refs/heads", "refs/remotes"];
         let ask = [
@@ -308,8 +583,9 @@ impl Folder {
             |branch| format!("is on the branch {branch}"),
         );
         Ok(Some(format!(
-            "langspan: {} {place}, and you did not make it here. LangSpan takes only your own commits to main, so nothing goes there from here; all is kept. To send yours alone, run `git checkout --detach {BASE}`, `git cherry-pick {}` and `langspan line follow`.",
-            named(&self.root, first),
+            "langspan: {} {place}, and you did not make it here, so nothing goes to main from here; all is kept. To send yours alone, run `git checkout --detach {:.10}`, `git cherry-pick {}` and `langspan line follow`.",
+            crate::text::clean(&named(&self.root, first), 90),
+            self.base()?,
             if own.is_empty() {
                 "COMMIT".into()
             } else {
@@ -320,7 +596,7 @@ impl Folder {
 
     /// Guards against accidents, not against an agent that writes the log itself.
     fn made_here(&self) -> Result<BTreeSet<String>, Error> {
-        let log = String::from_utf8_lossy(&head_log(&self.git)).into_owned();
+        let log = String::from_utf8_lossy(&head_log(self.agents()?)).into_owned();
         let (mut own, mut rebased) = (BTreeSet::new(), BTreeSet::new());
         for line in log.lines() {
             let Some((ids, how)) = line.split_once('\t') else {
@@ -380,7 +656,7 @@ impl Folder {
     fn all_own(&self, from: &str, to: &str) -> Result<bool, Error> {
         let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
         let between = run(&self.root, &["log", format, &format!("{from}..{to}")])?;
-        let sent = self.sent();
+        let sent = self.sent()?;
         let own = |id: &str| sent.iter().any(|(copy, own)| copy == id || own == id);
         Ok(between.lines().all(|ids| ids.split(' ').any(own)))
     }
@@ -408,42 +684,46 @@ impl Folder {
         noted.lines().map(str::to_owned).collect()
     }
 
-    pub(super) fn sent(&self) -> Vec<(String, String)> {
-        let sent = self.noted(SENT);
-        let pair = |line: &String| line.split_once(' ').map(|(a, b)| (a.into(), b.into()));
-        sent.iter().filter_map(pair).collect()
+    pub(super) fn sent(&self) -> Result<Vec<(String, String)>, Error> {
+        line_authors::sent_from(&self.place.own, &self.root)
     }
 
     pub(super) fn busy(&self) -> Option<&'static str> {
         BUSY.into_iter().find(|name| self.git.join(name).exists())
     }
 
-    fn returned(&self) -> Result<Vec<String>, Error> {
-        let refs = run(&self.root, &["for-each-ref", "--format=%(refname)", BACK])?;
-        let ids = refs.lines().filter_map(|name| name.strip_prefix(BACK));
-        Ok(ids.map(str::to_owned).collect())
+    fn comes_back(&self, ids: impl IntoIterator<Item = String>) -> Result<(), Error> {
+        let ids: Vec<_> = ids.into_iter().collect();
+        Ok(fs::write(self.git.join(RETURNED), ids.join("\n"))?)
     }
 
-    fn give(&self, writer: &LineWriter, said: &mut Vec<String>) -> Result<bool, Error> {
+    fn give(&self, writer: &LineWriter, said: &mut Said) -> Result<bool, Error> {
         if let Some(what) = self.busy() {
-            said.push(format!("langspan: Git is in the middle of something here ({what}). What you commit goes to the line afterwards, with the next commit or `langspan line follow`."));
+            said.push(format!("langspan: Git is in the middle of something here ({what}). What you commit goes to the line when that is over."));
             return Ok(false);
         }
-        if let Some(why) = self.somebody_elses()? {
-            said.push(why);
+        let (mut ask, mut made) = self.not_on_main()?;
+        let mut others = self.somebody_elses(&made)?;
+        if others.is_some() && !self.place.local() && self.place.fetch().is_ok() {
+            (ask, made) = self.not_on_main()?;
+            others = self.somebody_elses(&made)?;
+        }
+        if let Some(why) = others {
+            said.trouble(why);
             return Ok(false);
         }
-        for (own, from) in self.chain()? {
+        for (own, from) in self.chain(ask, &made)? {
             self.place.call()?;
-            let piece = named(&self.root, &own);
+            let piece = crate::text::clean(&named(&self.root, &own), 90);
+            let mut passes = false;
             let why = match self.finish(writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {
-                    run(&self.root, &["update-ref", BASE, &own])?;
+                    let _ = self.place.call();
                     self.note(GIVEN, &own)?;
-                    for id in self.returned()? {
-                        run(&self.root, &["update-ref", "-d", &format!("{BACK}{id}")])?;
+                    for id in self.noted(RETURNED) {
+                        self.note(SETTLED, &id)?;
                     }
-                    self.place.call_again();
+                    self.comes_back([])?;
                     said.push(format!("langspan: {piece} is on the line."));
                     continue;
                 }
@@ -452,7 +732,10 @@ impl Folder {
                     let mut ask = vec!["log", "-1", "--format=%H", &since, "--"];
                     ask.extend(files.iter().map(String::as_str));
                     let other = run(&self.root, &ask).unwrap_or_default();
-                    let other = other.lines().next().map(|other| named(&self.root, other));
+                    let other = other
+                        .lines()
+                        .next()
+                        .map(|other| crate::text::clean(&named(&self.root, other), 90));
                     format!(
                         "clashes with {} in {}. To settle it, run `langspan line back {own}`: it puts both sides into the files. Repair them and commit again.",
                         other.as_deref().unwrap_or("the line"),
@@ -461,13 +744,18 @@ impl Folder {
                 }
                 Answer::Refused(why) => format!("cannot go on the line: {why}."),
                 Answer::NotNow(why) => {
-                    format!("is not on the line now: {why}. `langspan line follow` tries again.")
+                    passes = true;
+                    format!("is not on the line now: {why}. LangSpan tries again by itself.")
                 }
                 Answer::MainGaveUp => "was taken off main by somebody.".into(),
             };
-            said.push(format!(
+            let why = format!(
                 "langspan: {piece} {why} The commit is kept, and this folder stays as it is."
-            ));
+            );
+            match passes {
+                true => said.passes(why),
+                false => said.trouble(why),
+            }
             return Ok(false);
         }
         Ok(true)
@@ -479,10 +767,10 @@ impl Folder {
         own: &str,
         from: &str,
     ) -> Result<Answer, Error> {
-        let replaces = self.returned()?;
+        let replaces = self.noted(RETURNED);
         let landed = |answer: &Answer| matches!(answer, Answer::Landed(_) | Answer::Already(_));
         let sent = self
-            .sent()
+            .sent()?
             .into_iter()
             .rfind(|(copy, of)| of == own && copy != own);
         if let Some((commit, _)) = sent {
@@ -502,13 +790,12 @@ impl Folder {
         let commit = if direct {
             own.to_owned()
         } else {
-            let (tree, clash) = self.merge(from, &tip, own)?;
+            let (tree, clash) = self.merge(&self.place.root, from, &tip, own)?;
             if !clash.is_empty() {
                 return Ok(Answer::Clash(clash));
             }
             self.copy(own, &tree, &tip)?
         };
-        self.note(SENT, &format!("{commit} {own}"))?;
         self.notes_author(&commit, own)?;
         let answer = writer.finish(Piece {
             commit: commit.clone(),
@@ -541,15 +828,13 @@ impl Folder {
         let head: Vec<_> = head.lines().filter(kept).collect();
         let head = head.join("\n");
         let text = format!("tree {tree}\nparent {parent}\n{head}\n\n{message}");
-        self.fed(
-            &["hash-object", "-t", "commit", "-w", "--stdin"],
-            text,
-            None,
-        )
+        let how = ["hash-object", "-t", "commit", "-w", "--stdin"];
+        clone::fed(&self.place.root, &how, text)
     }
 
     pub(super) fn merge(
         &self,
+        at: &Path,
         base: &str,
         ours: &str,
         theirs: &str,
@@ -563,8 +848,7 @@ impl Folder {
             "--no-messages",
         ];
         let ask = [MERGE_SETTINGS.as_slice(), &how, &[&base, ours, theirs]].concat();
-        let (status, output, errors) =
-            git::run_with_errors(&self.root, &ask, &[], soon(), 1 << 24)?;
+        let (status, output, errors) = git::run_with_errors(at, &ask, &[], soon(), 1 << 24)?;
         let output = String::from_utf8(output)?;
         let mut fields = output.split_terminator('\0').map(str::to_owned);
         match (status.code(), fields.next()) {
@@ -573,37 +857,68 @@ impl Folder {
         }
     }
 
-    fn move_to_line(&self, said: &mut Vec<String>) -> Result<bool, Error> {
-        let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
-        if head == tip {
-            return Ok(true);
-        }
-        let moved = self.shift(&head, &tip, |work| self.on_line(&head, &tip, work));
-        said.push(match &moved {
-            Ok(()) => format!("langspan: this folder now stands on {tip:.10} of the line."),
-            Err(why) => format!("langspan: this folder stays as it is: {why}"),
-        });
-        Ok(moved.is_ok())
+    fn changed(&self, head: &str, to: &str) -> Result<Vec<String>, Error> {
+        let how = ["diff-tree", "-r", "-z", "--name-only"];
+        let all = ["--ignore-submodules=none", head, to];
+        let said = run(&self.root, &[how.as_slice(), &all].concat())?;
+        Ok(said.split_terminator('\0').map(str::to_owned).collect())
     }
 
-    fn on_line(&self, head: &str, tip: &str, work: &str) -> Result<String, Error> {
-        let (tree, clash) = self.merge(head, tip, work)?;
-        if clash.is_empty() {
-            return Ok(tree);
+    fn unfinished(&self) -> Result<BTreeSet<String>, Error> {
+        let ask = [
+            "status",
+            "--porcelain",
+            "--no-renames",
+            "--untracked-files=no",
+            "-z",
+        ];
+        let open = run(&self.root, &ask)?;
+        let open = open.split_terminator('\0').filter_map(|one| one.get(3..));
+        Ok(open.map(str::to_owned).collect())
+    }
+
+    fn catches_up(&self, dirty: &mut bool) -> Result<String, Error> {
+        let tip = self.sees_main()?;
+        let head = self.commit("HEAD")?;
+        let is_all_given = self.base()? == head;
+        if head == tip || !is_all_given {
+            return Ok(String::new());
         }
-        let files = clash.join(", ");
-        Err(format!(
-            "your unfinished lines clash with the line in {files}. Commit them to settle it."
-        )
-        .into())
+        let changed = self.changed(&head, &tip)?;
+        if changed.is_empty() {
+            self.moves_only_head(&head, &tip)?;
+            return Ok(String::new());
+        }
+        let open = self.unfinished()?;
+        let theirs = changed.iter().map(String::as_str);
+        if open.is_empty() {
+            if let Some(why) = self.shift(&head, &tip, &tip)? {
+                return Ok(format!(
+                    "langspan: main has moved on, but {why}. Commit it, or give it another name, and this folder follows. Until then your commits are merged with it."
+                ));
+            }
+            let theirs = listed(&theirs.collect::<Vec<_>>());
+            return Ok(format!(
+                "langspan: this folder now stands on {tip:.10} of the line. Others changed {theirs}."
+            ));
+        }
+        *dirty = true;
+        let both: Vec<_> = theirs.filter(|one| open.contains(*one)).collect();
+        let both = match both.is_empty() {
+            true => String::new(),
+            false => format!(" Others changed files you have open: {}.", listed(&both)),
+        };
+        Ok(format!(
+            "langspan: main has moved on. This folder follows when nothing in it is unfinished; until then your commits are merged with it.{both}"
+        ))
     }
 
     pub(super) fn off_the_line(&self) -> Result<Vec<(String, String, String)>, Error> {
-        if commit_at(&self.root, &format!("{LINE}^3")).is_none() {
+        if commit_at(&self.place.root, &format!("{LINE}^3")).is_none() {
             return Ok(Vec::new());
         }
         let list = run(
-            &self.root,
+            &self.place.root,
             &["log", "-1", "--format=%B", &format!("{LINE}^3")],
         )?;
         let read = |line: &str| {
@@ -614,44 +929,21 @@ impl Folder {
         Ok(list.filter(|(_, _, why)| why != "main has it").collect())
     }
 
-    fn tell_returned(&self, given: bool, said: &mut Vec<String>) -> Result<(), Error> {
-        let off = self.off_the_line()?;
-        if off.is_empty() {
-            return Ok(());
-        }
-        let sent: BTreeSet<_> = self.sent().into_iter().map(|(sent, _)| sent).collect();
-        let here = self.returned()?;
-        for (id, commit, why) in off {
-            let taken = why == "taken out";
-            if !sent.contains(&id) || here.contains(&id) || !given && !taken {
-                continue;
-            }
-            let piece = named(&self.root, &commit);
-            let why = match taken {
-                true => format!(
-                    "it fails the check. {}",
-                    gate_log::failure(&self.place.log_of(&id))
-                ),
-                false => why,
-            };
-            said.push(format!(
-                "langspan: your piece {piece} was taken off the line: {why}\nRun `langspan line back {id}` to have its lines here again, repair them and commit."
-            ));
-        }
-        Ok(())
-    }
-
     fn back(&self, id: &str) -> Result<String, Error> {
         let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
-        let (chain, sent) = (self.chain()?, self.sent());
-        if let Some(why) = self.somebody_elses()? {
+        let (ask, made) = self.not_on_main()?;
+        let (chain, sent) = (self.chain(ask, &made)?, self.sent()?);
+        if let Some(why) = self.somebody_elses(&made)? {
             return Err(why.into());
         }
         let mut ids = BTreeSet::new();
         let off = self.off_the_line()?;
+        let on_line = "--format=%(trailers:key=LangSpan-Piece,valueonly)";
+        let on_line = run(&self.root, &["log", "-1", on_line, id])?;
         let piece = off.iter().find(|(one, _, _)| {
             one == id || sent.iter().any(|(copy, own)| copy == one && own == id)
         });
+        let piece = piece.or_else(|| off.iter().find(|(one, _, _)| *one == on_line));
         if !chain.is_empty() {
             if !chain.iter().any(|(own, _)| own == id) {
                 return Err(
@@ -672,25 +964,25 @@ impl Folder {
         } else {
             return Err(format!("{id} is not a piece that came back").into());
         }
-        for id in &ids {
-            run(&self.root, &["update-ref", &format!("{BACK}{id}"), id])?;
+        let (base, lines) = match (chain.first(), piece) {
+            (None, Some((_, commit, _))) => (format!("{commit}^"), commit),
+            (first, _) => (first.map_or(&head, |(_, from)| from).clone(), &head),
+        };
+        let (tree, both) = self.merge(&self.root, &base, &tip, lines)?;
+        let open = self.unfinished()?;
+        if !open.is_empty() {
+            let open: Vec<_> = open.iter().map(String::as_str).collect();
+            let open = listed(&open);
+            return Err(format!("commit what is unfinished here first ({open}), then run this again. Nothing was changed.").into());
         }
-        let mut both = Vec::new();
-        let moved = self.shift(&head, &tip, |work| {
-            let (tree, clash) = match piece.filter(|_| chain.is_empty()) {
-                None => self.merge(chain.first().map_or(&head, |(_, from)| from), &tip, work)?,
-                Some((_, commit, _)) => {
-                    let ours = self.on_line(&head, &tip, work)?;
-                    self.merge(&format!("{commit}^"), &ours, commit)?
-                }
-            };
-            both = clash;
-            Ok(tree)
-        });
-        if let Err(why) = moved {
-            for id in &ids {
-                run(&self.root, &["update-ref", "-d", &format!("{BACK}{id}")])?;
-            }
+        for id in &ids {
+            self.hold(&format!("made/{id}"), id)?;
+        }
+        let earlier = self.noted(RETURNED);
+        self.comes_back(earlier.iter().cloned().chain(ids))?;
+        let moved = self.shift(&head, &tip, &tree);
+        if let Some(why) = moved.unwrap_or_else(|why| Some(why.to_string())) {
+            self.comes_back(earlier)?;
             return Err(format!("this folder stays as it is: {why}").into());
         }
         let clash = match both.is_empty() {
@@ -698,8 +990,8 @@ impl Folder {
             false => format!(" Both sides are in {}: repair that first.", both.join(", ")),
         };
         Ok(format!(
-            "The lines of {} are unfinished work here again, on {tip:.10} of the line.{clash} Then commit. The files as they were: {BEFORE}.",
-            named(&self.root, id)
+            "The lines of {} are unfinished work here again, on {tip:.10} of the line.{clash} Then commit. The files as they were: {head}.",
+            named(&self.root, id),
         ))
     }
 }

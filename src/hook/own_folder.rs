@@ -1,21 +1,18 @@
+use super::workspace::leading_cd;
 use super::{Config, Identities, Operation, Phase, Reply};
-use crate::hosts::vendor::Vendor;
 use crate::ownership::worktree::{
-    Own, Touch, folder_for, follow_after_shell, news, settle_folder, touched, wake,
+    MOVES, Own, Touch, after_a_commit, anothers, folder_for, line_back, news, own_folder_in,
+    settle_folder, takes_over, touched, wake,
 };
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const TO_ANSWER: Duration = Duration::from_millis(200);
 
-pub(super) fn after(operation: &Operation, config: &Config, deadline: Instant) -> Option<String> {
-    let shell = matches!(operation.phase, Phase::ShellPost { .. });
-    if !shell {
-        return None;
-    }
-    let host = operation.host_session.split('.').next()?;
-    let session = format!("{}.{host}", operation.source);
-    let until = deadline.checked_sub(TO_ANSWER)?;
-    follow_after_shell(&config.state_dir, &session, until)
+fn session_of(operation: &Operation) -> String {
+    let host = &operation.host_session;
+    let host = crate::ids::derived_from(host).unwrap_or(host);
+    format!("{}.{host}", operation.source)
 }
 
 pub(super) fn tell(reply: &mut Reply, event: &str, said: &str) {
@@ -28,6 +25,29 @@ pub(super) fn tell(reply: &mut Reply, event: &str, said: &str) {
     let both = format!("{said}\n{}", context.as_str().unwrap_or_default());
     *context = both.into();
     reply.stdout = earlier.to_string();
+}
+
+fn runs<'a>(operation: &'a Operation, config: &Config) -> Option<(&'a String, PathBuf)> {
+    let call = operation.shell.as_ref()?;
+    let cwd = config.root.join(call.cwd.as_deref().unwrap_or("."));
+    Some((&call.command, cwd))
+}
+
+pub(super) fn after(operation: &Operation, config: &Config) -> Option<&'static str> {
+    matches!(operation.phase, Phase::ShellPost { .. }).then_some(())?;
+    let own = runs(operation, config).and_then(|(command, cwd)| own_folder_in(command, &cwd));
+    after_a_commit(&config.state_dir, own.as_ref().unwrap_or(&config.root))
+}
+
+/// The commit in `langspan line back COMMIT`, when the command is nothing else.
+fn goes_back(command: &str) -> Option<&str> {
+    let alone = match leading_cd(command) {
+        Some(_) => command.split_once("&&")?.1,
+        None => command,
+    };
+    let id = alone.trim().strip_prefix("langspan line back ")?.trim();
+    let is_id = (4..=64).contains(&id.len()) && id.bytes().all(|one| one.is_ascii_hexdigit());
+    is_id.then_some(id)
 }
 
 pub(super) fn begins(config: &Config, is_new: bool) {
@@ -50,52 +70,81 @@ pub(super) fn before(
     if !writes {
         return None;
     }
+    let runs = runs(operation, config);
+    let written = runs
+        .as_ref()
+        .and_then(|(command, cwd)| own_folder_in(command, cwd));
+    let writes = written.is_some() || !operation.paths.is_empty();
+    let own = written.as_ref().unwrap_or(&config.root);
     let until = deadline.checked_sub(TO_ANSWER)?;
-    if let Some(why) = settle_folder(&config.state_dir, &config.root, until) {
-        let next = "Git was cut off in this folder. Look at `git status`, then go on.";
-        return Some(Reply::deny(
-            "denied_cut_off",
-            (next, &why),
-            "a cut-off move",
-        ));
+    let more = super::MAX_BUDGET.saturating_sub(config.budget);
+    if let Some(why) = settle_folder(&config.state_dir, own, until) {
+        let cut_off = "Git was cut off in this folder. Look at `git status`, then go on.";
+        let said = match why == MOVES {
+            true => (MOVES, ""),
+            false => (cut_off, &*why),
+        };
+        return Some(Reply::deny("denied_cut_off", said, "a cut-off move"));
     }
-    let stays = Vendor::from_name(&operation.source);
-    let stays = stays.is_some_and(Vendor::writes_only_in_its_checkout);
-    let (root, touch) = match &operation.shell {
-        _ if stays => return None,
-        Some(call) => {
-            let cwd = config.root.join(call.cwd.as_deref().unwrap_or("."));
-            touched(&config.state_dir, &call.command, &cwd)?
-        }
+    let session = session_of(operation);
+    if writes && let Err(why) = takes_over(&config.state_dir, own, &session, until) {
+        let next = "Do this again in a moment: the folder of an ended session becomes yours.";
+        let why = why.to_string();
+        return Some(Reply::deny("denied_taken_over", (next, &why), "a takeover"));
+    }
+    if let Some((command, _)) = &runs
+        && let Some(id) = goes_back(command)
+        && let Some((next, said)) = line_back(&config.state_dir, own, (&session, id), until + more)
+    {
+        return Some(Reply::deny("denied_done", (next, &said), "a line back"));
+    }
+    let (root, touch) = match &runs {
+        Some((command, cwd)) => touched(&config.state_dir, command, cwd, &session)?,
         None if operation.paths.is_empty() => return None,
         None => (config.root.clone(), Touch::Write),
     };
-    let host = operation.host_session.split('.').next()?;
-    let session = format!("{}.{host}", operation.source);
+    let person = anothers(&root, &session);
+    let whose = match &person {
+        Some(_) => "That folder is another session's.",
+        None => "This checkout is the person's.",
+    };
+    let root = person.unwrap_or(root);
     let asks = (session.as_str(), &*ids.session_id, &*ids.operation_id);
-    let folder = folder_for(&config.state_dir, &root, asks, touch != Touch::Maybe, until);
+    let known = touch != Touch::Maybe;
+    let folder = folder_for(&config.state_dir, &root, asks, known, until + more);
     if touch == Touch::Stash {
-        let path = match &folder {
-            Some(Own::Ready(path) | Own::Soon(path)) => path.display().to_string(),
-            _ => String::new(),
+        let (path, begins) = match &folder {
+            Some(Own::Ready(path, begins)) => (path.display().to_string(), begins.as_str()),
+            Some(Own::Soon(path, _)) => (path.display().to_string(), ""),
+            _ => (String::new(), ""),
         };
         let why = format!(
-            "{path} `git stash` is shared with the person and all agents here. Only `list` and `show` are allowed."
+            "{path} `git stash` is shared with the person and all agents here. Only `list` and `show` are allowed. {begins}"
         );
         let next = "Commit in your own folder instead:";
         return Some(Reply::deny("denied_stash", (next, &why), "a shared stash"));
     }
-    let after = "`git commit` there is all: it is checked and goes to main. This checkout is the person's. Make no other copy.";
+    let after = format!(
+        "`git commit` there is all: LangSpan takes it from there. {whose} Make no other copy."
+    );
     let (coverage, next, why) = match folder? {
-        Own::Ready(path) => (
+        Own::Ready(path, begins) => (
             "denied_own_folder",
             "Do this in your own folder. It is ready:",
-            format!("{} {after}", path.display()),
+            format!("{} {after} {begins}", path.display()),
         ),
-        Own::Soon(path) => (
+        Own::Soon(path, seconds) => (
             "denied_folder_soon",
-            "Wait 10 seconds, then do this again. Your own folder is being made:",
-            format!("{} This checkout is the person's.", path.display()),
+            "Wait, then do this again. Your own folder is being made:",
+            format!("{} Wait {seconds} s. {whose}", path.display()),
+        ),
+        Own::Taken(writer, why) => (
+            "denied_not_your_turn",
+            "Wait for your turn: your own folder cannot be made, so one agent at a time writes here, now",
+            format!(
+                "{writer:.24}, until it has committed or ended. Why: {}",
+                crate::text::clean(&why, 80)
+            ),
         ),
         Own::Never(why) => (
             "denied_no_folder",

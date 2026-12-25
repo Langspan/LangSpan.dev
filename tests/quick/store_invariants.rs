@@ -2959,8 +2959,8 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         assert!(!meta.file_type().is_symlink());
         assert_eq!(
             meta.permissions().mode() & 0o777,
-            0o600,
-            "state file {} must be 0600",
+            if meta.is_dir() { 0o700 } else { 0o600 },
+            "state file {} is only its owner's",
             entry.path().display()
         );
         seen_files.insert(entry.file_name().to_string_lossy().into_owned());

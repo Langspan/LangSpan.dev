@@ -3,8 +3,7 @@
 **For:** developers whose agents share one checkout and one Git index, and
 who want each session to commit only its own work.
 **Covers:** the commit guard, `commit --mine` and `status --mine`,
-`check --mine`, `catch-up`, `adopt`, how formatters keep
-authorship, and the Git `pre-commit` hook.
+`check --mine`, `adopt`, how formatters keep authorship, and the Git `pre-commit` hook.
 **Before you start:** hooks installed for your agents
 ([connect a native agent](connect-a-native-agent.md)) and a running
 coordinator ([start the coordinator](start-the-coordinator.md)).
@@ -305,100 +304,18 @@ reported and the command is not run. Hunks `commit --mine` would refuse stay as 
 
 ## Keep the checkout current with the integration branch
 
-When the integration branch moves (another session landed, or the default
-branch was merged into it), bring the shared checkout's branch up to date without
-disturbing the edits sessions have in progress:
+When the integration branch moves, bring the checkout up to date with Git:
 
 ```sh
-langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
-                  [--timeout-s N] [--json]
+git pull --no-rebase
 ```
 
-In this run, a teammate had pushed a new file and a line
-at the top of `notes.txt` to `main`, while session `claude-code.carol` had an
-uncommitted line at the bottom of `notes.txt`:
-
-```text
-$ langspan catch-up
-Moved main to d02e8246c5b623d84fd32092791180ca6ee40c19, which contains origin/main: 1 file(s) taken, 1 merged into uncommitted edits.
-  merged into an edit: notes.txt
-Told 1 session(s) editing those files: claude-code.carol.
-```
-
-`notes.txt` then held both lines, and carol's stayed uncommitted. When the
-incoming change overlaps an edit, nothing moves (exit 1):
-
-```text
-main was not brought up to date with origin/main; nothing was written or moved, because of:
-  notes.txt: the incoming change conflicts with an uncommitted edit
-Run catch-up again once those are resolved.
-Told 1 session(s) editing those files: claude-code.carol.
-```
-
-```mermaid
-flowchart LR
-    Fetch["Fetch the remote's BRANCH"] -->|"merge in memory"| Files["Each changed file"]
-    Files -->|"nobody edited it"| Take["Takes the new version"]
-    Files -->|"uncommitted edit"| Merge["Incoming change merged<br/>into the working copy"]
-    Take -->|"index takes those files only"| Move["Branch moves"]
-    Merge -->|"edit stays uncommitted"| Move
-    Move -->|"message from LangSpan"| Told["Sessions whose edits<br/>were merged into"]
-```
-
-*Figure 4. `catch-up` merges in memory, then handles each changed file on its
-own, so uncommitted edits stay in place while the branch moves.*
-
-It fetches the remote's `BRANCH` (by default the branch the checkout is on)
-and makes the merge in memory. Each file the merge changes is then handled on
-its own: a file nobody edited takes the new version, and a file with an
-uncommitted edit gets the incoming change merged into its working copy, the
-edit staying uncommitted. The branch moves (a fast-forward when it has no
-commits of its own, otherwise a merge commit), and the index takes the new
-versions of those files only.
-
-A whole-tree `git merge` would refuse while any session edits a file the
-integration branch changed, and a reset would drop the edit.
-
-### When nothing moves
-
-Any of these changes nothing at all and is listed (exit 1):
-
-- the branch's own commits conflict with the incoming ones;
-- the incoming change conflicts with an uncommitted edit, deletes an edited
-  file or changes a deleted one;
-- it adds a file that is untracked here with other content;
-- a file has a staged change;
-- a path is a symbolic link, a submodule or under a symbolic link.
-
-A file or the branch that changes while it runs also stops it before it moves
-the branch; run it again.
-
-The sessions whose edits were merged into, or whose edits hold the round back,
-get a message from LangSpan through the coordinator, naming the files and
-what to do. They are found from the
-[line journal](../adr/0026-commit-guard-and-commit-mine.md).
-
-One round may take `--timeout-s` seconds in all, the fetch included (default
-600, at most 3600). A large repository on a busy disk can take minutes to fetch
-and merge; a round that runs out of time changes nothing.
-
-A conflict with an uncommitted edit always waits, and the session is told.
-Keeping either side's whole hunk would undo the other side's lines in the
-working tree while the branch holds them, and the checkout would no longer
-build.
-
-### JSON
-
-| Field | Holds |
-| --- | --- |
-| `result` | `up_to_date`, `moved`, `waiting` or `raced`. |
-| `branch`, `upstream` | The branches. |
-| `commit`, `taken`, `merged` | As they apply. |
-| `left` | Each a `path` and a `why`. |
-| `told`, `not_told` | The sessions messaged, and those not. |
-
-Files are written as Git stores them, so a checkout whose filters or
-line-ending conversion rewrite files on checkout is not supported yet.
+Files nobody edited take the new version, and uncommitted edits in other files
+stay as they are. When the pull would overwrite an uncommitted edit, Git
+refuses, names the files and changes nothing. Then each session commits its own
+lines in those files with `langspan commit --mine`, and you pull again. Do not
+use `git stash` or `git reset --hard` for this: they take every session's edits
+out of the checkout.
 
 ## Take over an ended session's uncommitted work
 

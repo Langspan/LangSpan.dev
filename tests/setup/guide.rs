@@ -251,9 +251,41 @@ fn bare_langspan_is_a_short_status_once_an_agent_is_set_up() {
     let before = base.snapshot_of_setup();
     let shown = bare(&base);
     assert!(shown.contains("Connected: Claude Code"), "{shown}");
-    assert!(shown.contains("LangSpan generation 1"), "{shown}");
+    assert!(shown.contains("Nobody is at work."), "{shown}");
     assert!(!shown.contains(PREVIEW), "{shown}");
     assert_eq!(base.snapshot_of_setup(), before);
+}
+
+#[test]
+fn bare_langspan_names_who_is_at_work_and_on_what() {
+    let base = Base::new();
+    set_up(&base);
+    let ok = |args: &[&str]| {
+        let done = base.run(args, None);
+        assert!(done.status.success(), "{args:?}: {}", text(&done));
+    };
+    let root = base.0.to_str().unwrap();
+    ok(&["workspace", "add", "shop", root]);
+    for (session, task) in [
+        ("codex.one", "Rename fetch_user to load_user"),
+        ("claude-code.two", "Add a page that shows the newest users."),
+    ] {
+        ok(&["session", "start", session, "shop"]);
+        let prompt = json!({"op": "session_prompt", "session_id": session, "summary": task, "line_digests": []});
+        let request = json!({"version": langspan_core::PROTOCOL_VERSION, "request_id": session, "command": prompt});
+        ok(&["request", &request.to_string()]);
+    }
+    let shown = bare(&base);
+    let at = |text: &str| {
+        shown
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}\n{shown}"))
+    };
+    assert!(shown.starts_with("2 at work"), "{shown}");
+    assert!(at("2 at work") < at("Claude Code  "), "{shown}");
+    assert!(at("Add a page that shows") < at("Codex "), "{shown}");
+    at("Rename fetch_user to load_user");
+    assert!(shown.lines().count() <= 20, "{shown}");
 }
 
 #[test]
@@ -270,7 +302,7 @@ fn bare_langspan_starts_the_coordinator_when_none_runs() {
         .env_remove(langspan::ipc::autostart::ENV)
         .env_remove("CLAUDE_CONFIG_DIR");
     let shown = drive_inline(command, 32, &[]);
-    assert!(shown.contains("LangSpan generation 1"), "{shown}");
+    assert!(shown.contains("Nobody is at work."), "{shown}");
     assert_eq!(super::daemons_for(&base.0).len(), 1, "{shown}");
 }
 

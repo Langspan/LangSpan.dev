@@ -1,9 +1,10 @@
 use super::authors::REFUSAL_TOLD;
+use super::clone::fed;
 use super::consent::{Agreed, main_checkout};
 use super::found_check;
 use super::held::Held;
-use super::included::{commit_checks_left_out, copy_included, persons};
-use super::own_folder::{back, follow, make, set_hook, settle};
+use super::included::{commit_checks_left_out, copy_included};
+use super::own_folder::{back, follow, make, settle};
 use super::{GIT_BUDGET, checkout, disk::has_room, gate_log};
 use crate::{
     Error,
@@ -13,13 +14,14 @@ use crate::{
         self,
         landing_policy::{CONFIG_PATH, Policy},
         line_writer::{LineWriter, Remade},
+        oid::Oid,
     },
     ownership::own_folder::{
-        CALLED, HELD, LANDS, LINE_LOCK, NOT_ON, OFF, ON, STARTING, a_start_is_at_work, folders_of,
-        has_agreed, is_off, is_off_everywhere, made_for, own_place, retention_days, says_it_starts,
-        switch_everywhere, unfinished,
+        CALLED, HELD, LANDS, LINE_LOCK, NOT_ON, OFF, ON, STARTING, YES, a_start_is_at_work,
+        folders_of, has_agreed, is_off, is_off_everywhere, local_only, made_for, own_place,
+        retention_days, says_it_starts, switch_everywhere,
     },
-    ownership::{line_authors::tidy, worktree::push_hook},
+    ownership::{line_authors::tidy, nothing_lost::unfinished, worktree::push_hook},
     process::{
         bounded::{poll_until, wait_for_deadline},
         group::{end_noted, noted},
@@ -57,7 +59,9 @@ const LISTED: usize = 64 << 20;
 pub(super) struct Place {
     pub(super) state_dir: PathBuf,
     pub(super) root: PathBuf,
+    pub(super) here: PathBuf,
     pub(super) checkout: PathBuf,
+    pub(super) common: PathBuf,
     pub(super) own: PathBuf,
     pub(super) remote: String,
     pub(super) onto: String,
@@ -91,6 +95,23 @@ pub(super) fn commit_at(at: &Path, name: &str) -> Option<String> {
     run(at, &["rev-parse", "--verify", "--quiet", &name]).ok()
 }
 
+pub(super) fn commits_at(at: &Path, names: &[&str]) -> Result<Vec<Option<String>>, Error> {
+    let ask = names.iter().map(|name| format!("{name}^{{commit}}\n"));
+    let said = fed(
+        at,
+        &["cat-file", "--batch-check=%(objectname)"],
+        ask.collect(),
+    )?;
+    let ids: Vec<_> = said
+        .lines()
+        .map(|id| Oid::is_valid(id).then(|| id.to_owned()))
+        .collect();
+    if ids.len() != names.len() {
+        return Err("Git did not answer for every commit".into());
+    }
+    Ok(ids)
+}
+
 pub(super) fn named(at: &Path, commit: &str) -> String {
     let ask = ["log", "-1", "--format=%h \"%s\" by %an", commit];
     let named = run(at, &ask).unwrap_or_else(|_| commit.to_owned());
@@ -119,6 +140,27 @@ impl Place {
         })
     }
 
+    pub(super) fn for_folder(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
+        let mut place = Self::at(state_dir, cwd)?;
+        if place.local() {
+            place.main = format!("refs/heads/{}", place.onto);
+        }
+        Ok(place)
+    }
+
+    fn remote_base(&self) -> Option<String> {
+        let name = format!("refs/langspan/land/{}/{}", self.remote, self.onto);
+        commit_at(&self.root, &name)
+    }
+
+    pub(super) fn has_remote_base(&self) -> bool {
+        !self.is_off() && !self.own.join(NOT_ON).exists() && self.remote_base().is_some()
+    }
+
+    pub(super) fn local(&self) -> bool {
+        local_only(&self.state_dir, &self.own)
+    }
+
     fn with(
         state_dir: &Path,
         cwd: &Path,
@@ -137,16 +179,22 @@ impl Place {
         let found = git::identity(cwd, soon())?;
         let state_dir = std::path::absolute(state_dir)?;
         let own = own_place(&state_dir, &found.common_dir);
-        let (remote, onto) = lands(&own, &found.root)?;
+        let git = found.root.join(".git");
+        let is_clone = git.is_dir() && git != found.common_dir;
+        let persons = found.common_dir.parent().filter(|_| is_clone);
+        let root = persons.unwrap_or(&found.root);
+        let (remote, onto) = lands(&own, root)?;
         Ok(Self {
+            was_on: own.join(ON).exists() && !is_off(&state_dir, &own),
             state_dir,
-            checkout: main_checkout(&found.root, &found.common_dir),
-            root: found.root,
+            checkout: main_checkout(root, &found.common_dir),
+            root: root.to_owned(),
+            here: found.root,
             main: format!("refs/langspan/land/{remote}/{onto}"),
             remote,
             onto,
-            was_on: own.join(ON).exists(),
             own,
+            common: found.common_dir,
             asked_for: RefCell::default(),
             is_all_told: Cell::new(true),
         })
@@ -195,8 +243,13 @@ impl Place {
         if (&remote, &onto) == (&self.remote, &self.onto) {
             return Ok(());
         }
-        let _lock = self.lock()?;
-        let waits = self.waits_for(&format!("refs/langspan/land/{remote}/{onto}"))?;
+        let old = format!("refs/langspan/land/{remote}/{onto}");
+        let fetched = commit_at(&self.root, &old);
+        let branch = format!("refs/heads/{onto}");
+        let waits = self.waits_for(fetched.as_deref().unwrap_or(&branch))?;
+        if fetched.is_none() && !waits.is_empty() {
+            return Err(format!("Pieces still wait on {onto}: {waits}. Run `langspan line land` on {onto} before switching targets.").into());
+        }
         if !waits.is_empty() {
             return Err(format!("pieces on the line still wait for {onto} of {remote}, and the branch you have checked out lands on {} of {}: {waits}. Check out a branch that lands on {onto} and run `langspan line on` there first.", self.onto, self.remote).into());
         }
@@ -217,7 +270,7 @@ impl Place {
 
     /// For each reason once in an hour at most, and once for each folder.
     pub(super) fn asks(&self, by: &str) -> Result<Option<String>, Error> {
-        let Some(main) = commit_at(&self.root, &self.main) else {
+        let Some(main) = self.remote_base() else {
             return Ok(None);
         };
         let asked = self.own.join(ASKED);
@@ -250,7 +303,7 @@ impl Place {
         let target = saved(&self.own);
         let here = (self.remote.clone(), self.onto.clone());
         !self.own.join(ON).exists()
-            || is_off_everywhere(&self.state_dir)
+            || is_off(&self.state_dir, &self.own)
             || target.is_some_and(|target| target != here)
     }
 
@@ -258,22 +311,58 @@ impl Place {
         remote_tip(&self.checkout, &self.remote, &self.onto, soon())
     }
 
-    pub(super) fn lock(&self) -> Result<File, Error> {
+    pub(super) fn lock_while(&self, waits: impl Fn() -> bool) -> Result<Option<File>, Error> {
         let lock = local::private_file(&self.own.join(LINE_LOCK), true)?;
-        let free = || Ok(lock.try_lock().is_ok().then_some(()));
-        poll_until(Instant::now() + TURN, POLL, free)?
-            .ok_or_else(|| busy("others are using the line"))?;
-        Ok(lock)
+        let ours = || match lock.try_lock() {
+            Ok(()) => Ok(Some(true)),
+            Err(_) => Ok((!waits()).then_some(false)),
+        };
+        let ours = poll_until(Instant::now() + TURN, POLL, ours)?;
+        Ok((ours == Some(true)).then_some(lock))
+    }
+
+    pub(super) fn lock(&self) -> Result<File, Error> {
+        self.lock_while(|| true)?
+            .ok_or_else(|| busy("others are using the line"))
     }
 
     pub(super) fn turn(&self) -> Result<Turn, Error> {
-        let lock = self.lock()?;
-        let writer = LineWriter::open(&self.root, &self.main, &self.own.join("writer"))?;
-        let writer = writer.unsigned(self.own.join(UNSIGNED).exists());
+        self.turn_with(self.lock()?)
+    }
+
+    pub(super) fn turn_with(&self, lock: File) -> Result<Turn, Error> {
         Ok(Turn {
-            writer,
+            writer: self.writer(&self.main)?,
             _lock: lock,
         })
+    }
+
+    fn writer(&self, main: &str) -> Result<LineWriter, Error> {
+        let writer = LineWriter::open(&self.root, main, &self.own.join("writer"))?;
+        let unsigned = self.own.join(UNSIGNED).exists();
+        Ok(writer
+            .programs(local::programs_of(&self.state_dir)?)
+            .unsigned(unsigned))
+    }
+
+    pub(super) fn folder_lock(&self) -> Result<File, Error> {
+        let lock = self.has_its_line()?;
+        let is_same =
+            saved(&self.own).is_none_or(|to| to == (self.remote.clone(), self.onto.clone()));
+        if !is_same || self.local() != self.main.starts_with("refs/heads/") {
+            return Err(busy("landing was switched just now"));
+        }
+        if self.local()
+            && let Some(tip) = commit_at(&self.root, LINE_TIP)
+            && let Some(head) = commit_at(&self.root, &format!("refs/heads/{}", self.onto))
+            && head != tip
+            && is_ancestor(&self.root, &tip, &head, soon())?
+        {
+            self.writer(&head)?
+                .remake_all()
+                .map_err(|why| format!("the line stays as it was: {why:?}"))?;
+        }
+        Ok(lock)
     }
 
     pub(super) fn tip(&self) -> Result<String, Error> {
@@ -282,10 +371,25 @@ impl Place {
             .ok_or_else(|| format!("there is no {} yet", self.main).into())
     }
 
-    pub(super) fn mains(&self) -> impl Iterator<Item = String> {
-        let seen = format!("refs/remotes/{}/{}", self.remote, self.onto);
-        let names = [self.main.clone(), seen].into_iter();
-        names.filter_map(|name| commit_at(&self.root, &name))
+    fn seen_main(&self) -> String {
+        format!("refs/remotes/{}/{}", self.remote, self.onto)
+    }
+
+    pub(super) fn mains(&self) -> Result<Vec<String>, Error> {
+        let known = commits_at(&self.root, &[&self.main, &self.seen_main()])?;
+        Ok(known.into_iter().flatten().collect())
+    }
+
+    pub(super) fn reached(&self) -> Result<Vec<String>, Error> {
+        let names = [LINE_TIP, &self.main, &self.seen_main()];
+        let known: Vec<_> = commits_at(&self.root, &names)?
+            .into_iter()
+            .flatten()
+            .collect();
+        if known.is_empty() {
+            return Err(format!("there is no {} yet", self.main).into());
+        }
+        Ok(known)
     }
 
     pub(super) fn log_of(&self, piece: &str) -> PathBuf {
@@ -311,15 +415,13 @@ impl Place {
     }
 
     pub(super) fn call(&self) -> Result<(), Error> {
+        if self.local() {
+            return Ok(());
+        }
         Ok(crate::ownership::own_folder::call(
             &self.state_dir,
             &self.own,
         )?)
-    }
-
-    /// A lander may have answered the first call before the piece was there.
-    pub(super) fn call_again(&self) {
-        let _ = self.call();
     }
 
     pub(super) fn is_called(&self) -> bool {
@@ -345,7 +447,7 @@ impl Place {
         log.set_len(0)?;
         let mut left = String::new();
         let run = |dir: &Path| {
-            copy_included(&persons(&self.root)?, dir)?;
+            copy_included(&self.checkout, dir)?;
             let ran = checkout::run_policy(dir, by, &config.gate, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
                 left = checkout::left(&self.own, dir)
@@ -401,11 +503,13 @@ impl Place {
         {
             return Err(why);
         }
-        let seen = format!("refs/remotes/{remote}/{onto}");
-        if commit_at(&self.root, &seen).is_some() {
-            run(&self.root, &["update-ref", &seen, &commit])?;
-        }
-        run(&self.root, &["update-ref", &self.main, &commit])?;
+        let seen = self.seen_main();
+        let seen = commit_at(&self.root, &seen).map(|_| seen);
+        let both = [Some(self.main.clone()), seen].into_iter().flatten();
+        let moves = both
+            .map(|name| format!("update {name} {commit}\n"))
+            .collect();
+        fed(&self.root, &["update-ref", "--stdin"], moves)?;
         Ok(Some(commit))
     }
 
@@ -454,13 +558,28 @@ pub(crate) fn line(
         ["folder", path] => say(make(state_dir, cwd, path.as_ref(), None)?),
         ["folder", path, session] => say(make(state_dir, cwd, path.as_ref(), Some(session))?),
         ["settle"] => settle(state_dir, cwd)?,
-        ["follow"] => {
-            let (done, said) = follow(state_dir, cwd)?;
+        ["follow", unseen @ ..] if matches!(unseen, [] | ["unseen"]) => {
+            let (done, said) = follow(state_dir, cwd, unseen.is_empty())?;
             say(said);
             return Ok(u8::from(!done));
         }
         ["back", commit] => say(back(state_dir, cwd, commit)?),
-        ["land"] => land(&Place::at(state_dir, cwd)?, Until::Tried, say)?,
+        ["land"] => {
+            let place = Place::at(state_dir, cwd)?;
+            if !place.local() {
+                land(&place, Until::Tried, say)?;
+            } else if by_a_person() && place.here == place.checkout {
+                say(bring_in(&place)?);
+            } else if place.has_remote_base()
+                && let Err(missing) = place.agreed(&place.fetch()?, &[LINE_TIP])?
+            {
+                say(missing.says());
+            } else {
+                return Err(
+                    "Run `langspan line land` in your own terminal in the main checkout.".into(),
+                );
+            }
+        }
         ["land", "waiting"] => land(&Place::at(state_dir, cwd)?, Until::NothingWaits, say)?,
         ["land", "watch"] => land(&Place::at(state_dir, cwd)?, Until::Stopped, say)?,
         _ => {
@@ -477,7 +596,7 @@ pub(super) fn busy(why: &'static str) -> Error {
     std::io::Error::new(std::io::ErrorKind::WouldBlock, why).into()
 }
 
-fn is_busy(why: &Error) -> bool {
+pub(super) fn is_busy(why: &Error) -> bool {
     let is_busy = |why: &std::io::Error| why.kind() == std::io::ErrorKind::WouldBlock;
     why.downcast_ref().is_some_and(is_busy)
 }
@@ -490,21 +609,142 @@ fn passes_by_itself(why: &Error) -> bool {
         || locks.any(|lock| said.contains(lock))
 }
 
+pub(crate) fn waiting_here(state: &Path) -> Option<String> {
+    let here = std::env::current_dir().ok()?;
+    let place = Place::seen(state, &here, |own, _| saved(own).ok_or("no line".into())).ok()?;
+    if !place.local() || !place.own.join(ON).exists() {
+        return None;
+    }
+    let range = format!("refs/heads/{}..{LINE_TIP}", place.onto);
+    let count = ["rev-list", "--first-parent", "--count", &range];
+    let n = run(&place.root, &count).ok()?;
+    match n.as_str() {
+        "0" => None,
+        "1" => Some("1 finished commit waits. Bring it in: langspan line land".into()),
+        _ => Some(format!(
+            "{n} finished commits wait. Bring them in: langspan line land"
+        )),
+    }
+}
+
+fn bring_in(place: &Place) -> Result<String, Error> {
+    let _lock = place.has_its_line()?;
+    if !place.local() {
+        return Err(busy(
+            "landing was switched on just now: finished work goes in by itself",
+        ));
+    }
+    let root = &place.checkout;
+    let branch = run(root, &["symbolic-ref", "--quiet", "HEAD"]);
+    if branch.ok() != Some(format!("refs/heads/{}", place.onto)) {
+        return Err(format!(
+            "Switch to {} in your checkout and run `langspan line land` again.",
+            place.onto
+        )
+        .into());
+    }
+    let Some(mut tip) = commit_at(root, LINE_TIP) else {
+        return Ok("No finished commits wait.".into());
+    };
+    let head = commit_at(root, "HEAD").ok_or("there is no HEAD yet")?;
+    if is_ancestor(root, &tip, &head, soon())? {
+        return Ok("No finished commits wait.".into());
+    }
+    let base = format!("{LINE}^2");
+    if !is_ancestor(root, &head, &tip, soon())?
+        && is_ancestor(root, &base, &head, soon())?
+        && !run(root, &["diff", "--name-only", "--merge-base", &tip, &head])?.is_empty()
+    {
+        place.writer(&head)?.remake_all().map_err(|why| {
+            format!("Could not fast-forward: {why:?}. Review and merge {LINE_TIP} yourself.")
+        })?;
+        tip = place.tip()?;
+    }
+    let merge = [
+        "merge",
+        "--ff-only",
+        "--no-autostash",
+        "--no-overwrite-ignore",
+        &tip,
+    ];
+    run(root, &merge)
+        .map_err(|why| format!("{why} Could not fast-forward. Save any edits in the way and retry. If the histories diverged, review and merge {LINE_TIP} yourself.").into())
+}
+
+fn start_local(state: &Path, cwd: &Path) -> Result<(), Error> {
+    let place = Place::with(state, cwd, |own, root| {
+        if let Some(target) = saved(own) {
+            return Ok(target);
+        }
+        if let Some(config) = Policy::find(root, "HEAD", soon())? {
+            return Ok((config.remote, config.onto));
+        }
+        let remote = run(root, &["symbolic-ref", "refs/remotes/origin/HEAD"]);
+        let name = remote.as_deref().unwrap_or_default();
+        let onto = match name.strip_prefix("refs/remotes/origin/") {
+            Some(branch) => branch.into(),
+            None if commit_at(root, "refs/heads/main").is_some() => "main".into(),
+            None if commit_at(root, "refs/heads/master").is_some() => "master".into(),
+            None => run(root, &["symbolic-ref", "--short", "HEAD"])?,
+        };
+        Ok(("origin".into(), onto))
+    })?;
+    run(&place.root, &["rev-parse", "--verify", "HEAD"])?;
+    if !place.root.join(".git").is_dir() || found_check::has(&place.root, "HEAD", ".gitmodules") {
+        return Err("Agent folders need the main checkout without submodules.".into());
+    }
+    let _turn = place.turn_with(place.has_its_line()?)?;
+    if !has_agreed(state) {
+        return Err("Run `langspan setup` first.".into());
+    }
+    let no_remote = run(&place.root, &["remote"])?.is_empty();
+    if !no_remote && place.own.join(ON).exists() && !place.own.join(NOT_ON).exists() {
+        return Ok(());
+    }
+    if no_remote {
+        std::fs::write(place.own.join(NOT_ON), "")?;
+    }
+    let target = format!("{}\n{}", place.remote, place.onto);
+    std::fs::write(place.own.join(LANDS), target)?;
+    let root = place.root.to_str().ok_or("the path is not UTF-8")?;
+    std::fs::write(place.own.join(ON), root)?;
+    Ok(())
+}
+
 fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let found = git::identity(cwd, soon())?;
     let own = own_place(&std::path::absolute(state_dir)?, &found.common_dir);
+    if has_agreed(state_dir) {
+        let no_remote = run(&found.root, &["remote"])?.is_empty();
+        if no_remote || is_off(state_dir, &own) || !own.join(YES).exists() {
+            let result = start_local(state_dir, cwd);
+            if let Err(why) = &result
+                && let Ok(lock) = local::private_file(&own.join(LINE_LOCK), true)
+                && lock.try_lock().is_ok()
+                && !own.join(ON).exists()
+            {
+                let _ = std::fs::write(own.join(NOT_ON), why.to_string());
+            }
+            let _ = std::fs::remove_file(own.join(STARTING));
+            return result;
+        }
+    }
     let is_wanted = || has_agreed(state_dir) && !is_off(state_dir, &own);
     if !is_wanted() {
         return Err("landing is not agreed to, or it is off here".into());
     }
     let (give_up, mut pause) = (Instant::now() + STARTS_FOR, WATCH);
     let (switched_on, not_on) = (own.join(ON), own.join(NOT_ON));
+    let written = || switched_on.metadata()?.modified();
+    let before = not_on.exists().then(|| written().ok()).flatten();
+    let is_on = || written().is_ok_and(|at| Some(at) != before);
     let mut is_told = false;
     let mut started = Ok(());
-    while is_wanted() && !switched_on.exists() {
-        started = on(state_dir, cwd, false).map(drop);
+    while is_wanted() && !is_on() {
+        started = on(state_dir, cwd, false)
+            .and_then(|_| Ok(crate::ownership::own_folder::call(state_dir, &own)?));
         let Err(why) = &started else { break };
-        if !passes_by_itself(why) {
+        if is_on() || !passes_by_itself(why) {
             break;
         }
         let is_over = Instant::now() >= give_up;
@@ -522,7 +762,7 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     if !is_wanted {
         let _ = std::fs::remove_file(&switched_on);
     }
-    if !is_wanted || switched_on.exists() {
+    if !is_wanted || is_on() {
         let _ = std::fs::remove_file(&not_on);
         started = Ok(());
     } else if let Err(why) = &started {
@@ -570,17 +810,16 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
             found_check::is_missing(&place.root, &main, target)
         ),
     };
-    place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
     let lock = place.lock()?;
     is_set_up()?;
-    set_hook(state_dir, &place.root, &place.own)?;
     let left_out = commit_checks_left_out(&place.root)?.unwrap_or_default();
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
     local::private_directory(&folders)?;
     let folders = folders.display();
     place.is_whole()?;
+    place.leaves_nothing_behind()?;
     std::fs::write(
         place.own.join(LANDS),
         format!("{}\n{}", place.remote, place.onto),
@@ -589,7 +828,6 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         let _ = std::fs::remove_file(place.own.join(old));
     }
     std::fs::write(place.own.join(ON), root)?;
-    place.call()?;
     drop(lock);
     let how_long = retention_days(state_dir).map_or("until you delete them".into(), |days| {
         format!("for {days} days")
@@ -628,14 +866,12 @@ fn on_again(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Erro
         let _ = std::fs::remove_file(own.join(ON));
         return Err("landing was switched off meanwhile, and it stays off".into());
     }
+    crate::ownership::own_folder::call(state_dir, &own)?;
     Ok(said)
 }
 
 fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
-    let place = Place::with(state_dir, cwd, |own, root| {
-        let target = saved(own).or_else(|| from_head(root).ok());
-        Ok(target.unwrap_or_default())
-    })?;
+    let place = Place::with(state_dir, cwd, |own, _| Ok(saved(own).unwrap_or_default()))?;
     let mut each_time = File::options();
     let mut off = each_time
         .create(true)
@@ -644,9 +880,9 @@ fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
     off.write_all(b"\n")?;
     let on = place.own.join(ON);
     let root = std::fs::read_to_string(&on).map_or(place.root.clone(), PathBuf::from);
-    let _ = std::fs::remove_file(on);
+    let _ = std::fs::remove_file(place.own.join(CALLED));
     let mut said = format!(
-        "Off for {} until you run `langspan line on`. What agents commit from now on stays where they commit it.",
+        "Off for {} until you run `langspan line on`. Finished commits wait locally for `langspan line land`.",
         root.display()
     );
     if a_start_is_at_work(&place.own) {
@@ -659,7 +895,7 @@ fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
             place.onto
         );
     }
-    for folder in unfinished(made_for(&root).map(|(_, folder, _)| folder)) {
+    for folder in unfinished(made_for(&root, &place.own).map(|(_, folder, _)| folder)) {
         said += &format!("\nUnfinished work: {}", folder.display());
     }
     Ok(said)
@@ -684,7 +920,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
         last = std::fs::read_to_string(place.own.join(STUCK)).unwrap_or_default();
     }
     let is_gone = || !lock.exists() || !place.root.exists();
-    let is_off = || place.is_off();
+    let is_off = || place.is_off() || place.local();
     loop {
         if is_off() {
             say("the line is off: the lander ends".into());
@@ -808,7 +1044,7 @@ impl Place {
             if !std::mem::take(&mut is_fetched) {
                 self.fetch()?;
             }
-            match self.round(held, say)? {
+            match self.round(held, is_off, say)? {
                 Next::Rest(rest) => return Ok(rest),
                 Next::Again => {}
                 Next::On(pushed) if self.tip()? == pushed => return Ok(Rest::Done(Some(pushed))),
@@ -884,7 +1120,12 @@ impl Place {
         Ok(true)
     }
 
-    fn round(&self, held: &mut Held, say: &mut dyn FnMut(String)) -> Result<Next, Error> {
+    fn round(
+        &self,
+        held: &mut Held,
+        is_off: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) -> Result<Next, Error> {
         let on_line = self.waiting(&[], say)?;
         held.looks_at(&on_line.main);
         self.tells(held, &on_line)?;
@@ -960,17 +1201,35 @@ impl Place {
             self.tells(held, &on_line)?;
             return Ok(Next::Rest(Rest::Held(why)));
         }
-        let (suspect, commit) = at(high)?;
+        let suspect = at(high)?;
+        let commit = &suspect.1;
         let why = match self.check(by, commit)? {
             Checked::Passed(passed) => return push(held, passed, high - low),
             Checked::Failed => String::new(),
             Checked::NoResult(why) => format!("error: {why}\n"),
         };
+        self.take_out(suspect, why, held, is_off, say)
+    }
+
+    fn take_out(
+        &self,
+        (suspect, commit): &(String, String),
+        why: String,
+        held: &mut Held,
+        is_off: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) -> Result<Next, Error> {
+        if is_off() {
+            return Ok(Next::Again);
+        }
         let log = self.log_of(suspect);
         let said = std::fs::read(self.own.join("check.log"))?;
         std::fs::write(&log, [why.as_bytes(), &said].concat())?;
         let piece = named(&self.root, commit);
         self.fetch()?;
+        if is_off() {
+            return Ok(Next::Again);
+        }
         let on_line = self.waiting(std::slice::from_ref(suspect), say)?;
         self.tells(held, &on_line)?;
         say(format!(
@@ -984,6 +1243,69 @@ impl Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_after_the_second_failure_stops_before_fetching() {
+        let base = std::env::temp_dir().join(format!("ls-stop-check-{}", std::process::id()));
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        run(&root, &["init", "-q"]).unwrap();
+        let place = Place::with(&base, &root, |_, _| Ok(("absent".into(), "main".into()))).unwrap();
+        std::fs::write(place.own.join(ON), "on").unwrap();
+        std::fs::write(place.own.join("check.log"), "failed").unwrap();
+        let stopped = || place.is_off() || place.local();
+        assert!(!stopped());
+        std::fs::write(place.own.join(OFF), "").unwrap();
+        let bad = ("bad".into(), "HEAD".into());
+        let result = place.take_out(
+            &bad,
+            String::new(),
+            &mut Held::default(),
+            &stopped,
+            &mut |_| {},
+        );
+        std::fs::remove_dir_all(base).unwrap();
+        assert!(matches!(result, Ok(Next::Again)), "{:?}", result.err());
+    }
+
+    #[test]
+    fn a_switch_before_the_lock_stops_what_was_seen_before_it() {
+        let base = std::env::temp_dir().join(format!("ls-switched-{}", std::process::id()));
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        run(&root, &["init", "-q", "-b", "main"]).unwrap();
+        let lands = |_: &Path, _: &Path| Ok(("origin".into(), "main".into()));
+        let own = Place::with(&base, &root, lands).unwrap().own;
+        let has = |file: &str, text: &str| std::fs::write(own.join(file), text).unwrap();
+        for (file, text) in [(LANDS, "origin\nmain"), (YES, ""), (OFF, "")] {
+            has(file, text);
+        }
+        let seen = || Place::for_folder(&base, &root).unwrap();
+        let refused = |place: &Place| place.folder_lock().is_err_and(|why| is_busy(&why));
+        let local = seen();
+        assert!(!refused(&local));
+        let aside = "refs/langspan/line-aside";
+        let tree = run(&root, &["write-tree"]).unwrap();
+        let set_aside = || run(&root, &["update-ref", aside, &tree]).unwrap();
+        set_aside();
+        let lander = local.lander().unwrap();
+        assert!(refused(&local));
+        assert!(bring_in(&local).is_err_and(|why| is_busy(&why)));
+        drop(lander);
+        local.folder_lock().unwrap();
+        local.is_whole().unwrap();
+        set_aside();
+        assert_eq!(bring_in(&local).unwrap(), "No finished commits wait.");
+        local.is_whole().unwrap();
+        std::fs::remove_file(own.join(OFF)).unwrap();
+        assert!(refused(&local));
+        assert!(bring_in(&local).is_err_and(|why| is_busy(&why)));
+        let pushes = seen();
+        assert!(!refused(&pushes));
+        has(LANDS, "origin\ntrunk");
+        assert!(refused(&pushes));
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn a_start_goes_on_only_after_a_reason_that_passes() {

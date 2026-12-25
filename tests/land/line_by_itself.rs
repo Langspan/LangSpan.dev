@@ -1,7 +1,6 @@
 #![cfg(unix)]
 
 use crate::{
-    line_rests::HOLDS,
     own_folders::{World, held, said},
     support::{self, Owned, git},
 };
@@ -16,6 +15,8 @@ use std::{
 };
 
 pub(crate) const LIMIT: Duration = Duration::from_secs(60);
+const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
+const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
 
 impl World {
     pub(crate) fn lander_said(&self) -> String {
@@ -32,12 +33,18 @@ impl World {
     }
 
     fn coordinator_that_ends_after(&self, idle_ms: &str) -> Owned {
+        self.coordinator_with("LANGSPAN_TEST_IDLE_EXIT_MS", idle_ms)
+    }
+
+    pub(crate) fn coordinator_with(&self, setting: &str, value: &str) -> Owned {
         let state = self.base.join("state");
         let mut command = self.command(support::langspan_executable(), &self.base);
+        if setting != "LANGSPAN_TEST_IDLE_EXIT_MS" || value == "0" {
+            command.env("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", "300");
+        }
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
-            .env("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", "300")
-            .env("LANGSPAN_TEST_IDLE_EXIT_MS", idle_ms)
+            .env(setting, value)
             .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
             .stdout(Stdio::null());
@@ -177,8 +184,7 @@ fn landing_goes_on_while_a_folder_is_being_cleared() {
     let held = fs::File::open(place.join("lock")).unwrap();
     held.lock().unwrap();
     agent.event("SessionEnd", &world.person(), "", &json!({}));
-    let git_dir = git(&folder, &["rev-parse", "--absolute-git-dir"]);
-    let ended = Path::new(git_dir.trim()).join("langspan-ended");
+    let ended = world.notes(&folder).join("langspan-ended");
     support::wait_until("the clearing to begin", LIMIT, || ended.exists());
     fs::remove_file(place.join("land.lock")).unwrap();
     fs::write(place.join("waiting"), "").unwrap();
@@ -204,6 +210,9 @@ fn a_lander_that_cannot_reach_the_remote_ends_unless_a_piece_waits() {
 
 pub(crate) struct Agent<'a> {
     pub(crate) world: &'a World,
+    pub(crate) source: &'static str,
+    pub(crate) shares: bool,
+    budget_ms: &'static str,
     session: &'a str,
     calls: Cell<usize>,
     pub(crate) told: String,
@@ -211,13 +220,28 @@ pub(crate) struct Agent<'a> {
 
 impl Agent<'_> {
     pub(crate) fn event(&self, phase: &str, cwd: &Path, tool: &str, input: &Value) -> Value {
+        self.event_with(phase, cwd, (tool, input), &json!({}))
+    }
+
+    pub(crate) fn event_with(
+        &self,
+        phase: &str,
+        cwd: &Path,
+        (tool, input): (&str, &Value),
+        more: &Value,
+    ) -> Value {
         let mut hook = self.world.command(support::langspan_executable(), cwd);
-        hook.args(["hook", "claude-code", "--budget-ms", "4000"]);
-        let event = json!({
+        hook.args(["hook", self.source, "--budget-ms", self.budget_ms]);
+        if self.shares {
+            hook.env("LANGSPAN_TEST_SHARED_FOLDER", "1");
+        }
+        let mut event = json!({
             "session_id": self.session, "cwd": cwd, "hook_event_name": phase,
             "tool_name": tool, "tool_use_id": format!("call-{}", self.calls.get()),
             "tool_input": input, "source": "startup",
         });
+        let more = more.as_object().unwrap().clone();
+        event.as_object_mut().unwrap().extend(more);
         let output = support::hook_output(&mut hook, &event);
         eprintln!(
             "{phase} {tool}: {}",
@@ -273,7 +297,23 @@ impl Agent<'_> {
         let told = self
             .tool(&self.world.person(), "Bash", &input, commit)
             .unwrap();
-        told + &text
+        told + &text + &self.hears_of_its_commit(folder)
+    }
+
+    fn hears_of_its_commit(&self, folder: &Path) -> String {
+        let state = self.world.base.join("state");
+        let followed = self.world.notes(folder).join("langspan-followed");
+        if !followed.exists() {
+            return String::new();
+        }
+        if std::os::unix::net::UnixStream::connect(state.join("daemon.sock")).is_err() {
+            return self.world.line(folder, &["follow"]).1;
+        }
+        let head = git(folder, &["rev-parse", "HEAD"]);
+        support::wait_until("the coordinator to follow", LIMIT, || {
+            fs::read_to_string(&followed).is_ok_and(|seen| seen == head.trim())
+        });
+        self.next_call(folder)
     }
 
     pub(crate) fn sent_away(&self) -> PathBuf {
@@ -302,12 +342,23 @@ impl Agent<'_> {
 
 impl World {
     pub(crate) fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
-        self.agent_that_starts(session, &self.person())
+        self.agent_of("claude-code", session)
     }
 
-    pub(crate) fn agent_that_starts<'a>(&'a self, session: &'a str, at: &Path) -> Agent<'a> {
+    pub(crate) fn agent_of<'a>(&'a self, source: &'static str, session: &'a str) -> Agent<'a> {
+        self.agent_that_starts((source, session), &self.person())
+    }
+
+    pub(crate) fn agent_that_starts<'a>(
+        &'a self,
+        (source, session): (&'static str, &'a str),
+        at: &Path,
+    ) -> Agent<'a> {
         let mut agent = Agent {
             world: self,
+            source,
+            shares: false,
+            budget_ms: "4000",
             session,
             calls: Cell::new(0),
             told: String::new(),
@@ -359,11 +410,62 @@ fn a_session_is_sent_to_a_folder_of_its_own_and_the_folder_goes_with_it() {
 }
 
 #[test]
+fn a_session_that_comes_back_to_a_folder_that_another_one_took_gets_a_new_one() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let (one, two) = (world.agent(ONE), world.agent(TWO));
+    let folder = one.sent_away();
+    fs::write(folder.join("draft.txt"), "x\n").unwrap();
+    one.event("SessionEnd", &world.person(), "", &json!({}));
+    let ended = world.notes(&folder).join("langspan-ended");
+    support::wait_until("the end to be noted", LIMIT, || ended.exists());
+    two.write(&folder.join("more.txt"), "x\n").unwrap();
+    let one = world.agent(ONE);
+    let new = one.sent_away_in(&one.write(&folder.join("a.txt"), "x\n").unwrap_err());
+    assert_ne!(new, folder);
+    one.write(&new.join("a.txt"), "x\n").unwrap();
+    assert_eq!(one.sent_away(), new);
+    two.write(&folder.join("again.txt"), "x\n").unwrap();
+}
+
+#[test]
+fn a_repository_inside_a_folder_holds_up_that_commit_only() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let (one, two) = (world.agent(ONE), world.agent(TWO));
+    let (mine, theirs) = (one.sent_away(), two.sent_away());
+    git(&mine, &["init", "-q", "dep"]);
+    git(
+        &mine.join("dep"),
+        &["commit", "-q", "--allow-empty", "-m", "dep"],
+    );
+    fs::write(mine.join("a.txt"), "x\n").unwrap();
+    git(&mine, &["add", "."]);
+    git(&mine, &["commit", "-qm", "a.txt"]);
+    let mut told = String::new();
+    support::wait_until("the agent to hear of it", LIMIT, || {
+        told += &one.next_call(&mine);
+        told.contains("git rm --cached")
+    });
+    fs::write(theirs.join("theirs.txt"), "x\n").unwrap();
+    two.commits(&theirs, "theirs.txt");
+    world.lands("theirs to land", "theirs.txt");
+    told += &one.write(&mine.join("b.txt"), "x\n").unwrap();
+    told += &one.write(&mine.join("c.txt"), "x\n").unwrap();
+    assert_eq!(told.matches("git rm --cached").count(), 1, "{told}");
+    git(&mine, &["rm", "-q", "--cached", "dep"]);
+    git(&mine, &["commit", "-q", "--amend", "--no-edit"]);
+    world.lands("the repaired commit to land", "a.txt");
+}
+
+#[test]
 fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
-    let slow = format!("#!/bin/sh\n{HOLDS}");
+    let slow = format!("#!/bin/sh\n{}\n", support::until_there("$HOME/go"));
     support::write_executable(world.person().join(".git/hooks/post-checkout"), slow);
     let agent = world.agent("0c0c0c0c-3333-4333-8333-000000000003");
     let write = || {
@@ -374,6 +476,9 @@ fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
     for _ in 0..2 {
         let refusal = write();
         assert!(refusal.contains("do this again"), "{refusal}");
+        let seconds = refusal.split("Wait ").nth(1).unwrap();
+        let seconds: u32 = seconds.split(' ').next().unwrap().parse().unwrap();
+        assert!((3..60).contains(&seconds), "as long again: {refusal}");
     }
     fs::write(world.base.join("go"), "").unwrap();
     let mut refusal = write();
@@ -392,6 +497,20 @@ fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
             .commits(&folder, "mine.txt")
             .contains("is on the line.")
     );
+}
+
+#[test]
+fn a_call_waits_for_the_folder_as_long_as_the_host_lets_it() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    for (key, value) in [("event", "post-checkout"), ("command", "sleep 1.5 #")] {
+        let key = format!("hook.slow.{key}");
+        git(&world.person(), &["config", &key, value]);
+    }
+    let mut agent = world.agent("0c0c0c0c-3333-4333-8333-000000000003");
+    agent.budget_ms = "1500";
+    agent.sent_away();
 }
 
 impl Agent<'_> {
@@ -416,16 +535,23 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
     let (mine, theirs) = (one.sent_away(), two.sent_away());
     let mut told = String::new();
+    let mut other = String::new();
     for (agent, folder, file, text) in [
         (&one, &mine, "a.txt", "a\n"),
         (&two, &theirs, "bad.txt", "BROKEN\n"),
         (&one, &mine, "b.txt", "b\n"),
         (&two, &theirs, "c.txt", "c\n"),
     ] {
-        told += &agent.write(&folder.join(file), text).unwrap();
+        let heard = agent.write(&folder.join(file), text).unwrap();
+        let replies = if folder == &mine {
+            &mut other
+        } else {
+            &mut told
+        };
+        *replies += &heard;
         let done = agent.commits(folder, file);
         assert!(done.contains("is on the line."), "{done}");
-        told += &done;
+        *replies += &done;
     }
     for piece in ["a.txt", "b.txt", "c.txt"] {
         world.lands("the good pieces to land", piece);
@@ -452,7 +578,18 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         "{told}"
     );
     assert!(!told.contains("ghp_"), "{told}");
-    assert!(!one.next_call(&mine).contains("bad.txt"));
+    let next = one.next_call(&mine);
+    assert!(!next.contains("bad.txt"));
+    other += &next;
+    let rejection = r#"Your piece \"bad.txt\" fails the check"#;
+    assert!(told.contains(rejection), "{told}");
+    assert!(
+        !other.contains(rejection)
+            && !other.contains(off_the_line)
+            && !other.contains("ghp_")
+            && !other.contains(r#"error: \\\"[redacted"#),
+        "{other}"
+    );
     assert_eq!(held(&person), before);
 
     let back = told
@@ -462,11 +599,17 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         .split('`')
         .next()
         .unwrap();
+    assert!(!other.contains(&format!("line back {back}")), "{other}");
     let (whole, text) = world.line(&theirs, &["back", back]);
     assert!(whole, "{text}");
     two.write(&theirs.join("bad.txt"), "repaired\n").unwrap();
     two.commits(&theirs, "bad.txt");
     world.lands("the repaired piece to land", "bad.txt");
+    let after = two.next_call(&theirs);
+    assert!(
+        !after.contains("taken out") && !after.contains("is off the line"),
+        "{after}"
+    );
 }
 
 #[test]
@@ -476,7 +619,7 @@ fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
     let _daemon = world.coordinator();
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let mine = one.sent_away();
-    world.during(HOLDS);
+    world.during(&support::until_there("$HOME/go"));
     for (file, text) in [("bad.txt", "BROKEN\n"), ("good.txt", "good\n")] {
         one.write(&mine.join(file), text).unwrap();
         assert!(one.commits(&mine, file).contains("is on the line."));
@@ -490,11 +633,19 @@ fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
     let name = mine.to_str().unwrap();
     assert!(entries().contains(name));
     fs::remove_dir_all(&mine).unwrap();
-    support::wait_for("the entry of the folder to go", LIMIT, || {
-        let left = entries();
-        (!left.contains(name)).then_some(()).ok_or(left)
-    });
+    support::wait_for(
+        "the entry to go, or the folder to be there again",
+        LIMIT,
+        || {
+            let left = entries();
+            let is_true = !left.contains(name) || mine.join(".git").exists();
+            is_true.then_some(()).ok_or(left)
+        },
+    );
+    let no_folder_is_made = fs::File::open(world.place().join("lock")).unwrap();
+    no_folder_is_made.lock().unwrap();
     git(&world.person(), &["gc", "-q", "--prune=now"]);
+    drop(no_folder_is_made);
     fs::write(world.base.join("go"), "").unwrap();
 
     world.lands("the good piece to land", "good.txt");
@@ -586,17 +737,6 @@ fn the_git_that_apple_ships_is_enough() {
     world.lands("the piece to land", "mine.txt");
 }
 
-#[test]
-fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
-    let world = World::new();
-    let hook = world.person().join(".git/hooks/post-commit");
-    support::write_executable(hook.clone(), "#!/bin/sh\necho theirs\n");
-    let written = fs::read_to_string(&hook).unwrap();
-    let (on, text) = world.switches_on(&[]);
-    assert_eq!(fs::read_to_string(&hook).unwrap(), written);
-    assert!(on || text.contains("line follow"), "{text}");
-}
-
 impl Agent<'_> {
     pub(crate) fn runs(&self, command: &str) -> Result<String, String> {
         let input = json!({"command": command});
@@ -680,6 +820,62 @@ fn a_folder_that_cannot_be_made_stops_nobody() {
     assert!(refusal.len() <= 256, "{refusal}");
     agent.write(&mine, "x\n").unwrap();
     agent.runs("git add mine.txt && git commit -m x").unwrap();
+}
+
+#[test]
+fn a_test_setting_keeps_all_agents_in_one_folder() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let mut agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let mine = world.person().join("mine.txt");
+    agent.write(&mine, "x\n").unwrap_err();
+    agent.shares = true;
+    agent.write(&mine, "x\n").unwrap();
+    agent.runs("git add mine.txt && git commit -m x").unwrap();
+}
+
+#[test]
+fn where_no_folder_can_be_made_one_agent_at_a_time_writes() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let folders = world.base.join("state/folders");
+    fs::remove_dir_all(&folders).unwrap();
+    fs::write(&folders, "").unwrap();
+    let person = world.person();
+    let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
+    let (first, second) = (person.join("first.txt"), person.join("second.txt"));
+    let told_why = |agent: &Agent, file: &Path| {
+        let refusal = agent.write(file, "x\n").unwrap_err();
+        assert!(refusal.contains("cannot be made"), "{refusal}");
+        agent.write(file, "x\n").unwrap();
+    };
+    let waits = |agent: &Agent, file: &Path, writer: &str| {
+        let refusal = agent.write(file, "x\n").unwrap_err();
+        assert!(refusal.contains(writer), "{refusal}");
+        for part in ["cannot be made", "committed or ended", "Why: "] {
+            assert!(refusal.contains(part), "{refusal}");
+        }
+        assert!(refusal.len() <= 256, "{refusal}");
+    };
+    two.runs("ls").unwrap();
+    told_why(&one, &first);
+    waits(&two, &second, "claude-code.0a0a0a0a");
+    two.runs("ls && cat first.txt").unwrap();
+    waits(&two, &second, "claude-code.0a0a0a0a");
+
+    one.commits(&person, "first.txt");
+    one.write(&person.join("more.txt"), "x\n").unwrap();
+    waits(&two, &second, "claude-code.0a0a0a0a");
+    one.commits(&person, "more.txt");
+    told_why(&two, &second);
+    waits(&one, &first, "claude-code.0b0b0b0b");
+    two.event("SessionEnd", &person, "", &json!({}));
+    support::wait_until("the turn to be free", LIMIT, || {
+        one.write(&first, "y\n").is_ok()
+    });
 }
 
 #[test]

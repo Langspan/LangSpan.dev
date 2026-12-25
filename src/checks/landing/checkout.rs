@@ -252,10 +252,11 @@ impl Checkout<'_> {
     }
 
     fn puts(&self, commit: &str, is_new: bool) -> Result<(), Error> {
+        let many = ["-c", "checkout.workers=8"];
         let checkout = ["checkout", "--quiet", "--force", "--detach", commit];
         prepared(git::network_in(
             (self.root, &self.dir),
-            &[&LOOK_AT_ALL, checkout.as_slice()].concat(),
+            &[&LOOK_AT_ALL, many.as_slice(), &checkout].concat(),
             &[("GIT_INDEX_FILE", self.index.as_os_str())],
             Instant::now() + GIT_BUDGET,
         )?)?;

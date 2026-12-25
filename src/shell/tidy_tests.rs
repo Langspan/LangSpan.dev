@@ -139,7 +139,7 @@ fn a_mark_whose_hook_was_killed_before_moving_it_goes_as_a_finished_one() {
     let mut tidier = marks.tidier();
     tidier.tidy(marks.after(0));
     let path = marks.open("edit", Some(marks.now + HOUR));
-    let minutes_ago = SystemTime::now() - std::time::Duration::from_millis(KEPT);
+    let minutes_ago = std::time::SystemTime::now() - std::time::Duration::from_millis(KEPT);
     let written = fs::File::options().write(true).open(path).unwrap();
     written.set_modified(minutes_ago).unwrap();
     tidier.tidy(marks.after(HOUR));
@@ -200,7 +200,7 @@ fn a_mark_that_comes_into_an_old_folder_keeps_its_folder() {
     let marks = Marks::new("refilled");
     marks.finished("old", marks.now);
     let folder = finished_folder(&marks.state, marks.now);
-    let hour_ago = SystemTime::now() - std::time::Duration::from_millis(HOUR);
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_millis(HOUR);
     let opened = fs::File::open(&folder).unwrap();
     opened.set_modified(hour_ago).unwrap();
     let before = written_ms(&folder);

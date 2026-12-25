@@ -119,13 +119,18 @@ pub(crate) fn interface_impact_within(
             0 => String::new(),
             more => format!(", with {more} more not shown"),
         };
-        let text = format!(
-            "Interface change in {}{by} {}{more}: {}. Your files that mention these names (a name match, not a checked use): {}",
+        let mut text = format!(
+            "Interface change in {}{by} {}{more}: {}.",
             quoted(&impact.path),
             age(impact.age_ms),
             changes.join("; "),
-            affected.join(", ")
         );
+        if !affected.is_empty() {
+            text.push_str(
+                " Your files that mention these names (a name match, not a checked use): ",
+            );
+            text.push_str(&affected.join(", "));
+        }
         if text.len() <= limit || shown <= 1 {
             return (truncate(&text, limit), shown);
         }

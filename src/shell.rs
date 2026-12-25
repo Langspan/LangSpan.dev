@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 mod formatters;
 mod git_commands;
-mod index_times;
 mod kept_index;
 mod parse;
 mod push_text;
@@ -36,7 +35,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, UNIX_EPOCH},
 };
 
 /// The longest a shell call is supported to run: two hours, the longest
@@ -271,9 +270,7 @@ pub(crate) fn run_nonce() -> String {
 }
 
 pub fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+    crate::time::clock::UnixMs::now().as_millis()
 }
 
 #[derive(Clone, Copy)]
@@ -1350,7 +1347,8 @@ mod change_notes {
             .open(&path)
             .unwrap()
             .set_modified(
-                SystemTime::now() - std::time::Duration::from_millis(NOTE_LIFETIME_MS + 60_000),
+                std::time::SystemTime::now()
+                    - std::time::Duration::from_millis(NOTE_LIFETIME_MS + 60_000),
             )
             .unwrap();
         note_changes(&state, &one, "s.a", None, &[("g".into(), present("c"))]).unwrap();

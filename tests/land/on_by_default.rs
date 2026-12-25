@@ -3,10 +3,15 @@
 use crate::{
     line_by_itself::{Agent, LIMIT},
     own_folders::{World, held, said},
-    support,
+    support::{self, git},
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs, path::PathBuf, process::Command};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[path = "on_by_default/every_tool.rs"]
 mod every_tool;
@@ -17,9 +22,13 @@ const THREE: &str = "0c0c0c0c-3333-4333-8333-000000000003";
 
 impl World {
     fn setup(&self) -> Command {
+        self.setup_of("claude-code")
+    }
+
+    fn setup_of(&self, host: &str) -> Command {
         fs::create_dir_all(self.base.join(".claude")).unwrap();
         let mut setup = self.command(support::langspan_executable(), &self.base);
-        setup.args(["setup", "--hosts", "claude-code", "--home"]);
+        setup.args(["setup", "--hosts", host, "--home"]);
         setup.arg(&self.base).arg("--state-dir");
         setup.arg(self.base.join("state"));
         setup
@@ -138,17 +147,51 @@ fn off_stays_off_after_a_restart_and_another_setup() {
     drop(daemon);
     let _daemon = world.coordinator();
     world.person_agrees_to_setup();
-    world.agent(ONE).writes_in_the_persons_checkout("one.txt");
-    assert_eq!(world.lines_on(), 0);
+    world.agent(ONE).sent_away_soon();
+    assert!(world.place().join("off").exists());
 
     world.on();
     world.agent(TWO).sent_away();
     assert!(world.line(&world.person(), &["off"]).0);
-    assert!(!world.line(&world.person(), &["start"]).0);
-    world
-        .agent(THREE)
-        .writes_in_the_persons_checkout("three.txt");
-    assert_eq!(world.lines_on(), 0);
+    assert!(world.line(&world.person(), &["start"]).0);
+    world.agent(THREE).sent_away();
+    assert!(world.place().join("off").exists());
+    world.stayed_local();
+}
+
+#[test]
+fn local_line_leaves_a_topic_branch_to_its_writer() {
+    let world = World::after_setup();
+    let person = world.person();
+    git(&person, &["remote", "remove", "origin"]);
+    git(&person, &["rm", "-qr", ".langspan"]);
+    git(&person, &["commit", "-qm", "local"]);
+    git(&person, &["checkout", "-qb", "topic"]);
+    assert!(world.line(&person, &["start"]).0);
+    let agent = world.agent(ONE);
+    let refusal = agent.write(&person.join("one.txt"), "x\n").unwrap_err();
+    assert!(refusal.contains("on topic, not on main"), "{refusal}");
+    agent.writes_in_the_persons_checkout("one.txt");
+    assert!(person.join("one.txt").exists());
+    world.stayed_local();
+}
+
+#[test]
+fn setup_names_both_folder_permissions_even_when_off_everywhere() {
+    let world = World::new();
+    assert!(world.line(&world.base, &["off", "everywhere"]).0);
+    let mut setup = world.setup_of("codex,claude-code");
+    let shown = support::terminal::answered(&mut setup, "n\n").1;
+    let (plan, _) = shown
+        .split_once("Set this up?")
+        .unwrap_or_else(|| panic!("{shown}"));
+    for key in [
+        "Off on this whole machine",
+        "permissions.additionalDirectories",
+        "sandbox_workspace_write.writable_roots",
+    ] {
+        assert!(plan.contains(key), "{plan}");
+    }
 }
 
 #[test]
@@ -170,14 +213,15 @@ fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
     fs::write(folder.join("a.txt"), "x\n").unwrap();
     let kept = world.commit(&folder, "a.txt", "a.txt");
     assert!(kept.contains("the line is off"), "{kept}");
-    world.agent(TWO).writes_in_the_persons_checkout("two.txt");
+    assert!(world.agent(TWO).sent_away().join("a.txt").exists());
     let mut commit = world.command(support::langspan_executable(), &world.person());
     commit.args(["commit", "--shared", "-m", "two", "two.txt", "--session"]);
     let (made, text) = said(commit.arg(format!("claude-code.{TWO}")));
-    assert!(made, "{text}");
+    assert!(!made && text.contains("folder"), "{text}");
     let (on, text) = world.line(&world.person(), &["on"]);
     assert!(!on && text.contains("line on everywhere"), "{text}");
-    assert!(!world.line(&world.person(), &["start"]).0);
+    assert!(world.line(&world.person(), &["start"]).0);
+    world.stayed_local();
 
     assert!(world.line(&world.base, &["on", "everywhere"]).0);
     world.agent(THREE).sent_away();
@@ -213,16 +257,31 @@ fn an_installation_that_never_saw_the_new_text_is_told_once() {
 }
 
 #[test]
-fn a_repository_that_cannot_land_is_left_alone() {
+fn a_repository_that_cannot_land_is_left_alone_for_an_hour() {
     let world = World::new();
     let _daemon = world.coordinator();
     world.person_agrees_to_setup();
-    support::git(&world.person(), &["remote", "remove", "origin"]);
+    let address = git(&world.person(), &["remote", "get-url", "origin"]);
+    git(&world.person(), &["remote", "remove", "origin"]);
     let agent = world.agent(ONE);
     let gave_up = world.place().join("not-on");
     support::wait_until("the line to give up", LIMIT, || gave_up.exists());
-    agent.writes_in_the_persons_checkout("one.txt");
-    assert_eq!(world.lines_on(), 0);
+    let folder = agent.sent_away_soon();
+    world.piece(&folder, "one.txt");
+    world.stayed_local();
+
+    let person = world.person();
+    git(&person, &["remote", "add", "origin", address.trim()]);
+    git(&person, &["fetch", "-q", "origin"]);
+    assert_eq!(agent.sent_away(), folder);
+    assert!(gave_up.exists());
+    let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3601);
+    let file = fs::File::open(&gave_up).unwrap();
+    file.set_modified(an_hour_ago).unwrap();
+    let _next = world.agent(TWO);
+    support::wait_until("the line to start by itself", LIMIT, || {
+        world.is_on() && !gave_up.exists()
+    });
 }
 
 fn allowed(settings: &str) -> Vec<String> {
@@ -244,12 +303,9 @@ fn claude_code_may_write_in_the_folders_until_langspan_goes() {
     world.person_agrees_to_setup();
     assert_eq!(allowed(&world.settings()), ["/own/entry", &world.folders()]);
     world.on();
-    let hook = world.person().join(".git/hooks/post-commit");
-    assert!(hook.exists());
     let (gone, text) = world.uninstall(false);
     assert!(gone, "{text}");
     assert_eq!(world.settings(), own);
-    assert!(!hook.exists());
     assert_eq!(world.lines_on(), 0, "the line outlives LangSpan");
     assert!(!world.base.join("state/landing-agreed").exists());
 }
@@ -267,3 +323,282 @@ fn a_setup_that_cannot_allow_the_folders_agrees_to_nothing() {
     assert_eq!(world.settings(), wrong);
     assert!(!world.base.join("state/landing-agreed").exists());
 }
+
+#[test]
+fn codex_gets_its_own_folder_once_setup_lets_it_write_there() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let person = world.person();
+    let config = world.base.join(".codex/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "model = \"theirs\"\n").unwrap();
+    let codex = world.agent_of("codex", ONE);
+    let patch = json!({"command": "*** Begin Patch\n*** Add File: new.txt\n+x\n*** End Patch\n"});
+    let refused = || {
+        let said = codex.event("PreToolUse", &person, "apply_patch", &patch);
+        let why = said["hookSpecificOutput"]["permissionDecisionReason"].as_str();
+        why.unwrap_or_default().to_owned()
+    };
+    let refusal = refused();
+    assert!(refusal.contains("`langspan setup` allows it"), "{refusal}");
+
+    let all = world.base.join("state/codex-folders");
+    let root = format!("writable_roots = [\"{}\"]", all.display());
+    let setup = || world.setup_of("codex");
+    let plan = support::terminal::answered(&mut setup(), "n\n").1;
+    assert!(
+        plan.contains("sandbox_workspace_write.writable_roots"),
+        "{plan}"
+    );
+    let settings = || fs::read_to_string(&config).unwrap();
+    assert_eq!(settings(), "model = \"theirs\"\n");
+    let done = support::terminal::answered(&mut setup(), "y\n").1;
+    assert!(settings().contains(&root), "{done}");
+
+    let folder = codex.sent_away_in(&refused());
+    let may_write = |place: &Path| fs::canonicalize(place).unwrap().starts_with(&all);
+    let other = world.agent(TWO).sent_away();
+    assert!(may_write(&folder) && !may_write(&other) && !may_write(&world.notes(&folder)));
+    let git_dir = fs::read_to_string(world.notes(&folder).join("git")).unwrap();
+    assert!(!may_write(Path::new(&git_dir)));
+    fs::write(folder.join("new.txt"), "x\n").unwrap();
+    let run = "git add new.txt && git commit -m new.txt";
+    let mut sandboxed = world.command("sh", &folder);
+    let (made, text) = said(sandboxed.args(["-c", run]));
+    assert!(made, "{text}");
+    world.lands("what Codex committed to land", "new.txt");
+
+    let shared = |folder: &Path, text: &str| {
+        fs::write(folder.join("shared.txt"), text).unwrap();
+        git(folder, &["commit", "-qam", text]);
+    };
+    shared(&other, "theirs\n");
+    world.lands("the other's to land", "theirs");
+    shared(&folder, "mine\n");
+    let head = git(&folder, &["rev-parse", "HEAD"]);
+    let followed = world.notes(&folder).join("langspan-followed");
+    support::wait_until("the clash to be found", LIMIT, || {
+        fs::read_to_string(&followed).is_ok_and(|seen| seen == head.trim())
+    });
+    let mut follow = world.command(support::langspan_executable(), &folder);
+    let follow = follow.env("CODEX_SANDBOX", "seatbelt");
+    let (goes, text) = said(follow.args(["line", "follow"]));
+    assert!(!goes && text.contains("does not try again"), "{text}");
+
+    let runs = |command: &str| {
+        let input = json!({"command": command});
+        codex
+            .event("PreToolUse", &folder, "Bash", &input)
+            .to_string()
+    };
+    let back = format!("langspan line back {}", head.trim());
+    runs(&format!("{back} && touch more"));
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), head);
+    let done = runs(&back);
+    assert!(
+        done.contains("deny") && done.contains("unfinished work here again"),
+        "{done}"
+    );
+    let both = fs::read_to_string(folder.join("shared.txt")).unwrap();
+    assert!(both.contains("theirs") && both.contains("mine"), "{both}");
+    let line = fs::File::open(world.place().join("lock")).unwrap();
+    line.lock().unwrap();
+    let begun = runs(&back);
+    assert!(begun.contains("LangSpan began this for you"), "{begun}");
+    drop(line);
+
+    let (removed, text) = world.uninstall(false);
+    assert!(removed, "{text}");
+    assert_eq!(settings(), "model = \"theirs\"\n");
+}
+
+impl World {
+    fn bring_in(&self) -> (bool, String) {
+        let mut cmd = self.command(support::langspan_executable(), &self.person());
+        let output = support::terminal::person(cmd.args(["line", "land"]));
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned(),
+        )
+    }
+
+    fn local_piece(&self, how: &str) -> PathBuf {
+        let person = self.person();
+        match how {
+            "off" => assert!(self.line(&person, &["off"]).0),
+            "everywhere" => assert!(self.line(&person, &["off", "everywhere"]).0),
+            "never" => self.never_asked(),
+            "none" => {
+                git(&person, &["remote", "remove", "origin"]);
+                git(&person, &["rm", "-qr", ".langspan"]);
+                git(&person, &["commit", "-qm", "local"]);
+            }
+            _ => unreachable!(),
+        }
+        self.during("touch \"$HOME/ran\"\n");
+        let before = held(&person);
+        let trace = self.base.join("local-trace");
+        let mut start = self.command(support::langspan_executable(), &person);
+        let (ok, text) = said(start.env("GIT_TRACE", &trace).args(["line", "start"]));
+        assert!(ok && !text.contains("Push to"), "{text}");
+        let calls = fs::read_to_string(trace).unwrap();
+        for network in ["git fetch", "git push", "git ls-remote"] {
+            assert!(!calls.contains(network), "{calls}");
+        }
+        let first = self.agent(ONE).sent_away();
+        fs::write(first.join("shared.txt"), "first\n").unwrap();
+        let notice = self.commit(&first, "shared.txt", "first");
+        assert!(
+            notice.contains("langspan line land") && !notice.contains("langspan_ask_to_land"),
+            "{notice}"
+        );
+        let next = self.agent(TWO).sent_away();
+        assert_eq!(
+            fs::read_to_string(next.join("shared.txt")).unwrap(),
+            "first\n"
+        );
+        self.piece(&next, "second.txt");
+        assert_eq!(held(&person), before);
+        assert!(!self.line(&next, &["land"]).0);
+        let mut agent = self.command(support::langspan_executable(), &person);
+        agent.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+        let (_master, slave) = support::terminal::pair(24, 80);
+        let (ok, text) = said(agent.stdin(slave).args(["line", "land"]));
+        assert!(!ok && text.contains("own terminal"), "{text}");
+        assert_eq!(held(&person), before);
+        next
+    }
+
+    fn stayed_local(&self) {
+        assert!(!self.base.join("ran").exists());
+        assert_eq!(self.on_main(), ["base"]);
+    }
+}
+
+#[test]
+fn local_line_without_a_remote() {
+    let world = World::after_setup();
+    world.local_piece("none");
+    let (ok, text) = world.bring_in();
+    assert!(ok, "{text}");
+    let person = world.person();
+    assert_eq!(
+        git(&person, &["rev-parse", "HEAD"]),
+        git(&person, &["rev-parse", "refs/langspan/line^1"])
+    );
+    assert!(person.join("second.txt").exists());
+    world.stayed_local();
+}
+
+#[test]
+fn local_line_protects_the_persons_files() {
+    let world = World::after_setup();
+    world.local_piece("off");
+    let person = world.person();
+    fs::write(person.join("shared.txt"), "mine\n").unwrap();
+    let before = held(&person);
+    let (ok, text) = world.bring_in();
+    assert!(!ok && text.contains("shared.txt"), "{text}");
+    assert_eq!(held(&person), before);
+    assert!(world.place().join("off").exists());
+    world.stayed_local();
+}
+
+#[test]
+fn local_line_refuses_divergence() {
+    let world = World::after_setup();
+    world.local_piece("everywhere");
+    let person = world.person();
+    git(&person, &["commit", "-qm", "mine", "--allow-empty"]);
+    let before = held(&person);
+    let (ok, text) = world.bring_in();
+    assert!(
+        !ok && text.contains("fast-forward") && text.contains("refs/langspan/line^1"),
+        "{text}"
+    );
+    assert_eq!(held(&person), before);
+    world.stayed_local();
+}
+
+#[test]
+fn local_line_without_a_push_yes_survives_uninstall() {
+    let world = World::after_setup();
+    world.local_piece("never");
+    let tip = || git(&world.person(), &["rev-parse", "refs/langspan/line^1"]);
+    let before = tip();
+    assert!(!world.place().join("agreed").exists());
+    let (ok, text) = world.uninstall(false);
+    assert!(ok, "{text}");
+    assert_eq!(tip(), before);
+    world.stayed_local();
+}
+
+#[test]
+fn two_local_commits_are_visible_until_brought_in() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    world.person_agrees_to_setup();
+    let person = world.person();
+    assert!(world.line(&person, &["off"]).0);
+    world.during("touch \"$HOME/ran\"\n");
+    for (id, name) in [(ONE, "a.txt"), (TWO, "b.txt")] {
+        let agent = world.agent(id);
+        let folder = agent.sent_away_soon();
+        fs::write(folder.join(name), "x\n").unwrap();
+        let text = agent.commits(&folder, name);
+        assert_eq!(text.matches("langspan line land").count(), 1, "{text}");
+        assert!(!agent.next_call(&folder).contains("langspan line land"));
+    }
+    let show = || {
+        let command = || world.command(support::langspan_executable(), &person);
+        let status = said(command().arg("status"));
+        let bare = support::terminal::answered(command().env("TERM", "xterm"), "");
+        [status, bare]
+    };
+    for (ok, text) in show() {
+        assert!(ok, "{text}");
+        assert_eq!(
+            text.matches("2 finished commits wait. Bring them in: langspan line land")
+                .count(),
+            1,
+            "{text}"
+        );
+    }
+    assert!(world.bring_in().0);
+    for (ok, text) in show() {
+        assert!(ok && !text.contains("Bring them in"), "{text}");
+    }
+    world.stayed_local();
+}
+
+#[test]
+fn a_commit_waits_while_a_landing_has_set_the_line_aside() {
+    let world = World::new();
+    world.on();
+    let person = world.person();
+    let folder = world.folder("one");
+    world.piece(&folder, "first.txt");
+    assert!(world.line(&person, &["off"]).0);
+    let line = git(&person, &["rev-parse", "refs/langspan/line"]);
+    let aside = ["update-ref", "refs/langspan/line-aside", line.trim()];
+    let lock = world.another_landing();
+    git(&person, &aside);
+    git(&person, &["update-ref", "-d", "refs/langspan/line"]);
+    fs::write(folder.join("second.txt"), "x\n").unwrap();
+    git(&folder, &["add", "second.txt"]);
+    git(&folder, &["commit", "-qm", "second"]);
+    let (followed, text) = world.line(&folder, &["follow", "unseen"]);
+    assert!(!followed && text.contains("a landing is at work"), "{text}");
+    let refs = git(&person, &["for-each-ref", "refs/langspan/line"]);
+    assert_eq!(refs, "");
+    drop(lock);
+    let (followed, text) = world.line(&folder, &["follow", "unseen"]);
+    assert!(
+        followed && world.has("first.txt") && world.has("second.txt"),
+        "{text}"
+    );
+}
+
+#[path = "on_by_default/line_repair.rs"]
+mod line_repair;

@@ -280,7 +280,7 @@ fn check_mine_under_nohup_outlives_its_terminal() {
     let (work, state) = (w.work(), w.state_dir());
     private_dir(&state);
     let (began, go) = (w.base.join("began"), w.base.join("go"));
-    let script = "touch \"$1\"; until [ -e \"$2\" ]; do sleep 0.1; done";
+    let script = format!("touch \"$1\"; {}", support::until_there("$2"));
     let mut check = support::Owned::spawn(
         Command::new("sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -290,7 +290,7 @@ fn check_mine_under_nohup_outlives_its_terminal() {
             .arg(&state)
             .args(["check", "--mine", "--session", &session_of(ALICE), "--root"])
             .arg(&work)
-            .args(["--", "/bin/sh", "-c", script, "sh"])
+            .args(["--", "/bin/sh", "-c", &script, "sh"])
             .args([&began, &go])
             .stdin(Stdio::null())
             .stdout(Stdio::null())

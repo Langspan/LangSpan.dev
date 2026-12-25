@@ -8,7 +8,7 @@ use crate::{
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
@@ -167,33 +167,82 @@ fn where_the_program_for_large_files_is_gone_the_agent_hears_why_and_can_write()
 }
 
 #[test]
-fn a_shallow_clone_is_told_how_to_get_its_history_and_lands_with_it() {
+fn a_clone_without_its_old_history_lands_like_any_other() {
     let world = World::new();
+    let person = world.person();
     world.project(&[("old.txt", "one\n")]);
+    git(&person, &["push", "-q", "origin", "main:long"]);
     world.project(&[("old.txt", "two\n")]);
     let _daemon = world.cloned_anew(&["--depth=1"]);
-    let person = world.person();
-    let one = world.agent(ONE);
-    let mut heard = String::new();
-    support::wait_until("the write to go through", LIMIT, || {
-        let written = one.write(&person.join("mine.txt"), "x\n");
-        heard += &written.as_ref().err().cloned().unwrap_or_default();
-        written.is_ok()
-    });
-    assert!(heard.contains("`git fetch --unshallow`"), "{heard}");
-    git(&person, &["fetch", "-q", "--unshallow"]);
-    let place = support::line_place(&world.base.join("state"), &person);
-    let an_hour_later = SystemTime::now() - Duration::from_secs(3601);
-    let not_on = fs::File::open(place.join("not-on")).unwrap();
-    not_on.set_modified(an_hour_later).unwrap();
-    let two = world.agent(TWO);
-    support::wait_until("the line to start by itself", LIMIT, || {
-        place.join("on").exists()
-    });
-    piece(&two, "old.txt", "three\n");
+    let agent = world.agent(ONE);
+    let folder = piece(&agent, "old.txt", "three\n");
     world.landed("old.txt");
-    assert_eq!(world.on_main(), ["old.txt", "project", "project", "base"]);
-    assert_eq!(fs::read_to_string(person.join("mine.txt")).unwrap(), "x\n");
+
+    world.main_gets_text("theirs.txt", "x\n");
+    let elsewhere = world.base.join("elsewhere");
+    git(&elsewhere, &["checkout", "-q", "-b", "long", "origin/long"]);
+    fs::write(elsewhere.join("long.txt"), "x\n").unwrap();
+    git(&elsewhere, &["add", "long.txt"]);
+    git(&elsewhere, &["commit", "-qm", "long.txt"]);
+    git(&elsewhere, &["checkout", "-q", "main"]);
+    git(
+        &elsewhere,
+        &["merge", "-q", "--no-ff", "-m", "merged", "long"],
+    );
+    git(&elsewhere, &["push", "-q", "origin", "main"]);
+    next_piece(&agent, &folder, "b.txt", "b\n");
+    world.landed("b.txt");
+    let two = world.agent(TWO);
+    let other = two.sent_away();
+    assert!(other.join("long.txt").exists());
+    assert!(person.join(".git/shallow").exists());
+
+    world.holds_the_check();
+    next_piece(&two, &other, "old.txt", "four\n");
+    support::wait_until("the check to run", LIMIT, || world.base.join("at").exists());
+    git(&person, &["fetch", "-q", "--depth=1", &hub(&world), "main"]);
+    next_piece(&agent, &folder, "c.txt", "c\n");
+    world.check_goes_on();
+    world.landed("c.txt");
+    assert_eq!(world.show("main:old.txt"), "four\n");
+    for file in ["theirs.txt", "long.txt", "b.txt"] {
+        assert!(!world.show(&format!("main:{file}")).is_empty());
+    }
+}
+
+#[test]
+fn a_commit_whose_parent_is_cut_off_puts_nothing_old_back() {
+    let world = World::new();
+    let person = world.person();
+    world.project(&[("old.txt", "one\n"), ("gone.txt", "x\n")]);
+    git(&person, &["checkout", "-q", "-b", "long"]);
+    world.put(&[("long.txt", "x\n")]);
+    git(&person, &["add", "."]);
+    git(&person, &["commit", "-q", "--no-verify", "-m", "long.txt"]);
+    git(&person, &["push", "-q", "origin", "long"]);
+    git(&person, &["checkout", "-q", "main"]);
+    git(&person, &["rm", "-q", "gone.txt"]);
+    world.project(&[("new.txt", "two\n")]);
+    let _daemon = world.cloned_anew(&["--depth=1"]);
+    folder(&world.agent(ONE));
+    git(
+        &person,
+        &["fetch", "-q", "--depth=1", &hub(&world), "long:long"],
+    );
+    let (done, text) = world.land(&["long"]);
+    assert!(!done && text.contains("`git fetch --unshallow`"), "{text}");
+    git(&person, &["fetch", "-q", "--unshallow", "origin"]);
+    let (done, text) = world.land(&["long"]);
+    assert!(done, "{text}");
+    let files = git(&world.hub_folder(), &["ls-tree", "--name-only", "main"]);
+    assert!(
+        files.contains("long.txt") && !files.contains("gone.txt"),
+        "{files}"
+    );
+}
+
+fn hub(world: &World) -> String {
+    format!("file://{}", world.hub_folder().display())
 }
 
 #[test]
@@ -234,13 +283,15 @@ fn a_rule_for_messages_holds_in_the_folder_and_its_additions_land() {
         "#!/bin/sh\ngrep -q '^feat: ' $1 || { echo 'a message begins with feat:' >&2; exit 1; }\necho >> $1; echo 'Change-Id: I1' >> $1\n",
     );
     let _daemon = world.starts();
-    let folder = folder(&world.agent(ONE));
+    let agent = world.agent(ONE);
+    let folder = folder(&agent);
     fs::write(folder.join("a.txt"), "a\n").unwrap();
     git(&folder, &["add", "a.txt"]);
     let (made, text) = world.git_said(&folder, &["commit", "-m", "a"]);
     assert!(!made && text.contains("begins with feat:"), "{text}");
     let (made, text) = world.git_said(&folder, &["commit", "-m", "feat: a"]);
-    assert!(made && text.contains("is on the line."), "{text}");
+    assert!(made, "{text}");
+    agent.hears(&folder, "is on the line.");
     world.landed("feat: a");
     let message = git(&world.hub_folder(), &["log", "-1", "--format=%B", "main"]);
     assert!(
