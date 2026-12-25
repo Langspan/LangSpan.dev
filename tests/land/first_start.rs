@@ -254,6 +254,29 @@ fn a_start_that_goes_on_keeps_what_the_person_chose_meanwhile() {
 }
 
 #[test]
+fn a_start_past_fetch_changes_nothing_the_person_chose_meanwhile() {
+    for is_off_again in [false, true] {
+        let mut world = World::after_setup();
+        world.key("");
+        let wait = support::until_there("$HOME/goes-on");
+        crate::folder_follows::while_git_runs(&mut world, ":.gitmodules", true, &wait);
+        let mut start = world.command(support::langspan_executable(), &world.person());
+        let start = Owned::spawn(start.args(["line", "start"]));
+        support::wait_until("the start past fetch", LIMIT, || {
+            world.base.join("was").exists()
+        });
+        let (on, text) = world.line(&world.person(), &["on", "unsigned"]);
+        assert!(on && text.contains("not signed, as you asked"), "{text}");
+        assert!(!is_off_again || world.line(&world.person(), &["off"]).0);
+        let chosen = || ["on", "off", "unsigned"].map(|name| world.place().join(name).exists());
+        assert_eq!(chosen(), [true, is_off_again, true]);
+        fs::write(world.base.join("goes-on"), "").unwrap();
+        assert!(start.wait_with_output().status.success());
+        assert_eq!(chosen(), [true, is_off_again, true]);
+    }
+}
+
+#[test]
 fn a_start_takes_no_commit_of_the_person_and_adds_no_hook() {
     let world = World::after_setup();
     let commit = world.made("one.txt", "1\n");

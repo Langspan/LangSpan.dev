@@ -202,7 +202,7 @@ impl Place {
 
     fn signs(&self, unsigned: bool) -> Result<&'static str, Error> {
         let note = self.own.join(UNSIGNED);
-        let tried = self.turn()?.writer.unsigned(false).try_to_sign();
+        let tried = self.writer(&self.main)?.unsigned(false).try_to_sign();
         match tried {
             None => {}
             Some(Ok(())) if !unsigned => {}
@@ -741,8 +741,7 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let mut is_told = false;
     let mut started = Ok(());
     while is_wanted() && !is_on() {
-        started = on(state_dir, cwd, false)
-            .and_then(|_| Ok(crate::ownership::own_folder::call(state_dir, &own)?));
+        started = on(state_dir, cwd, None).map(drop);
         let Err(why) = &started else { break };
         if is_on() || !passes_by_itself(why) {
             break;
@@ -758,11 +757,7 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
         wait_for_deadline(Instant::now() + pause);
         pause = (pause * 2).min(STARTS_AGAIN_IN);
     }
-    let is_wanted = is_wanted();
-    if !is_wanted {
-        let _ = std::fs::remove_file(&switched_on);
-    }
-    if !is_wanted || is_on() {
+    if !is_wanted() || is_on() {
         let _ = std::fs::remove_file(&not_on);
         started = Ok(());
     } else if let Err(why) = &started {
@@ -779,7 +774,7 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     started
 }
 
-fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
+fn on(state_dir: &Path, cwd: &Path, owner_unsigned: Option<bool>) -> Result<String, Error> {
     let is_set_up = || match has_agreed(state_dir) {
         true => Ok(()),
         false => Err("landing is not set up on this machine: run `langspan setup` first"),
@@ -810,9 +805,13 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
             found_check::is_missing(&place.root, &main, target)
         ),
     };
-    let signs = place.signs(unsigned)?;
     let lock = place.lock()?;
+    let is_on = || place.own.join(ON).exists() && !place.own.join(NOT_ON).exists();
+    if owner_unsigned.is_none() && (is_on() || is_off(state_dir, &place.own)) {
+        return Ok(String::new());
+    }
     is_set_up()?;
+    let signs = place.signs(owner_unsigned.unwrap_or(false))?;
     let left_out = commit_checks_left_out(&place.root)?.unwrap_or_default();
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
@@ -829,6 +828,9 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     }
     std::fs::write(place.own.join(ON), root)?;
     drop(lock);
+    if owner_unsigned.is_none() {
+        crate::ownership::own_folder::call(state_dir, &place.own)?;
+    }
     let how_long = retention_days(state_dir).map_or("until you delete them".into(), |days| {
         format!("for {days} days")
     });
@@ -848,7 +850,7 @@ fn on_again(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Erro
         true => says_it_starts(&own)?,
         false => None,
     };
-    let said = on(state_dir, cwd, unsigned);
+    let said = on(state_dir, cwd, Some(unsigned));
     if at_work.is_some() {
         let _ = std::fs::remove_file(own.join(STARTING));
     }
