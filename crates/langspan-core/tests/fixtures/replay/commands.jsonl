@@ -143,3 +143,5 @@
 {"event":{"type":"booted","generation":3}}
 {"event":{"type":"clock_anchored","anchor":{"generation":3,"clock_ms":2460700,"wall_ms":1795002560700}}}
 {"event":{"type":"lease_kept","lease_id":"over-restart"}}
+# A start drops the notices before it; this one is told after it.
+{"id":"after-start-iface","at_ms":2460800,"command":{"op":"observe_interface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}]}}

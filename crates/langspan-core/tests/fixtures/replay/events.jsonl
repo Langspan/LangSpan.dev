@@ -224,3 +224,4 @@
 {"type":"booted","generation":3}
 {"type":"clock_anchored","anchor":{"generation":3,"clock_ms":2460700,"wall_ms":1795002560700}}
 {"type":"lease_kept","lease_id":"over-restart"}
+{"type":"interface_changed","notice":{"notice_id":"after-start-iface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"by_session":null,"at_ms":2460800,"generation":3}}

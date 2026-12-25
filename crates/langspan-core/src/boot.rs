@@ -41,6 +41,7 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
     state.clock_anchor = None;
     state.unsettled.clear();
     state.leases.invalidate(None);
+    state.interface_notices.clear();
     let mut not_seen_to_end = Vec::from_iter(state.session_liveness.values_mut());
     not_seen_to_end.retain(|liveness| liveness.status != LivenessStatus::Exited);
     for liveness in not_seen_to_end {

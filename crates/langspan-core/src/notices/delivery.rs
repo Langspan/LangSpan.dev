@@ -46,8 +46,7 @@ pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<Stri
         .values()
         .flatten()
         .filter(|notice| {
-            notice.generation == state.generation
-                && !notice.changes.is_empty()
+            !notice.changes.is_empty()
                 && notice.changes.iter().all(|change| shown(notice, change))
                 && !told_notices(state, session_id.as_str())
                     .any(|told| told.notice_id == notice.notice_id)
@@ -193,8 +192,7 @@ fn notices_for<'a>(
         .chain(others)
         .flatten()
         .filter(move |notice| {
-            notice.generation == state.generation
-                && now_ms.saturating_sub(notice.at_ms) <= BRIEF_HORIZON_MS
+            now_ms.saturating_sub(notice.at_ms) <= BRIEF_HORIZON_MS
                 && notice.by_session.as_deref() != Some(me.session_id.as_str())
         })
 }

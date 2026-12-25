@@ -1,7 +1,7 @@
 use crate::support;
 
 use langspan::store::Store;
-use langspan_core::{Command, LeaseStatus, Outcome};
+use langspan_core::{Command, Event, LeaseStatus, Outcome};
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1956,8 +1956,13 @@ fn nothing_leaves_the_stored_form_under_the_same_schema() {
         }
         let snapshot: langspan_core::SnapshotRecord = serde_json::from_str(&frozen("state.json"))
             .expect("a store of this schema can hold it");
+        let started = |mut state: langspan_core::State| {
+            let generation = state.generation() + 1;
+            langspan_core::apply(&mut state, &Event::Booted { generation }).unwrap();
+            state
+        };
         assert!(
-            snapshot.into_state() == state,
+            started(snapshot.into_state()) == started(state),
             "the events of a store of {schema} give another state: raise SCHEMA_VERSION in src/store.rs"
         );
     }
