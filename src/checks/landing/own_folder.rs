@@ -256,7 +256,8 @@ pub(super) fn follow(
         return seen_from_a_sandbox(state_dir, cwd);
     }
     let folder = Folder::found(state_dir, cwd)?;
-    if let Err(why) = folder.agents()?.follow(soon()) {
+    let agents = folder.agents()?;
+    if let Err(why) = agents.follow(soon()) {
         folder.says_once_why_not(&why, is_asked)?;
         return Err(why.into());
     }
@@ -276,7 +277,7 @@ pub(super) fn follow(
             Ok(false)
         }
     })?;
-    if done && folder.place.local() && (is_asked || first_notice(&folder.git, &head).is_some()) {
+    if done && folder.place.local() && (is_asked || first_notice(agents, &head).is_some()) {
         said.push(STAYS.into());
     }
     let untold = folder.git.join(UNTOLD);
