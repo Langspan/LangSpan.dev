@@ -97,7 +97,7 @@ credentials and makes no reviewable release pull request.
   signing token can be requested.
 - Artifact attestations need a public repository on GitHub Free. The
   workflow is guarded to `Langspan/LangSpan.dev` and skipped elsewhere.
-- Homebrew installs come from a tap, `Langspan/homebrew-tap`, which does not
-  exist yet; `packaging/homebrew/` holds the formula template.
+- Homebrew installs come from a tap, `Langspan/homebrew-tap`;
+  `scripts/homebrew-formula.sh` writes its formula for each release.
 - Renaming an archive or changing a target breaks the formula and any
   script that downloads releases; that is a breaking change for packagers.

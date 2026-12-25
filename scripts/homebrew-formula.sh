@@ -81,6 +81,7 @@ class Langspan < Formula
   end
 
   def install
+    quiet_system "./langspan", "--version"
     bin.install "langspan"
   end
 
