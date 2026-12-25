@@ -479,8 +479,8 @@ impl Session<'_> {
             );
         };
         let (mut replaced, mut not_compared, mut unrecorded_in) = (None, 0, None);
-        let (run, kept) = match record.finished_ms {
-            Some(_) if record.pending => (record, Ok(())),
+        let (run, kept, stuck) = match record.finished_ms {
+            Some(_) if record.pending => (record, Ok(()), false),
             Some(_) => {
                 return Reply::none("unknown", "this command's changes were already handled");
             }
@@ -597,10 +597,10 @@ impl Session<'_> {
                     }
                 }
                 let kept = crate::shell::computed(state_dir, &ids.operation_id, &run);
-                (run, kept)
+                let stuck = is_stuck(state_dir, &ids.session_id, run.before.is_ok());
+                (run, kept, stuck)
             }
         };
-        let stuck = is_stuck(state_dir, &ids.session_id, run.before.is_ok());
         let tell = |reply: &mut Reply| tell_unrecorded(reply, unrecorded_in, stuck, context);
         let mut reply = match self.publish_shell(ids, operation, &run) {
             Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),

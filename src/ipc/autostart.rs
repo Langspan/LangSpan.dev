@@ -636,7 +636,7 @@ fn start(
         if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
             break true;
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline || is_gone(pid) {
             break false;
         }
         let next_probe = Instant::now() + Duration::from_millis(10);

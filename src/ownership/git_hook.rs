@@ -222,12 +222,22 @@ pub(crate) fn runs_the_entry(dir: &Path, until: Instant) -> bool {
 /// machine may not run it, and nothing is in the file's place. The file can go
 /// once Apple ships Git 2.54.
 pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
+    let may_name_the_check = |file: PathBuf| match fs::read(file) {
+        Ok(text) => {
+            let text = String::from_utf8_lossy(&text);
+            text.contains(CALL) || text.to_ascii_lowercase().contains("[include")
+        }
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    };
+    if !personal_settings().into_iter().any(may_name_the_check) {
+        return false;
+    }
     let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
         return false;
     };
     let needed = !path.exists() && !path.is_symlink();
     let Some(command) = needed
-        .then(|| config(None, &["--get", "hook.langspan.command"]))
+        .then(|| config(None, &["--includes", "--get", "hook.langspan.command"]))
         .and_then(Result::ok)
         .flatten()
         .filter(|command| command.contains(CALL))

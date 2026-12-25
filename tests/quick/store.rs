@@ -1552,7 +1552,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer.execute_batch("PRAGMA user_version = 10;").unwrap();
+        writer.execute_batch("PRAGMA user_version = 11;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -1585,21 +1585,6 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
     assert_eq!(newest, env!("CARGO_PKG_VERSION"));
     drop(conn);
     let _ = fs::remove_dir_all(&accept_dir);
-}
-
-#[test]
-fn a_store_of_0_71_0_is_carried_along_and_marked_so_that_0_71_0_refuses_it() {
-    let database = Database::new();
-    let path = database.path();
-    write_store_of_format(&path, 9);
-    let store = Store::open(&path).expect("a store of 0.71.0 opens");
-    assert_eq!(store.state().workspaces().len(), 1, "its history is kept");
-    drop(store);
-    let format: i64 = database
-        .connection()
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .unwrap();
-    assert_eq!(format, 10);
 }
 
 #[test]
@@ -1698,6 +1683,66 @@ fn doctor_reports_a_store_of_a_newer_format_as_not_ok_and_says_that_an_older_one
         "{finding}"
     );
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn doctor_says_of_an_older_store_what_the_next_start_does_with_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let next = "the next start of the coordinator sets it aside and begins a new history";
+    let changed = "UPDATE events SET event_json = replace(event_json, 'parser', 'lexer')";
+    for (older, harm, set_aside) in [
+        (8, "", true),
+        (9, "", false),
+        (10, "", false),
+        (9, changed, true),
+        (10, changed, true),
+    ] {
+        let base = support::scratch_dir(&format!("langspan-doctor-older-{older}"));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        fs::create_dir_all(base.join("home")).unwrap();
+        fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let store_path = state_dir.join("state.sqlite3");
+        let store = Connection::open(&store_path).unwrap();
+        store
+            .execute_batch(include_str!("../fixtures/store-0.71.0.sql"))
+            .unwrap();
+        store.execute_batch(harm).unwrap();
+        set_format(&store, older);
+        drop(store);
+        fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
+        let before = fs::read(&store_path).unwrap();
+        let langspan = || {
+            let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+            support::in_home(&mut command, &base.join("home"));
+            command
+                .env("LANGSPAN_AUTOSTART", "off")
+                .arg("--state-dir")
+                .arg(&state_dir);
+            command
+        };
+        let output = langspan().args(["doctor", "--json"]).output().unwrap();
+        assert!(fs::read(&store_path).unwrap() == before);
+        let said = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(said.contains(next), set_aside, "format {older}: {said}");
+        assert!(!said.contains("The coordinator keeps running"), "{said}");
+
+        let mut daemon = support::Owned::spawn(langspan().arg("daemon"));
+        support::daemon_started(&state_dir, &mut daemon);
+        let messages: u32 = Connection::open(&store_path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM events WHERE event_json LIKE '{\"type\":\"message_sent\"%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(messages, u32::from(!set_aside), "format {older}");
+        let aside = state_dir.join(format!("state.sqlite3.format-{older}"));
+        assert_eq!(aside.exists(), set_aside, "format {older}");
+        drop(daemon);
+        let _ = fs::remove_dir_all(&base);
+    }
 }
 
 #[test]
@@ -1860,20 +1905,27 @@ fn nothing_leaves_the_stored_form_under_the_same_schema() {
         .connection()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    let the_oldest_format_opened = 9;
-    let frozen = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("crates/langspan-core/tests/fixtures")
-        .join(format!("stored-{the_oldest_format_opened}"));
-    let frozen = |name: &str| fs::read_to_string(frozen.join(name)).expect("a frozen store");
-    let mut state = langspan_core::State::default();
-    for line in frozen("events.jsonl").lines() {
-        let event = serde_json::from_str(line)
-            .unwrap_or_else(|error| panic!("a store of this schema can hold {line}: {error}"));
-        langspan_core::apply(&mut state, &event).unwrap_or_else(|error| panic!("{line}: {error}"));
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/langspan-core/tests/fixtures");
+    for schema in [langspan::store::OLDEST_FORMAT, schema] {
+        let frozen = |name: &str| {
+            let file = fixtures.join(format!("stored-{schema}")).join(name);
+            fs::read_to_string(file).expect("a frozen store")
+        };
+        let mut state = langspan_core::State::default();
+        for line in frozen("events.jsonl").lines() {
+            let event = serde_json::from_str(line)
+                .unwrap_or_else(|error| panic!("a store of {schema} can hold {line}: {error}"));
+            langspan_core::apply(&mut state, &event)
+                .unwrap_or_else(|error| panic!("{line}: {error}"));
+        }
+        let snapshot: langspan_core::SnapshotRecord = serde_json::from_str(&frozen("state.json"))
+            .expect("a store of this schema can hold it");
+        assert!(
+            snapshot.into_state() == state,
+            "the events of a store of {schema} give another state: raise SCHEMA_VERSION in src/store.rs"
+        );
     }
-    let snapshot: langspan_core::SnapshotRecord =
-        serde_json::from_str(&frozen("state.json")).expect("a store of this schema can hold it");
-    assert!(snapshot.into_state() == state);
 
     let schema = format!("schema {schema}\n");
     let mut found = std::collections::BTreeSet::new();

@@ -18,12 +18,12 @@ use serde::{Deserialize, Serialize};
 use crate::inflight_budget::select_inflight;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckoutChange, CheckoutNotice, Command,
-    CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
+    Concern, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
     InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MESSAGE_BRIEF_BYTES,
     Message, Note, Outcome, Recipient, Session, SessionId, StaleRead, State,
-    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
-    error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice, inflight_told,
-    interface_impacts, is_false, is_zero, known_versions, left_work, message_cost, reaches,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concern, current_session, error,
+    fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice, inflight_told,
+    interface_impacts, is_false, is_zero, known_version, left_work, message_cost, reaches,
     related_workspace, takes_handoff, told_by_briefing, uncoordinated_owed,
 };
 
@@ -126,13 +126,13 @@ fn relation(me: &Session, peer: &Session) -> Option<PeerRelation> {
 /// What a briefing of `session_id` compares in-flight work with: the
 /// session's workspace, and the files it works on or has read. `None` for
 /// a session that is not current.
-pub fn briefing_concern(
-    state: &State,
+pub fn briefing_concern<'a>(
+    state: &'a State,
     session_id: &str,
     now_ms: u64,
-) -> Option<(String, BTreeSet<String>)> {
+) -> Option<(String, Concern<'a>)> {
     let me = current_session(state, session_id).ok()?;
-    Some((me.workspace_id.clone(), concerned_paths(state, me, now_ms)))
+    Some((me.workspace_id.clone(), concern(state, me, now_ms)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -209,10 +209,6 @@ pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
 }
 
 fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
-    let read: BTreeMap<&str, u64> = (known_versions(state, &me.session_id).iter())
-        .map(|version| (version.path.as_str(), version.at_ms))
-        .collect();
-    let oldest = read.values().copied().min().unwrap_or(u64::MAX);
     let mut last: BTreeMap<&str, (u64, core::cmp::Reverse<&str>)> = BTreeMap::new();
     for peer in state.activity.values() {
         let here = (state.sessions.get(&peer.session_id))
@@ -220,8 +216,10 @@ fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
         if !here || peer.session_id == me.session_id || peer.generation != state.generation {
             continue;
         }
-        for touch in peer.touched.iter().filter(|touch| touch.at_ms >= oldest) {
-            if (read.get(touch.path.as_str())).is_some_and(|read_ms| touch.at_ms >= *read_ms) {
+        for touch in &peer.touched {
+            if known_version(state, &me.session_id, &touch.path)
+                .is_some_and(|read| touch.at_ms >= read.at_ms)
+            {
                 let edit = (touch.at_ms, smallest_id_first(&peer.session_id));
                 let held = last.entry(&touch.path).or_insert(edit);
                 *held = edit.max(*held);
@@ -291,7 +289,7 @@ fn brief(
     let me = current_session(state, session_id)?;
     let mut found = peers::peers(state, me, max_peers, changes_only, now_ms);
     let stale_reads = stale_reads(state, me, now_ms);
-    let concerned = concerned_paths(state, me, now_ms);
+    let concerned = concern(state, me, now_ms);
     let recent =
         recent.and_then(|every| peers::recent(state, me, &found, &concerned, every, now_ms));
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
@@ -866,10 +864,7 @@ pub(crate) fn decide_brief(
                     .touched
                     .iter()
                     .any(|touch| touch.path == path && touch.at_ms > since)
-                    || activity
-                        .known
-                        .iter()
-                        .any(|known| known.path == path && known.at_ms > since)
+                    || (activity.known.get(path)).is_some_and(|known| known.at_ms > since)
             })
         };
         // That read may still have come after the briefing, from a
@@ -878,10 +873,7 @@ pub(crate) fn decide_brief(
         let stale_again = |stale: &StaleRead| {
             now_ms.saturating_sub(stale.age_ms) > since
                 && activity.is_some_and(|activity| {
-                    activity
-                        .known
-                        .iter()
-                        .any(|known| known.path == stale.path && known.at_ms >= since)
+                    (activity.known.get(&stale.path)).is_some_and(|known| known.at_ms >= since)
                 })
         };
         let mut briefing = full.into_delta(&told, crowd.is_some(), &acted, &stale_again);

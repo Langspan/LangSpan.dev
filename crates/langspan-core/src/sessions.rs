@@ -17,12 +17,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
-    State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
-    known_session, normalized_workspace_links, prompt_target_paths, told_by_briefing,
-    validate_canonical_paths, validate_failure, validate_id, validate_prompt_summary,
-    validate_request_id, validate_session_registration, validate_summary, validate_told,
-    validate_workspace, validate_workspace_link_targets, workspaces,
+    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersions,
+    Outcome, State, ToldNotice, activity_mut, current_session, error, is_false, is_gone,
+    is_zero_u64, kept_prompt, known_session, normalized_workspace_links, prompt_target_paths,
+    told_by_briefing, validate_canonical_paths, validate_failure, validate_id,
+    validate_prompt_summary, validate_request_id, validate_session_registration, validate_summary,
+    validate_told, validate_workspace, validate_workspace_link_targets, workspaces,
 };
 use crate::{SessionId, TouchedPath};
 
@@ -142,10 +142,12 @@ pub struct SessionActivity {
     /// it may have changed any.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
-    /// File versions this session last read or wrote, newest first: all of
-    /// the last half hour, and `SPARE_KNOWN`. Any other path is unknown again.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub known: Vec<KnownVersion>,
+    /// The version of every file this session read or wrote.
+    #[serde(default, skip_serializing_if = "KnownVersions::is_empty")]
+    pub known: KnownVersions,
+    /// It ended for good and let its reads go: if it goes on, a file is read again first.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub forgot: bool,
     /// Keys of the briefing items this session was told and that still hold
     /// (issue #222). A briefing asked for with `changes_only` leaves out an
     /// item whose key is here.
@@ -212,7 +214,7 @@ pub struct ContextUse {
 pub const BYTES_PER_TOKEN: u64 = 4;
 
 /// The most one context record may name: far above any hook's cap.
-pub const MAX_CONTEXT_RECORD_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_CONTEXT_RECORD_BYTES: u64 = 1024 * 1024;
 
 impl ContextUse {
     pub fn is_empty(&self) -> bool {
@@ -242,7 +244,7 @@ impl SessionActivity {
     /// When the session was last known to be working: its newest edit,
     /// prompt or recorded hook run. Whether it is current compares this, not
     /// `last_ms` alone, with `BRIEF_HORIZON_MS` (roadmap J12).
-    pub fn last_seen_ms(&self) -> u64 {
+    pub(crate) fn last_seen_ms(&self) -> u64 {
         self.last_ms.max(self.last_hook_ms)
     }
 }
@@ -310,7 +312,7 @@ pub fn session_seen_due(state: &State, session_id: &str, now_ms: u64) -> bool {
 /// At most this many leading prompt lines are compared by digest.
 pub const MAX_PROMPT_LINES: usize = 32;
 /// Hex characters in one prompt line digest, at most.
-pub const MAX_PROMPT_LINE_DIGEST: usize = 64;
+pub(crate) const MAX_PROMPT_LINE_DIGEST: usize = 64;
 
 /// The definition paths a prompt's code briefing found, and when. Compared
 /// with other sessions' targets and work while within `BRIEF_HORIZON_MS`;
@@ -872,7 +874,7 @@ pub(crate) fn decide_session_prompt(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
-    let (summary, digests) = kept_prompt(state.activity.get(session_id), summary, line_digests)?;
+    let (summary, digests) = kept_prompt(state.activity_of(session_id), summary, line_digests)?;
     validate_line_digests(digests)?;
     Ok(Decision {
         events: vec![Event::SessionPrompted {
@@ -1115,6 +1117,14 @@ pub(crate) fn apply_session_ended(
     }
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
+    if is_gone(state, session_id)
+        && let Some(activity) = state.activity.get_mut(session_id)
+    {
+        let edited = activity.touched.iter();
+        let edited = edited.filter_map(|touch| activity.known.get(&touch.path));
+        activity.known = edited.cloned().collect();
+        activity.forgot = true;
+    }
     crate::messages::mail::leave(state, session_id);
     state.intents.remove(session_id);
     Ok(())

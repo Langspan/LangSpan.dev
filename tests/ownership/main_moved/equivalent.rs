@@ -123,6 +123,12 @@ fn cherry_picked_landing(integration_ref: &str) {
         "direct fix",
     );
     git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    if integration_ref.starts_with("refs/remotes") {
+        f.git_stalls_at("*land.json*)");
+        let context = f.says("Not compared: 2 more file(s)");
+        assert!(!context.contains(NOTICE), "not known yet: {context}");
+        fs::remove_dir_all(f.base.join("bin")).unwrap();
+    }
     let context = f.prompt();
     assert!(
         context.contains(NOTICE) && context.contains("`other` changed in `src/other.rs`"),

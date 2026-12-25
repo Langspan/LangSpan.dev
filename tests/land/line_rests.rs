@@ -321,7 +321,7 @@ fn a_landing_asks_git_as_often_for_five_pieces_as_for_one() {
     let is_counted = |call: &&str| !call.ends_with("--git-common-dir");
     let count = |calls: &String| calls.lines().filter(is_counted).count();
     let counts: Vec<_> = asked.iter().map(count).collect();
-    assert_eq!(counts[1..], [28, 28], "{}", asked[1]);
+    assert_eq!(counts[1..], [27, 27], "{}", asked[1]);
 }
 
 const BY_FLAGS: &str = r#"echo run >> "$HOME/runs"

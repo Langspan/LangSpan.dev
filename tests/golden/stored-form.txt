@@ -1,4 +1,4 @@
-schema 10
+schema 11
 booted.generation
 booted.type
 branch_observed.observation
@@ -265,6 +265,7 @@ session_registered.session
 session_registered.session.generation
 session_registered.session.headless
 session_registered.session.last_contact_wall_ms
+session_registered.session.parent
 session_registered.session.session_id
 session_registered.session.workspace_id
 session_registered.type

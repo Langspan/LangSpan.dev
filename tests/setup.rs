@@ -645,12 +645,29 @@ fn setup_starts_over_an_older_store_and_says_once_where_it_is() {
 }
 
 #[test]
+fn setup_waits_for_a_start_that_takes_longer_than_an_agent_would() {
+    let base = Base::new();
+    let state = state_of(&base);
+    let starting = support::held_daemon_lock(&state);
+    let home = base.home().to_string_lossy().into_owned();
+    let output = std::thread::scope(|scope| {
+        let run = scope.spawn(|| base.run(&["setup", "--home", &home, "--yes"], None));
+        support::wait_until("setup to start one", Duration::from_secs(20), || {
+            state.join("autostart.lock").exists()
+        });
+        support::holds_for("setup", Duration::from_millis(5_500), || !run.is_finished());
+        starting.unlock().unwrap();
+        run.join().unwrap()
+    });
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
 fn setup_fails_with_the_reason_when_the_coordinator_did_not_start() {
     let base = Base::new();
     let (success, shown, _) = setup_with_a_store_of_format(&base, 99);
     assert!(!success, "{shown}");
-    let reason =
-        "nothing is coordinated yet: open coordination store: unsupported SQLite schema version 99";
+    let reason = "No coordinator answers yet, so nothing is coordinated: open coordination store: unsupported SQLite schema version 99";
     assert!(shown.contains(reason), "{shown}");
     assert!(!shown.contains("start a new session"), "{shown}");
 }
@@ -935,15 +952,13 @@ fn a_start_under_way_is_waited_for_and_one_that_ended_is_not() {
     assert_eq!(start("slow", &slow, 20_000), Outcome::Running);
     assert_eq!(daemons_for(&base.0).len(), 1);
 
-    let broken = Path::new("/usr/bin/false");
-    let Outcome::Started { pid, ready: false } = start("broken", broken, 100) else {
-        panic!("nothing was started");
-    };
-    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
-    support::wait_until("the start to end", Duration::from_secs(10), || {
-        rustix::process::test_kill_process(pid).is_err()
-    });
     let asked = Instant::now();
+    let broken = Path::new("/usr/bin/false");
+    let ended = start("broken", broken, 20_000);
+    assert!(
+        matches!(ended, Outcome::Started { ready: false, .. }),
+        "{ended:?}"
+    );
     assert_eq!(
         start("broken", broken, 20_000),
         Outcome::Skipped("started_recently")

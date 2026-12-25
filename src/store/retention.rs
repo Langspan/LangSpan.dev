@@ -104,15 +104,18 @@ pub(super) fn replay_after(
         if sequence <= 0 {
             return Err("event history contains a non-positive sequence".into());
         }
-        let json: String = row.get(1)?;
-        let event: Event = serde_json::from_str(&json)
-            .map_err(|error| format!("invalid persisted event at sequence {sequence}: {error}"))?;
-        before(u64::try_from(sequence)?, state)?;
-        apply(state, &event).map_err(|error| {
-            format!("invalid persisted transition at sequence {sequence}: {error}")
-        })?;
+        let sequence = u64::try_from(sequence)?;
+        before(sequence, state)?;
+        apply_stored(state, sequence, row.get_ref(1)?.as_str()?)?;
     }
     Ok(())
+}
+
+pub(super) fn apply_stored(state: &mut State, sequence: u64, json: &str) -> StoreResult<()> {
+    let event: Event = serde_json::from_str(json)
+        .map_err(|error| format!("invalid persisted event at sequence {sequence}: {error}"))?;
+    Ok(apply(state, &event)
+        .map_err(|error| format!("invalid persisted transition at sequence {sequence}: {error}"))?)
 }
 
 /// The wall-clock time from which every event is still listed, or

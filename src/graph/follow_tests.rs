@@ -54,8 +54,19 @@ impl Checkout {
     }
 
     fn write(&mut self, path: &str, text: &str, dirty: bool) {
-        fs::write(self.dir.join(path), text).unwrap();
+        let at = self.dir.join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
         self.show(path, text, dirty);
+    }
+
+    fn hide(&mut self, folder: &str) {
+        let files = self.look.files.iter();
+        let below: Vec<String> = files.map(|(path, _)| path.to_owned()).collect();
+        for path in below.iter().filter(|path| path.starts_with(folder)) {
+            self.remove(path);
+        }
+        self.look.unobserved.insert(folder.to_owned());
     }
 
     fn remove(&mut self, path: &str) {
@@ -535,11 +546,17 @@ fn a_look_that_reads_a_few_rows_does_what_one_that_reads_all_does() {
             .wrapping_add(1);
         usize::try_from((state >> 33) % of).unwrap()
     };
-    for step in 0..600 {
+    for step in 0..1200 {
         for _ in 0..draw(2) * draw(6) {
-            let path = format!("f{}.rs", draw(12));
+            let folder = ["", "d/", "d/e/"][draw(3)];
+            let path = format!("{folder}f{}.rs", draw(6));
             let (text, dirty) = (*texts.get(draw(4)).unwrap(), draw(2) == 0);
-            match draw(40) {
+            match draw(46) {
+                40..43 => checkout.hide(&"d/e/"[..2 + 2 * draw(2)]),
+                43..46 => {
+                    checkout.look.unobserved.remove("d/");
+                    checkout.look.unobserved.remove("d/e/");
+                }
                 0 => checkout.show(&path, text, dirty),
                 1 => {
                     checkout.remove(&path);

@@ -2,7 +2,7 @@
 //! changes. Their record types and rules, and the `decide_checked` and
 //! `apply` arms of their commands and events, which call these functions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -145,7 +145,6 @@ pub struct ScanFailure {
 /// shown.
 pub const UNCOORDINATED_LINE_LIMIT: usize = 700;
 
-pub const SPARE_KNOWN: usize = 128;
 /// Checkout changes kept per workspace once no briefing can name them.
 const SPARE_CHECKOUTS: usize = 4;
 
@@ -189,7 +188,7 @@ pub struct CheckoutChange {
 /// Uncoordinated changes kept per workspace once no briefing can name them.
 const SPARE_UNCOORDINATED: usize = 4;
 /// Changed files one uncoordinated change keeps, at most.
-pub const MAX_UNCOORDINATED_FILES: usize = 8;
+pub(crate) const MAX_UNCOORDINATED_FILES: usize = 8;
 /// Codex sessions one uncoordinated change names, at most.
 pub(crate) const MAX_UNCOORDINATED_SESSIONS: usize = 2;
 /// The host name that starts a Codex session's ID (`codex.<host session>`).
@@ -335,22 +334,15 @@ fn leased<'a>(state: &'a State, workspace: &str, now_ms: u64) -> BTreeSet<&'a st
         .collect()
 }
 
-fn known_versions<'a>(
-    state: &'a State,
-    workspace: &'a str,
-) -> impl Iterator<Item = &'a KnownVersion> {
-    state
-        .sessions
-        .values()
-        .filter(move |session| session.workspace_id == workspace)
-        .filter_map(|session| state.activity.get(&session.session_id))
-        .flat_map(|activity| &activity.known)
-}
-
-/// Whether a session of this workspace reported reading or writing the file
-/// at this version.
-fn explained(state: &State, workspace: &str, file: &ObservedFile) -> bool {
-    known_versions(state, workspace).any(|k| k.path == file.path && k.state == file.state)
+/// A session reported `files` at these versions: no uncoordinated change of them is left unexplained.
+pub(crate) fn explain(state: &mut State, workspace: &str, files: &[ObservedFile]) {
+    let unexplained = |change: &UncoordinatedChange| change.files.iter().any(|f| files.contains(f));
+    if (state.uncoordinated.get(workspace)).is_some_and(|held| held.iter().any(unexplained)) {
+        let held = state.uncoordinated.get_mut(workspace);
+        held.into_iter()
+            .flatten()
+            .for_each(|change| change.files.retain(|file| !files.contains(file)));
+    }
 }
 
 /// The Codex sessions registered in this workspace in this generation, most
@@ -380,18 +372,6 @@ fn codex_sessions(state: &State, workspace: &str) -> Vec<String> {
     sessions.into_iter().map(|(_, id)| id.to_owned()).collect()
 }
 
-/// The files of an uncoordinated change that are still at a version no
-/// session of its workspace reported: a report arriving after the scan
-/// explains the rest.
-fn still_unexplained(state: &State, change: &UncoordinatedChange) -> Vec<String> {
-    change
-        .files
-        .iter()
-        .filter(|file| !explained(state, &change.workspace_id, file))
-        .map(|file| file.path.clone())
-        .collect()
-}
-
 /// This workspace's uncoordinated changes of this generation, within the
 /// briefing horizon, with a file still unexplained. Newest first.
 fn held_uncoordinated<'a>(
@@ -408,7 +388,7 @@ fn held_uncoordinated<'a>(
         .filter(move |change| {
             change.generation == state.generation
                 && now_ms.saturating_sub(change.at_ms) <= BRIEF_HORIZON_MS
-                && !still_unexplained(state, change).is_empty()
+                && !change.files.is_empty()
         })
 }
 
@@ -432,7 +412,7 @@ pub(crate) fn uncoordinated_owed<'a>(
                 change,
                 UncoordinatedNotice {
                     sessions: change.sessions.clone(),
-                    paths: still_unexplained(state, change),
+                    paths: change.files.iter().map(|file| file.path.clone()).collect(),
                     more: change.more,
                     age_ms: now_ms.saturating_sub(change.at_ms),
                 },
@@ -778,22 +758,13 @@ pub(crate) fn decide_observe_uncoordinated(
         "An uncoordinated change names at least one changed file",
     )?;
     let files = normalized_within(files, usize::MAX)?;
-    let mut known: BTreeMap<&str, Vec<&KnownVersion>> = BTreeMap::new();
-    for version in known_versions(state, workspace_id) {
-        known.entry(&version.path).or_default().push(version);
-    }
-    let reported = |file: &ObservedFile| {
-        known.get(file.path.as_str()).is_some_and(|versions| {
-            versions.iter().any(|version| {
-                version.state == file.state
-                    || scanned_from_ms.is_some_and(|from| version.at_ms >= from)
-            })
-        })
-    };
+    let changed = (files.iter()).map(|file| (file.path.as_str(), Some(&file.state)));
+    let unknown = state.unknown_in(workspace_id, changed, *scanned_from_ms);
+    let unknown: BTreeSet<String> = unknown.into_keys().map(str::to_owned).collect();
     let held = leased(state, workspace_id, now_ms);
     let mut unexplained: Vec<ObservedFile> = files
         .into_iter()
-        .filter(|file| !held.contains(file.path.as_str()) && !reported(file))
+        .filter(|file| !held.contains(file.path.as_str()) && unknown.contains(&file.path))
         .collect();
     let more = unexplained.len().saturating_sub(MAX_UNCOORDINATED_FILES);
     unexplained.truncate(MAX_UNCOORDINATED_FILES);
@@ -882,9 +853,9 @@ pub(crate) fn apply_operation_observed(
         {
             *count = count.saturating_add(1);
         }
-        activity
-            .known
-            .retain(|version| !observation.paths.contains(&version.path));
+        for path in &observation.paths {
+            activity.known.remove(path);
+        }
         activity.last_ms = activity.last_ms.max(observation.observed_at_ms);
         for (path, located) in observation.paths.iter().zip(located) {
             record_written_symbols(activity, path, located);

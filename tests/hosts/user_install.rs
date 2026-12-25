@@ -846,7 +846,7 @@ fn a_slow_git_is_told_as_slow_and_a_git_that_fails_later_still_as_failing() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let run = |event: &Value| {
         let command = format!(
-            "GIT_CONFIG_NOSYSTEM=1 PATH='{path}' '{}' hook claude-code --state-dir '{}'",
+            "GIT_CEILING_DIRECTORIES=/ PATH='{path}' '{}' hook claude-code --state-dir '{}'",
             env!("CARGO_BIN_EXE_langspan"),
             home.state_dir().display()
         );
@@ -871,7 +871,7 @@ fn a_slow_git_is_told_as_slow_and_a_git_that_fails_later_still_as_failing() {
     let doctor = doctor
         .current_dir(&repo)
         .env("PATH", &path)
-        .env("GIT_CONFIG_NOSYSTEM", "1");
+        .env("GIT_CEILING_DIRECTORIES", "/");
     let said = String::from_utf8(doctor.output().unwrap().stdout).unwrap();
     let line = said.lines().find(|line| line.contains("longer than 1 s"));
     let line = line.unwrap_or_else(|| panic!("{said}"));
@@ -2824,7 +2824,7 @@ fn uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock() {
     assert!(dry.contains("The coordinator would be stopped."), "{dry}");
 
     let mut uninstall = home.command(&["uninstall", "--purge", "--apply"]);
-    let refused = uninstall.env("LANGSPAN_TEST_CALL_MS", "500").output();
+    let refused = uninstall.env("LANGSPAN_TEST_CALL_MS", "100").output();
     let refused = refused.unwrap();
     assert!(!refused.status.success(), "{refused:?}");
     let said = String::from_utf8(refused.stderr).unwrap();
@@ -2838,18 +2838,22 @@ fn uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock() {
 fn uninstall_purges_once_a_silent_coordinator_frees_the_lock() {
     let home = Home::new();
     let (state, lock) = held_lock(&home);
-    // Uninstall leaves no sign that it is waiting, so the lock is freed
-    // 500 ms after it starts. Freed before it looks, it waits for nothing,
-    // and the same assertions hold.
+    // Uninstall leaves no sign that it is waiting, so the lock is freed 1 s
+    // after it starts, later than one call may take. Freed before it looks,
+    // it waits for nothing, and the same assertions hold.
     let started = Instant::now();
     let release = std::thread::spawn(move || {
-        support::wait_until("500 ms into the uninstall", Duration::from_secs(10), || {
-            started.elapsed() >= Duration::from_millis(500)
+        support::wait_until("1 s into the uninstall", Duration::from_secs(10), || {
+            started.elapsed() >= Duration::from_secs(1)
         });
         drop(lock);
     });
-    let purged = home.ok(&["uninstall", "--purge", "--apply"]);
+    let mut uninstall = home.command(&["uninstall", "--purge", "--apply"]);
+    let purged = uninstall.env("LANGSPAN_TEST_CALL_MS", "400").output();
+    let purged = purged.unwrap();
     release.join().unwrap();
+    assert!(purged.status.success(), "{purged:?}");
+    let purged = String::from_utf8(purged.stdout).unwrap();
     assert!(!state.exists(), "{purged}");
     assert!(!purged.contains("Stopped the coordinator."), "{purged}");
 }

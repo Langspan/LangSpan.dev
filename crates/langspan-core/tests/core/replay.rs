@@ -54,6 +54,9 @@ struct Step {
     /// An event recorded without a command.
     #[serde(default)]
     event: Option<Event>,
+    /// How often it runs, with `{n}` counted up in its text.
+    #[serde(default)]
+    times: Option<usize>,
 }
 
 /// The events the command script writes, in order.
@@ -71,29 +74,35 @@ fn run_script() -> Vec<Event> {
         if text.trim().is_empty() || text.starts_with('#') {
             continue;
         }
-        let step: Step = serde_json::from_str(text)
-            .unwrap_or_else(|e| panic!("commands.jsonl line {line} does not parse: {e}"));
-        match (step.command, step.event) {
-            (None, Some(event)) => record(&mut state, event, line),
-            (Some(command), None) => {
-                for event in expiry_events(&state, step.at_ms) {
-                    record(&mut state, event, line);
+        let read = |text: &str| -> Step {
+            serde_json::from_str(text)
+                .unwrap_or_else(|e| panic!("commands.jsonl line {line} does not parse: {e}"))
+        };
+        for step in
+            (0..read(text).times.unwrap_or(1)).map(|n| read(&text.replace("{n}", &n.to_string())))
+        {
+            match (step.command, step.event) {
+                (None, Some(event)) => record(&mut state, event, line),
+                (Some(command), None) => {
+                    for event in expiry_events(&state, step.at_ms) {
+                        record(&mut state, event, line);
+                    }
+                    let id = step.id.unwrap_or_else(|| format!("line-{line}"));
+                    let decision = decide(&state, &command, &id, step.at_ms);
+                    if let Outcome::Error { code, message } = &decision.outcome {
+                        panic!("commands.jsonl line {line} was refused: {code}: {message}");
+                    }
+                    assert!(
+                        !decision.events.is_empty(),
+                        "commands.jsonl line {line} wrote no event: {:?}",
+                        decision.outcome
+                    );
+                    for event in decision.events {
+                        record(&mut state, event, line);
+                    }
                 }
-                let id = step.id.unwrap_or_else(|| format!("line-{line}"));
-                let decision = decide(&state, &command, &id, step.at_ms);
-                if let Outcome::Error { code, message } = &decision.outcome {
-                    panic!("commands.jsonl line {line} was refused: {code}: {message}");
-                }
-                assert!(
-                    !decision.events.is_empty(),
-                    "commands.jsonl line {line} wrote no event: {:?}",
-                    decision.outcome
-                );
-                for event in decision.events {
-                    record(&mut state, event, line);
-                }
+                _ => panic!("commands.jsonl line {line} needs one of `command` or `event`"),
             }
-            _ => panic!("commands.jsonl line {line} needs one of `command` or `event`"),
         }
     }
     log

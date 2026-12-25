@@ -114,7 +114,7 @@ Each record is `{"kind": ..., "key": ..., ...}` with the record's state-map key.
 
 | Case | What you get |
 | --- | --- |
-| A record larger than a page (an entry at its limits, such as a session's 128 known file versions with long paths) | `{"kind": "part", "text": ..., "offset": ..., "last": ...}` records instead: the `text` of its parts, joined in order, is that record's JSON. A part at offset 0 starts the record again, because it changed while it was being read. |
+| A record larger than a page (an entry at its limits, such as a session's edited files with long paths) | `{"kind": "part", "text": ..., "offset": ..., "last": ...}` records instead: the `text` of its parts, joined in order, is that record's JSON. A part at offset 0 starts the record again, because it changed while it was being read. |
 | The cursor | Opaque: pass back only a `next` value. |
 | A record changed between pages | Read as it is when its page is answered. |
 

@@ -380,3 +380,24 @@ fn the_command_has_a_stable_strict_wire_vector() {
     let extra = r#"{"op":"observe_uncoordinated","workspace_id":"work","files":[],"sessions":[]}"#;
     assert!(serde_json::from_str::<Command>(extra).is_err());
 }
+
+#[test]
+fn a_report_that_comes_late_leaves_the_newer_one_explained() {
+    for late in [SourceOrigin::Read, SourceOrigin::Write] {
+        let mut state = ready(true);
+        register(&mut state, "claude-code.late", "work");
+        for (at, session, digit, origin) in [
+            (100, CLAUDE, "2", SourceOrigin::Write),
+            (200, "claude-code.late", "1", late),
+        ] {
+            let saw = Command::ObserveSource {
+                session_id: session.into(),
+                files: vec![file("src/a.rs", digit)],
+                origin,
+            };
+            ok(run(&mut state, session, saw, at));
+        }
+        let scanned = observe(&mut state, "scan", vec![file("src/a.rs", "2")], 300);
+        assert_eq!(recorded(scanned).1, [""; 0], "{late:?}");
+    }
+}

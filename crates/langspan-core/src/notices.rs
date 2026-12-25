@@ -205,7 +205,7 @@ pub struct CallBreak {
 /// Calls one write check names at most.
 pub const MAX_CALL_SITES: usize = 64;
 /// Breaks one answer carries at most.
-pub const MAX_CALL_BREAKS: usize = 8;
+pub(crate) const MAX_CALL_BREAKS: usize = 8;
 /// Notices remembered as told or alerted per session beyond those still
 /// held (issue #214).
 const SPARE_TOLD: usize = 64;

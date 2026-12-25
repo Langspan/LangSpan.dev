@@ -123,7 +123,8 @@ mod tests {
             session_id: session_id(),
             ended,
             ..SessionActivity::default()
-        };
+        }
+        .into();
         let key = session_id;
         for record in [
             StatusRecord::Session {

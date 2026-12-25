@@ -1,7 +1,7 @@
 //! Prepare what the index adds to a briefing and to an admission.
 use super::brief_inflight;
 use crate::daemon::{Registration, unix::now_ms};
-use langspan_core::{Command, Mentioned, State};
+use langspan_core::{Command, Concern, Mentioned, State};
 use std::collections::BTreeSet;
 
 /// Which of `files` mention which of `names`, empty when the index cannot say.
@@ -10,7 +10,7 @@ fn mentioned(
     graph: Option<&crate::graph::Index>,
     workspace_id: &str,
     names: &BTreeSet<String>,
-    files: impl IntoIterator<Item = String>,
+    files: &Concern<'_>,
 ) -> Mentioned {
     let (Some(graph), Some(of), false) = (
         graph,
@@ -19,9 +19,8 @@ fn mentioned(
     ) else {
         return Mentioned::new();
     };
-    let files: Vec<String> = files.into_iter().collect();
     graph
-        .mentioned_among(&of, names, &files)
+        .mentioned_among(&of, names, files)
         .inspect_err(|error| {
             crate::text::log_line::log_json(
                 &serde_json::json!({"level":"warn","event":"mentions_unavailable","detail":error.to_string()}),
@@ -48,9 +47,9 @@ pub(in crate::daemon) fn prepare_admit(
     let Some(session) = state.sessions().get(session_id) else {
         return;
     };
-    let names = langspan_core::names_changed_for(state, session_id, paths.iter(), now_ms());
-    called
-        .extend(mentioned(state, graph, &session.workspace_id, &names, paths.clone()).into_keys());
+    let files = Concern::from(paths.iter().cloned().collect::<BTreeSet<_>>());
+    let names = langspan_core::names_changed_for(state, session_id, &files, now_ms());
+    called.extend(mentioned(state, graph, &session.workspace_id, &names, &files).into_keys());
 }
 
 /// `Brief` with what the index finds in flight in other worktrees for
@@ -79,7 +78,7 @@ pub(in crate::daemon) fn prepare_brief(
     let concern = langspan_core::briefing_concern(state, session_id, now_ms());
     let indexed = graph
         .zip(concern.as_ref())
-        .filter(|(_, (_, paths))| !paths.is_empty());
+        .filter(|(_, (_, files))| files.paths().next().is_some());
     let mut inflight = indexed
             .and_then(|(graph, (workspace_id, concerned))| {
                 brief_inflight(graph, state, session_id, workspace_id, concerned)
@@ -90,10 +89,9 @@ pub(in crate::daemon) fn prepare_brief(
             })
             .unwrap_or_default();
     let mentioned = concern.map_or_else(Mentioned::new, |(workspace_id, concerned)| {
-        let mut names =
-            langspan_core::names_changed_for(state, session_id, concerned.iter(), now_ms());
+        let mut names = langspan_core::names_changed_for(state, session_id, &concerned, now_ms());
         names.extend(langspan_core::anchored(state, &workspace_id).into_keys());
-        mentioned(state, graph, &workspace_id, &names, concerned)
+        mentioned(state, graph, &workspace_id, &names, &concerned)
     });
     let defer_legacy = crate::briefing::output::defer_legacy(
         state_dir,

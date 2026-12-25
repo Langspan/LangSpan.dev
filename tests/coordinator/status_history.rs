@@ -9,10 +9,7 @@ use langspan::{
     protocol::{MAX_FRAME_BYTES, Request, Response},
     store::Store,
 };
-use langspan_core::{
-    Command, Event, FileKind, FileState, Lease, LeaseStatus, ObservedFile, Outcome, SourceOrigin,
-    State, StatusRecord,
-};
+use langspan_core::{Command, Event, Lease, LeaseStatus, Outcome, State, StatusRecord, ToolResult};
 use rusqlite::{Connection, params};
 use std::{
     fs,
@@ -461,76 +458,51 @@ fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
 }
 
 impl Fixture {
-    /// One workspace, one session and one state entry larger than a frame: the session's 128
-    /// known file versions with paths near their 512-byte limit, written in
-    /// batches inside the event-page budget.
-    fn fill_large(&self) {
-        let path = self.state_dir().join("state.sqlite3");
-        let generation = {
-            let mut store = Store::open(&path).unwrap();
-            let commands = vec![
-                (
-                    "workspace".to_owned(),
-                    Command::WorkspaceRegister {
-                        workspace_id: "w".into(),
-                        root: self.workspace(),
-                    },
-                ),
-                (
-                    "register".to_owned(),
-                    Command::SessionRegister {
-                        session_id: "big".into(),
-                        workspace_id: "w".into(),
-                        parent: None,
-                        headless: false,
-                    },
-                ),
-            ];
-            for (id, command) in commands {
-                let outcome = store.execute(&id, &command, &command, 1).unwrap().outcome;
-                assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-            }
-            store.state().generation()
-        };
-        let mut connection = Connection::open(&path).unwrap();
-        let transaction = connection.transaction().unwrap();
-        for batch in 0..4 {
-            let mut files: Vec<ObservedFile> = (0..32)
-                .map(|index| ObservedFile {
-                    path: format!("{}{batch}{index:02}.rs", "abcdefghi/".repeat(49)),
-                    state: FileState::Present {
-                        digest: format!("{:064}", batch * 32 + index),
-                        kind: FileKind::Regular,
-                    },
-                })
-                .collect();
-            files.sort_by(|a, b| a.path.cmp(&b.path));
-            let observed = Event::SourceObserved {
+    /// One workspace, one session and one state entry larger than a frame: the session's 256
+    /// edited files with paths near their 512-byte limit.
+    fn fill_large(&self) -> Store {
+        let mut store = Store::open(&self.state_dir().join("state.sqlite3")).unwrap();
+        let mut commands = vec![
+            Command::WorkspaceRegister {
+                workspace_id: "w".into(),
+                root: self.workspace(),
+            },
+            Command::SessionRegister {
                 session_id: "big".into(),
-                files,
-                origin: SourceOrigin::Read,
-                at_ms: 2,
-                generation,
-            };
-            transaction
-                .execute(
-                    "INSERT INTO events (event_json) VALUES (?1)",
-                    params![serde_json::to_string(&observed).unwrap()],
-                )
-                .unwrap();
+                workspace_id: "w".into(),
+                parent: None,
+                headless: false,
+            },
+        ];
+        commands.extend((0..8).map(|batch| {
+            Command::Observe {
+                session_id: "big".into(),
+                operation_id: format!("edit-{batch}"),
+                source: "test".into(),
+                tool: "Edit".into(),
+                paths: (0..32)
+                    .map(|index| format!("{}{batch}{index:02}.rs", "abcdefghi/".repeat(49)))
+                    .collect(),
+                result: ToolResult::Succeeded,
+                lease_id: None,
+            }
+        }));
+        for (n, command) in commands.iter().enumerate() {
+            let id = format!("fill-{n}");
+            let outcome = store.execute(&id, command, command, 1).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         }
-        transaction.commit().unwrap();
-        drop(connection);
         for entry in fs::read_dir(self.state_dir()).unwrap() {
             fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
         }
+        store
     }
 }
 
 #[test]
 fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
     let mut f = Fixture::new();
-    f.fill_large();
+    drop(f.fill_large());
     f.start();
 
     let mut after = None;
@@ -556,9 +528,9 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
     }
 
     let whole = client::full_state(&f.state_dir()).unwrap();
-    let known = &whole.activity()["big"].known;
-    assert_eq!(known.len(), 128);
-    assert!(known.iter().all(|version| version.path.len() > 490));
+    let touched = &whole.activity()["big"].touched;
+    assert_eq!(touched.len(), 256);
+    assert!(touched.iter().all(|touch| touch.path.len() > 490));
 
     let response = f.call("read", Command::Status);
     assert!(frame_bytes(&response) < MAX_FRAME_BYTES);
@@ -568,19 +540,7 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
 #[test]
 fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     let f = Fixture::new();
-    f.fill_large();
-    let mut store = Store::open(&f.state_dir().join("state.sqlite3")).unwrap();
-    let reregister = Command::SessionRegister {
-        session_id: "big".into(),
-        workspace_id: "w".into(),
-        parent: None,
-        headless: false,
-    };
-    let outcome = store
-        .execute("reregister", &reregister, &reregister, 2)
-        .unwrap()
-        .outcome;
-    assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    let mut store = f.fill_large();
     let mut undisturbed = 0;
     client::read_all(|command| {
         undisturbed += 1;
@@ -591,10 +551,11 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     })
     .unwrap();
     assert!(undisturbed > 1, "the record is read in parts");
-    let mut pages = 0;
+    let (mut pages, mut inside, mut changed) = (0, false, false);
     let whole = client::read_all(|command| {
         pages += 1;
-        if pages == 2 {
+        if inside && !changed {
+            changed = true;
             let change = Command::SessionPrompt {
                 session_id: "big".into(),
                 summary: "changed while paging".into(),
@@ -613,6 +574,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
         if let Outcome::StatusRecords { records, .. } = &page {
             let size = serde_json::to_vec(records).unwrap().len();
             assert!(size < MAX_FRAME_BYTES, "a page of {size} bytes");
+            inside = matches!(records.last(), Some(StatusRecord::Part { last: false, .. }));
         }
         Ok(page)
     })
@@ -622,7 +584,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
         whole.activity()["big"].summary.as_deref(),
         Some("changed while paging")
     );
-    assert_eq!(whole.activity()["big"].known.len(), 128);
+    assert_eq!(whole.activity()["big"].touched.len(), 256);
 }
 
 /// A reader may ask for smaller pages (the MCP adapter does, since its reply
@@ -632,8 +594,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
 #[test]
 fn smaller_pages_asked_for_still_read_every_record() {
     let f = Fixture::new();
-    f.fill_large();
-    let mut store = Store::open(&f.state_dir().join("state.sqlite3")).unwrap();
+    let mut store = f.fill_large();
     let full = client::read_all(|command| {
         Ok(store
             .execute("read", &command, &command, 3)

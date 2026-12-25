@@ -1188,6 +1188,22 @@ fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_linked_program_leaves_the_built_one_a_single_name() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = support::scratch_dir("ls-one-name");
+    let built = support::langspan_executable();
+    support::link_program(&built, &dir.join("langspan"));
+    let names = fs::metadata(&built).unwrap().nlink();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        names, 1,
+        "macOS checks a program with two names again, for seconds, once it dropped it from memory"
+    );
+}
+
 #[test]
 fn tests_link_programs_instead_of_copying_them() {
     let mut files = Vec::new();
@@ -1205,7 +1221,7 @@ fn tests_link_programs_instead_of_copying_them() {
     assert_eq!(
         copies,
         ["binary_versions.rs"],
-        "use support::link_program: macOS checks a copy or a clone again at its first run, a link not. binary_versions.rs copies because an upgrade is a new file. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
+        "use support::link_program: macOS checks a copy or a clone again at its first run, a link not; and it checks a program with two names again whenever it dropped it from memory, so only the shared copy gets more names. binary_versions.rs copies because an upgrade is a new file. This finds fs::copy and fs::hard_link of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
     );
 }
 
@@ -1226,7 +1242,9 @@ fn copies_a_program(source: &str) -> bool {
             names.push(name.split(|c| !word(c)).next().unwrap());
         }
     }
-    source.split(concat!("fs::", "copy(")).skip(1).any(|call| {
+    let copied = source.split(concat!("fs::", "copy(")).skip(1);
+    let linked = source.split(concat!("fs::", "hard_link(")).skip(1);
+    copied.chain(linked).any(|call| {
         let call = call.split(';').next().unwrap();
         let from = call.split(',').next().unwrap();
         let named: String = from.split('"').step_by(2).collect();
@@ -1240,6 +1258,8 @@ fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
     let built = concat!("env!(\"CARGO_BIN", "_EXE_langspan\")");
     let copy = concat!("fs::", "copy");
     assert!(copies_a_program(&format!("{copy}({built}, &to).unwrap();")));
+    let link = concat!("fs::", "hard_link");
+    assert!(copies_a_program(&format!("{link}({built}, &to).unwrap();")));
     assert!(copies_a_program(&format!(
         "let binary = var.map_or_else(|| {{ PathBuf::from({built}) }}, PathBuf::from);
          {copy}(&binary, &to).unwrap();"
@@ -1320,7 +1340,7 @@ fn a_release_build_reads_no_test_setting() {
                 .map(|name| format!("{}: {name}", path.display()))
         })
         .collect();
-    let gated: [(&str, &str, &[&str]); 7] = [
+    let gated: [(&str, &str, &[&str]); 8] = [
         (
             "src/cli/hook.rs",
             "#[cfg(debug_assertions)]\nfn effective_budget(",
@@ -1350,6 +1370,11 @@ fn a_release_build_reads_no_test_setting() {
             "src/store.rs",
             "compaction_gate: configured_gate(path, ",
             &["COMPACT_GATE"],
+        ),
+        (
+            "src/store/carried.rs",
+            "fixture_gate::configured(path, \"LANGSPAN",
+            &["CARRY_GATE"],
         ),
         (
             "src/time/clock.rs",

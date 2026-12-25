@@ -3,7 +3,8 @@
 use crate::records;
 
 use langspan_core::{
-    Briefing, Command, Event, NoticeVia, Outcome, State, ToolResult, apply, decide,
+    Briefing, Command, Event, FileKind, FileState, NoticeVia, ObservedFile, Outcome, SourceOrigin,
+    State, ToolResult, apply, decide,
 };
 use records::{BriefPrepared, Change};
 
@@ -128,6 +129,39 @@ fn a_notice_told_outside_a_briefing_is_left_out_of_the_next_one() {
     let briefing = brief(&mut state, "b1", 4_000);
     assert!(briefing.interface_changes.is_empty(), "{briefing:?}");
     assert_eq!(brief(&mut untold, "b1", 4_000).interface_changes.len(), 1);
+}
+
+#[test]
+fn a_file_read_long_ago_and_two_hundred_files_later_still_hears_of_a_change() {
+    let mut state = ready();
+    let read = |state: &mut State, path: String, now: u64| {
+        let state_read = FileState::Present {
+            digest: "a".repeat(64),
+            kind: FileKind::Regular,
+        };
+        let command = Command::ObserveSource {
+            session_id: "alice".into(),
+            files: vec![ObservedFile {
+                path: path.clone(),
+                state: state_read,
+            }],
+            origin: SourceOrigin::Read,
+        };
+        run(
+            state,
+            &format!("read-{}", path.replace('/', "_")),
+            command,
+            now,
+        );
+    };
+    read(&mut state, "src/api.rs".into(), 1_000);
+    let later = 1_000 + 31 * 60_000;
+    for n in 0..200 {
+        read(&mut state, format!("src/other{n}.rs"), later + n);
+    }
+    notice(&mut state, "n1", later + 1_000);
+    let briefing = brief(&mut state, "b1", later + 2_000);
+    assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
 }
 
 #[test]

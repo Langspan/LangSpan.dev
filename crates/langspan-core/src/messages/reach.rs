@@ -33,8 +33,8 @@ pub(crate) fn ended(state: &State, session: &str) -> bool {
     activity.is_some_and(|activity| activity.ended)
 }
 
-/// A session a person can resume comes back under its ID; a subagent that
-/// ended does not.
+/// Whether the session can no longer return: a person can resume a main
+/// session under its ID, but not a subagent that ended.
 pub(crate) fn is_gone(state: &State, session: &str) -> bool {
     let agent = agent(session);
     let known = (state.sessions.get(agent)).or_else(|| state.sessions.get(session));
@@ -47,7 +47,7 @@ pub(crate) fn is_gone(state: &State, session: &str) -> bool {
 /// the sessions concerned with files is ever held back, until one is.
 pub(crate) fn reaches(
     state: &State,
-    concerned: &BTreeSet<String>,
+    concerned: &Concern<'_>,
     message: &Message,
     now_ms: u64,
 ) -> bool {
@@ -70,12 +70,7 @@ pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outc
                 session.workspace_id == message.workspace_id
                     && session.generation == state.generation
                     && message.from.as_deref() != Some(session.session_id.as_str())
-                    && reaches(
-                        state,
-                        &concerned_paths(state, session, now_ms),
-                        &message,
-                        now_ms,
-                    )
+                    && reaches(state, &concern(state, session, now_ms), &message, now_ms)
             })
             .map(|session| session.session_id.clone())
             .collect();

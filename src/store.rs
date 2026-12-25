@@ -62,6 +62,9 @@ pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 #[macro_use]
 mod sql;
 mod baseline;
+pub(crate) mod carried;
+#[cfg(test)]
+mod carried_tests;
 pub mod chain;
 pub(crate) mod faults;
 mod fit;
@@ -88,8 +91,8 @@ pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
 /// The store format this build writes. No program before it opens this one.
-const SCHEMA_VERSION: i64 = 10;
-const CARRIED_ALONG_FROM: i64 = 9;
+const SCHEMA_VERSION: i64 = 11;
+pub const OLDEST_FORMAT: i64 = 9;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
@@ -99,14 +102,19 @@ const NEWEST_WRITER: &str = "CREATE TABLE newest_writer (
     version TEXT NOT NULL
 )";
 
-pub(crate) fn earlier_format(path: &Path) -> Option<i64> {
+fn format_of(path: &Path) -> Option<i64> {
     let version: StoreResult<i64> = chain::read_untouched(path, |store| {
         Ok(store.pragma_query_value(None, "user_version", |row| row.get(0))?)
     });
-    let version = version.ok()?;
-    (1..CARRIED_ALONG_FROM)
-        .contains(&version)
-        .then_some(version)
+    version.ok()
+}
+
+pub(crate) fn earlier_format(path: &Path) -> Option<i64> {
+    format_of(path).filter(|format| (1..OLDEST_FORMAT).contains(format))
+}
+
+pub(crate) fn is_to_be_carried_along(path: &Path) -> bool {
+    format_of(path).is_some_and(|format| (OLDEST_FORMAT..SCHEMA_VERSION).contains(&format))
 }
 
 /// Why this build refuses the store at `path`, if it does.
@@ -134,7 +142,7 @@ fn move_aside(path: &Path) -> String {
 fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<bool> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
-        CARRIED_ALONG_FROM | SCHEMA_VERSION => Ok(true),
+        OLDEST_FORMAT..=SCHEMA_VERSION => Ok(true),
         0 => {
             let tables: i64 = connection.query_row(
                 "SELECT count(*) FROM sqlite_schema
@@ -376,11 +384,13 @@ impl Store {
             faults.at(FaultPoint::AfterFreshSchema)?;
         }
 
+        let recovered = if (OLDEST_FORMAT..SCHEMA_VERSION).contains(&version) {
+            Ok(carried::carry_along(&mut connection, path, version)?)
+        } else {
+            Self::recover(&connection)
+        };
         let (state, replayed_at_open) =
-            Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
-        if version == CARRIED_ALONG_FROM {
-            connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
+            Self::as_newest_writer(recovered, &connection, path, build_version, faults)?;
         let compacted_seq = retention::compacted_seq(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
@@ -687,7 +697,8 @@ impl Store {
     /// `recover`, then record this build as the newest writer if it is. When
     /// a newer build wrote the store and this one cannot read it, the error
     /// is one line naming that build (ADR 0038).
-    fn recover_as_newest_writer(
+    fn as_newest_writer(
+        recovered: StoreResult<(State, u64)>,
         connection: &Connection,
         path: &Path,
         build_version: &str,
@@ -700,7 +711,7 @@ impl Store {
             .optional()?
             .and_then(|version| release(&version));
         let this = release(build_version);
-        let recovered = Self::recover(connection).map_err(|error| match (newest, this) {
+        let recovered = recovered.map_err(|error| match (newest, this) {
             (Some(newer), Some(this)) if newer > this => {
                 let [major, minor, patch] = newer;
                 let newer = format!("{major}.{minor}.{patch}");
@@ -785,18 +796,30 @@ mod tests {
         store
             .execute("w1", &register("w1"), &register("w1"), 1)
             .unwrap();
-        let session = Command::SessionRegister {
-            session_id: "codex.s1".into(),
-            workspace_id: "w1".into(),
-            parent: None,
-            headless: false,
-        };
-        store.execute("s1", &session, &session, 1).unwrap();
+        for id in ["codex.s1", "codex.s2"] {
+            let session = Command::SessionRegister {
+                session_id: id.into(),
+                workspace_id: "w1".into(),
+                parent: None,
+                headless: false,
+            };
+            store.execute(id, &session, &session, 1).unwrap();
+            let session_id = id.into();
+            let seen = Command::SessionSeen { session_id };
+            store
+                .execute(&format!("seen-{id}"), &seen, &seen, 2)
+                .unwrap();
+        }
         let before = store.state_snapshot();
         store
             .execute("w2", &register("w2"), &register("w2"), 2)
             .unwrap();
+        let session_id = "codex.s2".into();
+        let seen = Command::SessionSeen { session_id };
+        store.execute("again", &seen, &seen, 60_000).unwrap();
         let after = store.state();
+        let same = |id: &str| std::ptr::eq(&*before.activity()[id], &*after.activity()[id]);
+        assert_eq!((same("codex.s1"), same("codex.s2")), (true, false));
         assert_eq!(
             (before.workspaces().len(), after.workspaces().len()),
             (1, 2)

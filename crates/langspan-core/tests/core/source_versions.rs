@@ -723,3 +723,76 @@ fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_p
         decision.outcome
     );
 }
+
+#[test]
+fn a_session_that_can_be_resumed_keeps_what_it_read_and_one_that_cannot_only_its_edits() {
+    let mut state = ready();
+    let sub = Command::SessionRegister {
+        session_id: "alice.sub".into(),
+        workspace_id: "work".into(),
+        parent: Some("alice".into()),
+        headless: false,
+    };
+    records::ok(run(&mut state, "sub", sub, 1));
+    let edit = Command::Observe {
+        session_id: "alice.sub".into(),
+        operation_id: "op".into(),
+        source: "test".into(),
+        tool: "Edit".into(),
+        paths: vec!["src/edited.rs".into()],
+        result: ToolResult::Succeeded,
+        lease_id: None,
+    };
+    records::ok(run(&mut state, "edit", edit, 2));
+    for (now, session) in [(10, "alice"), (20, "alice.sub")] {
+        for (n, path) in ["src/edited.rs", "src/read.rs"].into_iter().enumerate() {
+            let now = now + n as u64;
+            saw(
+                &mut state,
+                session,
+                path,
+                version("v1"),
+                SourceOrigin::Read,
+                now,
+            );
+        }
+        let session_id = session.into();
+        let end = Command::SessionEnd { session_id };
+        records::ok(run(&mut state, &format!("end-{session}"), end, 30));
+    }
+    let known = |session: &str| {
+        let known = state.activity()[session].known.iter();
+        known.map(|v| v.path.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(known("alice"), ["src/edited.rs", "src/read.rs"]);
+    assert_eq!(known("alice.sub"), ["src/edited.rs"]);
+
+    records::ok(run(
+        &mut state,
+        "back",
+        records::session("alice", "work"),
+        40,
+    ));
+    let changed = vec![file("src/read.rs", version("v2"))];
+    let held = admit(&mut state, "alice", "a1", changed, 50);
+    assert!(matches!(held, Outcome::StaleBase { .. }), "{held:?}");
+
+    let base = |path: &str, text: &str| vec![file(path, version(text))];
+    let edited = base("src/edited.rs", "v1");
+    let first = admit(&mut state, "alice.sub", "s1", edited, 60);
+    assert!(matches!(first, Outcome::Admitted { .. }), "{first:?}");
+    apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+    for id in ["alice", "alice.sub"] {
+        let session = Command::SessionRegister {
+            session_id: id.into(),
+            workspace_id: "work".into(),
+            parent: (id != "alice").then(|| "alice".into()),
+            headless: false,
+        };
+        records::ok(run(&mut state, &format!("on-{id}"), session, 61));
+    }
+    let again = admit(&mut state, "alice.sub", "s2", base("src/read.rs", "v2"), 62);
+    assert!(matches!(again, Outcome::StaleBase { .. }), "{again:?}");
+    let told = admit(&mut state, "alice.sub", "s3", base("src/read.rs", "v2"), 63);
+    assert!(matches!(told, Outcome::Admitted { .. }), "{told:?}");
+}

@@ -996,7 +996,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 10);
+        assert_eq!(user_version, 11);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1027,9 +1027,10 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5, 6, 7, 8]
+    let bad_versions = [i32::MIN, -2, -1]
         .into_iter()
-        .chain(11..=20_i32)
+        .chain(1..i32::try_from(langspan::store::OLDEST_FORMAT).unwrap())
+        .chain(12..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1039,7 +1040,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
-        let writer = if bad_version > 10 {
+        let writer = if bad_version > 11 {
             "a newer"
         } else {
             "an older"
@@ -2014,8 +2015,8 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     );
 
     let mut store = wall.open(&path);
-    assert_eq!(store.state().activity()["bob"].known.len(), 41);
-    assert_eq!(store.state().activity()["alice"].known.len(), 64);
+    assert_eq!(store.state().activity()["bob"].known.iter().count(), 41);
+    assert_eq!(store.state().activity()["alice"].known.iter().count(), 64);
 
     let chained_err = store
         .chained_events(chained_only_seq - 1, 1)
@@ -2127,8 +2128,11 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     let (_, rebuilt_state) = state_at(&path, None).expect("state_at after compact");
     assert_eq!(rebuilt_state, expected_state);
     let reopened = wall.open(&path);
-    assert_eq!(reopened.state().activity()["bob"].known.len(), 41);
-    assert_eq!(reopened.state().activity()["alice"].known.len(), 64);
+    assert_eq!(reopened.state().activity()["bob"].known.iter().count(), 41);
+    assert_eq!(
+        reopened.state().activity()["alice"].known.iter().count(),
+        64
+    );
 }
 
 /// Verifies S14 using the production coordinator ID helpers

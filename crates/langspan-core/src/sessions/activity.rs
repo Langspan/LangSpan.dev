@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
+use crate::state::Shared;
 use crate::*;
 
-pub(crate) fn known_versions<'a>(state: &'a State, session_id: &str) -> &'a [KnownVersion] {
-    state
-        .activity
-        .get(session_id)
-        .map(|activity| activity.known.as_slice())
-        .unwrap_or(&[])
+pub(crate) fn known_version<'a>(
+    state: &'a State,
+    session_id: &str,
+    path: &str,
+) -> Option<&'a KnownVersion> {
+    state.activity.get(session_id)?.known.get(path)
 }
 
 /// The other session in `workspace_id` that most recently reported a
@@ -107,16 +108,43 @@ pub(crate) fn own_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<St
     own
 }
 
-/// Files session `me` works on or has read: what a changed interface could
-/// break for it.
-pub(crate) fn concerned_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<String> {
-    let mut concerned = own_paths(state, me, now_ms);
-    concerned.extend(
-        known_versions(state, &me.session_id)
-            .iter()
-            .map(|version| version.path.clone()),
-    );
-    concerned
+/// The files a session works on or has read: a changed interface could break them.
+#[derive(Debug, Default)]
+pub struct Concern<'a> {
+    pub(crate) own: BTreeSet<String>,
+    pub(crate) read: Option<&'a KnownVersions>,
+}
+
+impl Concern<'_> {
+    pub fn contains(&self, path: &str) -> bool {
+        self.own.contains(path) || self.read.is_some_and(|read| read.get(path).is_some())
+    }
+
+    /// Every path once, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &String> {
+        let read = self.read.into_iter().flat_map(KnownVersions::iter);
+        let mut read = read.map(|version| &version.path).peekable();
+        let mut own = self.own.iter().peekable();
+        core::iter::from_fn(move || {
+            let next = own.peek().into_iter().chain(read.peek()).min().copied()?;
+            own.next_if_eq(&next);
+            read.next_if_eq(&next);
+            Some(next)
+        })
+    }
+}
+
+impl From<BTreeSet<String>> for Concern<'_> {
+    fn from(own: BTreeSet<String>) -> Self {
+        Self { own, read: None }
+    }
+}
+
+pub(crate) fn concern<'a>(state: &'a State, me: &Session, now_ms: u64) -> Concern<'a> {
+    Concern {
+        own: own_paths(state, me, now_ms),
+        read: (state.activity.get(&me.session_id)).map(|activity| &activity.known),
+    }
 }
 
 pub(crate) fn kept_prompt<'a>(
@@ -153,24 +181,25 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
     let activity = state
         .activity
         .entry(session_id.to_owned())
-        .or_insert_with(|| SessionActivity {
-            session_id: session_id.to_owned(),
-            generation,
-            edits_observed_unadmitted: Some(0),
-            ..SessionActivity::default()
+        .or_insert_with(|| {
+            Shared::from(SessionActivity {
+                session_id: session_id.to_owned(),
+                generation,
+                edits_observed_unadmitted: Some(0),
+                ..SessionActivity::default()
+            })
         });
     if activity.generation != generation {
         let mut known = take_all(&mut activity.known);
-        for version in &mut known {
-            version.at_ms = 0;
-        }
-        *activity = SessionActivity {
+        known.of_an_earlier_generation();
+        *activity = Shared::from(SessionActivity {
             session_id: session_id.to_owned(),
             generation,
             edits_observed_unadmitted: Some(0),
             known,
+            forgot: activity.forgot,
             ..SessionActivity::default()
-        };
+        });
     }
     activity.ended = false;
     activity

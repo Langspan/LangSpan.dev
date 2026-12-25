@@ -131,7 +131,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
         all.push(format!(
             "{:?}",
             index
-                .mention_counts(workspace, name, &["b.rs".into()])
+                .mention_counts(workspace, name, &BTreeSet::from(["b.rs".to_owned()]).into())
                 .unwrap()
         ));
         all.push(format!(
@@ -140,7 +140,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
                 .mentioned_among(
                     &of,
                     &[name.to_owned(), "f0".to_owned()].into(),
-                    &PATHS.map(str::to_owned),
+                    &BTreeSet::from(PATHS.map(str::to_owned)).into(),
                 )
                 .unwrap()
         ));

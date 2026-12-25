@@ -13,7 +13,7 @@ use std::{
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const GIT_PREFIX: &[u8] = b"GIT_";
-const MOVE_NO_CHECKOUT: [&str; 11] = [
+const MOVE_NO_CHECKOUT: [&str; 14] = [
     "GIT_ASKPASS",
     "GIT_AUTHOR_DATE",
     "GIT_AUTHOR_EMAIL",
@@ -21,6 +21,9 @@ const MOVE_NO_CHECKOUT: [&str; 11] = [
     "GIT_COMMITTER_DATE",
     "GIT_COMMITTER_EMAIL",
     "GIT_COMMITTER_NAME",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_CONFIG_SYSTEM",
     "GIT_EDITOR",
     "GIT_PAGER",
     "GIT_TERMINAL_PROMPT",
@@ -41,28 +44,22 @@ pub(crate) fn identity(cwd: &Path, deadline: Instant) -> Option<Identity> {
 }
 
 pub(crate) fn checkout(cwd: &Path, deadline: Instant) -> Option<Checkout> {
-    if is_redirected(&[]) || Instant::now() >= deadline {
+    if is_redirected() || Instant::now() >= deadline {
         return None;
     }
-    placed(cwd)
+    placed(cwd, rustix::process::geteuid())
 }
 
-const MOVE_NO_REF: [&str; 3] = [
-    "GIT_CONFIG_GLOBAL",
-    "GIT_CONFIG_NOSYSTEM",
-    "GIT_CONFIG_SYSTEM",
-];
-
-fn is_redirected(harmless: &[&str]) -> bool {
+fn is_redirected() -> bool {
     std::env::vars_os().any(|(name, _)| {
         name.as_encoded_bytes().starts_with(GIT_PREFIX)
-            && !(MOVE_NO_CHECKOUT.iter().chain(harmless)).any(|harmless| name == *harmless)
+            && !MOVE_NO_CHECKOUT.iter().any(|harmless| name == *harmless)
     })
 }
 
 pub(crate) fn own_and_shared_git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot_git = root.join(".git");
-    if is_redirected(&MOVE_NO_REF) {
+    if is_redirected() {
         return None;
     }
     if fs::symlink_metadata(&dot_git).ok()?.is_dir() {
@@ -73,9 +70,8 @@ pub(crate) fn own_and_shared_git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)>
     Some((own.clone(), common.unwrap_or(own)))
 }
 
-fn placed(cwd: &Path) -> Option<Checkout> {
+pub(super) fn placed(cwd: &Path, user: rustix::process::Uid) -> Option<Checkout> {
     let cwd = fs::canonicalize(cwd).ok()?;
-    let user = rustix::process::geteuid();
     if user.is_root() || !cwd.is_dir() {
         return None;
     }

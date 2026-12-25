@@ -105,7 +105,7 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
             Err(_) => {}
         }
     }
-    let read = read(root, wanted, deadline)?;
+    let read = read(root, wanted, MAX_FILE_BYTES, deadline)?;
     found.extend(
         read.into_iter()
             .map(|(path, content)| (path, Some(content))),
@@ -113,9 +113,10 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     Some(found)
 }
 
-fn read(
+pub(crate) fn read(
     root: &Path,
     wanted: Vec<(String, String)>,
+    max: u64,
     deadline: Instant,
 ) -> Option<Vec<(String, Vec<u8>)>> {
     if wanted.is_empty() {
@@ -133,17 +134,19 @@ fn read(
         move |mut ask, answers| {
             let mut answers = BufReader::new(answers);
             let mut read = Vec::new();
-            for (path, oid) in wanted {
-                writeln!(ask, "{oid}")?;
+            for (path, name) in wanted.into_iter().filter(|(_, name)| !name.contains('\n')) {
+                writeln!(ask, "{name}")?;
                 ask.flush()?;
                 let mut header = String::new();
                 answers.read_line(&mut header)?;
-                let Some((_, size)) = header.trim_end().split_once(" blob ") else {
+                let header = header.strip_suffix('\n').ok_or("cut off")?;
+                let (kind, size) = header.rsplit_once(' ').ok_or("no answer")?;
+                let Ok(size) = size.parse::<u64>() else {
                     continue;
                 };
-                let size: u64 = size.parse()?;
-                if size > MAX_FILE_BYTES {
-                    return Err("Git gave a file of another size than it listed".into());
+                if size > max || !kind.ends_with(" blob") {
+                    std::io::copy(&mut answers.by_ref().take(size + 1), &mut std::io::sink())?;
+                    continue;
                 }
                 let mut content = Vec::new();
                 answers.by_ref().take(size + 1).read_to_end(&mut content)?;

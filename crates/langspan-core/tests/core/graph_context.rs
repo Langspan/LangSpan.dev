@@ -112,7 +112,8 @@ fn session(state: &mut State, id: &str) {
             generation: state.generation(),
             last_ms: NOW,
             ..SessionActivity::default()
-        },
+        }
+        .into(),
     }
     .apply(state)
     .unwrap();
@@ -141,7 +142,7 @@ fn touched(state: &mut State, id: &str, path: &str, at_ms: u64) {
 
 fn read(state: &mut State, id: &str, path: &str) {
     edit_activity(state, id, |activity| {
-        activity.known.push(KnownVersion {
+        activity.known.insert(KnownVersion {
             path: path.into(),
             state: FileState::Missing,
             at_ms: NOW,
@@ -277,10 +278,13 @@ fn an_ended_exited_stale_or_unrelated_peer_does_not_rank_a_file() {
     let inputs = rank_inputs(&state, "work", "claude-code.alice", &[], NOW);
     assert!(inputs.peers.is_empty(), "{inputs:?}");
     let inputs = rank_inputs(&state, "work", "claude-code.nobody", &[], NOW);
-    assert!(inputs.own.is_empty());
+    assert!(inputs.edited.is_empty() && inputs.read.is_none());
     assert_eq!(inputs.peers["b/upload.rs"], "claude-code.alice");
     let inputs = rank_inputs(&state, "elsewhere", "claude-code.alice", &[], NOW);
-    assert!(inputs.own.is_empty(), "{inputs:?}");
+    assert!(
+        inputs.edited.is_empty() && inputs.read.is_none(),
+        "{inputs:?}"
+    );
 }
 
 #[test]

@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::sessions::finished;
 use crate::shared::related_workspace;
-use crate::{BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, State, SymbolRef, error, work_paths};
+use crate::{
+    BRIEF_HORIZON_MS, CONTEXT_NAMES, Concern, CoreError, KnownVersions, State, SymbolRef, error,
+    work_paths,
+};
 
 /// Definitions, and mentioning files, read in path or count order before
 /// ranking, besides as many definitions in the session's own and its
@@ -23,7 +26,7 @@ use crate::{BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, State, SymbolRef, error,
 /// past these is counted, not ranked.
 pub const RANK_CANDIDATES: u32 = 256;
 /// The longest path or qualifier a prompt may name for ranking.
-pub const QUALIFIER_BYTES: usize = 128;
+pub(crate) const QUALIFIER_BYTES: usize = 128;
 
 /// Why a definition or a mentioning file ranks where it does. Listed in
 /// rank order; an empty list means path order alone.
@@ -55,22 +58,28 @@ pub struct Dependent {
 
 /// What ranking reads: the asking session's files, its live peers' files
 /// and what the prompt named. Paths are workspace-relative.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RankInputs {
-    /// Files the asking session edited (`true`) or only read (`false`).
-    pub own: BTreeMap<String, bool>,
+#[derive(Debug, Clone, Default)]
+pub struct RankInputs<'a> {
+    pub edited: BTreeSet<String>,
+    pub read: Option<&'a KnownVersions>,
     /// Files a live peer is editing, with that peer's session ID: the most
     /// recent editor when several are.
     pub peers: BTreeMap<String, String>,
     pub qualifiers: Vec<String>,
 }
 
-impl RankInputs {
-    /// Every path that ranks by ownership: the index reads these besides
-    /// its first `RANK_CANDIDATES` mentioning files.
-    pub fn paths(&self) -> Vec<String> {
-        let paths: BTreeSet<&String> = self.own.keys().chain(self.peers.keys()).collect();
-        paths.into_iter().cloned().collect()
+impl<'a> RankInputs<'a> {
+    pub fn among(&self, definitions: impl Iterator<Item = String>) -> Concern<'a> {
+        let own = self.edited.iter().chain(self.peers.keys()).cloned();
+        Concern {
+            own: own.chain(definitions).collect(),
+            read: self.read,
+        }
+    }
+
+    pub fn own(&self, path: &str) -> Option<bool> {
+        let edited = self.edited.contains(path);
+        (edited || self.read.is_some_and(|read| read.get(path).is_some())).then_some(edited)
     }
 
     fn qualified(&self, path: &str) -> bool {
@@ -87,7 +96,7 @@ impl RankInputs {
 
     fn reasons(&self, path: &str, exported: bool) -> Vec<RankReason> {
         let mut reasons = Vec::new();
-        if let Some(&edited) = self.own.get(path) {
+        if let Some(edited) = self.own(path) {
             reasons.push(RankReason::OwnFile { edited });
         }
         if let Some(session_id) = self.peers.get(path) {
@@ -154,13 +163,13 @@ pub fn is_qualifier(qualifier: &str) -> bool {
 /// A peer is live as in a briefing: registered in this
 /// generation in the same workspace or a linked worktree of its repository,
 /// not exited, not ended, and not the asking session's parent.
-pub fn rank_inputs(
-    state: &State,
+pub fn rank_inputs<'a>(
+    state: &'a State,
     workspace_id: &str,
     session_id: &str,
     qualifiers: &[String],
     now_ms: u64,
-) -> RankInputs {
+) -> RankInputs<'a> {
     let mut inputs = RankInputs {
         qualifiers: qualifiers.to_vec(),
         ..RankInputs::default()
@@ -169,23 +178,10 @@ pub fn rank_inputs(
     if let Some(me) = me.filter(|me| me.workspace_id == workspace_id) {
         let (editing, _, _) = work_paths(state, &me.session_id, now_ms);
         let activity = state.activity.get(&me.session_id);
-        inputs.own.extend(
-            activity
-                .into_iter()
-                .flat_map(|a| &a.known)
-                .map(|known| (known.path.clone(), false)),
-        );
-        inputs.own.extend(
-            editing
-                .into_iter()
-                .chain(
-                    activity
-                        .into_iter()
-                        .flat_map(|a| &a.touched)
-                        .map(|t| t.path.clone()),
-                )
-                .map(|path| (path, true)),
-        );
+        inputs.read = activity.map(|activity| &activity.known);
+        let touched = activity.into_iter().flat_map(|activity| &activity.touched);
+        inputs.edited.extend(editing);
+        (inputs.edited).extend(touched.map(|touch| touch.path.clone()));
     }
     let mut latest: BTreeMap<String, (u64, String)> = BTreeMap::new();
     for peer in state.sessions.values() {

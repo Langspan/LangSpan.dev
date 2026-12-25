@@ -56,7 +56,8 @@ What a build promises to builds before and after it.
   every client the whole answer. A client of this build ignores fields it
   doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
-  A build opens stores of its own format, `user_version`, only. An earlier build opens a later
+  A build opens stores of its own format, `user_version`, and carries those of
+  format 9 and later along (see schema marker 11 below). An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -234,9 +235,12 @@ and stops at the marker: `unsupported SQLite schema version 5; expected at most
 4`. It has read and written nothing by then. To go back, put back a copy of the
 store made before the update.
 
-**Amended 25 December 2026 (schema marker 10).** The records are those of marker
-9, so a store of 9 is carried along: it is read, marked 10 and gone on with. What the
-marker is for is the program before it. Its MCP server or a hook of a second installation
-may still start its daemon when no daemon runs; at marker 10 that daemon stops before it reads
+**Amended 25 December 2026 (schema marker 11).** The events of markers 9 and 10 can all be
+read but give another state now, so the coordinator carries such a store along: in one
+transaction it checks the chain, drops the snapshots that deleted nothing, works out the
+state again from the events and sets the marker. A store whose events or kept snapshot do
+not fit is left as it is and set aside, like one of marker 8 or older. The marker also stops
+the program before it. Its MCP server or a hook of a second installation
+may still start its daemon when no daemon runs; at marker 11 that daemon stops before it reads
 or writes anything, so two builds never take turns on one store. For this
 reason `tests/versions_in_docs.rs` refuses a new wire protocol with a marker that a release had.

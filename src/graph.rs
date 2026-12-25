@@ -21,7 +21,7 @@ use write::{add_file_and_say_if_known, put_aside, same_view, write_file, write_s
 
 const SCHEMA: i64 = 15;
 /// Files parsed in one pass. The rest wait for the next.
-pub const FILES_PER_PASS: usize = 1000;
+pub(crate) const FILES_PER_PASS: usize = 1000;
 pub(crate) const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
@@ -260,6 +260,25 @@ impl Index {
         Ok(notices)
     }
 
+    fn add_files_of_folders(
+        &self,
+        workspace_id: &str,
+        among: &mut BTreeSet<String>,
+    ) -> Result<(), Failure> {
+        let mut below = self.connection.prepare_cached(
+            "SELECT path FROM files WHERE workspace_id = ?1 AND path > ?2 || '/' AND path < ?2 || '0'",
+        )?;
+        let folders = among.iter().filter_map(|path| path.strip_suffix('/'));
+        let mut files = Vec::new();
+        for folder in folders {
+            for path in below.query_map([workspace_id, folder], |row| row.get(0))? {
+                files.push(path?);
+            }
+        }
+        among.extend(files);
+        Ok(())
+    }
+
     fn rows(
         &self,
         workspace_id: &str,
@@ -355,7 +374,10 @@ impl Index {
                 .insert(workspace_id.to_owned(), done(true, BTreeSet::new()));
             return Ok(Vec::new());
         }
-        let among = known.map(|known| known.differing(scan));
+        let mut among = known.map(|known| known.differing(scan));
+        if let Some(among) = &mut among {
+            self.add_files_of_folders(workspace_id, among)?;
+        }
         let view = ScanView::seen(scan, among.as_ref());
         let asked = (&view, among.as_ref());
         let notices = self.bring_up(workspace_id, root, revision, asked, deadline)?;

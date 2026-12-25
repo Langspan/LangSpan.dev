@@ -270,7 +270,7 @@ pub fn verify(path: &Path) -> StoreResult<Verdict> {
         super::check_existing_store(connection, path)?;
         Ok(Verdict {
             unread_receipts: super::retention::unread(connection)?,
-            ..check(connection)?
+            ..check(&*connection.unchecked_transaction()?, |_, _| Ok(()))?
         })
     })
 }
@@ -278,7 +278,7 @@ pub fn verify(path: &Path) -> StoreResult<Verdict> {
 pub(crate) fn verify_until(path: &Path, deadline: Instant) -> StoreResult<Option<Verdict>> {
     read_only(path, |connection| {
         connection.progress_handler(1000, Some(move || Instant::now() >= deadline))?;
-        match check(connection) {
+        match check(&*connection.unchecked_transaction()?, |_, _| Ok(())) {
             Err(error)
                 if error
                     .downcast_ref::<rusqlite::Error>()
@@ -395,9 +395,11 @@ fn immutable_uri(path: &Path) -> Option<String> {
     Some(uri)
 }
 
-fn check(connection: &Connection) -> StoreResult<Verdict> {
-    let read = connection.unchecked_transaction()?;
-    let gaps = gaps(&read)?;
+pub(super) fn check(
+    read: &Connection,
+    mut sound: impl FnMut(u64, &str) -> StoreResult<()>,
+) -> StoreResult<Verdict> {
+    let gaps = gaps(read)?;
     let mut statement = read.prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")?;
     let mut rows = statement.query([])?;
     let (mut after, mut head, mut events) = (0u64, GENESIS.to_string(), 0u64);
@@ -412,6 +414,7 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
         if from.is_none() || stored != expected {
             return Ok(verdict(events, None, Some(seq)));
         }
+        sound(seq, json)?;
         std::mem::swap(&mut head, &mut expected);
         (after, events) = (seq, events + 1);
     }
@@ -484,16 +487,16 @@ mod tests {
     #[test]
     fn a_compaction_deleting_an_earlier_gaps_predecessor_joins_the_gaps() {
         let mut connection = chained();
-        let head = check(&connection).unwrap().head;
+        let head = check(&connection, |_, _| Ok(())).unwrap().head;
         compact(&mut connection, "seq = 3 AND ?1 > 0");
-        assert!(check(&connection).unwrap().ok);
+        assert!(check(&connection, |_, _| Ok(())).unwrap().ok);
         compact(&mut connection, "seq <= 2 AND ?1 > 0");
-        let verdict = check(&connection).unwrap();
+        let verdict = check(&connection, |_, _| Ok(())).unwrap();
         assert_eq!((verdict.ok, verdict.events), (true, 2), "{verdict:?}");
         compact(&mut connection, "seq >= 4 AND ?1 > 0");
-        assert_eq!(check(&connection).unwrap().head, head);
+        assert_eq!(check(&connection, |_, _| Ok(())).unwrap().head, head);
         append(&connection, 6);
-        assert!(check(&connection).unwrap().ok);
+        assert!(check(&connection, |_, _| Ok(())).unwrap().ok);
     }
 
     /// A gap that did not follow the row the new run ended at is not
@@ -509,7 +512,10 @@ mod tests {
             )
             .unwrap();
         compact(&mut connection, "seq <= 2 AND ?1 > 0");
-        assert_eq!(check(&connection).unwrap().broken_at, Some(4));
+        assert_eq!(
+            check(&connection, |_, _| Ok(())).unwrap().broken_at,
+            Some(4)
+        );
     }
 
     #[test]

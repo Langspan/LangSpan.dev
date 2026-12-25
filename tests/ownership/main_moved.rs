@@ -16,6 +16,7 @@ use std::{fs, path::Path};
 use support::git;
 use support::{HookRun, World};
 
+const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const LIB: &str = "pub struct State {\n    pub a: u32,\n}\n\npub fn helper() -> u32 {\n    1\n}\n";
 crate::fixture!(Fixture);
@@ -49,13 +50,21 @@ impl Fixture {
     fn prompt_in(&self, workspace: &str, root: &Path) -> String {
         self.told_at("UserPromptSubmit", ALICE, workspace, root)
     }
+    fn told_within(&self, budget_ms: &str) -> String {
+        self.told_by("UserPromptSubmit", ALICE, ("work", &self.work()), budget_ms)
+    }
     fn told_at(&self, event: &str, session: &str, workspace: &str, root: &Path) -> String {
+        self.told_by(event, session, (workspace, root), "4000")
+    }
+    fn told_by(&self, event: &str, session: &str, at: (&str, &Path), budget_ms: &str) -> String {
+        let (workspace, root) = at;
         let event = json!({
             "session_id": session, "transcript_path": "/dev/null", "cwd": root,
             "hook_event_name": event, "prompt": "carry on", "source": "startup",
         });
         let state = self.state_dir();
-        let mut command = support::hook_command(&state, "claude-code", workspace, root, &[]);
+        let budget = ["--budget-ms", budget_ms];
+        let mut command = support::hook_command(&state, "claude-code", workspace, root, &budget);
         let (bin, path) = (self.base.join("bin"), std::env::var("PATH").unwrap());
         command.env("PATH", format!("{}:{path}", bin.display()));
         command.env("LANGSPAN_TEST_SETTLE_MS", "0");
@@ -80,6 +89,24 @@ impl Fixture {
             }
         }
         text
+    }
+    fn git_stalls_at(&self, at: &str) {
+        let bin = self.base.join("bin");
+        let _ = fs::remove_dir_all(&bin);
+        fs::create_dir(&bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in {at} exec sleep 60 ;; esac\nPATH=${{PATH#*:}} exec git \"$@\"\n"
+        );
+        support::write_executable(bin.join("git"), script);
+    }
+    fn says(&self, what: &str) -> String {
+        let mut said = String::new();
+        support::wait_until(what, WAIT, || {
+            let _ = fs::remove_dir(self.base.join("bin/git.once"));
+            said = self.prompt();
+            said.contains(what)
+        });
+        said
     }
     /// A commit on `main`, as a merge there leaves it.
     fn on_main(&self, files: &[(&str, Option<&str>)], message: &str) {
@@ -243,20 +270,131 @@ fn a_file_changed_on_both_sides_beyond_those_compared_is_counted() {
     );
 }
 
-#[test]
-fn files_of_a_branch_that_were_not_compared_are_said_once() {
-    let f = Fixture::new();
-    let root = f.work();
-    names_of_80_kib(&root);
+fn changed_on_both_sides(f: &Fixture, files: usize) {
+    let (root, main_tree) = (f.work(), f.base.join("main-tree"));
+    for n in 0..files {
+        fs::write(root.join(format!("b{n}.txt")), "mine\n").unwrap();
+        fs::write(main_tree.join(format!("b{n}.txt")), "theirs\n").unwrap();
+    }
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "--quiet", "-m", "many files"]);
+    f.on_main(&[], "the same files");
+}
+
+#[test]
+fn a_slow_git_within_the_usual_time_ends_in_words_and_not_in_silence() {
+    let f = Fixture::new();
+    changed_on_both_sides(&f, 20);
+    known::logging(&f, "sleep 0.02\n");
+    let mut said = String::new();
+    support::wait_until("a word about main", WAIT, || {
+        said = f.told_within("1500");
+        said.contains("Not compared: ") || said.contains("` changed")
+    });
+    fs::remove_dir_all(f.base.join("bin")).unwrap();
+    assert!(
+        f.told().contains("moved under your work"),
+        "8 of 20 at a time"
+    );
+}
+
+#[test]
+fn a_submodule_changed_on_both_sides_hides_no_other_file() {
+    let f = Fixture::new();
+    changed_on_both_sides(&f, 1);
+    let nowhere = ["1", "2"].map(|digit| digit.repeat(40));
+    for (tree, elsewhere) in [f.work(), f.base.join("main-tree")].iter().zip(&nowhere) {
+        let here = git(tree, &["rev-parse", "HEAD"]);
+        for (commit, path) in [(elsewhere.as_str(), "sub_away"), (here.trim(), "sub_here")] {
+            let link = format!("160000,{commit},{path}");
+            git(tree, &["update-index", "--add", "--cacheinfo", &link]);
+        }
+        git(tree, &["commit", "--quiet", "-m", "submodules"]);
+    }
+    let newer_git = "while IFS= read -r name; do case $name in \
+        *:sub_away) echo \"$name submodule\" ;; \
+        *) printf '%s\\n' \"$name\" | git \"$@\" ;; esac; done; exit";
+    let newer_git = format!("case \"$*\" in *--batch*) {newer_git} ;; esac\n");
+    known::logging(&f, &newer_git);
+    let told = f.says("moved under your work");
+    assert!(told.contains("`b0.txt` changed"), "{told}");
+    assert!(!told.contains("sub_"), "{told}");
+}
+
+#[test]
+fn twenty_files_changed_on_both_sides_start_git_no_more_often_than_one() {
+    for files in [1, 20] {
+        let f = Fixture::new();
+        changed_on_both_sides(&f, files);
+        known::logging(&f, "");
+        let mut prompts = (0..5).map(|_| known::counted(&f, &f.work()));
+        let told = prompts.find(|(told, _)| told.contains("moved under your work"));
+        let (_, starts) = told.expect("it is told");
+        assert!(starts <= 10, "{files}: {starts}");
+    }
+}
+
+#[test]
+fn each_file_is_told_with_the_last_commit_that_changed_it() {
+    let f = Fixture::new();
     f.write("src/lib.rs", &LIB.replace("a: u32", "a: u64"));
-    let theirs = LIB.replace("a: u32", "a: i64");
-    f.on_main(&[("src/lib.rs", Some(&theirs))], "change State");
+    f.claude_writes(
+        ALICE,
+        "write-2",
+        "src/other.rs",
+        "pub fn other() { mine() }\n",
+    );
+    let tree = f.base.join("main-tree");
+    git(&tree, &["checkout", "--quiet", "-b", "side"]);
+    f.on_main(
+        &[("src/other.rs", Some("pub fn other() { theirs() }\n"))],
+        "on the side",
+    );
+    let other = short_head(&tree);
+    git(&tree, &["checkout", "--quiet", "main"]);
+    let mut lib = String::new();
+    for kind in ["i8", "i64"] {
+        f.on_main(
+            &[(
+                "src/lib.rs",
+                Some(&LIB.replace("a: u32", &format!("a: {kind}"))),
+            )],
+            kind,
+        );
+        lib = short_head(&tree);
+    }
+    git(&tree, &["merge", "--quiet", "--no-edit", "side"]);
+    f.on_main(&[("src/new.rs", Some("pub fn new() {}\n"))], "a third file");
     let told = f.told();
-    assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
-    assert!(told.contains("\n- Not compared: "), "{told}");
-    assert!(!f.prompt().contains("Not compared"));
+    for (path, commit) in [("src/lib.rs", lib), ("src/other.rs", other)] {
+        assert!(
+            told.contains(&format!("changed in `{path}` (commit {commit})")),
+            "{told}"
+        );
+    }
+}
+
+#[test]
+fn files_of_a_branch_that_were_not_compared_are_said_once() {
+    for a_slow_look_first in [false, true] {
+        let f = Fixture::new();
+        let root = f.work();
+        names_of_80_kib(&root);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "--quiet", "-m", "many files"]);
+        f.write("src/lib.rs", &LIB.replace("a: u32", "a: u64"));
+        let theirs = LIB.replace("a: u32", "a: i64");
+        f.on_main(&[("src/lib.rs", Some(&theirs))], "change State");
+        let mut told = String::new();
+        if a_slow_look_first {
+            f.git_stalls_at("*--batch*)");
+            told = f.says("too many to read; 1 more file(s)");
+            fs::remove_dir_all(f.base.join("bin")).unwrap();
+        }
+        told.extend((0..5).map(|_| f.prompt()));
+        assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+        assert_eq!(told.matches("too many to read").count(), 1, "{told}");
+    }
 }
 
 #[test]
@@ -311,8 +449,8 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
 }
 
 /// A Git read the hook had to stop at its deadline is no answer. A `git`
-/// first on the hook's PATH never finishes reading the file `State` moved
-/// to, so the move cannot be read: it is not told as a removal, and the
+/// first on the hook's PATH never reads a second set of files, those `State`
+/// may have moved to, so the move cannot be read: it is not told as a removal, and the
 /// next prompt, with Git answering, tells the move. A process test: what is
 /// verified is the hook's handling of a Git child it stopped.
 #[test]
@@ -322,29 +460,75 @@ fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
         "src/lib.rs",
         &LIB.replace("pub a: u32,", "pub a: u32,\n    pub b: u32,"),
     );
+    f.claude_writes(ALICE, "write-2", "src/both.txt", "mine\n");
     f.on_main(
         &[
+            ("src/both.txt", Some("theirs\n")),
             ("src/lib.rs", Some("pub fn helper() -> u32 {\n    1\n}\n")),
             (
                 "src/state.rs",
-                Some("pub struct State {\n    pub a: u32,\n}\n"),
+                Some("pub struct State {\n    pub a: u32,\n}\n\npub fn other() {}\n"),
             ),
+            ("src/other.rs", Some("")),
         ],
-        "move State into state.rs",
+        "move State and other into state.rs",
     );
-    let bin = f.base.join("bin");
-    fs::create_dir(&bin).unwrap();
-    let stall = "#!/bin/sh\ncase \"$*\" in *cat-file*:src/state.rs) exec sleep 60 ;; esac\n\
-                 PATH=${PATH#*:} exec git \"$@\"\n";
-    support::write_executable(bin.join("git"), stall);
-    let told = f.prompt();
-    assert!(!told.contains("moved under your work"), "{told}");
-    fs::remove_dir_all(&bin).unwrap();
+    f.git_stalls_at("*--name-status*)");
+    f.says("there was no time to list what changed");
+    f.git_stalls_at("*--batch*) mkdir \"$0.once\" ||");
+    let told = f.says("Not compared: 1 more file(s) that you and `main` changed");
+    assert!(!told.contains("`State`"), "{told}");
+    assert!(told.contains("`src/both.txt` changed"), "{told}");
+    fs::remove_dir(f.base.join("bin/git.once")).unwrap();
+    assert_eq!(f.prompt(), "", "nothing more was found");
+    f.claude_writes(ALICE, "write-3", "src/other.rs", "pub fn other(a: u8) {}\n");
+    fs::remove_dir(f.base.join("bin/git.once")).unwrap();
+    assert_eq!(f.prompt(), "", "one more file of the same `main`");
+    fs::remove_dir_all(f.base.join("bin")).unwrap();
     let told = f.told();
     assert!(
         told.contains("\n- `State` moved from `src/lib.rs` to `src/state.rs` (commit "),
         "{told}"
     );
+}
+
+#[test]
+fn a_look_whose_time_went_to_the_coordinator_says_so_once_and_only_after_an_edit() {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let f = Fixture::new();
+    f.on_main(&[("src/lib.rs", Some(""))], "empty lib.rs");
+    let slow = std::sync::Arc::new(AtomicBool::new(false));
+    let is_slow = slow.clone();
+    support::relayed(&f.state_dir(), move |asked, reply| {
+        if is_slow.load(SeqCst) && asked.contains("\"op\":\"session_register\"") {
+            let asked = std::time::Instant::now();
+            support::wait_until("the end of the look's quarter", WAIT, || {
+                asked.elapsed() > std::time::Duration::from_millis(1_100)
+            });
+        }
+        reply
+    });
+    let slowly = |event: &str, session: &str| {
+        slow.store(true, SeqCst);
+        let told = f.told_at(event, session, "work", &f.work());
+        slow.store(false, SeqCst);
+        told
+    };
+    let new = slowly("SessionStart", "new");
+    assert!(
+        !new.contains("`main`") && !new.contains("Not compared"),
+        "{new}"
+    );
+    f.write("src/other.rs", "pub fn other(a: u8) {}\n");
+    let told = slowly("UserPromptSubmit", ALICE);
+    let why = "Not compared: 1 file(s) you edited, because there was no time to ";
+    assert!(told.contains(why) && !told.contains("Merge"), "{told}");
+    let is_quiet = |n: u8| {
+        f.claude_writes(ALICE, &format!("new-{n}"), &format!("src/new{n}.rs"), "");
+        slowly("UserPromptSubmit", ALICE).is_empty()
+    };
+    let either_slow_step_is_said_once = (0..2).any(is_quiet);
+    assert!(either_slow_step_is_said_once);
 }
 
 #[test]

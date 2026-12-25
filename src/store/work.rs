@@ -44,12 +44,15 @@ pub(crate) fn counted(mut connection: Connection, path: &Path) -> Connection {
 
 pub(crate) fn count(connection: &mut Connection, path: &Path) {
     let store = path.to_owned();
+    let over_all_uses = Mutex::new(BTreeMap::<String, u64>::new());
     let add = move |event: TraceEvent<'_>| {
         if let TraceEvent::Profile(statement, _) = event {
             let mut done = DONE.lock().unwrap();
             let work = done.entry(store.clone()).or_default();
+            let sum = u64::try_from(statement.get_status(VmStep)).unwrap();
+            let before = (over_all_uses.lock().unwrap()).insert(statement.sql().into_owned(), sum);
             *work.steps.entry(statement.sql().into_owned()).or_default() +=
-                u64::try_from(statement.get_status(VmStep)).unwrap();
+                sum - before.filter(|before| *before <= sum).unwrap_or_default();
         }
     };
     connection

@@ -4,10 +4,10 @@
 //! as a sequence of records in pages, each resumed after an opaque cursor.
 
 use crate::{
-    Adoption, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, Lease, LeaseStatus,
-    LivenessStatus, Message, Note, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
-    SessionLiveness, State, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
-    state::Shared,
+    Adoption, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, KnownVersion,
+    KnownVersions, Lease, LeaseStatus, LivenessStatus, Message, Note, ScanCoverage, ScanFailure,
+    Session, SessionActivity, SessionId, SessionLiveness, State, UninstalledHost, Workspace,
+    WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -323,7 +323,7 @@ fn shed_idle_sessions(
             let last = view
                 .activity
                 .get(id.as_str())
-                .map_or(0, SessionActivity::last_seen_ms);
+                .map_or(0, |activity| activity.last_seen_ms());
             (last, id.to_string())
         })
         .collect();
@@ -410,8 +410,21 @@ macro_rules! status_table {
     (@apply map, $field:expr, $key:expr, $val:expr, into) => { let _ = $field.insert($key.into(), $val); };
     (@apply list, $field:expr, $key:expr, $val:expr) => { $field.entry($key).or_default().push($val); };
     (@apply mail, $field:expr, $key:expr, $val:expr) => { $field.push_read($key, $val); };
+    (@apply unread, $field:expr, $key:expr, $val:expr) => { let _ = $field.insert($key, $val); };
+    (@apply known, $field:expr, $key:expr, $val:expr) => { $field.entry($key).or_default().known.insert($val); };
     (@page map, $kind:expr, $field:expr, $after:expr, $make:expr) => { entries($kind, $field, $after, $make) };
-    (@page list, $kind:expr, $field:expr, $after:expr, $make:expr) => { lists($kind, $field, $after, $make) };
+    (@page unread, $kind:expr, $field:expr, $after:expr, $make:expr) => {{
+        entries($kind, $field, $after, |key, mut activity: Shared<SessionActivity>| {
+            activity.known = KnownVersions::default();
+            $make(key, activity)
+        })
+    }};
+    (@page known, $kind:expr, $field:expr, $after:expr, $make:expr) => {
+        versions($kind, $field, $after, $make)
+    };
+    (@page list, $kind:expr, $field:expr, $after:expr, $make:expr) => {
+        lists($kind, $field, $after, $make)
+    };
     (@page mail, $kind:expr, $field:expr, $after:expr, $make:expr) => {{
         let page: Vec<_> = lists($kind, &$field.listed(), $after, $make).collect();
         Box::new(page.into_iter())
@@ -425,7 +438,8 @@ status_table! {
     "lease"            => Lease { lease: Lease }:                      map(leases),
     "session_liveness" => SessionLiveness { liveness: SessionLiveness }: map(session_liveness),
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
-    "activity"         => Activity { activity: SessionActivity }:      map(activity),
+    "activity"         => Activity { activity: Shared<SessionActivity> }: unread(activity),
+    "known_version"    => KnownVersion { version: KnownVersion }:      known(activity),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
     "message"          => Message { message: Message }:                mail(messages),
@@ -563,6 +577,45 @@ fn entries<'a, K: Ord + Borrow<str> + Clone + Into<String> + 'a, V: Clone + 'a>(
             },
             record(key, value.clone()),
         )
+    }))
+}
+
+fn versions<'a>(
+    kind: usize,
+    map: &'a BTreeMap<String, Shared<SessionActivity>>,
+    after: Option<&Cursor>,
+    record: fn(String, KnownVersion) -> StatusRecord,
+) -> Page<'a> {
+    let after = match after {
+        Some(after) if after.position.kind > kind => return Box::new(iter::empty()),
+        Some(after) if after.position.kind == kind => {
+            after.position.key.split_once('\n').map(|(session, path)| {
+                (session.to_owned(), path.to_owned(), after.within.is_some())
+            })
+        }
+        _ => None,
+    };
+    let from = after.as_ref().map_or("", |(session, ..)| session.as_str());
+    let sessions = map.range::<str, _>((Bound::Included(from), Bound::Unbounded));
+    Box::new(sessions.flat_map(move |(session, activity)| {
+        let after = after.clone().filter(|(of, ..)| of == session);
+        let path = after
+            .as_ref()
+            .map_or(String::new(), |(_, path, _)| path.clone());
+        let versions = activity.known.since(path).skip_while(move |version| {
+            after
+                .as_ref()
+                .is_some_and(|(_, path, within)| !within && version.path == *path)
+        });
+        versions.map(move |version| {
+            let key = format!("{session}\n{}", version.path);
+            let position = StatusPosition {
+                kind,
+                index: 0,
+                key,
+            };
+            (position, record(session.clone(), version.clone()))
+        })
     }))
 }
 

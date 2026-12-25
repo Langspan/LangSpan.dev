@@ -12,10 +12,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, Outcome, REFUSAL_PATHS, RefusalKind, SPARE_KNOWN, Session,
-    SessionId, State, ToolIdentity, WorkspaceId, activity_mut, current_session, drop_unowed, error,
-    interface_hold, is_hex_digest, known_session, known_versions, last_peer_edit, lines,
-    normalized_files, normalized_paths, policy, status_line, validate::ensure, validate_batch,
+    Command, CoreError, Decision, Event, Outcome, REFUSAL_PATHS, RefusalKind, Session, SessionId,
+    State, ToolIdentity, WorkspaceId, activity_mut, current_session, error, interface_hold,
+    is_hex_digest, known_session, known_version, last_peer_edit, lines, normalized_files,
+    normalized_paths, observation::explain, policy, status_line, validate::ensure, validate_batch,
     validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
 };
 
@@ -106,7 +106,7 @@ pub const LINE_HORIZON_MS: u64 = 30 * 60 * 1000;
 /// At most this many regions in one admission, over all its paths.
 pub const MAX_REGIONS: usize = 64;
 /// No region line beyond this: far past the line count of a 1 MiB file.
-pub const MAX_REGION_LINE: u32 = 2_000_000;
+pub(crate) const MAX_REGION_LINE: u32 = 2_000_000;
 /// A symbol key names at most this many nested definitions.
 pub const MAX_KEY_DEPTH: usize = 8;
 const MAX_KEY_NAME_BYTES: usize = 128;
@@ -300,10 +300,10 @@ fn stale_files(
     base: &[ObservedFile],
     expected: &[ObservedFile],
 ) -> Vec<StaleFile> {
-    let known = known_versions(state, &session.session_id);
+    let known = |path: &str| known_version(state, &session.session_id, path);
     base.iter()
         .filter_map(|file| {
-            let recorded = known.iter().find(|version| version.path == file.path);
+            let recorded = known(&file.path);
             let claimed = expected.iter().find(|claim| claim.path == file.path);
             let (read, at_ms) = match (recorded, claimed) {
                 (Some(version), _) if version.state == file.state => return None,
@@ -323,9 +323,7 @@ fn stale_files(
                     at_ms,
                 )
                 .filter(|(peer, _)| {
-                    known_versions(state, peer)
-                        .iter()
-                        .find(|known| known.path == file.path)
+                    known_version(state, peer, &file.path)
                         .is_none_or(|known| known.state == file.state)
                 })
                 .map(|(id, _)| id.to_owned()),
@@ -824,7 +822,7 @@ fn check_admit_base(
                 .iter()
                 .any(|old| old.path == file.path && old.state == file.read)
     });
-    stale.extend(unseen_whole_files(
+    stale.extend(unseen_files(
         state,
         session,
         base,
@@ -867,15 +865,14 @@ fn check_admit_base(
             outcome: Outcome::UnreadLines { lines: unread },
         })));
     }
-    let known = known_versions(state, &session.session_id);
+    let known = |path: &str| known_version(state, &session.session_id, path);
     let base_unknown = paths
         .iter()
         .filter(|path| {
             let supplied = base.iter().find(|file| &file.path == *path);
             !matches!(supplied.map(|file| &file.state), Some(FileState::Missing))
                 && !(supplied.is_some()
-                    && (known.iter().any(|version| &version.path == *path)
-                        || expected.iter().any(|claim| &claim.path == *path)))
+                    && (known(path).is_some() || expected.iter().any(|claim| &claim.path == *path)))
         })
         .cloned()
         .collect();
@@ -987,10 +984,9 @@ pub(crate) fn decide_admit(
     })
 }
 
-/// Whole-file paths on disk that `session` has no recorded version of.
-/// A missing path, a path the session already read or wrote, and a path
-/// the call does not mark are left to the ordinary rules.
-fn unseen_whole_files(
+/// Paths on disk that `session` has no recorded version of, of those this call
+/// writes whole or, if it let its reads go, of all.
+fn unseen_files(
     state: &State,
     session: &Session,
     base: &[ObservedFile],
@@ -998,15 +994,15 @@ fn unseen_whole_files(
     expected: &[ObservedFile],
     whole_file: &[String],
 ) -> Vec<StaleFile> {
-    let known = known_versions(state, &session.session_id);
-    let mut seen = BTreeSet::new();
-    whole_file
+    let known = |path: &str| known_version(state, &session.session_id, path);
+    let forgot = (state.activity.get(&session.session_id)).is_some_and(|activity| activity.forgot);
+    paths
         .iter()
-        .filter(|path| paths.binary_search(path).is_ok() && seen.insert(path.as_str()))
+        .filter(|path| forgot || whole_file.contains(path))
         .filter_map(|path| {
             let file = base.iter().find(|file| &file.path == path)?;
             let unseen = matches!(file.state, FileState::Present { .. })
-                && !known.iter().any(|version| &version.path == path)
+                && known(path).is_none()
                 && !expected.iter().any(|claim| &claim.path == path);
             unseen.then(|| StaleFile {
                 path: path.clone(),
@@ -1312,27 +1308,20 @@ pub(crate) fn apply_source_observed(
     at_ms: &u64,
     generation: &u64,
 ) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
+    let workspace_id = current_session(state, session_id)?.workspace_id.clone();
     ensure(
         *generation == state.generation && !files.is_empty() && normalized_files(files)? == *files,
         "invalid_event",
         "A source observation names sorted, unique files in the current generation",
     )?;
-    let activity = activity_mut(state, session_id);
-    for file in files.iter().rev() {
-        activity.known.retain(|version| version.path != file.path);
-        activity.known.insert(
-            0,
-            KnownVersion {
-                path: file.path.clone(),
-                state: file.state.clone(),
-                at_ms: *at_ms,
-            },
-        );
-    }
-    drop_unowed(&mut activity.known, SPARE_KNOWN, |version| {
-        (0, version.at_ms)
+    let versions = files.iter().map(|file| KnownVersion {
+        path: file.path.clone(),
+        state: file.state.clone(),
+        at_ms: *at_ms,
     });
+    let activity = activity_mut(state, session_id);
+    versions.for_each(|version| activity.known.insert(version));
+    explain(state, &workspace_id, files);
     Ok(())
 }
 

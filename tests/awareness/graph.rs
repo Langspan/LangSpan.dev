@@ -16,6 +16,7 @@ use crate::support;
 use support::git;
 
 const WAIT: Duration = Duration::from_secs(60);
+const SEVERAL_PASSES: Duration = Duration::from_millis(500);
 
 fn add_event_history(world: &mut World) {
     world.stop_daemon();
@@ -173,7 +174,7 @@ impl World {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .current_dir(&self.base)
                 .env("LANGSPAN_AUTOSTART", "off")
-                .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
+                .env("LANGSPAN_TEST_SCAN_EVERY_MS", "50")
                 .env("LANGSPAN_TEST_STANDING_BUDGET_MS", "4000")
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.base.join("state")))
@@ -236,8 +237,33 @@ impl World {
         serde_json::from_str(&line).unwrap()
     }
     fn graph(&self, query: &str, subject: &str) -> Value {
-        let (_, text) = self.cli(&["graph", query, "app", subject, "--json"]);
+        self.graph_in("app", query, subject)
+    }
+    fn graph_in(&self, workspace: &str, query: &str, subject: &str) -> Value {
+        let (_, text) = self.cli(&["graph", query, workspace, subject, "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
+    }
+    fn written(&self) -> [Option<(u64, std::time::SystemTime)>; 2] {
+        ["state.sqlite3-wal", "graph.sqlite3-wal"].map(|name| {
+            let log = fs::metadata(self.base.join("state").join(name)).ok()?;
+            Some((log.len(), log.modified().ok()?))
+        })
+    }
+    /// Looks until there is an answer: again when the coordinator has written
+    /// something, or after 100 ms, for what it keeps in memory alone.
+    #[track_caller]
+    fn watch<T>(&self, what: &str, mut look: impl FnMut() -> Result<T, String>) -> T {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            match look() {
+                Ok(answer) => return answer,
+                Err(seen) => assert!(Instant::now() < deadline, "never saw {what}: {seen}"),
+            }
+            let (written, looked) = (self.written(), Instant::now());
+            while self.written() == written && looked.elapsed() < Duration::from_millis(100) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
     }
     fn wait_for(
         &self,
@@ -246,20 +272,28 @@ impl World {
         subject: &str,
         done: impl Fn(&Value) -> bool,
     ) -> Value {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let outcome = self.graph(query, subject);
+        self.wait_for_in("app", what, query, subject, done)
+    }
+    fn wait_for_in(
+        &self,
+        workspace: &str,
+        what: &str,
+        query: &str,
+        subject: &str,
+        done: impl Fn(&Value) -> bool,
+    ) -> Value {
+        self.watch(what, || {
+            let outcome = self.graph_in(workspace, query, subject);
             if done(&outcome) {
-                return outcome;
+                Ok(outcome)
+            } else {
+                Err(format!("{outcome:#}"))
             }
-            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        })
     }
     /// Wait until the note `id` is about `path` alone.
     fn wait_for_note(&self, id: &str, path: &str) {
-        let deadline = Instant::now() + WAIT;
-        loop {
+        self.watch(&format!("the note at {path}"), || {
             let (_, text) = self.cli(&["status", "--json"]);
             let status: Value = serde_json::from_str(&text).unwrap();
             let notes = status["outcome"]["state"]["notes"]["app"].clone();
@@ -271,14 +305,11 @@ impl World {
                 .map(|note| note["paths"].clone())
                 .collect();
             if paths == [json!([path])] {
-                break;
+                Ok(())
+            } else {
+                Err(format!("{notes:#}"))
             }
-            assert!(
-                Instant::now() < deadline,
-                "the note never moved to {path}: {notes:#}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        });
     }
     /// The hook's coverage, its additional context, and for a failure
     /// message: its detail (which ends with the hook's own elapsed ms) and
@@ -461,15 +492,14 @@ impl World {
             .unwrap()
     }
     fn wait_for_inflight(&self, what: &str, done: impl Fn(&[String]) -> bool) {
-        let deadline = Instant::now() + WAIT;
-        loop {
+        self.watch(what, || {
             let found = self.inflight();
             if done(&found) {
-                return;
+                Ok(())
+            } else {
+                Err(format!("{found:#?}"))
             }
-            assert!(Instant::now() < deadline, "never saw {what}: {found:#?}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        });
     }
 }
 
@@ -662,17 +692,7 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
         "src/upload.rs",
         "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && path.len() > 0\n}\n",
     );
-    let deadline = Instant::now() + WAIT;
-    let context = loop {
-        if let Some(context) = w
-            .prompt("alice")
-            .filter(|context| context.contains("Interface change"))
-        {
-            break context;
-        }
-        assert!(Instant::now() < deadline, "alice was never told");
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let context = told(&w, "alice", "");
     assert!(
         context.contains(r#"Interface change in "src/upload.rs""#),
         "{context}"
@@ -762,11 +782,7 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
     );
     let public = HEADER.replace("*cart)", "*cart, struct coupon *coupon)");
     w.edits("alice", "a2", "include/orders.h", &public);
-    let context = support::wait_for("bob told of the interface change", WAIT, || {
-        w.prompt("bob")
-            .filter(|context| context.contains("Interface change"))
-            .ok_or_else(|| "no interface change yet".to_string())
-    });
+    let context = told(&w, "bob", "");
     for part in [
         r#"Interface change in "include/orders.h""#,
         "claude-code.alice",
@@ -894,11 +910,14 @@ fn noticed(w: &World) -> String {
 /// delayed notice is recorded.
 fn a_delayed_notice_is_recorded(w: &World) {
     change_upload(w, "first: u8");
-    let deadline = Instant::now() + WAIT;
-    while !noticed(w).contains("first: u8") {
-        assert!(Instant::now() < deadline, "the notice never arrived");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.watch("the notice", || {
+        let notices = noticed(w);
+        if notices.contains("first: u8") {
+            Ok(())
+        } else {
+            Err(notices)
+        }
+    });
 }
 
 /// An index pass of the old checkout that reports after `workspace move
@@ -1151,17 +1170,11 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
 /// Wait until `session`'s next prompt carries an interface notice holding
 /// `text`.
 fn told(w: &World, session: &str, text: &str) -> String {
-    let deadline = Instant::now() + WAIT;
-    loop {
-        if let Some(context) = w
-            .prompt(session)
+    w.watch(&format!("{session} told {text}"), || {
+        w.prompt(session)
             .filter(|context| context.contains("Interface change") && context.contains(text))
-        {
-            return context;
-        }
-        assert!(Instant::now() < deadline, "{session} was never told {text}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+            .ok_or_else(|| "nothing of it".into())
+    })
 }
 
 #[test]
@@ -1221,8 +1234,7 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
 /// The interface changes the event log holds for `name`, newest first, each
 /// with the `path` of its notice, once there are `count`.
 fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
-    let deadline = Instant::now() + WAIT;
-    loop {
+    w.watch(&format!("{count} changes of {name}"), || {
         let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
         let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
         let mut found = Vec::new();
@@ -1237,26 +1249,42 @@ fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
             }
         }
         if found.len() >= count {
-            return found;
+            Ok(found)
+        } else {
+            Err(format!("{outcome:#}"))
         }
-        assert!(
-            Instant::now() < deadline,
-            "never saw {count} changes of {name}: {outcome:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
+    })
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            fs::copy(entry.path(), to).unwrap();
+        }
     }
 }
 
 #[test]
 fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
-    let w = World::new();
+    let w = World::with_daemon_env(vec![("LANGSPAN_TEST_SCAN_EVERY_MS", "2000".into())]);
     for n in 0..30 {
         let other = w.base.join(format!("other-{n:02}"));
-        fs::create_dir_all(other.join("src")).unwrap();
-        fs::write(other.join("src/lib.rs"), "pub fn other() {}\n").unwrap();
-        git(&other, &["init", "--quiet", "--initial-branch=main"]);
-        git(&other, &["add", "."]);
-        git(&other, &["commit", "--quiet", "-m", "init"]);
+        if n == 0 {
+            fs::create_dir_all(other.join("src")).unwrap();
+            fs::write(other.join("src/lib.rs"), "pub fn other() {}\n").unwrap();
+            git(
+                &other,
+                &["init", "--quiet", "--template=", "--initial-branch=main"],
+            );
+            git(&other, &["add", "."]);
+            git(&other, &["commit", "--quiet", "-m", "init"]);
+        } else {
+            copy_folder(&w.base.join("other-00"), &other);
+        }
         let (code, text) = w.cli(&[
             "workspace",
             "add",
@@ -1270,14 +1298,8 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
     let main = fs::read_to_string(w.work().join("src/main.rs")).unwrap();
     for n in 0..30 {
         let id = format!("other-{n:02}");
-        support::wait_for(&format!("the first scan of {id}"), WAIT, || {
-            let (_, text) = w.cli(&["graph", "references", &id, "other", "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            if outcome["coverage"]["current_files"] == 1 {
-                Ok(())
-            } else {
-                Err(outcome.to_string())
-            }
+        w.wait_for_in(&id, "its first scan", "references", "other", |outcome| {
+            outcome["coverage"]["current_files"] == 1
         });
     }
     let mut content = main;
@@ -1298,10 +1320,8 @@ fn a_workspace_where_a_session_acts_is_indexed_promptly_among_many() {
     }
 }
 
-/// No worktree has anything in flight for 1 s: five index passes at
-/// the daemon's 200 ms `LANGSPAN_TEST_SCAN_EVERY_MS`.
 fn nothing_in_flight_over_several_passes(w: &World) {
-    support::holds_for("nothing in flight", Duration::from_secs(1), || {
+    support::holds_for("nothing in flight", SEVERAL_PASSES, || {
         assert_eq!(w.inflight(), Vec::<String>::new());
         true
     });
@@ -1316,17 +1336,11 @@ fn inflight_lines(context: &str) -> Vec<&str> {
 
 /// Wait until `session`'s next prompt in `app` carries an in-flight line.
 fn told_inflight(w: &World, session: &str) -> String {
-    let deadline = Instant::now() + WAIT;
-    loop {
-        if let Some(context) = w
-            .prompt(session)
+    w.watch(&format!("{session} told what is in flight"), || {
+        w.prompt(session)
             .filter(|context| !inflight_lines(context).is_empty())
-        {
-            return context;
-        }
-        assert!(Instant::now() < deadline, "{session} was never told");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+            .ok_or_else(|| "nothing".into())
+    })
 }
 
 fn not_told_inflight(context: Option<String>) -> bool {
@@ -1347,7 +1361,7 @@ fn what_was_in_flight_is_not_told_of_a_worktree_nobody_looked_at_since() {
     w.wait_for("bob's call", "references", "quota", |outcome| {
         paths(&outcome["references"]) == ["src/main.rs:4"]
     });
-    support::holds_for("a commit is not in flight", Duration::from_secs(1), || {
+    support::holds_for("a commit is not in flight", SEVERAL_PASSES, || {
         not_told_inflight(w.prompt("bob"))
     });
 }
@@ -1401,7 +1415,7 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
     );
     support::holds_for(
         "an unchanged signature is not told again",
-        Duration::from_secs(1),
+        SEVERAL_PASSES,
         || not_told_inflight(w.prompt("bob")),
     );
 
@@ -1462,13 +1476,10 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
         paths(&outcome["references"]) == ["src/main.rs:9"]
     });
     let mut told: Vec<String> = Vec::new();
-    let deadline = Instant::now() + WAIT;
     while told.len() < 7 {
-        assert!(Instant::now() < deadline, "told only {told:?}");
-        let Some(context) = w.prompt("bob") else {
-            std::thread::sleep(Duration::from_millis(100));
-            continue;
-        };
+        let context = w.watch("more told", || {
+            w.prompt("bob").ok_or_else(|| format!("only {told:?}"))
+        });
         assert!(context.len() <= 2400, "{}", context.len());
         let lines = inflight_lines(&context);
         assert_eq!(
@@ -1598,23 +1609,17 @@ fn told_names(context: &str) -> Vec<String> {
 fn tell_all(w: &World, session: &str, wanted: &[String]) {
     let deadline = Instant::now() + WAIT * 4;
     let mut told: Vec<String> = Vec::new();
-    let mut prompts = 0;
     while told.len() < wanted.len() {
+        let missing = || wanted.iter().filter(|name| !told.contains(name));
         assert!(
             Instant::now() < deadline,
-            "after {prompts} prompts, told {} of {}; missing {:?}",
-            told.len(),
-            wanted.len(),
-            wanted
-                .iter()
-                .filter(|name| !told.contains(name))
-                .collect::<Vec<_>>()
+            "untold {:?}",
+            missing().collect::<Vec<_>>()
         );
-        prompts += 1;
-        let Some(context) = w.prompt(session) else {
-            std::thread::sleep(Duration::from_millis(100));
-            continue;
-        };
+        let context = w.watch("more told", || {
+            w.prompt(session)
+                .ok_or_else(|| format!("untold {:?}", missing().collect::<Vec<_>>()))
+        });
         for name in told_names(&context) {
             assert!(wanted.contains(&name), "{name} was not to be told");
             assert!(!told.contains(&name), "{name} told twice");
@@ -1840,19 +1845,11 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     fs::rename(&loose, &aside).unwrap();
     let changed = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str, role: &str) -> bool {\n    user == role\n}\n";
     w.edits_in("tree", &tree, "alice", "a1", "src/upload.rs", changed);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["graph", "references", "tree", "gate", "--json"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["symbols"][0]["signature"]
+    w.wait_for_in("tree", "her edit", "references", "gate", |outcome| {
+        outcome["symbols"][0]["signature"]
             .as_str()
             .is_some_and(|signature| signature.contains("role"))
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    });
     nothing_in_flight_over_several_passes(&w);
     fs::rename(&aside, &loose).unwrap();
     w.wait_for_inflight("the changed gate", |found| {
@@ -2113,27 +2110,17 @@ fn renamed_in_another_worktree(
     let w = World::with_files(Vec::new(), files);
     let tree = w.linked_tree();
     for workspace in ["app", "tree"] {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = w.cli(&["graph", "references", workspace, old, "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            if outcome["coverage"]["current_files"] == 3 {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{workspace} never indexed: {outcome:#}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        w.wait_for_in(workspace, "its files", "references", old, |outcome| {
+            outcome["coverage"]["current_files"] == 3
+        });
     }
     assert!(w.prompt("bob").is_none_or(|context| !context.contains(old)));
     w.edits_in("tree", &tree, "alice", "a1", path, renamed);
-    let deadline = Instant::now() + WAIT;
-    while !notice_for(&w, path).is_some_and(|notice| notice.to_string().contains(new)) {
-        assert!(Instant::now() < deadline, "no rename notice");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.watch("the rename notice", || {
+        let notice = notice_for(&w, path).map(|notice| notice.to_string());
+        let of_it = notice.as_ref().is_some_and(|notice| notice.contains(new));
+        of_it.then_some(()).ok_or_else(|| format!("{notice:?}"))
+    });
     (w, tree)
 }
 
@@ -2516,11 +2503,9 @@ fn a_rename_reaches_the_one_working_on_the_last_of_forty_callers() {
         outcome["coverage"]["current_files"] == files.len()
     });
     w.edits("alice", "a1", "src/config.rs", LOAD_CONFIG);
-    let deadline = Instant::now() + WAIT;
-    while notice_in(&w, "app", "src/config.rs").is_none() {
-        assert!(Instant::now() < deadline, "no rename notice");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.watch("the rename notice", || {
+        notice_in(&w, "app", "src/config.rs").ok_or_else(|| "none".into())
+    });
     let root = w.work();
     let path = root.join(callers.last().unwrap());
     let bob = |event: &str, tool: &str, input: Value| {
@@ -2683,21 +2668,10 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     let told = writes_a_caller(&w, "bob", "b1-again").expect("no alert before the merge");
     assert!(told.contains(TOLD_RENAME), "{told}");
     git(&w.work(), &["merge", "--quiet", "--no-edit", "feature"]);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["graph", "references", "app", "load_config", "--json"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["coverage"]["current_files"] == 3
+    w.wait_for("the merge", "references", "load_config", |outcome| {
+        outcome["coverage"]["current_files"] == 3
             && outcome.to_string().contains("pub fn load_config")
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "merge never indexed: {outcome:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    });
     assert!(
         writes_a_caller_in(&w, "carol", "c1", "src/summary.rs")
             .is_none_or(|context| !context.contains("parse_config")),
@@ -2778,21 +2752,9 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
         "{context}"
     );
     git(&root, &["merge", "--quiet", "--no-edit", "feature"]);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, text) = w.cli(&["graph", "references", "app", "LoadConfig", "--json"]);
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["coverage"]["current_files"] == 3
-            && outcome["symbols"][0]["name"] == "LoadConfig"
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "merge never indexed: {outcome:#}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    w.wait_for("the merge", "references", "LoadConfig", |outcome| {
+        outcome["coverage"]["current_files"] == 3 && outcome["symbols"][0]["name"] == "LoadConfig"
+    });
     assert!(
         writes("carol", "c1", "src/Summary.cs")
             .is_none_or(|context| !context.contains("ParseConfig")),
@@ -2823,8 +2785,7 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
         )
         .1
     };
-    let deadline = Instant::now() + WAIT;
-    let line = loop {
+    let line = w.watch("Bob's caller ranked", || {
         let context = ask(&format!("{:?}", Instant::now())).unwrap_or_default();
         let line = context
             .lines()
@@ -2832,14 +2793,10 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
             .map(str::to_owned);
         if let Some(line) = line.filter(|line| line.contains(r#""src/report.rs""#)) {
             assert!(!context.contains(r#"- "load_config": "#), "{context}");
-            break line;
+            return Ok(line);
         }
-        assert!(
-            Instant::now() < deadline,
-            "Bob's caller never ranked: {context}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    };
+        Err(context)
+    });
     assert!(
         line.starts_with(
             r#"- "parse_config": function at "src/config.rs":1-3, exported: "pub fn parse_config(text: &str) -> usize"; used by "src/report.rs" (1, you edited it), "src/main.rs" (1); no other indexed file mentions it"#
@@ -3293,18 +3250,13 @@ fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &
         &format!("ws-{workspace_id}"),
     ]);
     assert_eq!(code, 0, "{text}");
-    support::wait_for("the worktree workspace to be indexed", WAIT, || {
-        let (code, text) = w.cli(&["graph", "references", workspace_id, "upload", "--json"]);
-        if code != 0 {
-            return Err(text);
-        }
-        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-        if outcome["coverage"]["current_files"] == 3 {
-            Ok(())
-        } else {
-            Err(outcome.to_string())
-        }
-    });
+    w.wait_for_in(
+        workspace_id,
+        "its files",
+        "references",
+        "upload",
+        |outcome| outcome["coverage"]["current_files"] == 3,
+    );
     wt
 }
 

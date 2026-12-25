@@ -7,10 +7,23 @@
 //! is each symbol whose body differs from the merge base's.
 mod known;
 
-use crate::{fs::local, git::GitError, ids::sha256, ownership::worktree, text::clean};
+use crate::{
+    fs::local,
+    git::{GitError, output},
+    ids::sha256,
+    ownership::worktree,
+    text::clean,
+};
 use known::{Known, Stamps, ref_stamps};
 use langspan_graph::{FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
-use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
+use std::{
+    cell::{Cell, OnceCell},
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+    path::Path,
+    thread::ScopedJoinHandle,
+    time::Instant,
+};
 
 /// The branch whose moves are told: the remote's default branch, else a
 /// local `main`.
@@ -73,9 +86,10 @@ enum Answer {
 }
 
 type RefsBefore = Option<Stamps>;
-type Asked = (RefsBefore, Option<Target>);
+type Asked = (RefsBefore, Vec<String>, Option<Target>);
 
 enum Target {
+    OutOfTime,
     NothingNew,
     Ahead(String, String, String),
 }
@@ -83,18 +97,30 @@ enum Target {
 pub(super) fn look(config: &super::Config, session_id: &str, deadline: Instant) -> Looked {
     let now = Instant::now();
     let deadline = now + deadline.saturating_duration_since(now) / 4;
-    let root = config.root.clone();
-    let answer = match Known::read(&config.state_dir, &root, session_id) {
+    let (state_dir, root) = (config.state_dir.clone(), config.root.clone());
+    let session = session_id.to_owned();
+    let answer = match Known::read(&state_dir, &root, session_id) {
         Some(known) => Answer::Known(known),
-        None => Answer::Asked(std::thread::spawn(move || ask(&root, deadline))),
+        None => Answer::Asked(std::thread::spawn(move || {
+            ask(&root, deadline, &|| {
+                worktree::session_paths(&state_dir, &root, &session, deadline)
+            })
+        })),
     };
     Looked { answer, deadline }
 }
 
-fn ask(root: &Path, deadline: Instant) -> Asked {
+fn ask(root: &Path, deadline: Instant, journaled: &dyn Fn() -> Vec<String>) -> Asked {
     let before = ref_stamps(root, &[]);
-    let git = |args: &[&str]| git(root, args, deadline);
-    (before, upstream_base(&git))
+    let journaled = journaled();
+    let asked = Questions::new(root, deadline);
+    let target = upstream_base(&|args| asked.text(args, GIT_LIMIT));
+    let late = target.is_none() && asked.out_of_time.get();
+    (
+        before,
+        journaled,
+        late.then_some(Target::OutOfTime).or(target),
+    )
 }
 
 /// The section for `session_id`, within `room` bytes and a quarter of the
@@ -106,9 +132,7 @@ pub(super) fn section(
     room: usize,
     looked: Looked,
 ) -> (Option<Upstream>, usize) {
-    let upstream = section_before_deadline(config, session_id, room.saturating_sub(2), looked)
-        .ok()
-        .flatten();
+    let upstream = section_before_deadline(config, session_id, room.saturating_sub(2), looked);
     let room = upstream.as_ref().map_or(room, |upstream| {
         room.saturating_sub(upstream.text.len() + 2)
     });
@@ -120,12 +144,12 @@ fn section_before_deadline(
     session_id: &str,
     room: usize,
     Looked { answer, deadline }: Looked,
-) -> Result<Option<Upstream>, DeadlineExceeded> {
+) -> Option<Upstream> {
     let (state_dir, root) = (config.state_dir.as_path(), config.root.as_path());
     let journaled = || worktree::session_paths(state_dir, root, session_id, deadline);
-    let (before, target) = match answer {
-        Answer::Known(known) if known.is_all(root, journaled) => return Ok(None),
-        Answer::Known(_) => ask(root, deadline),
+    let (before, journaled, target) = match answer {
+        Answer::Known(known) if known.is_all(root, journaled) => return None,
+        Answer::Known(_) => ask(root, deadline, &journaled),
         Answer::Asked(asked) => asked.join().unwrap_or_default(),
     };
     let remember = |told: &str, others: &[String], files: (BTreeSet<String>, &[String])| {
@@ -140,25 +164,41 @@ fn section_before_deadline(
             known.write(state_dir, root, told);
         }
     };
+    let late = |of: &str, slow: &str| {
+        let files = journaled.iter().collect::<BTreeSet<_>>().len();
+        let text = format!(
+            "Not compared: {files} file(s) you edited, because there was no time to {slow}"
+        );
+        let key = digest(format!("{session_id}\0late\0{of}").as_bytes());
+        let new = files > 0 && text.len() <= room && !read_told(state_dir).contains(&key);
+        let keys = vec![key];
+        new.then_some(Upstream { text, keys })
+    };
     let (name, tip, base) = match target {
         Some(Target::Ahead(name, tip, base)) => (name, tip, base),
         Some(Target::NothingNew) => {
             remember(known::EVERY_SESSION, &[], Default::default());
-            return Ok(None);
+            return None;
         }
-        None => return Ok(None),
+        Some(Target::OutOfTime) => {
+            return late(&format!("{before:?}"), "find what the target branch has");
+        }
+        _ => return None,
     };
     let news = news(
         config,
         session_id,
         (&name, &tip, &base),
-        (&journaled(), deadline),
-    )?;
+        (&journaled, deadline),
+    );
+    let Some(news) = news else {
+        return late(&tip, "list what changed");
+    };
     if news.found.is_empty() {
         if news.git_answered_all {
             remember(session_id, &news.refs, (news.changed, &news.own));
         }
-        return Ok(None);
+        return None;
     }
     let what = if news.touched_my_code {
         "moved under your work: it changed code you edited here"
@@ -166,7 +206,7 @@ fn section_before_deadline(
         "has commits your branch lacks"
     };
     let name = clean(&name, NAME_LIMIT);
-    Ok(render(&format!("`{name}` {what}"), &name, news.found, room))
+    render(&format!("`{name}` {what}"), &name, news.found, room)
 }
 
 struct News {
@@ -183,138 +223,136 @@ fn news(
     session_id: &str,
     (name, tip, base): (&str, &str, &str),
     (journaled, deadline): (&[String], Instant),
-) -> Result<News, DeadlineExceeded> {
+) -> Option<News> {
     let (state_dir, root) = (config.state_dir.as_path(), config.root.as_path());
-    let whole = std::cell::Cell::new(true);
-    let ask = |args: &[&str], limit: usize| {
-        let read = crate::git::output(root, args, deadline, limit);
-        if matches!(&read, Err(error) if !matches!(error, GitError::Corrupt(_))) {
-            whole.set(false);
-        }
-        read.ok()
+    let asked = Questions::new(root, deadline);
+    let git = |args: &[&str]| {
+        let read = output(root, args, deadline, GIT_LIMIT);
+        asked.timed(read).ok().map(|bytes| text_of(&bytes))
     };
-    let ask_text = |args: &[&str], limit| ask(args, limit).map(|bytes| text_of(&bytes));
-    let git = |args: &[&str]| git(root, args, deadline);
-    let committed = ask_text(&between("--name-only", base, "HEAD"), GIT_LIMIT);
-    if committed.is_none() && Instant::now() >= deadline {
-        return Err(DeadlineExceeded);
+    let [committed, there, missing] =
+        lists(root, (base, tip), deadline).map(|list| asked.answered(list));
+    let told = read_told(state_dir);
+    let new = |of: &str, line: &dyn Fn() -> String| {
+        let key = digest(format!("{session_id}\0{of}").as_bytes());
+        (!told.contains(&key)).then(|| (key, line()))
+    };
+    if asked.out_of_time.get() {
+        return None;
     }
     let mine: BTreeSet<&str> = (journaled.iter().map(String::as_str))
         .chain(committed.as_deref().unwrap_or_default().split('\0'))
         .filter(|path| !path.is_empty())
         .collect();
-    let there = ask_text(&between("--name-status", base, tip), NAMES_LIMIT);
-    let there = there.map(|out| name_status(&out));
-    let (own, unread) = shared(&git, tip, journaled, (&mine, there.as_deref()));
-    let every = std::cell::OnceCell::new();
+    let [there, missing] = [there, missing].map(|out| out.map(|out| name_status(&out)));
+    let (own, mut unread) = shared(journaled, &mine, (there.as_deref(), missing.as_deref()));
+    let left = deadline.saturating_duration_since(Instant::now());
+    let search = Questions::new(root, Instant::now() + left / 2);
+    let every = OnceCell::new();
     let every = || {
-        let diff = [
-            "diff",
-            "--no-ext-diff",
-            "--name-status",
-            "-z",
-            "-M",
-            base,
-            tip,
-        ];
-        let read = every.get_or_init(|| ask_text(&diff, GIT_LIMIT).map(|out| name_status(&out)));
-        read.as_deref()
-    };
-    let unsearched = std::cell::Cell::new(false);
-    let blob = |rev: &str, path: &str| -> Result<Option<Vec<u8>>, DeadlineExceeded> {
-        if Instant::now() >= deadline {
-            return Err(DeadlineExceeded);
+        let args = "diff --no-ext-diff --name-status -z -M".split(' ');
+        let args: Vec<&str> = args.chain([base, tip]).collect();
+        let read = every
+            .get_or_init(|| search.text(&args, GIT_LIMIT).map(|out| name_status(&out)))
+            .as_deref();
+        match read {
+            None if search.out_of_time.get() => Err(DeadlineExceeded),
+            read => Ok(read),
         }
-        let object = format!("{rev}:{path}");
-        let args = ["--no-replace-objects", "cat-file", "blob", &object];
-        let read = ask(&args, MAX_SOURCE_BYTES);
-        if read.is_none() && Instant::now() >= deadline {
-            return Err(DeadlineExceeded);
-        }
-        Ok(read)
     };
-    let moved_to = |from: &str,
-                    name: &str,
-                    kind: SymbolKind|
-     -> Result<Option<(String, String)>, DeadlineExceeded> {
-        let mut others = (every().unwrap_or_default().iter())
-            .filter_map(|(_, to, _)| to.as_deref())
-            .filter(|to| *to != from);
+    let (unsearched, searched) = (Cell::new(false), OnceCell::new());
+    let moved_to = |from: &str, name: &str, kind: SymbolKind| {
+        let others = every()?.unwrap_or_default().iter();
+        let others = others.filter_map(|(_, to, _)| to.as_deref());
+        let first = others.clone().take(MAX_FILES + 1);
+        let read = searched.get_or_init(|| search.blobs(first.map(|to| at(tip, to)).collect()));
+        let read = read.as_ref().ok_or(DeadlineExceeded)?;
+        let mut others = others.filter(|to| *to != from);
         for to in others.by_ref().take(MAX_FILES) {
-            let Some(bytes) = blob(tip, to)? else {
-                continue;
-            };
-            if let Some(moved) = moved_body(to, &bytes, name, kind) {
+            let there = read.get(&at(tip, to));
+            if let Some(moved) = there.and_then(|bytes| moved_body(to, bytes, name, kind)) {
                 return Ok(Some((to.to_owned(), moved)));
             }
         }
-        if every().is_none() || others.next().is_some() {
-            unsearched.set(true);
-        }
+        unsearched.set(unsearched.get() || every()?.is_none() || others.next().is_some());
         Ok(None)
     };
-    let told = read_told(state_dir);
+    let destination = |(old, to, _): &Change| match to {
+        Some(to) => Ok(Some(to.clone())),
+        None => Ok((every()?.unwrap_or_default().iter())
+            .find(|(from, _, _)| from == old)
+            .and_then(|(_, to, _)| to.clone())),
+    };
+    let placed: Vec<_> = own
+        .iter()
+        .map(|change| (change, destination(change)))
+        .collect();
+    let names = placed.iter().flat_map(|((old, _, added), to)| {
+        let to = to.as_ref().ok().and_then(Option::as_ref);
+        let before = !*added && to.is_none_or(|to| to == old);
+        [before.then(|| at(base, old)), to.map(|to| at(tip, to))]
+    });
+    let read = asked.blobs(names.flatten().collect());
     let mut pending = Vec::new();
-    for (old, to, added) in &own {
-        let renamed = || {
-            (every()?.iter().find(|(from, _, _)| from == old))?
-                .1
-                .as_deref()
-        };
-        let items = match to.as_deref().or_else(renamed) {
-            Some(to) if to != old => {
-                let moved = blob(tip, to)?.map(|bytes| digest(&bytes));
-                vec![Item::FileMoved(to.to_owned(), moved.unwrap_or_default())]
+    for ((old, _, added), to) in &placed {
+        let items = || {
+            let to = to.as_ref().map_err(|late| *late)?.as_deref();
+            let read = read.as_ref().ok_or(DeadlineExceeded)?;
+            let there = |rev, exists| match exists {
+                true => read.get(&at(rev, old)).map(Vec::as_slice),
+                false => Some(Default::default()),
+            };
+            if let Some(to) = to.filter(|to| to != old) {
+                let moved = read.get(&at(tip, to)).map(|bytes| digest(bytes));
+                return Ok(vec![Item::FileMoved(
+                    to.to_owned(),
+                    moved.unwrap_or_default(),
+                )]);
             }
-            to => {
-                let there = |rev, exists| match exists {
-                    true => blob(rev, old),
-                    false => Ok(Some(Vec::new())),
-                };
-                let before = there(base, !*added)?;
-                let (Some(before), Some(after)) = (before, there(tip, to.is_some())?) else {
-                    continue;
-                };
-                let now = worktree::read_file(root, old).flatten().unwrap_or_default();
-                compare(old, &before, &now, &after, &|name, kind| {
-                    moved_to(old, name, kind)
-                })?
-            }
+            let Some((before, after)) = there(base, !*added).zip(there(tip, to.is_some())) else {
+                return Ok(Vec::new());
+            };
+            let now = worktree::read_file(root, old).flatten().unwrap_or_default();
+            compare(old, before, &now, after, &|name, kind| {
+                moved_to(old, name, kind)
+            })
         };
-        if !items.is_empty() {
-            pending.push((old.as_str(), items));
+        match items() {
+            Ok(items) if items.is_empty() => {}
+            Ok(items) => pending.push((old.as_str(), items)),
+            Err(DeadlineExceeded) => unread += 1,
         }
     }
-    if committed.as_deref() != Some("") {
-        retain_differences(&mut pending, &git, "HEAD", tip);
+    if let Some(missing) = &missing {
+        retain_differences(&mut pending, missing);
     }
     let refs = retain_unlanded(&mut pending, &git, (root, deadline), (name, tip));
-    let mut found = Vec::new();
-    let range = format!("{base}..{tip}");
-    for (old, items) in pending {
-        let commit = git(&["log", "-1", "--format=%h", &range, "--", old]).unwrap_or_default();
-        for item in items {
-            let key = digest(format!("{session_id}\0{old}\0{item:?}").as_bytes());
-            if !told.contains(&key) && found.len() < MAX_ITEMS {
-                found.push((key, words(old, &item, &commit)));
-            }
-        }
+    let is_late = asked.out_of_time.get() || Instant::now() >= deadline && refs.is_empty();
+    if is_late {
+        unread += pending.len();
+        pending.clear();
     }
+    let commits = last_commits(&asked, &pending, (base, tip));
+    let untold = pending.iter().flat_map(|(old, items)| {
+        let commit = commits.get(*old).map_or("", String::as_str);
+        items
+            .iter()
+            .filter_map(move |item| new(&format!("{old}\0{item:?}"), &|| words(old, item, commit)))
+    });
+    let mut found: Vec<_> = untold.take(MAX_ITEMS).collect();
     let touched_my_code = !found.is_empty();
     let shown = clean(name, NAME_LIMIT);
-    if let Some(line) = not_compared(&shown, committed.is_none(), unread, unsearched.get()) {
-        let key = digest(format!("{session_id}\0{line}").as_bytes());
-        if !told.contains(&key) {
-            found.push((key, line));
-        }
-    }
-    if Instant::now() >= deadline {
-        return Err(DeadlineExceeded);
-    }
+    let line = not_compared(&shown, committed.is_none(), unread, unsearched.get());
+    let whole = asked.whole.get() && search.whole.get() && !is_late;
+    found.extend(line.and_then(|line| {
+        let (of_tip, _) = new(tip, &String::new)?;
+        let (of_line, _) = new(if whole { &line } else { tip }, &String::new)?;
+        Some((format!("{of_tip}\n{of_line}"), line))
+    }));
     let changed: BTreeSet<String> = (there.unwrap_or_default().into_iter())
         .map(|(path, _, _)| path)
         .collect();
-    Ok(News {
+    Some(News {
         found,
         touched_my_code,
         own: (mine.iter().filter(|path| changed.contains(**path)))
@@ -322,7 +360,104 @@ fn news(
             .collect(),
         changed,
         refs,
-        git_answered_all: whole.get(),
+        git_answered_all: whole,
+    })
+}
+
+struct Questions<'a> {
+    root: &'a Path,
+    deadline: Instant,
+    whole: Cell<bool>,
+    out_of_time: Cell<bool>,
+}
+
+impl<'a> Questions<'a> {
+    fn new(root: &'a Path, deadline: Instant) -> Self {
+        let (whole, out_of_time) = (Cell::new(true), Cell::new(false));
+        Self {
+            root,
+            deadline,
+            whole,
+            out_of_time,
+        }
+    }
+
+    fn timed(&self, read: Result<Vec<u8>, GitError>) -> Result<Vec<u8>, GitError> {
+        if read == Err(GitError::TimedOut) {
+            self.out_of_time.set(true);
+        }
+        read
+    }
+
+    fn text(&self, args: &[&str], limit: usize) -> Option<String> {
+        self.answered(output(self.root, args, self.deadline, limit))
+    }
+
+    fn answered(&self, read: Result<Vec<u8>, GitError>) -> Option<String> {
+        if matches!(&read, Err(error) if !matches!(error, GitError::Corrupt(_))) {
+            self.whole.set(false);
+        }
+        self.timed(read).ok().map(|bytes| text_of(&bytes))
+    }
+
+    fn blobs(&self, names: Vec<String>) -> Option<BTreeMap<String, Vec<u8>>> {
+        let names = names.into_iter().map(|name| (name.clone(), name)).collect();
+        let max = MAX_SOURCE_BYTES as u64;
+        let read = worktree::read_blobs(self.root, names, max, self.deadline);
+        if read.is_none() {
+            self.whole.set(false);
+        }
+        read.map(BTreeMap::from_iter)
+    }
+}
+
+fn at(rev: &str, path: &str) -> String {
+    format!("{rev}:{path}")
+}
+
+fn last_commits(
+    asked: &Questions,
+    pending: &[(&str, Vec<Item>)],
+    (base, tip): (&str, &str),
+) -> BTreeMap<String, String> {
+    if pending.is_empty() {
+        return BTreeMap::new();
+    }
+    let range = format!("{base}..{tip}");
+    let form = "--literal-pathspecs log -c --no-renames --no-show-signature --name-only -z";
+    let mut args: Vec<&str> = form.split(' ').collect();
+    args.extend(["--format=%x01%h", &range, "--"]);
+    args.extend(pending.iter().map(|(path, _)| *path));
+    let (mut commit, mut last) = ("", BTreeMap::new());
+    let listed = asked.text(&args, NAMES_LIMIT).unwrap_or_default();
+    for field in listed.split('\0') {
+        match field.strip_prefix('\u{1}') {
+            Some(next) => commit = next,
+            None => {
+                let path = field.strip_prefix('\n').unwrap_or(field).to_owned();
+                last.entry(path).or_insert_with(|| commit.to_owned());
+            }
+        }
+    }
+    last
+}
+
+fn lists(
+    root: &Path,
+    (base, tip): (&str, &str),
+    deadline: Instant,
+) -> [Result<Vec<u8>, GitError>; 3] {
+    let lists = [
+        ("--name-only", base, "HEAD", GIT_LIMIT),
+        ("--name-status", base, tip, NAMES_LIMIT),
+        ("--name-status", "HEAD", tip, NAMES_LIMIT),
+    ];
+    std::thread::scope(|scope| {
+        let list = |(form, from, to, limit)| {
+            scope.spawn(move || output(root, &between(form, from, to), deadline, limit))
+        };
+        let read = |list: ScopedJoinHandle<_>| list.join().unwrap_or(Err(GitError::TimedOut));
+        lists.map(list).map(read)
     })
 }
 
@@ -346,7 +481,16 @@ fn retain_unlanded(
     let landed = ["refs/remotes", "refs/langspan/land"]
         .map(|kind| format!("{kind}/{}/{}", policy.remote, policy.onto));
     if let Some(integration) = integration_ref(git, &policy, &landed, name) {
-        retain_differences(pending, git, &integration, tip);
+        let between = between("--name-status", &integration, tip);
+        let mut args = vec!["--literal-pathspecs"];
+        args.extend(between);
+        args.push("--");
+        args.extend(pending.iter().flat_map(|(path, items)| {
+            std::iter::once(*path).chain(items.iter().filter_map(Item::destination))
+        }));
+        if let Some(changed) = git(&args) {
+            retain_differences(pending, &name_status(&changed));
+        }
     }
     landed.into()
 }
@@ -379,10 +523,9 @@ impl Item {
 
 /// The session's files the target changed too, and how many more there are.
 fn shared(
-    git: &impl Fn(&[&str]) -> Option<String>,
-    tip: &str,
     journaled: &[String],
-    (mine, there): (&BTreeSet<&str>, Option<&[Change]>),
+    mine: &BTreeSet<&str>,
+    (there, missing): (Option<&[Change]>, Option<&[Change]>),
 ) -> (Vec<Change>, usize) {
     let Some(there) = there else {
         return (Vec::new(), mine.len());
@@ -391,11 +534,9 @@ fn shared(
         .filter(|(path, _, _)| mine.contains(path.as_str()))
         .cloned()
         .collect();
-    if own.len() > MAX_FILES {
-        let paths = own.iter().map(|(path, _, _)| path.as_str()).collect();
-        if let Some(differ) = changed(git, "HEAD", tip, &paths) {
-            own.retain(|(path, _, _)| differ.iter().any(|(other, _, _)| other == path));
-        }
+    if let Some(missing) = missing.filter(|_| own.len() > MAX_FILES) {
+        let missing: BTreeSet<_> = missing.iter().map(|(path, _, _)| path).collect();
+        own.retain(|(path, _, _)| missing.contains(path));
     }
     own.sort_by_key(|(path, _, _)| !journaled.contains(path));
     let rest = own.split_off(own.len().min(MAX_FILES)).len();
@@ -422,49 +563,7 @@ fn not_compared(target: &str, branch: bool, files: usize, moves: bool) -> Option
 
 type Change = (String, Option<String>, bool);
 
-fn changed(
-    git: &impl Fn(&[&str]) -> Option<String>,
-    from: &str,
-    to: &str,
-    paths: &BTreeSet<&str>,
-) -> Option<Vec<Change>> {
-    if paths.is_empty() {
-        return Some(Vec::new());
-    }
-    let mut args = vec![
-        "--literal-pathspecs",
-        "diff",
-        "--no-ext-diff",
-        "--no-renames",
-        "--ignore-submodules=none",
-        "--name-status",
-        "-z",
-        from,
-        to,
-        "--",
-    ];
-    args.extend(paths);
-    git(&args).map(|out| name_status(&out))
-}
-
-fn retain_differences(
-    pending: &mut Vec<(&str, Vec<Item>)>,
-    git: &impl Fn(&[&str]) -> Option<String>,
-    branch: &str,
-    tip: &str,
-) {
-    if pending.is_empty() {
-        return;
-    }
-    let paths: BTreeSet<_> = pending
-        .iter()
-        .flat_map(|(path, items)| {
-            std::iter::once(*path).chain(items.iter().filter_map(Item::destination))
-        })
-        .collect();
-    let Some(changed) = changed(git, branch, tip, &paths) else {
-        return;
-    };
+fn retain_differences(pending: &mut Vec<(&str, Vec<Item>)>, changed: &[Change]) {
     let differs = |path: &str| {
         changed
             .iter()
@@ -629,11 +728,6 @@ fn digest(bytes: &[u8]) -> String {
         .get(..32)
         .unwrap_or_default()
         .to_owned()
-}
-
-fn git(root: &Path, args: &[&str], deadline: Instant) -> Option<String> {
-    let bytes = crate::git::output(root, args, deadline, GIT_LIMIT).ok()?;
-    Some(text_of(&bytes))
 }
 
 fn text_of(bytes: &[u8]) -> String {

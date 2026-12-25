@@ -127,7 +127,7 @@ fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
     .apply(&mut state)
     .unwrap();
 
-    let concerned = ["src/a.rs".to_owned()].into();
+    let concerned = BTreeSet::from(["src/a.rs".to_owned()]).into();
     let found = brief_inflight(&index, &state, "alice", "main", &concerned).unwrap();
     let names: Vec<&str> = found.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(

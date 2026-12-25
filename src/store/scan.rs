@@ -68,8 +68,6 @@ impl Store {
         let to_come = (left.len() as u64).saturating_sub(snapshot.coverage.unreadable);
         let watched = self.behind.contains_key(workspace_id);
         let behind = self.behind.get(workspace_id).cloned().unwrap_or_default();
-        let unknown = |path: &String| !self.known_by_session(workspace_id, path, None);
-        let mut unexplained = head_moved && to_come > 0 && left.iter().any(unknown);
         let mut restored = 0usize;
         for change in changes {
             if change.before.as_ref().is_some_and(|b| b.dirty)
@@ -81,8 +79,6 @@ impl Store {
                 .then(|| observed_file_state(change.before.as_ref()))
                 .transpose()?;
             let after = observed_file_state(change.after.as_ref())?;
-            unexplained = unexplained
-                || head_moved && !self.known_by_session(workspace_id, &change.path, Some(&after));
             if before.as_ref().is_some_and(|b| *b != after) {
                 content_changes.push(ObservedFile {
                     path: change.path.clone(),
@@ -97,6 +93,15 @@ impl Store {
                 related_operation_ids: Vec::new(),
             });
         }
+        let unread = left.iter().filter(|_| to_come > 0);
+        let unread = unread.map(|path| (path.as_str(), None));
+        let read = commands.iter().filter_map(|command| match command {
+            Command::ObserveDisk { path, after, .. } => Some((path.as_str(), Some(after))),
+            _ => None,
+        });
+        let changed = unread.chain(read);
+        let unexplained =
+            head_moved && !(self.state.unknown_in(workspace_id, changed, None)).is_empty();
         let previous_branches = previous
             .as_deref()
             .map(observed_branches)
@@ -233,19 +238,6 @@ impl Store {
             }
         }
         Ok(row.map_or(Previous::None, |row| Previous::Stored { row, parts }))
-    }
-
-    fn known_by_session(&self, workspace_id: &str, path: &str, after: Option<&FileState>) -> bool {
-        self.state.activity().iter().any(|(session, activity)| {
-            self.state
-                .sessions()
-                .get(session)
-                .is_some_and(|s| s.workspace_id == workspace_id)
-                && activity
-                    .known
-                    .iter()
-                    .any(|v| v.path == path && after.is_none_or(|after| v.state == *after))
-        })
     }
 }
 
