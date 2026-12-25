@@ -1,4 +1,4 @@
-# Limits and what isn't verified
+# What LangSpan sees and what it doesn't
 
 **For:** anyone deciding whether LangSpan fits their work, or reading its
 claims.
@@ -10,9 +10,22 @@ shows and doesn't show.
 - Coordination covers edits that go through the hooks. Writes outside them, and
   edits a host approves after a hold ends, can bypass it. Your agent host's
   permissions and your review still apply.
+- Your own editor isn't watched while you type. LangSpan notices the changed
+  file afterwards: an agent that read it before is normally stopped once at its
+  next edit and told to read it again.
+- LangSpan prevents accidents. It doesn't stop an agent that wants to get around
+  it.
+- LangSpan works on one computer. Agents on two computers don't see each other,
+  even in the same repository.
 - Interface notices match names. They don't resolve types, so they're advisory.
 - A hold doesn't establish that changes in different files are compatible.
 - In one folder, one agent's unfinished edit can break another's build.
+- If your main branch takes only pull requests, LangSpan can't push to it. After
+  your yes it tries once, keeps the finished pieces and names `gh pr create`.
+  For such a project, `langspan line off` turns the pushing off, and you open
+  your pull requests as before.
+- LangSpan is before version 1.0. Commands and settings can still change from
+  one release to the next; the [changelog](../../CHANGELOG.md) says what did.
 - When one command changes more than 64 files, LangSpan doesn't record which
   lines are whose, so `langspan commit --mine` leaves those files out and lists
   them. The agent is told right after the command.

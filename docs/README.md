@@ -83,7 +83,7 @@ take over an ended session's work.
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
 | [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, and the check on the way |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session |
-| [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
+| [What LangSpan sees and what it doesn't](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
 | [Security model](security/threat-model.md) | Trust boundaries and threats |
 | [Architecture](architecture.md) | Components, protocol versions and the module map |
 

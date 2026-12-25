@@ -137,7 +137,7 @@ The coordinator, the state and the source index are local. LangSpan has no
 server of its own; [what leaves your machine](../reference/what-leaves-your-machine.md)
 lists what a command you run sends to your Git remote or GitHub. Coordination
 is cooperative: it covers edits that go through the hooks, and a write outside
-them can bypass it ([limits](limits.md)).
+them can bypass it. [What LangSpan sees and what it doesn't](limits.md) says more.
 
 ## Next
 

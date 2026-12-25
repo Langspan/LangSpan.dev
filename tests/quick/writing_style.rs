@@ -1,6 +1,6 @@
 //! The words of the writing style (docs/writing-style.md) and of the
 //! positioning (docs/positioning.md), in every Markdown page and in what the
-//! program prints.
+//! program prints. The README is free in its words; only its claims are read.
 
 use std::{path::Path, process::Command};
 
@@ -74,18 +74,6 @@ const CLAIMS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "a retired headline (docs/positioning.md); use the current tagline",
-        &[
-            "your agents. on the same page",
-            "run agents in parallel. build as a team",
-            "the open-source coordination layer",
-        ],
-    ),
-    (
-        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
-        &["hive mind", "hive-mind"],
-    ),
-    (
         "an inaccurate category (docs/positioning.md); say the lead orchestrates and LangSpan coordinates",
         &["langspan is an orchestrator", "langspan orchestrates"],
     ),
@@ -116,6 +104,22 @@ const CLAIMS: &[(&str, &[&str])] = &[
             "cloud tier",
             "langspan cloud",
         ],
+    ),
+];
+
+/// Wording no page uses but the README, which is free in its words.
+const WORDING: &[(&str, &[&str])] = &[
+    (
+        "a retired headline (docs/positioning.md); use the current tagline",
+        &[
+            "your agents. on the same page",
+            "run agents in parallel. build as a team",
+            "the open-source coordination layer",
+        ],
+    ),
+    (
+        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
+        &["hive mind", "hive-mind"],
     ),
 ];
 
@@ -192,6 +196,7 @@ fn claims(line: &str) -> Vec<(&'static str, &'static str)> {
     let line = line.to_lowercase();
     let phrases = CLAIMS
         .iter()
+        .chain(WORDING)
         .flat_map(|(why, phrases)| phrases.iter().map(move |phrase| (*phrase, *why)));
     phrases
         .filter(|(phrase, _)| line.contains(phrase))
@@ -210,6 +215,7 @@ fn markdown_uses_the_words_of_the_writing_style() {
     let pages = files(
         &["*.md"],
         &[
+            "README.md",
             "docs/writing-style.md",
             "docs/evidence/",
             "fixtures/",
@@ -252,7 +258,9 @@ fn public_markdown_claims_nothing_that_is_not_built_or_measured() {
     ) {
         for (n, line) in text.lines().enumerate() {
             for (phrase, why) in claims(line) {
-                if !DECISIONS.contains(&(&page, phrase)) {
+                let free =
+                    page == "README.md" && WORDING.iter().any(|(wording, _)| *wording == why);
+                if !free && !DECISIONS.contains(&(&page, phrase)) {
                     wrong.push(format!("{page}:{}: {phrase:?} is {why}", n + 1));
                 }
             }

@@ -8,12 +8,14 @@ terms session, hold and briefing.
 
 ## Who shares a folder
 
-Once you have agreed to landing, each Claude Code, Grok Build and Antigravity
-session works in its own folder. Agents share one folder in these cases:
+After your yes to `langspan setup`, in a repository with a remote and at least
+one commit, each Claude Code, Grok Build and Antigravity session works in its
+own folder. Agents share one folder in these cases:
 
 - The agents a session starts, such as a team, work in that session's folder.
 - Codex sessions work in your checkout, all in the same one.
-- When landing is off, every agent works in your checkout.
+- In a repository without a remote or a commit, or with `langspan line off`,
+  every agent works in your checkout.
 
 Between folders, LangSpan briefs each agent about the others' work, but a write
 in one is never held for another. A clash comes up when the second agent
@@ -120,4 +122,4 @@ Run `langspan status` to see the sessions.
 - A hold doesn't establish that changes to different files are compatible.
   Interface notices match names, not resolved types.
 
-[Limits and what isn't verified](limits.md) lists the rest.
+[What LangSpan sees and what it doesn't](limits.md) lists the rest.

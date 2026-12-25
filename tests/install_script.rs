@@ -821,13 +821,9 @@ fn the_script_never_evaluates_input_or_asks_for_root() {
 }
 
 #[test]
-fn the_docs_lead_with_the_one_line_install_and_the_release_attaches_it() {
+fn the_docs_give_the_one_line_install_and_the_release_attaches_it() {
     let readme = fs::read_to_string(repo("README.md")).unwrap();
-    let opening = readme.split_once("\n## ").unwrap().0;
-    assert!(
-        opening.lines().any(|line| line == ONE_LINE),
-        "README.md lacks {ONE_LINE:?}"
-    );
+    assert!(readme.contains(ONE_LINE), "README.md lacks {ONE_LINE:?}");
     let text = fs::read_to_string(repo("docs/install.md")).unwrap();
     let section = &text[text.find("# Install").unwrap()..];
     let one_line = section
