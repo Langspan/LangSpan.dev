@@ -250,11 +250,18 @@ jobs:
       - name: Stop while @latest is paused
         run: |
           set -euo pipefail
-          paused=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[]
+          issues=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[]
             | select(.pull_request == null and (.title | startswith("@latest paused")))
-            | select(.user.login == "github-actions[bot]" or (.author_association | IN("OWNER", "MEMBER")))
-            | .number')
-          [ -z "$paused" ] || { echo "the kill switch is on: issue #${paused%%$'\n'*} is open; close it, then rerun this job" >&2; exit 1; }
+            | [.user.login == "github-actions[bot]" or (.author_association | IN("OWNER", "MEMBER")), .number, .user.login]
+            | @tsv')
+          paused=
+          while read -r counts number login; do
+            case $counts in
+              true) paused=$number ;;
+              false) echo "::warning::issue #$number by $login pauses no release: only one that the workflow, an owner or a member opened does" ;;
+            esac
+          done <<<"$issues"
+          [ -z "$paused" ] || { echo "the kill switch is on: issue #$paused is open; close it, then rerun this job" >&2; exit 1; }
       - name: Require the release candidate green on every platform
         run: |
           set -euo pipefail

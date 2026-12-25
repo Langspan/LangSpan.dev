@@ -673,6 +673,11 @@ fn only_the_workflow_or_a_member_can_pause_latest() {
             "{login} {association}: {said}"
         );
         assert_eq!(said.contains("issue #7 is open"), counts, "{said}");
+        let warned = String::from_utf8_lossy(&stop.stdout);
+        let ignored = format!(
+            "::warning::issue #7 by {login} pauses no release: only one that the workflow, an owner or a member opened does\n"
+        );
+        assert_eq!(warned, if counts { "" } else { &ignored });
         let (pause, did) = run("Open the \"@latest paused\" issue", login, association);
         assert!(pause.status.success(), "{pause:?}");
         let own = "issue create --title @latest paused: post-publish check failed for 1.2.3";

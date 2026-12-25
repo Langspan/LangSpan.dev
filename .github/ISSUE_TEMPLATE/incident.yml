@@ -5,6 +5,7 @@ body:
     attributes:
       value: |
         Start the title with `main-red:` for a CI failure or `@latest paused` for a paused release.
+        Only an issue opened by a member or the workflow pauses a release.
   - type: textarea
     id: failure
     attributes:
