@@ -17,7 +17,7 @@ use std::{
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 
-struct Landing<'a> {
+pub(crate) struct Landing<'a> {
     world: &'a World,
     name: String,
     run: Owned,
@@ -30,7 +30,7 @@ impl World {
         world
     }
 
-    fn another_landing(&self) -> fs::File {
+    pub(crate) fn another_landing(&self) -> fs::File {
         let lander = self.place().join("land.lock");
         let lander = fs::File::create(lander).unwrap();
         let only_ours = fs::Permissions::from_mode(0o600);
@@ -39,7 +39,7 @@ impl World {
         lander
     }
 
-    fn lands_after_the_other(&self, commit: &str) -> Landing<'_> {
+    pub(crate) fn lands_after_the_other(&self, commit: &str) -> Landing<'_> {
         let name = format!("landing-{commit}");
         let said = fs::File::create(self.base.join(&name)).unwrap();
         let mut command = self.landing(&[commit]);
@@ -76,7 +76,7 @@ impl Landing<'_> {
         fs::read_to_string(self.world.base.join(&self.name)).unwrap()
     }
 
-    fn ends(mut self) -> (bool, String) {
+    pub(crate) fn ends(mut self) -> (bool, String) {
         let mut ended = None;
         support::wait_until("the landing to end", LIMIT, || {
             ended = self.run.child().try_wait().unwrap();

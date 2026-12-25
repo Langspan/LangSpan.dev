@@ -2,6 +2,8 @@ mod support;
 
 #[path = "land/any_repository.rs"]
 mod any_repository;
+#[path = "land/codex_hands_in.rs"]
+mod codex_hands_in;
 #[path = "land/consent.rs"]
 mod consent;
 #[path = "land/first_start.rs"]

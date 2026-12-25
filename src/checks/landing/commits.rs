@@ -33,8 +33,10 @@ pub fn land_commits(
             "name the commits to land, oldest first: `langspan commit --mine` prints them".into(),
         );
     }
+    let as_named_now = |name: &String| commit_at(cwd, name).unwrap_or_else(|| name.clone());
+    let commits: Vec<_> = commits.iter().map(as_named_now).collect();
     for _ in 0..2 {
-        if let Some(landed) = land_as_it_stands(state_dir, cwd, commits, say)? {
+        if let Some(landed) = land_as_it_stands(state_dir, cwd, &commits, say)? {
             return Ok(landed);
         }
     }
