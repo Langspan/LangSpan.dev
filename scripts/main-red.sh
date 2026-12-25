@@ -10,6 +10,7 @@ set -euo pipefail
 
 evidence='`Prevented-by: <test path, check or PR>`'
 marker='<!-- main-red-followup -->'
+by_workflow_or_member='(.user.login == "github-actions[bot]" or (.author_association | IN("OWNER", "MEMBER")))'
 
 need() {
   if [[ ! ${!1-} =~ ^($2)$ ]]; then
@@ -22,14 +23,16 @@ say() {
   printf '%s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-# Prints: prevented told main-red main-red-followup, each true or false.
+# Prints: prevented told main-red main-red-followup by_workflow_or_member, each true or false.
 facts() {
-  gh issue view "$1" --repo "$REPO" --json body,labels,comments --jq '
-    [.body, .comments[].body] as $texts | [.labels[].name] as $labels
+  local at=repos/$REPO/issues/$1
+  { gh api "$at" --jq . && gh api --paginate "$at/comments?per_page=100" --jq '.[]'; } | jq -rs '
+    .[0].body //= "" | [.[] | select('"$by_workflow_or_member"').body] as $texts | [.[0].labels[].name] as $labels
     | [any($texts[] | split("\n")[]; test("^Prevented-by: [^[:space:]]")),
        any($texts[]; contains("<!-- main-red-followup -->")),
        any($labels[]; . == "main-red"),
-       any($labels[]; . == "main-red-followup")]
+       any($labels[]; . == "main-red-followup"),
+       (.[0] | '"$by_workflow_or_member"')]
     | map(tostring) | join(" ")'
 }
 
@@ -104,11 +107,11 @@ report() {
   local title url number known body told=false prevented=false red=false followup=false
   title="main-red: $PLATFORM checks failing on main"
   url=$SERVER_URL/$REPO/actions/runs/$RUN_ID
-  number=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --limit 20 \
-    --json number,title --jq "map(select(.title == \"$title\").number) | min // \"\"")
+  number=$(gh api --paginate "repos/$REPO/issues?state=open&per_page=100" \
+    --jq ".[] | select(.pull_request == null and .title == \"$title\" and $by_workflow_or_member).number" | sort -n | sed -n 1p)
   if [ -n "$number" ]; then
     known=$(facts "$number")
-    read -r prevented told red followup <<<"$known"
+    read -r prevented told red followup _ <<<"$known"
   fi
   if [ "$RESULT" != success ]; then
     body=$(red_report)
@@ -130,7 +133,7 @@ report() {
   else
     relabel "$number" main-red-followup "$followup" main-red "$red"
     if [ "$told" = false ]; then
-      gh issue comment "$number" --repo "$REPO" --body "Main is green again. This issue stays open until someone adds a $evidence line naming what now stops this class of failure. Closing it without that line reopens it. $marker"
+      gh issue comment "$number" --repo "$REPO" --body "Main is green again. This issue stays open until a member adds a $evidence line naming what now stops this class of failure. Closing it without that line reopens it. $marker"
     fi
     say "Main is green. #$number remains open for prevention."
   fi
@@ -140,13 +143,12 @@ guard() {
   need ISSUE_NUMBER '[1-9][0-9]*'
   need ISSUE_TITLE '.+'
   need REPO '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
-  local incident known
-  incident=$(jq -r 'any(.[]; . == "main-red" or . == "main-red-followup")' <<<"$ISSUE_LABELS")
-  case $ISSUE_TITLE in "main-red:"* | "@latest paused"*) incident=true ;; esac
-  if [ "$incident" != true ]; then return; fi
+  local labeled known
+  labeled=$(jq -r 'any(.[]; . == "main-red" or . == "main-red-followup")' <<<"$ISSUE_LABELS")
+  case $ISSUE_TITLE in "main-red:"* | "@latest paused"*) ;; *) [ "$labeled" = true ] || return 0 ;; esac
   known=$(facts "$ISSUE_NUMBER")
-  if [[ $known != "true "* ]]; then
-    gh issue reopen "$ISSUE_NUMBER" --repo "$REPO" --comment "Reopened because this incident has no recorded prevention. Add a $evidence line to the body or a comment before closing."
+  if [[ $known == "false "* && ($labeled == true || $known == *" true") ]]; then
+    gh issue reopen "$ISSUE_NUMBER" --repo "$REPO" --comment "Reopened because this incident has no recorded prevention. A member has to add a $evidence line to the body or a comment before closing."
   fi
 }
 

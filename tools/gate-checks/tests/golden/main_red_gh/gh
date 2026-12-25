@@ -8,6 +8,9 @@ set -euo pipefail
   done
   echo
 } >>"$GOLDEN_ARGV"
+# Whoever a case names no author for is the workflow.
+by='{user: {login: "github-actions[bot]"}, author_association: "CONTRIBUTOR"}'
+shape=.
 case "$1 ${2:-}" in
   "issue create" | "issue comment")
     if [ "${!#}" = - ]; then cat >>"$GOLDEN_BODY"; fi
@@ -15,12 +18,19 @@ case "$1 ${2:-}" in
     exit
     ;;
   "issue edit" | "issue reopen" | "issue close" | "label create") exit ;;
-  "api "*) name=jobs.json ;;
+  "api "*/jobs*) name=jobs.json ;;
+  "api "*/issues/*) name=issue-view.json shape="$by + del(.comments)" ;;
+  "api "*)
+    case $3 in
+      */comments*) name=issue-view.json shape=".comments | map($by + .)" ;;
+      *) name=issue-list.json shape="map($by + .)" ;;
+    esac
+    ;;
   *) name=$1-$2.json ;;
 esac
 while [ "$1" != --jq ]; do shift; done
 for dir in "$GOLDEN_CASE" "$GOLDEN_STUB"; do
-  if [ -f "$dir/$name" ]; then jq -r "$2" "$dir/$name"; exit; fi
+  if [ -f "$dir/$name" ]; then jq "$shape" "$dir/$name" | jq -r "$2"; exit; fi
 done
 echo "gh: HTTP 404 ($name)" >&2
 exit 1

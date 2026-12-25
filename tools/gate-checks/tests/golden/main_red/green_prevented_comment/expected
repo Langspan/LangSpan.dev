@@ -2,7 +2,8 @@ exit 0
 @@@@ stdout
 Closed #9.
 @@@@ argv
-gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--limit] [20] [--json] [number,title]
-gh [issue] [view] [9] [--repo] [o/r] [--json] [body,labels,comments]
+gh [api] [--paginate] [repos/o/r/issues?state=open&per_page=100]
+gh [api] [repos/o/r/issues/9]
+gh [api] [--paginate] [repos/o/r/issues/9/comments?per_page=100]
 gh [issue] [close] [9] [--repo] [o/r] [--comment] [Linux is green on main again at c0ffee0000000000000000000000000000000003: https://github.com/o/r/actions/runs/200. Closing.]
 @@@@ body

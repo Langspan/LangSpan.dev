@@ -587,17 +587,20 @@ fn step_script(name: &str, header: &str) -> String {
         .join("\n")
 }
 
-/// The release's own archives, on both platforms the archives are for: a
+fn targets_and_runners(job: &str) -> Vec<&str> {
+    let rows = job.lines().map(str::trim);
+    rows.filter(|row| row.starts_with("- { target: ")).collect()
+}
+
+/// The release's own archives, on every platform they are built for: a
 /// skipped or failed run leaves the release a draft.
 #[test]
 fn the_release_is_smoked_from_its_own_archives() {
     let smoke = job(&workflow("release.yml"), "smoke");
-    for part in [
-        "target: x86_64-unknown-linux-gnu",
-        "target: aarch64-apple-darwin",
-        "ref: ${{ env.TAG }}",
-        "$SMOKE packaged --release-dir",
-    ] {
+    let build = job(&workflow("release-build.yml"), "build");
+    assert_eq!(targets_and_runners(&build).len(), 4, "{build}");
+    assert_eq!(targets_and_runners(&smoke), targets_and_runners(&build));
+    for part in ["ref: ${{ env.TAG }}", "$SMOKE packaged --release-dir"] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
     assert!(!smoke.contains("continue-on-error"), "{smoke}");
@@ -619,6 +622,69 @@ fn a_failed_install_of_latest_stops_the_next_release() {
         .find("startswith(\"@latest paused\")")
         .expect("platforms-green reads the kill switch");
     assert!(stop < green.find("scripts/green-sha.sh").unwrap());
+}
+
+const FAKE_GH_ISSUES: &str = r#"#!/bin/sh
+for filter; do :; done
+case "$1 $2" in
+  "issue comment" | "issue create") echo "$*" >> "$STUB_CALLS" ;;
+  *) printf '%s\n' "$STUB_ISSUES" | jq -r "$filter" ;;
+esac
+"#;
+
+#[test]
+fn only_the_workflow_or_a_member_can_pause_latest() {
+    let bin = temp_dir("paused");
+    support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_ISSUES);
+    let calls = bin.join("calls");
+    let run = |step: &str, login: &str, association: &str| {
+        fs::write(&calls, "").unwrap();
+        let issues = serde_json::json!([{
+            "number": 7, "title": "@latest paused: post-publish check failed",
+            "user": {"login": login}, "author_association": association
+        }]);
+        let script = step_script("release.yml", &format!("      - name: {step}\n"));
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("STUB_ISSUES", issues.to_string())
+            .env("STUB_CALLS", &calls)
+            .env("GH_REPO", "o/r")
+            .env("TAG", "v1.2.3")
+            .env("PREVIOUS", "1.2.2")
+            .env("RUN_URL", "https://runs/5")
+            .env("RUNNER_TEMP", &bin)
+            .output()
+            .unwrap();
+        (out, fs::read_to_string(&calls).unwrap())
+    };
+    for (login, association, counts) in [
+        ("github-actions[bot]", "CONTRIBUTOR", true),
+        ("someone", "OWNER", true),
+        ("someone", "MEMBER", true),
+        ("someone", "CONTRIBUTOR", false),
+        ("someone", "NONE", false),
+    ] {
+        let (stop, _) = run("Stop while @latest is paused", login, association);
+        let said = String::from_utf8_lossy(&stop.stderr);
+        assert_eq!(
+            stop.status.success(),
+            !counts,
+            "{login} {association}: {said}"
+        );
+        assert_eq!(said.contains("issue #7 is open"), counts, "{said}");
+        let warned = String::from_utf8_lossy(&stop.stdout);
+        let ignored = format!(
+            "::warning::issue #7 by {login} pauses no release: only one that the workflow, an owner or a member opened does\n"
+        );
+        assert_eq!(warned, if counts { "" } else { &ignored });
+        let (pause, did) = run("Open the \"@latest paused\" issue", login, association);
+        assert!(pause.status.success(), "{pause:?}");
+        let own = "issue create --title @latest paused: post-publish check failed for 1.2.3";
+        let expected = if counts { "issue comment 7 " } else { own };
+        assert!(did.starts_with(expected), "{login} {association}: {did}");
+    }
+    let _ = fs::remove_dir_all(&bin);
 }
 
 const FAKE_GH_POLICY: &str = r##"#!/bin/sh

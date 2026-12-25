@@ -2,7 +2,7 @@ exit 0
 @@@@ stdout
 Opened https://github.com/o/r/issues/7
 @@@@ argv
-gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--limit] [20] [--json] [number,title]
+gh [api] [--paginate] [repos/o/r/issues?state=open&per_page=100]
 gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
 gh [run] [list] [--repo] [o/r] [--workflow] [check.yml] [--event] [push] [--branch] [main] [--status] [success] [--limit] [1] [--json] [headSha]
 gh [label] [create] [main-red] [--repo] [o/r] [--force] [--color] [B60205] [--description] [A check is failing on main]
