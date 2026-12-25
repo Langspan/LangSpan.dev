@@ -283,18 +283,26 @@ fn the_command_writes_nothing_to_the_state_directory() {
         Duration::from_secs(20),
         || listing(&fixture.state_dir()),
     );
-    let index_log = fixture.state_dir().join("graph.sqlite3-wal");
-    support::wait_until(
-        "the coordinator to move the log into the index",
-        Duration::from_secs(20),
-        || fs::metadata(&index_log).is_ok_and(|log| log.len() == 0),
-    );
     let events = fixture.refusals();
-    let before = listing(&fixture.state_dir());
-    for _ in 0..3 {
-        fixture.line();
-    }
-    assert_eq!(listing(&fixture.state_dir()), before);
+    let all = || listing(&fixture.state_dir());
+    let but_the_index = || {
+        let mut files = all();
+        files.retain(|path, _| !path.to_string_lossy().contains("/graph.sqlite3"));
+        files
+    };
+    let first = but_the_index();
+    support::wait_until(
+        "calls that change nothing, not even the index the coordinator writes",
+        Duration::from_secs(20),
+        || {
+            let before = all();
+            for _ in 0..3 {
+                fixture.line();
+            }
+            assert_eq!(but_the_index(), first);
+            all() == before
+        },
+    );
     assert_eq!(fixture.refusals(), events);
 }
 
