@@ -175,7 +175,7 @@ fn an_item_that_goes_away_and_comes_back_is_told_again() {
 }
 
 #[test]
-fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_again() {
+fn an_interface_change_is_told_once_however_often_its_reader_edits_the_file() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
     edited(&mut state, "bob", "src/store.rs", 1_000);
@@ -194,10 +194,23 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
     assert_eq!(first.interface_changes.len(), 1);
     assert!(!prompt(&mut state, "alice", 3_000).changed);
     edited(&mut state, "alice", "src/api.rs", 4_000);
-    let again = prompt(&mut state, "alice", 5_000);
-    assert_eq!(again.interface_changes.len(), 1, "{again:?}");
-    assert_eq!(again.interface_changes[0].affected, ["src/api.rs"]);
-    assert!(!prompt(&mut state, "alice", 6_000).changed);
+    let edited_on = prompt(&mut state, "alice", 5_000);
+    assert!(!edited_on.changed, "{edited_on:?}");
+    assert!(edited_on.interface_changes.is_empty(), "{edited_on:?}");
+    ok(run(
+        &mut state,
+        "interface-2",
+        Command::ObserveInterface {
+            workspace_id: "main".into(),
+            path: "src/store.rs".into(),
+            changes: vec![signature_change("load")],
+            unwatched: false,
+        },
+        6_000,
+    ));
+    let next = prompt(&mut state, "alice", 7_000);
+    assert_eq!(next.interface_changes.len(), 1, "{next:?}");
+    assert_eq!(next.interface_changes[0].affected, ["src/api.rs"]);
 }
 
 #[test]
@@ -561,8 +574,8 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
 
     edited(&mut state, "alice", "src/api.rs", 5_000);
     for now in [6_000, 7_000] {
-        let repeated = hook_brief(&mut state, "alice", now, true);
-        assert!(!notice(&repeated).is_empty(), "at {now}: {repeated:?}");
+        let edited_on = hook_brief(&mut state, "alice", now, true);
+        assert!(notice(&edited_on).is_empty(), "at {now}: {edited_on:?}");
     }
 }
 

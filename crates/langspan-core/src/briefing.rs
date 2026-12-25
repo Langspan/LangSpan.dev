@@ -583,9 +583,8 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
 
 /// Keep in `briefing` what `told` does not hold; count the rest. A safety item stays in when
 /// `acted` says the session read or edited one of its files since it was
-/// last told: a peer's hold on a file this session works on, an interface
-/// change to names its files use, a file it read that a peer has since
-/// edited.
+/// last told: a peer's hold on a file this session works on, a file it read
+/// that a peer has since edited.
 fn keep_changes(
     briefing: &mut Briefing,
     told: &BTreeSet<u64>,
@@ -612,10 +611,7 @@ fn keep_changes(
     let mut kept_ids = Vec::new();
     briefing.interface_changes.retain(|impact| {
         let id = ids.next();
-        let fresh = keep(
-            interface_key(impact),
-            impact.affected.iter().any(|path| acted(path)),
-        );
+        let fresh = keep(interface_key(impact), false);
         if fresh {
             kept_ids.extend(id);
         }
