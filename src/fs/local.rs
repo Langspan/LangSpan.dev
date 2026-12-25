@@ -255,7 +255,7 @@ impl PreparedFile {
         let temporary = self.temporary.as_ref().ok_or(io::ErrorKind::InvalidInput)?;
         match fs::hard_link(temporary, &self.target) {
             Ok(()) => {
-                sync_parent_dir(replacement_parent(&self.target)?)?;
+                sync_parent_by(replacement_parent(&self.target)?, Sync::Store)?;
                 Ok(true)
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
@@ -299,7 +299,7 @@ fn replacement_parent(path: &Path) -> io::Result<&Path> {
 pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile> {
     replacement_parent(path)?;
     Ok(PreparedFile {
-        temporary: Some(write_temporary(path, bytes, Sync::Disk, None)?),
+        temporary: Some(write_temporary(path, bytes, Sync::Store, None)?),
         target: path.to_owned(),
     })
 }
@@ -412,10 +412,6 @@ fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
 ///
 /// Ignores only `EINVAL` and `EROFS` from filesystems that reject directory
 /// `fsync`; propagates all other open or sync errors.
-fn sync_parent_dir(parent: &Path) -> io::Result<()> {
-    sync_parent_by(parent, Sync::Disk)
-}
-
 fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     let dir = OpenOptions::new()
         .read(true)
@@ -1047,24 +1043,24 @@ mod owner_only {
         let scratch = Scratch::new("sync-dir");
         let real_dir = scratch.0.join("real");
         private_directory(&real_dir).unwrap();
-        sync_parent_dir(&real_dir).unwrap();
+        sync_parent_by(&real_dir, Sync::Disk).unwrap();
 
         let link_dir = scratch.0.join("link");
         symlink(&real_dir, &link_dir).unwrap();
         assert!(
-            sync_parent_dir(&link_dir).is_err(),
+            sync_parent_by(&link_dir, Sync::Disk).is_err(),
             "sync_parent_dir must refuse a symbolic-link parent"
         );
 
         let regular = real_dir.join("file.txt");
         fs::write(&regular, b"x").unwrap();
         assert!(
-            sync_parent_dir(&regular).is_err(),
+            sync_parent_by(&regular, Sync::Disk).is_err(),
             "sync_parent_dir must refuse a non-directory path"
         );
 
         let missing = scratch.0.join("missing");
-        let missing_err = sync_parent_dir(&missing).unwrap_err();
+        let missing_err = sync_parent_by(&missing, Sync::Disk).unwrap_err();
         assert_eq!(missing_err.kind(), io::ErrorKind::NotFound);
     }
 

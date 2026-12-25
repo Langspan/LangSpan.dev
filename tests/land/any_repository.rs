@@ -281,7 +281,11 @@ fn a_lander_and_its_check_end_when_the_project_is_deleted() {
         support::wait_until("the lander to say so", LIMIT, || {
             world.lander_said().contains(says)
         });
-        fs::remove_dir_all(world.person()).unwrap();
+        let project = world.person();
+        support::wait_until("the project to disappear", LIMIT, || {
+            let _ = fs::remove_dir_all(&project);
+            !project.exists()
+        });
         support::process_gone(lander);
         support::process_gone(check);
     }

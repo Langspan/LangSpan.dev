@@ -83,37 +83,79 @@ fn begun(state_dir: &Path, session_id: &str) -> Option<Begun> {
     serde_json::from_slice(&note).ok()
 }
 
+#[cfg(test)]
+pub(crate) static LISTED: std::sync::Mutex<
+    Option<std::sync::mpsc::Sender<std::sync::mpsc::Sender<()>>>,
+> = std::sync::Mutex::new(None);
+
 pub(crate) fn take_picture(
     state_dir: &Path,
     root: &Path,
     session_id: &str,
     deadline: Instant,
 ) -> bool {
-    let Some(Begun { by, at_ms }) = begun(state_dir, session_id) else {
+    take_pictures(state_dir, root, [session_id], deadline)
+}
+
+pub(crate) fn take_pictures<'a>(
+    state_dir: &Path,
+    root: &Path,
+    sessions: impl IntoIterator<Item = &'a str>,
+    deadline: Instant,
+) -> bool {
+    let mut starts: Vec<_> = sessions
+        .into_iter()
+        .filter_map(|id| Some((id, begun(state_dir, id)?)))
+        .collect();
+    starts.sort_unstable_by_key(|(_, start)| start.at_ms);
+    if starts.is_empty() {
+        return true;
+    }
+    let listed = crate::shell::differing(state_dir, root, deadline);
+    #[cfg(test)]
+    if let Some(tx) = LISTED.lock().unwrap().take() {
+        let (resume, wait) = std::sync::mpsc::channel();
+        tx.send(resume).unwrap();
+        wait.recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap();
+    }
+    let Some((oid, read)) = listed.and_then(|(oid, paths)| Some((oid, versions(root, paths)?)))
+    else {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        for (id, _) in starts {
+            give_up(state_dir, id);
+        }
         return true;
     };
-    let start = crate::shell::differing(state_dir, root, deadline).and_then(|(oid, paths)| {
-        let mut dirty = versions(root, paths)?;
-        for (path, version) in &mut dirty {
-            if stamped_since(root, path, at_ms) {
-                *version = Some(langspan_core::FileState::Missing);
-            }
-        }
-        let taken_ms = crate::shell::now_ms();
-        serde_json::to_vec(&Start {
-            oid,
-            dirty,
-            by,
-            at_ms,
-            taken_ms,
-        })
-        .ok()
-    });
-    if start.is_none() && Instant::now() >= deadline {
-        return false;
+    let mut start = Start {
+        oid,
+        dirty: Dirty::new(),
+        by: String::new(),
+        at_ms: 0,
+        taken_ms: 0,
+    };
+    let mut files = Vec::new();
+    for (path, version) in read {
+        let missing = Some(langspan_core::FileState::Missing);
+        start.dirty.insert(path.clone(), missing);
+        files.push((last_stamp(root, &path), path, version));
     }
-    let picture = start.as_deref().unwrap_or(NO_START.as_bytes());
-    keep(state_dir, session_id, picture);
+    start.taken_ms = crate::shell::now_ms();
+    files.sort_unstable_by_key(|(stamp, ..)| *stamp);
+    let mut files = files.into_iter().peekable();
+    for (id, Begun { by, at_ms }) in starts {
+        start.by = by;
+        start.at_ms = at_ms;
+        while let Some((_, path, version)) = files.next_if(|(stamp, ..)| *stamp <= at_ms) {
+            start.dirty.insert(path, version);
+        }
+        match serde_json::to_vec(&start) {
+            Ok(bytes) => keep(state_dir, id, &bytes),
+            Err(_) => give_up(state_dir, id),
+        }
+    }
     true
 }
 
@@ -135,11 +177,13 @@ pub(crate) fn stamp_ms(path: &Path) -> Option<u64> {
     u64::try_from(meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000).ok()
 }
 
-fn stamped_since(root: &Path, path: &str, at_ms: u64) -> bool {
+fn last_stamp(root: &Path, path: &str) -> u64 {
     Path::new(path)
         .ancestors()
         .take_while(|above| !above.as_os_str().is_empty())
-        .any(|above| stamp_ms(&root.join(above)).is_some_and(|stamp| stamp > at_ms))
+        .filter_map(|above| stamp_ms(&root.join(above)))
+        .max()
+        .unwrap_or_default()
 }
 
 fn versions(root: &Path, paths: Vec<String>) -> Option<Dirty> {
@@ -670,6 +714,9 @@ mod tests {
         begin(crate::shell::now_ms(), &state, ("s", "start"));
         assert!(!take_picture(&state, &dir, "s", Instant::now()));
         assert!(owes_a_picture(&state, "s"));
+        crate::fs::local::disk_flushes();
+        assert!(take_picture(&state, &dir, "s", deadline));
+        assert_eq!(crate::fs::local::disk_flushes(), 0);
         let (dirs, file) = ((&*state, &*dir), present("a.txt", b"x\n"));
         assert!(unchanged(dirs, &["s"], &file, deadline));
         let _ = std::fs::remove_dir_all(&dir);
