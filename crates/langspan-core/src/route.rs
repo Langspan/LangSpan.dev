@@ -49,14 +49,12 @@ impl Command {
             Command::Events { .. }
             | Command::StateSummary { .. }
             | Command::StatusRecords { .. }
-            | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::Status
             | Command::StatusLine { .. }
-            | Command::CheckStatus { .. }
             | Command::WorkspaceList { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
@@ -86,7 +84,6 @@ impl Command {
             | Command::Forget { .. }
             | Command::Decide { .. }
             | Command::SendMessage { .. }
-            | Command::AckMessage { .. }
             | Command::Handoff { .. }
             | Command::ObserveScan { .. }
             | Command::ObserveCheckout { .. }

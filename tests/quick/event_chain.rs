@@ -153,9 +153,7 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
     wall.store(start + 30 * DAY_MS, Ordering::Relaxed);
     session(&mut store, "new");
     let before = rows(&directory.store());
-    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("expected a compaction report");
-    };
+    let report = store.compact(7).unwrap();
     assert!(report.events > 0, "{report:?}");
     drop(store);
     ok(&directory.store());

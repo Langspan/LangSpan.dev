@@ -343,9 +343,8 @@ enum HistoryStep {
     SendMessage {
         session: usize,
     },
-    AckMessage {
+    ReadMessages {
         session: usize,
-        msg_idx: usize,
     },
     Remember,
     RecordCheck,
@@ -367,8 +366,7 @@ fn history_step() -> impl Strategy<Value = HistoryStep> {
         2 => (0_usize..8).prop_map(|lease_idx| HistoryStep::Complete { lease_idx }),
         2 => (s.clone(), p).prop_map(|(session, path)| HistoryStep::Intent { session, path }),
         3 => s.clone().prop_map(|session| HistoryStep::SendMessage { session }),
-        2 => (s.clone(), 0_usize..8)
-            .prop_map(|(session, msg_idx)| HistoryStep::AckMessage { session, msg_idx }),
+        2 => (s.clone()).prop_map(|session| HistoryStep::ReadMessages { session }),
         2 => Just(HistoryStep::Remember),
         2 => Just(HistoryStep::RecordCheck),
         3 => (100_u64..6_000, 0_u64..=240)
@@ -505,20 +503,8 @@ impl StoreHarness {
                     sender_source: None,
                 });
             }
-            HistoryStep::AckMessage { session, msg_idx } => {
-                if let Some(id) = self
-                    .store()
-                    .state()
-                    .messages()
-                    .get("w1")
-                    .and_then(|list| list.get(msg_idx % list.len().max(1)))
-                    .map(|m| m.message_id.clone())
-                {
-                    self.exec(Command::AckMessage {
-                        session_id: SESSIONS[session].into(),
-                        message_id: id,
-                    });
-                }
+            HistoryStep::ReadMessages { session } => {
+                self.exec(crate::support::reads_messages(SESSIONS[session]));
             }
             HistoryStep::Remember => {
                 self.exec(Command::Remember {
@@ -563,8 +549,7 @@ impl StoreHarness {
             }
             HistoryStep::Compact => {
                 if allow_compact {
-                    let out = self.store_mut().compact(7, true).expect("compact");
-                    assert!(matches!(out, Outcome::Compaction { .. }), "got {out:?}");
+                    self.store_mut().compact(7).expect("compact");
                 }
             }
         }
@@ -802,9 +787,7 @@ proptest! {
             .execute("VACUUM INTO ?1", [backup.to_str().expect("utf8 path")])
             .expect("vacuum copy");
 
-        let out = harness.store_mut().compact(7, true).expect("compact");
-        let is_compaction = matches!(out, Outcome::Compaction { .. });
-        prop_assert!(is_compaction, "expected Outcome::Compaction, got {:?}", out);
+        harness.store_mut().compact(7).expect("compact");
 
         let kept = surviving_openings(&path);
         let state = harness.store().state();
@@ -864,7 +847,7 @@ proptest! {
         )
         .expect("install trigger");
 
-        let failed = harness.store_mut().compact(7, true);
+        let failed = harness.store_mut().compact(7);
         prop_assert!(failed.is_err(), "injected mid-compaction failure must return Err");
         let counts_after = table_counts(&path);
         prop_assert_eq!(counts_after.3, counts_before.3, "part of a slice was kept");
@@ -876,9 +859,7 @@ proptest! {
 
         conn.execute_batch("DROP TRIGGER abort_compaction")
             .expect("drop trigger");
-        let ok_out = harness.store_mut().compact(7, true).expect("compact after clear");
-        let is_compaction = matches!(ok_out, Outcome::Compaction { .. });
-        prop_assert!(is_compaction, "expected Outcome::Compaction, got {:?}", ok_out);
+        harness.store_mut().compact(7).expect("compact after clear");
         prop_assert_eq!(table_counts(&path).3, 0, "old receipts were left");
         let (_, state_after_commit) = state_at(&path, None).expect("state after commit");
         assert_same_state_modulo_anchor(&state_before, &state_after_commit)?;
@@ -1029,7 +1010,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 6);
+        assert_eq!(user_version, 7);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1060,9 +1041,9 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5]
+    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5, 6]
         .into_iter()
-        .chain(7..=20_i32)
+        .chain(8..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1072,7 +1053,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
-        let writer = if bad_version > 6 {
+        let writer = if bad_version > 7 {
             "a newer"
         } else {
             "an older"
@@ -2115,11 +2096,7 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     let verdict_before_compact = verify(&path).expect("verify before compact");
     assert!(verdict_before_compact.ok);
 
-    let compacted = store.compact(7, true).expect("compact legacy store");
-    let Outcome::Compaction { report } = compacted else {
-        panic!("expected Compaction outcome, got {compacted:?}");
-    };
-    assert!(report.applied);
+    let report = store.compact(7).expect("compact legacy store");
     assert!(
         report.events >= 2,
         "expected legacy rows deleted: {report:?}"

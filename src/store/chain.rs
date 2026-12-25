@@ -41,17 +41,23 @@ pub struct Verdict {
     pub head: Option<String>,
     /// The first sequence whose digest is missing or wrong.
     pub broken_at: Option<u64>,
+    /// Receipts this build cannot read: a repeat of their request is refused.
+    pub unread_receipts: u64,
 }
 
 impl Verdict {
     pub fn text(&self) -> String {
-        match (&self.head, self.broken_at) {
+        let said = match (&self.head, self.broken_at) {
             (Some(head), _) => format!("ok: {} events, head {head}", self.events),
             (None, Some(seq)) => format!(
                 "broken at event {seq}: its digest does not match the events before it ({} events before it checked)",
                 self.events
             ),
             (None, None) => "broken".into(),
+        };
+        match self.unread_receipts {
+            0 => said,
+            some => format!("{said}; {some} receipts this build cannot read"),
         }
     }
 }
@@ -62,6 +68,7 @@ fn verdict(events: u64, head: Option<String>, broken_at: Option<u64>) -> Verdict
         events,
         head,
         broken_at,
+        unread_receipts: 0,
     }
 }
 
@@ -262,7 +269,10 @@ pub(super) fn merge_gaps(transaction: &Transaction<'_>, from: i64, last: i64) ->
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
     read_only(path, |connection| {
         super::check_existing_store(connection, path)?;
-        check(connection)
+        Ok(Verdict {
+            unread_receipts: super::retention::unread(connection)?,
+            ..check(connection)?
+        })
     })
 }
 

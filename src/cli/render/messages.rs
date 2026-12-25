@@ -74,24 +74,3 @@ pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::E
     );
     Ok(())
 }
-
-pub(super) fn print_acknowledgement(outcome: &Outcome) {
-    match outcome {
-        Outcome::MessageOutputConfirmed {
-            session_id,
-            confirmed,
-        } => println!("Session {session_id} confirmed output for {confirmed} message(s)."),
-        Outcome::MessageAcknowledged {
-            message_id,
-            acknowledged,
-        } => println!(
-            "{}",
-            if *acknowledged {
-                format!("Acknowledged {message_id}; it is not delivered to this session again.")
-            } else {
-                format!("Message {message_id} was not waiting for this session.")
-            }
-        ),
-        _ => {}
-    }
-}

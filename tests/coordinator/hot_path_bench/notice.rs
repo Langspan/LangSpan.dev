@@ -10,7 +10,7 @@ const STEPS: [&str; 4] = ["observe", "admit", "notice_to_hold", "status"];
 const TARGET_P99_MS: f64 = 50.0;
 
 fn call(socket: &Path, request_id: &str, command: &Value) -> Result<Value, String> {
-    let frame = json!({"version": 10, "request_id": request_id, "command": command});
+    let frame = json!({"version": 11, "request_id": request_id, "command": command});
     let mut stream = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))

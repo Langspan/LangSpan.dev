@@ -109,21 +109,25 @@ fn an_admission_is_answered_while_git_reads_exceed_their_deadlines() {
         fs::create_dir(root).unwrap();
         fs::write(root.join("hold"), []).unwrap();
     }
+    let workspace = f.root.join("workspace");
+    support::git(&workspace, &["init", "--quiet"]);
+    support::git(&workspace, &["commit", "--allow-empty", "-qm", "baseline"]);
     let git = f.root.join("git");
     support::write_prewarmed_executable(
         &git,
-        "#!/bin/sh\n[ -e \"$3/hold\" ] || exit 1\n: > \"$3/reading\"\nexec /bin/sleep 60\n",
+        "#!/bin/sh\n[ -e \"$3/hold\" ] || PATH=${PATH#*:} exec git \"$@\"\n: > \"$3/reading\"\nexec /bin/sleep 60\n",
     );
     request_timeout(&f, 2000);
-    let bin = f.root.clone();
-    f.start_with(&[
-        ("PATH", bin.to_str().unwrap()),
-        ("LANGSPAN_TEST_SCAN_EVERY_MS", "50"),
-    ]);
+    let path = format!("{}:{}", f.root.display(), std::env::var("PATH").unwrap());
+    f.start_with(&[("PATH", &path), ("LANGSPAN_TEST_SCAN_EVERY_MS", "50")]);
     f.setup();
+    support::event_recorded(
+        &f.state_dir(),
+        "first scan recorded HEAD",
+        |event| matches!(event, langspan_core::Event::BranchObserved { observation } if observation.branch_ref == "HEAD"),
+    );
     let lease = f.call("prior", admit("alice"));
     assert_eq!(lease.lease_valid, Some(true));
-    let workspace = f.root.join("workspace");
     fs::write(workspace.join("hold"), []).unwrap();
     let state = f.state_dir();
     support::wait_until(

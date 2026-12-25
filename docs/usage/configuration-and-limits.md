@@ -182,8 +182,8 @@ ok: 52911 events, head 9b1f…
 
 Write the head down somewhere else to check later that nothing before it
 changed. An edited, deleted row is named by sequence (`broken at
-event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
-`broken_at`. The chain survives compaction. It shows a change;
+event N`) and the command exits 1, as it does for receipts this build cannot
+read; `--json` gives `ok`, `events`, `head`, `broken_at` and `unread_receipts`. The chain survives compaction. It shows a change;
 it does not stop your own account from making one.
 
 ### A store of another format

@@ -25,7 +25,7 @@ pub enum Authority {
 pub fn authority(command: &Command) -> Authority {
     match command {
         Command::SetPolicy { .. } => Authority::OwnerGrant,
-        Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
+        Command::WorkspaceRemove { .. } => Authority::OwnerGrant,
         Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
@@ -45,7 +45,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
         | Command::RecordCheck { .. }
-        | Command::CheckStatus { .. }
         | Command::ObserveInterface { .. }
         | Command::Remember { .. }
         | Command::ObserveNoteAnchors { .. }
@@ -54,7 +53,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Decisions { .. }
         | Command::SendMessage { .. }
         | Command::ConfirmMessageOutput { .. }
-        | Command::AckMessage { .. }
         | Command::ShowMessage { .. }
         | Command::Handoff { .. }
         | Command::ObserveScan { .. }
@@ -107,7 +105,6 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
     Some(match command {
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
-        Command::Compact { .. } => "deletes events and receipts",
         _ => "acts with the owner's authority",
     })
 }
@@ -125,7 +122,6 @@ mod tests {
         for json in [
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
-            r#"{"op":"compact","keep_days":30}"#,
         ] {
             assert_eq!(authority(&command(json)), Authority::OwnerGrant, "{json}");
             let effect = owner_grant_effect(&command(json));

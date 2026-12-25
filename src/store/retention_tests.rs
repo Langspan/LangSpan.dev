@@ -86,24 +86,16 @@ fn kept(path: &Path, through: i64) -> [Vec<String>; 4] {
 }
 
 fn begin(store: &mut Store, path: &Path) -> CompactionReport {
-    let plan = store
-        .compaction_basis(7)
-        .unwrap()
-        .plan_beside(path)
-        .unwrap();
-    let Ok(plan) = plan else {
-        panic!("the compaction was refused")
-    };
-    let report = plan.report.clone();
+    let basis = store.compaction_basis(7).unwrap();
+    let plan = basis.plan_beside(path).unwrap();
+    let report = plan.report();
     store.begin_compaction(plan).unwrap();
     report
 }
 
 fn at_once(store: &mut Store) -> CompactionReport {
     let basis = store.compaction_basis(7).unwrap();
-    let Ok(plan) = basis.plan(&store.connection).unwrap() else {
-        panic!("the compaction was refused")
-    };
+    let plan = basis.plan(&store.connection).unwrap();
     let created = (store.wall_ms)();
     let transaction = store.connection.transaction().unwrap();
     plan.write(&transaction, created).unwrap();
@@ -187,9 +179,7 @@ fn a_slice_deletes_only_after_the_one_before() {
     log.fill("store");
     let mut store = log.open("store");
     let basis = store.compaction_basis(7).unwrap();
-    let Ok(plan) = basis.plan_beside(&log.path("store")).unwrap() else {
-        panic!("the compaction was refused")
-    };
+    let plan = basis.plan_beside(&log.path("store")).unwrap();
     let count = |transaction: &Transaction<'_>, through: i64| -> i64 {
         let through = params![through, plan.cutoff, plan.anchor];
         let sql = format!("SELECT count(*) FROM events WHERE {REMOVED}");
@@ -212,21 +202,17 @@ fn a_compaction_under_way_refuses_a_second_one_and_ends_as_planned() {
     log.fill("store");
     let mut store = log.open("store");
     let basis = store.compaction_basis(12).unwrap();
-    let Ok(plan) = basis.plan_beside(&path).unwrap() else {
-        panic!("the compaction was refused")
-    };
-    let planned = plan.report(true);
+    let plan = basis.plan_beside(&path).unwrap();
+    let planned = plan.report();
     store.begin_compaction(plan).unwrap();
     assert!(store.compaction_step().unwrap().is_none());
     let under_way = kept(&path, i64::MAX);
-    assert!(store.compact(7, true).is_err());
+    assert!(store.compact(7).is_err());
     assert_eq!(kept(&path, i64::MAX), under_way);
     let workspaces = store.state().workspaces().clone();
     assert_eq!(finish(&mut store).1, planned);
-    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("the compaction after it was refused")
-    };
-    assert!(report.applied && report.events > 0);
+    let report = store.compact(7).unwrap();
+    assert!(report.events > 0);
     assert!(super::super::chain::verify(&path).unwrap().ok);
     drop(store);
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
@@ -287,7 +273,7 @@ fn a_compaction_by_hand_commits_slice_after_slice() {
     let refuse = "CREATE TRIGGER refuse BEFORE DELETE ON receipts
                   BEGIN SELECT RAISE(ABORT, 'refused'); END;";
     store.connection.execute_batch(refuse).unwrap();
-    assert!(store.compact(7, true).is_err());
+    assert!(store.compact(7).is_err());
     assert_eq!(count("receipts"), receipts);
     assert_ne!(count("events"), events);
     assert!(super::super::chain::verify(&path).unwrap().ok);
@@ -301,10 +287,8 @@ fn a_plan_older_than_another_compaction_is_refused() {
     log.fill("store");
     let mut store = log.open("store");
     let basis = store.compaction_basis(7).unwrap();
-    let Ok(plan) = basis.plan_beside(&log.path("store")).unwrap() else {
-        panic!("the compaction was refused")
-    };
-    store.compact(7, true).unwrap();
+    let plan = basis.plan_beside(&log.path("store")).unwrap();
+    store.compact(7).unwrap();
     let before = kept(&log.path("store"), i64::MAX);
     assert!(store.begin_compaction(plan).is_err());
     assert!(store.compaction_step().unwrap().is_none());
@@ -320,6 +304,9 @@ fn receipts_this_build_cannot_read_are_counted_beside_the_coordinator() {
     let damage = "UPDATE receipts SET outcome_json = '{broken' WHERE request_id LIKE 'w-3-%'";
     store.connection.execute(damage, []).unwrap();
     assert_eq!(unreadable_receipts(&log.path("store")).unwrap(), 40);
+    drop(store);
+    let verdict = super::super::chain::verify(&log.path("store")).unwrap();
+    assert_eq!((verdict.ok, verdict.unread_receipts), (true, 40));
 }
 
 #[test]
@@ -346,7 +333,7 @@ fn a_new_file_gives_its_free_pages_back_in_small_steps() {
     let log = Log::new("give-back");
     log.fill("store");
     let mut store = log.open("store");
-    store.compact(7, true).unwrap();
+    store.compact(7).unwrap();
     let pages = |store: &Store, pragma: &str| -> i64 {
         let read = store
             .connection
@@ -381,6 +368,6 @@ fn an_older_file_keeps_its_size() {
         .unwrap();
     drop(old);
     let mut store = log.open("store");
-    store.compact(7, true).unwrap();
+    store.compact(7).unwrap();
     assert!(!store.give_space_back().unwrap());
 }

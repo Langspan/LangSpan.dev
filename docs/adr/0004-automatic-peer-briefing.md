@@ -223,7 +223,7 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   again. The full view at any session start, including a compacted or resumed
   context, replaces the told keys, so the place is said again there. The
   field is additive and defaulted on the wire (golden vector
-  `place-told-briefing-response-v10.json`); it comes only in a briefing of
+  `place-told-briefing-response-v11.json`); it comes only in a briefing of
   changes only, which the `briefing_memory` capability already gates, so an
   older coordinator's briefing reads as untold and says the place in full.
   This and the shorter pointer cut the context added per trial. The evidence

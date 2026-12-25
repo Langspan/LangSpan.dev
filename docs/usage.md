@@ -149,7 +149,6 @@ time:
 | `invalid_regions` | No | An admission's line regions are invalid. |
 | `invalid_request` | No | The request does not parse as a typed request, as from a session that started before LangSpan was updated (restart the session), or a field is out of bounds. |
 | `invalid_request_id` | No | A request ID is invalid. |
-| `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_session` | No | A session names itself as its parent. |
 | `invalid_summary` | No | A summary is too long or not one line. |
@@ -183,7 +182,6 @@ time:
 | `session_ended` | No | The session has ended. |
 | `session_live` | New ID | That session has not ended yet. |
 | `session_not_found` | No | The session is not registered. |
-| `snapshot_mismatch` | No | Compaction found a snapshot that does not match the daemon's state; nothing was deleted. |
 | `stale_lease` | No | The lease belongs to a previous daemon generation. |
 | `stale_liveness_observation` | No | A liveness observation is older than the evidence held. |
 | `stale_session` | No | The session belongs to a previous daemon generation; register it again. |
@@ -199,7 +197,7 @@ time:
 | `unknown_notice` | No | The interface notice is no longer held. |
 | `unknown_session` | No | A checkout run names an unregistered session. |
 | `unknown_workspace` | No | The workspace is not registered. |
-| `unsupported_version` | No | The request's protocol version is not served; restart the daemon after upgrading. |
+| `unsupported_version` | No | Session and coordinator are different builds: restart the session, or the daemon if that is the older one. |
 | `workspace_busy` | New ID | An admission or landing holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |

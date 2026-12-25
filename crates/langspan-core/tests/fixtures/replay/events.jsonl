@@ -43,9 +43,7 @@
 {"type":"inflight_delivered","session_id":"erin","keys":["d9fe8ae0e686acb5"]}
 {"type":"context_added","session_id":"bob","bytes":512,"turn":true,"generation":1}
 {"type":"message_sent","message":{"message_id":"msg-1","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"upload takes a stream now","paths":["src/api.rs"]},"at_ms":100,"generation":1}
-{"type":"message_acknowledged","workspace_id":"work","message_id":"msg-1","session_id":"bob","via":"ack","at_ms":101,"generation":1}
 {"type":"message_sent","message":{"message_id":"msg-2","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"ignore the last one","paths":[]},"at_ms":102,"generation":1}
-{"type":"message_acknowledged","workspace_id":"work","message_id":"msg-2","session_id":"bob","via":"ack","at_ms":103,"generation":1}
 {"type":"remembered","note":{"note_id":"note-1","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"anchor":{"name":"upload"},"anchor_state":"unknown"},"at":{"at_ms":110,"generation":1}}
 {"type":"note_anchor_changed","workspace_id":"work","note_id":"note-1","anchor":{"name":"upload","path":"src/api.rs","kind":"function","line":10,"body_digest":"6666666666666666666666666666666666666666666666666666666666666666"},"state":"current"}
 {"type":"remembered","note":{"note_id":"note-2","workspace_id":"work","author":"bob","text":"temporary note","paths":[]},"at":{"at_ms":111,"generation":1}}
@@ -75,7 +73,7 @@
 {"type":"session_registered","session":{"session_id":"bob","last_contact_wall_ms":1795000100010,"workspace_id":"work","generation":2}}
 {"type":"session_seen","session_id":"bob","at_ms":11,"generation":2}
 {"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[]},"at_ms":13,"generation":2}
-{"type":"messages_read","session_id":"bob","messages":["m-remote"],"via":"briefing","at_ms":16,"generation":2}
+{"type":"messages_read","session_id":"bob","messages":["msg-1","msg-2","m-remote"],"via":"briefing","at_ms":16,"generation":2}
 {"type":"session_stopped","session_id":"bob","released":[],"failure":"rate_limit","at_ms":70,"generation":2}
 {"type":"decided","decision":{"decision_id":"dec-1","workspace_id":"work","author":"alice","text":"The field is upload_id.","paths":["src/api.rs"],"avoid":["  uploadId: string,"]},"at":{"at_ms":120,"generation":2}}
 {"type":"decided","decision":{"decision_id":"dec-2","workspace_id":"work","author":"bob","text":"Temporary decision.","paths":["src/api.rs"],"keep":["fn upload("]},"at":{"at_ms":121,"generation":2}}

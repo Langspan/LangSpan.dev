@@ -278,46 +278,6 @@ fn a_briefing_carries_only_as_many_messages_as_its_text_can_hold() {
 }
 
 #[test]
-fn acknowledging_removes_a_message_once_and_only_for_its_recipient() {
-    let (mut state, mut log) = ready();
-    run(
-        &mut state,
-        &mut log,
-        "m1",
-        send(Some("alice"), Some("bob"), "hi bob", &[]),
-    );
-    let ack = |session: &str| Command::AckMessage {
-        session_id: session.into(),
-        message_id: "m1".into(),
-    };
-    let decision = decide(&state, &ack("carol"), "a0", 1);
-    assert!(decision.events.is_empty(), "not addressed to carol");
-    assert!(matches!(
-        decision.outcome,
-        Outcome::MessageAcknowledged {
-            acknowledged: false,
-            ..
-        }
-    ));
-    assert!(decide(&state, &ack("alice"), "a0", 1).events.is_empty());
-    assert!(matches!(
-        run(&mut state, &mut log, "a1", ack("bob")),
-        Outcome::MessageAcknowledged {
-            acknowledged: true,
-            ..
-        }
-    ));
-    assert!(state.messages().get("work").is_none_or(Vec::is_empty));
-    let again = decide(&state, &ack("bob"), "a2", 1);
-    assert!(again.events.is_empty(), "idempotent");
-    assert!(delivered(&mut state, &mut log, "bob", "b").is_empty());
-    assert_eq!(
-        error_code(decide(&state, &ack("nobody"), "a3", 1).outcome),
-        "session_not_found"
-    );
-}
-
-#[test]
 fn a_look_from_outside_shows_messages_without_acknowledging_them() {
     let (mut state, mut log) = ready();
     run(

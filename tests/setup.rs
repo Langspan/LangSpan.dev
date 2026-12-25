@@ -632,7 +632,7 @@ fn a_write_stored_just_before_the_coordinator_ended_is_not_done_twice() {
     });
     let message = json!({"op": "send_message", "workspace_id": "work", "text": "hello",
         "from": null, "to": null, "paths": []});
-    let request = json!({"version": 10, "request_id": "m1", "command": message}).to_string();
+    let request = json!({"version": 11, "request_id": "m1", "command": message}).to_string();
     let sent = base.run(&["request", &request, "--json"], None);
     assert!(sent.status.success(), "{}", text(&sent));
     ended.join().unwrap();

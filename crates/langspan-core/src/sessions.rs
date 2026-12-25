@@ -272,7 +272,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
         | Command::ConfirmMessageOutput { session_id, .. }
-        | Command::AckMessage { session_id, .. }
         | Command::Handoff { session_id, .. }
         | Command::RecordRefusal { session_id, .. }
         | Command::RecordWait { session_id, .. }

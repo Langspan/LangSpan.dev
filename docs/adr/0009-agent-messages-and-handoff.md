@@ -58,8 +58,7 @@ coordinator records the confirmation, the same session can receive it again.
 
 `langspan_brief`, older hooks and daemons without `output_receipts` acknowledge
 when the coordinator prepares a delivering reply. A terminal preview
-(`deliver: false`) leaves every message pending. `AckMessage` (`langspan ack`) explicitly
-acknowledges one message. A message to one session, and a handoff, leave state when
+(`deliver: false`) leaves every message pending. A message to one session, and a handoff, leave state when
 acknowledged. A message for everyone records each session that acknowledged
 it, and leaves state once no session of the workspace registered in the current
 daemon generation is still owed it; a session that registers while it is still
@@ -201,8 +200,7 @@ partial, delivered_means}`:
   keep their original meaning. The event alone cannot establish a model read.
 
 Ages come from the records themselves. `MessageSent` gained optional `at_ms`
-and `generation`, and `MessageAcknowledged` optional `via`, `at_ms` and
-`generation`; `Brief` gained an optional `mcp` flag, set only by the MCP
+and `generation`; `Brief` gained an optional `mcp` flag, set only by the MCP
 adapter. An age is given only for a record from the current daemon generation,
 since the clock is compared only within one; records written before this
 change read as before, with no age or `via`. A terminal `langspan brief` is a
@@ -255,8 +253,7 @@ back the compaction of the log. Now:
 
 - A hook, or a briefing over MCP, records all the messages it placed in one
   event, `messages_read` (session, message IDs, `via`, `at_ms`, `generation`),
-  and nothing when it placed none. `message_acknowledged` stays for one message:
-  a push and `langspan ack`. Once a hook confirms
+  and nothing when it placed none. Once a hook confirms
   its output, the receipt of its offer, which holds the texts, is deleted; the
   confirmation's own receipt goes after a day, as a briefing's does.
 

@@ -44,13 +44,13 @@ fn meets(reference: &str, value: &Value, what: &str) {
 #[test]
 fn intent_lease_schema_agrees_with_the_wire() {
     let mut response: Response =
-        serde_json::from_str(include_str!("../fixtures/intent-outcome-v10.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/intent-outcome-v11.json")).unwrap();
     let langspan_core::Outcome::Intent { intent, .. } = &mut response.outcome else {
         panic!("expected intent fixture");
     };
     intent.expires_at_ms = Some(1500);
     let op = "intent_set";
-    let mut wire = json!({"version":10,"request_id":"set","command":{
+    let mut wire = json!({"version":11,"request_id":"set","command":{
         "op":op,"session_id":"s","paths":["a.rs"],"summary":"edit"
     }});
     meets("request.schema.json", &wire, op);
@@ -203,7 +203,7 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     ];
     for (schema, kind, names) in cases {
         for name in names {
-            let file = format!("{name}-{kind}-v10.json");
+            let file = format!("{name}-{kind}-v11.json");
             let mut value = read(&fixtures.join(&file));
             if kind == "event" {
                 value = json!({"seq": 1, "event": value});
@@ -233,7 +233,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
     };
     let execution = store.execute("page-1", &command, &command, 1).unwrap();
     let response = Response {
-        version: 10,
+        version: 11,
         request_id: "page-1".into(),
         replayed: execution.replayed,
         generation: execution.generation,
@@ -259,11 +259,11 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
 #[test]
 fn an_event_page_admits_extension_events_and_checks_protocol_1_ones() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    let extension = read(&fixtures.join("session-seen-event-v10.json"));
+    let extension = read(&fixtures.join("session-seen-event-v11.json"));
     meets(
         "event.schema.json",
         &json!({"seq": 3, "event": extension}),
-        "session-seen-event-v10.json",
+        "session-seen-event-v11.json",
     );
     for event in [
         json!({"type": "booted", "generation": 1, "extra": true}),
@@ -340,7 +340,7 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     names
 }
 
-/// Protocol 1 is wire version 10 with the additions of ADR 0043's
+/// Protocol 1 is wire version 11 with the additions of ADR 0043's
 /// "Versioning" table: the spec's status table names the same ones.
 #[test]
 fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {

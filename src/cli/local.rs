@@ -301,12 +301,12 @@ pub(crate) fn status_line(
 }
 
 /// `events verify`: recompute the event log's hash chain, read-only, without
-/// the coordinator (J9). Exits 1 when the chain is broken.
+/// the coordinator (J9). Exits 1 when the chain is broken or a receipt is not read.
 pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, langspan::Error> {
     let verdict = langspan::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
     print_output(&verdict, json, |v| v.text())?;
-    Ok(u8::from(!verdict.ok))
+    Ok(u8::from(!verdict.ok || verdict.unread_receipts > 0))
 }
 
 /// `replay [--at SEQ] [--session ID]`: what the coordinator held at an

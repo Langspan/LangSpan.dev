@@ -125,43 +125,6 @@
     "message": "Workspace is not registered; register it first"
   }
 }
-## ack-alice
-{
-  "events": [
-    {
-      "type": "message_acknowledged",
-      "workspace_id": "app",
-      "message_id": "send-bob-to-alice",
-      "session_id": "claude-code.alice",
-      "via": "ack",
-      "at_ms": 3000,
-      "generation": 1
-    }
-  ],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "send-bob-to-alice",
-    "acknowledged": true
-  }
-}
-## ack-unknown-message
-{
-  "events": [],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "no-such-message",
-    "acknowledged": false
-  }
-}
-## ack-not-the-recipient
-{
-  "events": [],
-  "outcome": {
-    "type": "message_acknowledged",
-    "message_id": "send-bob-to-alice",
-    "acknowledged": false
-  }
-}
 ## handoff-alice
 {
   "events": [

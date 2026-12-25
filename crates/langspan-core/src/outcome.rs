@@ -5,13 +5,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView, CheckoutChange,
-    CheckoutRun, CompactionReport, Conflict, ContextUse, DiskObservation, GraphCoverage, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Lease, Message, NameContext, NameRef, Note,
-    Observation, PeerCallers, PolicyRow, Recall, RecordedEvent, Session, SessionLiveness,
-    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace,
-    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero,
-    is_zero_u64,
+    Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckoutChange, CheckoutRun,
+    Conflict, ContextUse, DiskObservation, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
+    InterfaceNotice, Lease, Message, NameContext, NameRef, Note, Observation, PeerCallers,
+    PolicyRow, Recall, RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State,
+    StatusLine, StatusRecord, StatusSummary, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
 };
 
 use crate::RecordedDecision;
@@ -190,15 +189,8 @@ pub enum Outcome {
         session_id: String,
         files: u32,
     },
-    /// What a compaction removed, or with `applied` false would remove.
-    Compaction {
-        report: CompactionReport,
-    },
     CheckRecorded {
         check: CheckRecord,
-    },
-    Checks {
-        checks: Vec<CheckView>,
     },
     InterfaceObserved {
         notice: InterfaceNotice,
@@ -227,12 +219,6 @@ pub enum Outcome {
         /// receive it at a briefing now (roadmap E4). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         now_concerned: Option<Vec<String>>,
-    },
-    /// `acknowledged` is false when the message was not owed to the
-    /// session: already acknowledged, dropped, or never addressed to it.
-    MessageAcknowledged {
-        message_id: String,
-        acknowledged: bool,
     },
     MessageShown {
         message: ShownMessage,

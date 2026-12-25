@@ -47,24 +47,6 @@ pub struct CheckRecord {
     pub changed_since: bool,
 }
 
-/// Whether a record says anything about the tree being asked about.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Applicability {
-    /// The record's tree is the tree asked about.
-    Current,
-    /// The tree asked about differs, or the workspace changed since.
-    Stale,
-    /// No tree was supplied and no change was observed: not compared.
-    Unknown,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CheckView {
-    pub record: CheckRecord,
-    pub applicability: Applicability,
-}
-
 /// Bytes in a check record's one-line command.
 pub const MAX_CHECK_COMMAND_BYTES: usize = 512;
 
@@ -140,39 +122,6 @@ pub(crate) fn decide_record_check(
             check: check.clone(),
         }],
         outcome: Outcome::CheckRecorded { check },
-    })
-}
-
-pub(crate) fn decide_check_status(
-    state: &State,
-    workspace_id: &String,
-    tree_oid: &Option<String>,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    if let Some(tree) = tree_oid {
-        validate_oid(tree)?;
-    }
-    let checks = state
-        .checks
-        .get(workspace_id)
-        .map(|records| {
-            records
-                .iter()
-                .map(|record| CheckView {
-                    applicability: match tree_oid {
-                        Some(tree) if *tree == record.tree_oid => Applicability::Current,
-                        Some(_) => Applicability::Stale,
-                        None if record.changed_since => Applicability::Stale,
-                        None => Applicability::Unknown,
-                    },
-                    record: record.clone(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Decision {
-        events: Vec::new(),
-        outcome: Outcome::Checks { checks },
     })
 }
 
