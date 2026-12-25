@@ -80,6 +80,10 @@ before(async () => {
   base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'langspan-npm-'));
   fs.writeFileSync(path.join(base, 'SHA256SUMS'), publish('release', BINARY));
   publish('altered', `${BINARY}echo altered\n`);
+  for (const [folder, then] of [['starts', 'exit 1'], ['hangs', 'exec sleep 30']]) {
+    const sums = publish(folder, `#!/bin/sh\nvendor=$(dirname "$0")/../..\necho "$* in place: $(ls "$vendor")" >> "$vendor/../first-start"\n${then}\n`);
+    fs.writeFileSync(path.join(base, `SHA256SUMS-${folder}`), sums);
+  }
   server = http.createServer((request, response) => {
     requests.push(request.url);
     fs.readFile(path.join(base, request.url), (error, bytes) => {
@@ -112,6 +116,21 @@ test('each platform installs its pinned archive with one download, and the launc
     assert.equal(piped.stdout, '<stdin>\na hook event');
     assert.equal(piped.status, 0);
   }
+});
+
+test('the binary is started once before it is put in place, and its failure is ignored', async () => {
+  const root = staged('first-starts', path.join(base, 'SHA256SUMS-starts'));
+  await install({ root, base: `${url}/starts`, platform: 'linux', arch: 'x64' });
+  assert.equal(fs.readFileSync(path.join(root, 'first-start'), 'utf8'), '--version in place: \n');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'vendor')), ['langspan']);
+});
+
+test('a first start that hangs holds the install only for its limit', async () => {
+  const root = staged('first-hangs', path.join(base, 'SHA256SUMS-hangs'));
+  const since = Date.now();
+  await install({ root, base: `${url}/hangs`, platform: 'linux', arch: 'x64', firstStartMs: 500 });
+  assert.ok(Date.now() - since < 25000);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'vendor')), ['langspan']);
 });
 
 test('the launcher ends by the signal that ended the binary', async () => {
