@@ -613,7 +613,11 @@ fn a_failed_install_of_latest_stops_the_next_release() {
     let text = workflow("release.yml");
     let verify = job(&text, "verify-latest");
     assert!(verify.contains("needs: [release-please, npm]"), "{verify}");
-    assert!(verify.contains("npm install \"langspan@latest\""));
+    let retried = verify
+        .split_once("for _ in")
+        .and_then(|(_, rest)| rest.split_once("done"));
+    let install = "npm install \"langspan@latest\" --prefer-online";
+    assert!(retried.is_some_and(|(again, _)| again.contains(install)));
     let kill = job(&text, "kill-switch");
     assert!(kill.contains("if: failure() && needs.verify-latest.result == 'failure'"));
     assert!(kill.contains("title=\"@latest paused: "), "{kill}");
