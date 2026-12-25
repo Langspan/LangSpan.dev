@@ -157,6 +157,7 @@ fn smoke(candidate: Candidate) -> packaged::Outcome {
 fn timed_smoke(candidate: Candidate, fixed_time: Duration) -> packaged::Outcome {
     packaged::run(&Options {
         candidate,
+        upgrade_from: None,
         source: source(),
         keep: false,
         fixed_time: Some(fixed_time),

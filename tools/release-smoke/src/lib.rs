@@ -6,6 +6,4 @@ pub mod packaged;
 #[cfg(unix)]
 pub mod proc;
 #[cfg(unix)]
-pub mod sandbox;
-#[cfg(unix)]
 pub mod two_sessions;
