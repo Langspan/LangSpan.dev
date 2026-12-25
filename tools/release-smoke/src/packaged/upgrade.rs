@@ -28,28 +28,6 @@ pub fn kept_out(version: &str) -> Option<String> {
     })
 }
 
-pub fn store_format(store: &Path) -> Result<u32, String> {
-    let number = |bytes: &[u8], at: usize| {
-        let four = bytes.get(at..at + 4)?;
-        Some(u32::from_be_bytes(four.try_into().ok()?))
-    };
-    let main = fs::read(store).map_err(|error| format!("read {}: {error}", store.display()))?;
-    let log = fs::read(format!("{}-wal", store.display())).unwrap_or_default();
-    let page = number(&log, 8).map_or(0, |size| size as usize);
-    let salt = log.get(16..24);
-    let newest_first_page = log
-        .get(32..)
-        .unwrap_or_default()
-        .chunks_exact(24 + page)
-        .take_while(|frame| frame.get(8..16) == salt)
-        .filter(|frame| number(frame, 0) == Some(1))
-        .last()
-        .and_then(|frame| number(frame, 24 + 60));
-    newest_first_page
-        .or_else(|| number(&main, 60))
-        .ok_or_else(|| format!("{} holds no store", store.display()))
-}
-
 fn written(dir: &Path, found: &mut BTreeSet<PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|error| format!("list {}: {error}", dir.display()))?;
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
@@ -222,11 +200,14 @@ impl Smoke {
         let (alice, bob) = (format!("claude-code.{ALICE}"), format!("claude-code.{BOB}"));
         let mine = format!("{FILE}  mine");
         [
-            self.said(&["status"], &[&alice, &bob]),
-            self.said(&["status", "--mine", "--session", &alice], &[&mine]),
+            ("a session", self.said(&["status"], &[&alice, &bob])),
+            (
+                "the edit",
+                self.said(&["status", "--mine", "--session", &alice], &[&mine]),
+            ),
         ]
         .into_iter()
-        .filter_map(Result::err)
+        .filter_map(|(what, seen)| Some(format!("{what}: {}", seen.err()?)))
         .collect()
     }
 
@@ -261,8 +242,6 @@ impl Smoke {
             .require_success()?;
         self.a_session_works()?;
         let old = self.coordinators()?;
-        let store = self.state().join("state.sqlite3");
-        let format = store_format(&store)?;
 
         self.served = to.served.clone();
         self.tarball = to.tarball.clone();
@@ -293,26 +272,15 @@ impl Smoke {
             "one new coordinator"
         };
 
-        let now = store_format(&store)?;
-        let aside = format!("state.sqlite3.format-{format}");
-        let kept = if now != format && self.state().join(&aside).is_file() {
-            self.said(&["doctor"], &[&aside])?;
-            format!("the old store is kept as {aside}, and doctor says so")
-        } else {
-            if !told.contains(MESSAGE) {
-                lost.push(format!("the message was not delivered:\n{told}"));
-            }
-            if !lost.is_empty() {
-                return Err(format!(
-                    "lost by the upgrade, store format {format} to {now}:\n{}",
-                    lost.join("\n")
-                ));
-            }
-            "session, message and edit still known".to_owned()
-        };
+        if !told.contains(MESSAGE) {
+            lost.push(format!("the message: not delivered in\n{told}"));
+        }
+        if !lost.is_empty() {
+            return Err(format!("lost by the upgrade:\n{}", lost.join("\n")));
+        }
         self.uninstall(&before)?;
         Ok(format!(
-            "{older} to {newer}: first hook {} ms, {runs}, store format {format} to {now}, {kept}, nothing left after uninstall",
+            "{older} to {newer}: first hook {} ms, {runs}, session, message and edit still known, nothing left after uninstall",
             next.elapsed.as_millis()
         ))
     }

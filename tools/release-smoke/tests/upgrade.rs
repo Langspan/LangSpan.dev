@@ -24,41 +24,6 @@ fn a_version_that_would_register_a_login_service_is_never_installed() {
 }
 
 #[test]
-fn the_store_number_is_read_from_the_log_first_and_never_from_an_older_log() {
-    let dir = std::env::temp_dir().join(format!("smoke-format-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("state.sqlite3");
-    let page = |format: u8| {
-        let mut page = vec![0; 512];
-        page[63] = format;
-        page
-    };
-    let frame = |number: u8, salt: u8, format: u8| {
-        let mut frame = vec![0; 24];
-        frame[3] = number;
-        frame[8..16].fill(salt);
-        [frame, page(format)].concat()
-    };
-    let mut head = vec![0; 32];
-    head[10] = 2;
-    head[16..24].fill(7);
-    std::fs::write(&store, page(9)).unwrap();
-    assert_eq!(upgrade::store_format(&store), Ok(9));
-    let log = [
-        head,
-        frame(1, 7, 10),
-        frame(1, 7, 11),
-        frame(2, 7, 3),
-        frame(1, 6, 8),
-    ]
-    .concat();
-    std::fs::write(dir.join("state.sqlite3-wal"), log).unwrap();
-    assert_eq!(upgrade::store_format(&store), Ok(11));
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert!(upgrade::store_format(&store).is_err());
-}
-
-#[test]
 #[ignore = "installs two packages; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
 fn a_session_goes_on_after_the_candidate_replaced_the_version_it_began_with() {
     let program = |name| std::env::var_os(name).map(PathBuf::from);

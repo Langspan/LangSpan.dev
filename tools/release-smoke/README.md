@@ -71,7 +71,7 @@ In a `HOME` of its own, the older version is set up for Claude Code. Two session
 
 - the next hook, called as the older version's setup wrote it, answers within the 5 seconds the host waits;
 - one coordinator runs within a minute, and the next edit is admitted. If the older one goes on, as it does when both speak the same protocol, `doctor` must name it;
-- the sessions, the edit and the message are still known. If the number of the store's format changed and the old store is there as `state.sqlite3.format-N`, `doctor` must name that file instead;
+- the sessions, the edit and the message are still known;
 - `uninstall --apply` prints the `rm` command for the state directory, and `uninstall --purge --apply` leaves no process, no file and no line of either version.
 
 ## The time limits
