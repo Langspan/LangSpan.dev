@@ -1074,6 +1074,43 @@ mod tests {
     }
 
     #[test]
+    fn an_event_only_an_earlier_version_registered_keeps_no_entry_of_ours_after_an_uninstall() {
+        let theirs = json!({"matcher": "Bash", "hooks": [{"type": "command", "command": "say asked", "timeout": 3}]});
+        let grok = None;
+        let others = [Vendor::Codex, Vendor::ClaudeCode, Vendor::Antigravity];
+        for vendor in others.into_iter().map(Some).chain([grok]) {
+            let table = vendor.map_or("hooks", Vendor::table);
+            let plan = |existing, registration: Option<&UserRegistration>| match vendor {
+                Some(vendor) => plan_user_for(vendor, existing, registration).unwrap(),
+                None => grok::plan(existing, registration).unwrap(),
+            };
+            let now = plan(None, Some(&ours()));
+            let ours_there = now[table]["SessionStart"][0].clone();
+            let mut old = now.clone();
+            old[table]["PermissionRequest"] = json!([ours_there, theirs]);
+            assert_eq!(
+                plan(Some(old), None),
+                json!({table: {"PermissionRequest": [theirs]}}),
+                "{table}"
+            );
+            let mut old = now.clone();
+            old[table]["PermissionRequest"] = json!([ours_there]);
+            assert_eq!(plan(Some(old.clone()), None), json!({}), "{table}");
+            assert_eq!(plan(Some(old), Some(&ours())), now, "{table}: setup");
+        }
+    }
+
+    #[test]
+    fn setup_moves_no_hook_of_the_persons_to_a_place_where_codex_asks_about_it_again() {
+        let mut old = plan_user_for(Vendor::Codex, None, Some(&ours())).unwrap();
+        let ours_there = old["hooks"]["SessionStart"][0].clone();
+        let theirs = json!({"hooks": [{"type": "command", "command": "say asked"}]});
+        old["hooks"]["PermissionRequest"] = json!([ours_there, theirs]);
+        let again = plan_user_for(Vendor::Codex, Some(old.clone()), Some(&ours())).unwrap();
+        assert_eq!(again, old);
+    }
+
+    #[test]
     fn antigravity_matchers_name_exactly_the_tools_its_adapter_handles() {
         use crate::hook::antigravity::{EDIT_TOOLS, READ_TOOLS, SHELL_TOOL};
         let pre: Vec<&str> = EDIT_TOOLS.iter().copied().chain([SHELL_TOOL]).collect();
