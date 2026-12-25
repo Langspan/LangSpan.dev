@@ -307,12 +307,20 @@ fn git_variables_in_the_environment_are_followed() {
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
         (&main.join("src"), &[("GIT_CEILING_DIRECTORIES", tree)]),
-        (&main, &[(REFUSED, "1"), EVERY_CHECKOUT_IS_ANOTHER_USERS]),
         (
             &main,
             &[
                 (REFUSED, "1"),
                 EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_SYSTEM", "/dev/null"),
+            ],
+        ),
+        (
+            &main,
+            &[
+                (REFUSED, "1"),
+                EVERY_CHECKOUT_IS_ANOTHER_USERS,
+                ("GIT_CONFIG_SYSTEM", "/dev/null"),
                 ("GIT_CONFIG_GLOBAL", settings),
             ],
         ),
