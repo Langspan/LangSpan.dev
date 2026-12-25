@@ -1,5 +1,5 @@
 use crate::contents::{self, ARCHIVE_REQUIRED, NPM_REQUIRED, TARGETS};
-use crate::proc::{self, Background, Ran};
+use crate::proc::{self, Background, Parent, Ran};
 use crate::report::{Status, Step, TOTAL};
 use crate::two_sessions;
 use sha2::{Digest, Sha256};
@@ -49,6 +49,8 @@ pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh"
 const NOT_AGREED: &str = "the person has not agreed yet to what is checked and pushed here";
 const NOT_THE_PERSON: &str = "Only the owner can switch the line on or off";
 const AGREED: &str = "The person agreed: finished work that passes the check goes to ";
+const NOBODY_CAN_AGREE: &str =
+    "nobody can give the yes here, because a shell that launchd started is above this check";
 
 pub enum Candidate {
     Binary(PathBuf),
@@ -93,6 +95,17 @@ struct Smoke {
     tarball: PathBuf,
     served: PathBuf,
     daemon: Option<Background>,
+}
+
+pub fn nobody_can_agree(macos: bool, above: &[Parent]) -> bool {
+    let [.., top, first] = above else {
+        return false;
+    };
+    let is_shell = matches!(
+        top.name.trim_start_matches('-'),
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh"
+    );
+    macos && first.pid == 1 && is_shell
 }
 
 pub fn find_tool(name: &str) -> Result<PathBuf, String> {
@@ -638,13 +651,26 @@ impl Smoke {
         Ok("a Git repository with .langspan/land.json, registered as workspace app".into())
     }
 
+    fn remote_refs(&self) -> Result<String, String> {
+        self.git(&self.hub(), &["for-each-ref"])
+    }
+
+    fn remote_is_still(&self, before: &str) -> Result<(), String> {
+        let after = self.remote_refs()?;
+        if after == before {
+            return Ok(());
+        }
+        Err(format!(
+            "refused, but the bare remote moved from\n{before}to\n{after}"
+        ))
+    }
+
     fn land_without_a_yes(&self) -> Result<String, String> {
-        let (work, hub) = (self.work(), self.hub());
+        let work = self.work();
         write(&work.join("change.txt"), "landed by the smoke test\n")?;
         self.git(&work, &["add", "change.txt"])?;
         self.git(&work, &["commit", "-q", "-m", "smoke change"])?;
-        let refs = || self.git(&hub, &["for-each-ref"]);
-        let before = refs()?;
+        let before = self.remote_refs()?;
         let ran = self.cli(&["land", "HEAD"], SLOW)?;
         if ran.status.code() != Some(1) || !ran.text().contains(NOT_AGREED) {
             return Err(format!(
@@ -653,12 +679,7 @@ impl Smoke {
                 proc::tail(&ran.text(), 40)
             ));
         }
-        let after = refs()?;
-        if after != before {
-            return Err(format!(
-                "land refused, but the bare remote moved from\n{before}to\n{after}"
-            ));
-        }
+        self.remote_is_still(&before)?;
         Ok("refused with exit status 1; the bare remote has not moved".into())
     }
 
@@ -671,25 +692,34 @@ impl Smoke {
         Ok(ran)
     }
 
-    fn agree(&self) -> Result<String, String> {
+    fn agree(&self, above: &[Parent]) -> Result<String, String> {
+        let nobody_can = nobody_can_agree(cfg!(target_os = "macos"), above);
         self.types_yes(&self.home, &["setup", "--hosts", "claude-code"])?
             .require_success()?;
+        let before = self.remote_refs()?;
         let ran = self.types_yes(&self.work(), &["line", "on"])?;
-        if ran.text().contains(NOT_THE_PERSON) {
-            let mut ps = Command::new("ps");
-            let listed = proc::run(ps.args(["-axo", "pid=,ppid=,comm="]), QUICK);
-            let above = listed.map_or_else(
-                |why| why,
-                |listed| proc::parents(&listed.stdout, std::process::id()),
-            );
+        let said = proc::tail(&ran.text(), 40);
+        let refused = !ran.status.success() && ran.text().contains(NOT_THE_PERSON);
+        if refused && !nobody_can {
             return Err(format!(
-                "the program takes the yes only from a person: run this in CI or in a terminal of your own\n{}\nWhat started this check:\n{above}",
-                proc::tail(&ran.text(), 40)
+                "the program takes the yes only from a person: run this in CI or in a terminal of your own\n{said}\nWhat started this check:\n{}",
+                proc::shown(above)
+            ));
+        }
+        if nobody_can {
+            if !refused {
+                return Err(format!(
+                    "{NOBODY_CAN_AGREE}, but the program did not refuse the yes:\n{said}"
+                ));
+            }
+            self.remote_is_still(&before)?;
+            return Ok(format!(
+                "refused, as it must be: {NOBODY_CAN_AGREE}; the bare remote has not moved"
             ));
         }
         ran.require_success()?;
         if !ran.text().contains(AGREED) {
-            return Err(format!("line on took no yes:\n{}", ran.text()));
+            return Err(format!("line on took no yes:\n{said}"));
         }
         Ok("`langspan setup` and `langspan line on`, each answered in a terminal".into())
     }
@@ -790,8 +820,19 @@ impl Smoke {
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
         self.step("land-refused", |smoke| smoke.land_without_a_yes())?;
-        self.step("agree", |smoke| smoke.agree())?;
-        self.step("land", |smoke| smoke.land())?;
+        let above = proc::above_this();
+        self.step("agree", |smoke| smoke.agree(&above))?;
+        if nobody_can_agree(cfg!(target_os = "macos"), &above) {
+            self.steps.push(Step {
+                suite: SUITE.into(),
+                step: "land".into(),
+                status: Status::Skip,
+                millis: 0,
+                detail: NOBODY_CAN_AGREE.into(),
+            });
+        } else {
+            self.step("land", |smoke| smoke.land())?;
+        }
         self.step("replay", |smoke| smoke.replay())?;
         self.step("two-sessions", |smoke| smoke.two_sessions())?;
         self.step("startup-time", |smoke| {
