@@ -4,7 +4,7 @@
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::unix::{Activity, Config, Job, error, is_question, too_busy};
-use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request};
+use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response};
 use crate::store::chain::read_links;
 use langspan_core::{Command, ErrorCode, Outcome};
 use rustix::process::{Resource, getrlimit};
@@ -137,6 +137,20 @@ fn invalid_request() -> String {
     )
 }
 
+fn asked_in(request: &[u8]) -> u16 {
+    #[derive(Deserialize)]
+    struct Asked {
+        version: u16,
+    }
+    serde_json::from_slice(request).map_or(PROTOCOL_VERSION, |asked: Asked| asked.version)
+}
+
+fn is_of_another_build(reply: &Response) -> bool {
+    matches!(&reply.outcome, Outcome::Error { code, .. }
+        if code == ErrorCode::UnsupportedVersion.as_str()
+            || code == ErrorCode::InvalidRequest.as_str() && reply.request_id.is_empty())
+}
+
 const OWNER_CONFIRM_MAX_AGE_MS: u64 = 30_000;
 const OWNER_CONFIRM_MAX_CLOCK_SKEW_MS: u64 = 5_000;
 
@@ -254,6 +268,9 @@ pub(super) fn owner_grant_refusal(
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
     let mut chained = false;
+    let the_only_version_an_older_program_takes = read.as_ref().map_or(PROTOCOL_VERSION, |bytes| {
+        asked_in(bytes).min(PROTOCOL_VERSION)
+    });
     let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
@@ -312,6 +329,9 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
+    if is_of_another_build(&reply) {
+        reply.version = the_only_version_an_older_program_takes;
+    }
     let links = match chain_links(directory, chained, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {

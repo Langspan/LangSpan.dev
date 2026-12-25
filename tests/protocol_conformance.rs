@@ -214,7 +214,14 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     let frames = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/frames");
     for name in DAEMON_ERROR_FRAMES {
         let file = format!("{name}.json");
-        meets("response.schema.json", &read(&frames.join(&file)), &file);
+        let mut answer = read(&frames.join(&file));
+        let of_an_earlier_version = answer["version"].as_u64() < Some(11);
+        if of_an_earlier_version {
+            let told = answer["outcome"]["message"].as_str().unwrap();
+            assert!(told.contains("Restart the session."), "{file}: {told}");
+            answer["version"] = json!(11);
+        }
+        meets("response.schema.json", &answer, &file);
     }
 }
 

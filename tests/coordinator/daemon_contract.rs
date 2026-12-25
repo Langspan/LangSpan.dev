@@ -299,7 +299,7 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
 }
 
 #[test]
-fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
+fn a_version_the_daemon_does_not_answer_is_refused() {
     let daemon = Daemon::start();
     let status = json!({"request_id": "old", "command": {"op": "status"}});
     for (name, request, version) in [
@@ -352,11 +352,34 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
 #[test]
 fn a_session_older_than_the_coordinator_hears_to_restart() {
     let daemon = Daemon::start();
-    let reply = daemon.exchange(
-        b"{\"version\":11,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
-    );
-    let sentence = "This session started before LangSpan was updated. Restart the session.";
-    assert!(reply.contains(sentence), "{reply}");
+    let older = PROTOCOL_VERSION - 1;
+    let status = json!({"version": older, "request_id": "r", "command": {"op": "status"}});
+    let mut unread = status.clone();
+    unread["capabilities"] = json!(["swarms"]);
+    for request in [status, unread] {
+        let reply = daemon.exchange(&frame(&request));
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert_eq!(response.version, older, "{reply}");
+        let sentence = "This session started before LangSpan was updated. Restart the session.";
+        assert!(reply.contains(sentence), "{reply}");
+    }
+}
+
+#[test]
+fn no_answer_but_the_sentence_to_restart_goes_out_in_an_older_version() {
+    let daemon = Daemon::start();
+    support::owner_grants(&daemon.state(), false);
+    let older = PROTOCOL_VERSION - 1;
+    let owners = json!({"op": "workspace_remove", "workspace_id": "w", "apply": true});
+    let owners = json!({"version": older, "request_id": "r", "command": owners});
+    let mut torn = frame(&owners);
+    torn.pop();
+    for (request, code) in [(frame(&owners), "owner_grant_off"), (torn, "invalid_frame")] {
+        let reply = daemon.exchange(&request);
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert_eq!(error_code(&response.outcome), code, "{reply}");
+        assert_eq!(response.version, PROTOCOL_VERSION, "{reply}");
+    }
 }
 
 #[test]

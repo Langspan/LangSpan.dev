@@ -86,11 +86,12 @@ A request frame is an object with these fields
 The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
 `invalid_request`. It MUST answer `unsupported_version` to any other
-`version`.
+`version`. These two refusals of an earlier version MUST carry that version, so
+that the program that asked takes them; every other answer carries version 11.
 
 **Versioning.** Protocol 1 adds no wire version: it is wire version 11 with the
 additions of [Status](#status) (ADR 0043, "Versioning"). A breaking change becomes protocol
-2 and wire version 11.
+2 and wire version 12.
 
 **Retries.** A request ID identifies one operation. A client that retries an
 operation MUST send the same command under the same request ID. The
