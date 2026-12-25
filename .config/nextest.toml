@@ -78,12 +78,7 @@ default-filter = """
 (kind(lib) | kind(bin)
 | package(langspan-core) | package(langspan-graph)
 | binary_id(langspan::quick) | binary_id(langspan::shipped)
-| binary_id(langspan::ci_workflows)
-| binary_id(langspan::readme_and_agent_docs)
-| binary_id(langspan::claims) | binary_id(langspan::ratchets)
-| binary_id(langspan::tool_count_in_docs)
-| binary_id(langspan::formal_model_sources)
-| binary_id(langspan::versions_in_docs))
+| binary_id(langspan::ci_workflows) | binary_id(langspan::ratchets))
 - test(/(^|::)slow_/)
 """
 

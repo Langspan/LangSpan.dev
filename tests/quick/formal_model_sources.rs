@@ -1,7 +1,6 @@
+use crate::support;
 use std::fs;
 use std::path::Path;
-
-mod support;
 
 fn check_rust_transitions(root: &Path, model: &str) {
     let readme = root.join(format!("docs/evidence/models/{model}/README.md"));

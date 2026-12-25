@@ -1412,18 +1412,12 @@ const JOINED: [&str; 8] = [
     "shipped",
 ];
 
-const ALONE: [&str; 11] = [
-    "adr_numbers",
+const ALONE: [&str; 5] = [
     "ci_workflows",
-    "claims",
-    "formal_model_sources",
     "install_script",
     "protocol_conformance",
     "ratchets",
-    "readme_and_agent_docs",
     "setup",
-    "tool_count_in_docs",
-    "versions_in_docs",
 ];
 
 #[test]

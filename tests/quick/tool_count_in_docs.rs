@@ -9,10 +9,10 @@
 //! tests are in `tools/gate-checks/tests/gen_docs.rs`.
 
 #[allow(dead_code)]
-#[path = "../src/cli/help.rs"]
+#[path = "../../src/cli/help.rs"]
 mod help;
-mod support;
 
+use crate::support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;

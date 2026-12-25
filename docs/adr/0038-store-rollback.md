@@ -243,4 +243,4 @@ not fit is left as it is and set aside, like one of marker 8 or older. The marke
 the program before it. Its MCP server or a hook of a second installation
 may still start its daemon when no daemon runs; at marker 11 that daemon stops before it reads
 or writes anything, so two builds never take turns on one store. For this
-reason `tests/versions_in_docs.rs` refuses a new wire protocol with a marker that a release had.
+reason `tests/quick/versions_in_docs.rs` refuses a new wire protocol with a marker that a release had.

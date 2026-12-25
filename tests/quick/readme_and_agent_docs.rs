@@ -2,12 +2,11 @@
 //! pushes the quickstart down, loses the person deciding whether to try
 //! LangSpan.
 
+use crate::support;
 use std::fs;
 use std::path::Path;
 #[cfg(unix)]
 use std::{os::unix::fs::symlink, path::PathBuf, process::Command};
-
-mod support;
 
 /// The README's upper bound in words of rendered text.
 const README_MAX_WORDS: usize = 1_500;

@@ -14,7 +14,7 @@ call a change verified, run the feature's **Verify** check against the real
 binary or page, as well as its tests.
 
 [`feature-map.json`](feature-map.json) is the source; this page is generated
-from it by `bash scripts/gate-checks.sh gen-docs`. `tests/tool_count_in_docs.rs` fails
+from it by `bash scripts/gate-checks.sh gen-docs`. `tests/quick/tool_count_in_docs.rs` fails
 when a `langspan` command or a terminal workspace view has no feature,
 or when a path the map names doesn't exist. To add a
 feature, add it to the JSON file under the area a user would look in, then run
