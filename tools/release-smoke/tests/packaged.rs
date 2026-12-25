@@ -199,7 +199,57 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             TOTAL
         ]
     );
-    assert!(outcome.steps.iter().all(|s| s.status == Status::Pass));
+    let no_yes = packaged::nobody_can_agree(cfg!(target_os = "macos"), &proc::above_this());
+    for step in &outcome.steps {
+        let is_skipped = no_yes && step.step == "land";
+        let expected = if is_skipped {
+            Status::Skip
+        } else {
+            Status::Pass
+        };
+        assert_eq!(step.status, expected, "{step:?}");
+    }
+}
+
+#[test]
+fn nobody_can_agree_only_under_a_shell_that_launchd_started() {
+    let chain = |names: &[&str]| -> Vec<proc::Parent> {
+        let first = u32::try_from(names.len()).unwrap();
+        let pids = (1..=first).rev();
+        pids.zip(names)
+            .map(|(pid, name)| proc::Parent {
+                pid,
+                parent: pid - 1,
+                name: (*name).into(),
+            })
+            .collect()
+    };
+    let runner = chain(&[
+        "cargo",
+        "bash",
+        "Runner.Worker",
+        "Runner.Listener",
+        "hosted-compute-agent",
+        "bash",
+        "launchd",
+    ]);
+    assert!(packaged::nobody_can_agree(true, &runner));
+    assert!(packaged::nobody_can_agree(
+        true,
+        &chain(&["cargo", "-zsh", "launchd"])
+    ));
+    assert!(!packaged::nobody_can_agree(false, &runner));
+    for person_or_agent in [
+        &["cargo", "-zsh", "login", "Terminal", "launchd"][..],
+        &["cargo", "zsh", "claude", "Claude", "launchd"],
+        &["cargo", "bash"],
+        &["launchd"],
+        &[],
+    ] {
+        let above = chain(person_or_agent);
+        assert!(!packaged::nobody_can_agree(true, &above), "{above:?}");
+    }
+    assert!(!packaged::nobody_can_agree(true, &runner[..6]));
 }
 
 #[test]

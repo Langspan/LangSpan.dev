@@ -79,13 +79,14 @@ fn a_program_on_a_terminal_reads_the_typed_answer_and_keeps_its_exit_code() {
 fn the_parents_of_a_process_are_shown_up_to_the_first_with_names_alone() {
     let listing = "    1     0 /sbin/launchd
    40     1 -zsh
-  512    40 /Users/somebody/Some Tools/Runner.Worker
+  512    40 /Users/owner/Some Tools/Runner.Worker
   600   512 /bin/ps
   601   512 cargo
 ";
     assert_eq!(
-        proc::parents(listing, 601),
+        proc::shown(&proc::parents(listing, 601)),
         "pid parent program\n601 512 cargo\n512 40 Runner.Worker\n40 1 -zsh\n1 0 launchd"
     );
-    assert_eq!(proc::parents(listing, 7), "pid parent program");
+    assert_eq!(proc::parents(listing, 7), []);
+    assert_eq!(proc::shown(&[]), "the process list could not be read");
 }

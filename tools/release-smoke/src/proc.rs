@@ -110,24 +110,46 @@ pub fn on_a_terminal(program: &str, args: &[&str]) -> Vec<String> {
     vec!["-qec".into(), line.join(" "), "/dev/null".into()]
 }
 
-pub fn parents(listing: &str, from: u32) -> String {
-    let find = |pid: u32| {
+#[derive(Debug, PartialEq, Eq)]
+pub struct Parent {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: String,
+}
+
+pub fn parents(listing: &str, from: u32) -> Vec<Parent> {
+    let find = |wanted: u32| {
         listing.lines().find_map(|line| {
-            let (one, rest) = line.trim().split_once(char::is_whitespace)?;
+            let (pid, rest) = line.trim().split_once(char::is_whitespace)?;
             let (parent, program) = rest.trim_start().split_once(char::is_whitespace)?;
-            let name = program.trim().rsplit('/').next()?;
-            (one.parse() == Ok(pid)).then_some((parent.parse::<u32>().ok()?, name))
+            let (pid, parent) = (pid.parse().ok()?, parent.parse().ok()?);
+            let name = program.trim().rsplit('/').next()?.to_owned();
+            (pid == wanted).then_some(Parent { pid, parent, name })
         })
     };
-    let (mut chain, mut next) = (String::from("pid parent program"), Some(from));
-    for _ in 0..64 {
-        let Some((pid, (parent, name))) = next.and_then(|pid| Some((pid, find(pid)?))) else {
-            break;
-        };
-        chain += &format!("\n{pid} {parent} {name}");
-        next = (parent != pid).then_some(parent);
+    let above = |one: &Parent| find(one.parent).filter(|next| next.pid != one.pid);
+    std::iter::successors(find(from), above).take(64).collect()
+}
+
+pub fn above_this() -> Vec<Parent> {
+    let mut ps = Command::new("ps");
+    let listed = run(
+        ps.args(["-axo", "pid=,ppid=,comm="]),
+        Duration::from_secs(60),
+    );
+    let listing = listed.map_or_else(|_| String::new(), |listed| listed.stdout);
+    parents(&listing, std::process::id())
+}
+
+pub fn shown(chain: &[Parent]) -> String {
+    if chain.is_empty() {
+        return "the process list could not be read".into();
     }
-    chain
+    let line = |one: &Parent| format!("\n{} {} {}", one.pid, one.parent, one.name);
+    format!(
+        "pid parent program{}",
+        chain.iter().map(line).collect::<String>()
+    )
 }
 
 pub fn answered(command: &mut Command, answer: &str, limit: Duration) -> Result<Ran, String> {

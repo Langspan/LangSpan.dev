@@ -49,7 +49,7 @@ The test fails if any of these happens:
 - `doctor` or `replay` prints a path outside the scratch directory;
 - any command, or the coordinator's log, prints the host's own home directory. A `PATH` entry the test passed in, such as an nvm copy of `node`, does not count.
 
-LangSpan takes the yes only from a person. When an agent runs this test, `line on` refuses and the test fails at `agree`: run it in CI or in a terminal of your own.
+LangSpan takes the yes only from a person. When an agent runs this test, `line on` refuses and the test fails at `agree`: run it in CI or in a terminal of your own. On the macOS runners nobody can give the yes, because a shell that `launchd` started stands above every step: there `agree` must be refused and `land` is reported as skipped, so the packed macOS program does not land in CI, and `tests/land` covers landing on macOS.
 
 A failed run keeps its scratch directory and prints its path.
 
