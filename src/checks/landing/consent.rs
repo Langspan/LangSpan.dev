@@ -410,16 +410,25 @@ impl Place {
 
 const WAITING: [&str; 2] = [LINE_TIP, "HEAD"];
 
-pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
+fn agreement(state_dir: &Path, cwd: &Path) -> Option<Result<Agreed, Missing>> {
     crate::git::identity(cwd, soon())
         .ok()
         .filter(|found| found_check::has(&found.root, "HEAD", CONFIG_PATH))?;
     let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
     let main = place.mains().next()?;
-    match place.agreed(&main, &[]).ok()? {
-        Err(Missing::Yes(question, _)) if !is_off(state_dir, &place.own) => Some(*question),
+    (!is_off(state_dir, &place.own)).then(|| place.agreed(&main, &[]).ok())?
+}
+
+pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
+    match agreement(state_dir, cwd)? {
+        Err(Missing::Yes(question, _)) => Some(*question),
         _ => None,
     }
+}
+
+pub(crate) fn branch_agreed_on(state_dir: &Path, cwd: &Path) -> Option<String> {
+    let agreed = agreement(state_dir, cwd)?.ok()?;
+    Some(literal(&agreed.policy.onto))
 }
 
 pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Standing, Error> {

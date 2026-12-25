@@ -1,8 +1,48 @@
 #![cfg(unix)]
 
 use super::own_folders::World;
-use crate::support::git;
+use crate::support::{self, git};
+use serde_json::json;
 use std::fs;
+
+const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
+const HAND_IN: &str = "`langspan land HEAD`";
+
+impl World {
+    fn codex_is_told(&self) -> String {
+        let person = self.person();
+        let mut hook = self.command(support::langspan_executable(), &person);
+        hook.args(["hook", "codex", "--budget-ms", "4000"]);
+        let start = json!({
+            "session_id": ONE, "transcript_path": null, "cwd": person,
+            "hook_event_name": "SessionStart", "model": "example-model",
+            "permission_mode": "default", "source": "startup",
+        });
+        let output = support::hook_output(&mut hook, &start);
+        let start: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        let told = start["hookSpecificOutput"]["additionalContext"].as_str();
+        told.unwrap_or_default().to_owned()
+    }
+}
+
+#[test]
+fn a_codex_session_hears_how_to_hand_in_its_work_only_where_it_would_land() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    world.on();
+    let told = world.codex_is_told();
+    assert!(told.contains(HAND_IN), "{told}");
+    let agent = world.agent(ONE);
+    assert!(!agent.told.contains(HAND_IN), "{}", agent.told);
+
+    assert!(world.line(&world.person(), &["off"]).0);
+    let told = world.codex_is_told();
+    assert!(!told.contains(HAND_IN), "off: {told}");
+    world.on();
+    world.never_asked();
+    let told = world.codex_is_told();
+    assert!(!told.contains(HAND_IN), "not agreed: {told}");
+}
 
 #[test]
 fn head_is_handed_in_once_however_often_it_is_said() {

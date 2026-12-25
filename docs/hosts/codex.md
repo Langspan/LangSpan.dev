@@ -66,7 +66,7 @@ Codex runs `langspan hook codex` at these events:
 
 | Event | Tools | What LangSpan does |
 | --- | --- | --- |
-| `SessionStart` | | Registers the session and adds the full briefing. |
+| `SessionStart` | | Registers the session and adds the full briefing. Where landing is on and you agreed to it, says how to hand in finished work. |
 | `UserPromptSubmit` | | Adds what changed since the last briefing, messages, and where the names in the prompt are defined. |
 | `PreToolUse` | `apply_patch`, `Bash` | Admits or refuses the edit; holds a commit that would take another session's work; routes a push to the default branch to landing. |
 | `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
