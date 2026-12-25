@@ -1,6 +1,7 @@
 use super::Job;
 use super::owner::{Flow, Parts};
 use super::prune_tests::Harness;
+use crate::time::clock::Clock;
 use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
 use std::{sync::atomic::Ordering, time::Duration};
 
@@ -22,8 +23,9 @@ impl Idle {
     }
 
     fn says(&mut self, id: &str, command: Command) -> Outcome {
+        let now = self.0.clock.now_ms();
         let store = &mut self.parts().store;
-        let said = store.execute(id, &command, &command, 1_000_000).unwrap();
+        let said = store.execute(id, &command, &command, now).unwrap();
         assert!(
             !matches!(said.outcome, Outcome::Error { .. }),
             "{:?}",

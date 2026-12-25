@@ -2,7 +2,7 @@
 
 use crate::{
     line_by_itself::{Agent, LIMIT},
-    own_folders::{World, said},
+    own_folders::{World, developer, said},
     support::{self, Owned, git},
 };
 use std::{
@@ -41,8 +41,7 @@ impl World {
         let clone = [&["clone", "-q"], how, &[from.as_str(), "person"]].concat();
         git(&self.base, &clone);
         git(&person, &["remote", "set-url", "origin", &hub]);
-        git(&person, &["config", "user.name", "Dev"]);
-        git(&person, &["config", "user.email", "dev@example.invalid"]);
+        developer(&person);
         self.agreed_to(&hub, "main")
     }
 
@@ -149,9 +148,9 @@ fn where_the_program_for_large_files_is_gone_the_agent_hears_why_and_can_write()
         ("big.bin", "oid 1\n"),
     ]);
     world.set(&[
-        ("filter.lfs.clean", "git-lfs clean -- %f"),
-        ("filter.lfs.smudge", "git-lfs smudge -- %f"),
-        ("filter.lfs.process", "git-lfs filter-process"),
+        ("filter.lfs.clean", "gone-git-lfs clean -- %f"),
+        ("filter.lfs.smudge", "gone-git-lfs smudge -- %f"),
+        ("filter.lfs.process", "gone-git-lfs filter-process"),
         ("filter.lfs.required", "true"),
     ]);
     let _daemon = world.starts();
@@ -162,7 +161,7 @@ fn where_the_program_for_large_files_is_gone_the_agent_hears_why_and_can_write()
     });
     let mine = world.person().join("mine.txt");
     let refused = agent.write(&mine, "x\n").unwrap_err();
-    assert!(refused.contains("git-lfs"), "{refused}");
+    assert!(refused.contains("gone-git-lfs"), "{refused}");
     agent.write(&mine, "x\n").unwrap();
     assert_eq!(fs::read_to_string(mine).unwrap(), "x\n");
 }
@@ -265,8 +264,7 @@ fn in_a_project_with_submodules_agents_write_on_and_commit_as_before() {
         let file = world.person().join(file);
         writes_on(&agent, &file);
         let (at, name) = (file.parent().unwrap(), "mine.txt");
-        git(at, &["config", "user.name", "Dev"]);
-        git(at, &["config", "user.email", "dev@example.invalid"]);
+        developer(at);
         git(at, &["add", name]);
         let (made, text) = world.git_said(at, &["commit", "-m", name]);
         assert!(made && !text.contains("line"), "{text}");
@@ -285,8 +283,7 @@ fn an_agent_that_works_in_a_submodule_writes_on() {
     git(&whole, &add);
     std::os::unix::fs::symlink("whole/person", world.person()).unwrap();
     let inner = fs::canonicalize(world.person()).unwrap();
-    git(&inner, &["config", "user.name", "Dev"]);
-    git(&inner, &["config", "user.email", "dev@example.invalid"]);
+    developer(&inner);
     assert!(inner.join(".git").is_file());
     fs::write(world.base.join("state/landing-agreed"), "").unwrap();
     let _daemon = world.coordinator();

@@ -75,7 +75,7 @@ impl Fixture {
             .env("LANGSPAN_TEST_HOST_PID", "")
             .env("HOME", &self.base)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
             .args(["hook", "claude-code", "--state-dir"])
             .arg(self.base.join("state"))

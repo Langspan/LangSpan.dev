@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 
 pub(super) struct ManualClock {
     base: Instant,
+    base_ms: u64,
     ms: AtomicU64,
 }
 
@@ -26,6 +27,7 @@ impl ManualClock {
     fn new() -> Self {
         Self {
             base: Instant::now(),
+            base_ms: now_ms(),
             ms: AtomicU64::new(0),
         }
     }
@@ -41,7 +43,7 @@ impl Clock for ManualClock {
     }
 
     fn now_ms(&self) -> u64 {
-        1_000_000 + self.ms.load(Ordering::SeqCst)
+        self.base_ms + self.ms.load(Ordering::SeqCst)
     }
 }
 
@@ -213,7 +215,7 @@ impl Harness {
                         return;
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => self.step(None),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
@@ -261,14 +263,19 @@ fn snapshot_of(dir: &Path, body: &str) -> Snapshot {
     }
 }
 
-fn graph_row_count(graph_path: &Path, workspace_id: &str) -> i64 {
+fn rows_in(table: &str, graph_path: &Path, workspace_id: &str) -> i64 {
     let conn = rusqlite::Connection::open_with_flags(
         graph_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
-    let mut total = 0i64;
-    for table in [
+    let query = format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1");
+    conn.query_row(&query, [workspace_id], |row| row.get(0))
+        .unwrap()
+}
+
+fn graph_row_count(graph_path: &Path, workspace_id: &str) -> i64 {
+    let tables = [
         "roots",
         "files",
         "unread",
@@ -277,17 +284,9 @@ fn graph_row_count(graph_path: &Path, workspace_id: &str) -> i64 {
         "inflight",
         "retries",
         "passes",
-    ] {
-        let count: i64 = conn
-            .query_row(
-                &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
-                [workspace_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        total += count;
-    }
-    total
+    ];
+    let rows = tables.map(|table| rows_in(table, graph_path, workspace_id));
+    rows.iter().sum()
 }
 
 fn wait_until(label: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
@@ -805,6 +804,9 @@ fn checkouts_without_a_session_are_not_looked_at_and_say_so_until_they_are_asked
         h.request(&format!("ends-{id}"), ends);
     }
     assert_eq!(looks_unasked(&mut h, 600), 0, "looks nobody asked for");
+    wait_until("the old look given up", Duration::from_secs(30), || {
+        rows_in("scan_summary", &h.graph_path, "w00") == 0
+    });
     let mut current = Vec::new();
     for round in 0..2 {
         let Outcome::Graph { coverage, .. } =
@@ -869,7 +871,9 @@ fn what_changed_while_nobody_watched_is_laid_to_no_session() {
                 paths: vec!["src/lib.rs".into()],
                 ttl_ms: 60_000,
             };
-            let admitted = store.execute(&id, &admit, &admit, now_ms()).unwrap();
+            let admitted = store
+                .execute(&id, &admit, &admit, h.clock.now_ms())
+                .unwrap();
             let admitted = admitted.outcome;
             assert!(!matches!(admitted, Outcome::Error { .. }), "{admitted:?}");
         }

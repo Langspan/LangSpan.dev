@@ -91,7 +91,7 @@ impl Fixture {
         command
             .env("LANGSPAN_TEST_HOOK_BUDGET_MS", "20000")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
         let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -215,7 +215,7 @@ impl Fixture {
             .current_dir(self.work())
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .envs(env.iter().copied())
             .output()
             .unwrap();

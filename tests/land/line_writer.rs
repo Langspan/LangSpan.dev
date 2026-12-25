@@ -62,7 +62,7 @@ impl Drop for Repo {
 
 fn plain_git(at: &Path, args: &[&str], input: &str) -> String {
     let mut command = Command::new("git");
-    command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command.env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
     command.env("GIT_CONFIG_NOSYSTEM", "1").current_dir(at);
     command.arg("--git-dir=.git").args(args);
     let fed = at.join(".git/fed");
@@ -1197,7 +1197,7 @@ fn daemon(repo: &Repo, before: &str, how: impl FnOnce(&mut Command)) -> Output {
     daemon.args(["--exact", name, "--ignored", "--nocapture"]);
     daemon.env("LINE_WRITER_BASE", &repo.base);
     daemon
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_CONFIG_NOSYSTEM", "1");
     daemon.env("PATH", format!("{}:{path}", bin.display()));
     how(&mut daemon);

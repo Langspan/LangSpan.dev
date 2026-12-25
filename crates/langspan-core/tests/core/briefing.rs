@@ -1591,12 +1591,20 @@ fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
         now - RECENT_WINDOW_MS - 1,
     );
     edited(&mut state, "alice", "src/edge.rs", now - RECENT_WINDOW_MS);
+    edited(&mut state, "bob", "src/new.rs", now - 2 * MINUTE);
     register_at(&mut state, "erin", "main", now);
     let edge = ("src/edge.rs".to_owned(), RECENT_WINDOW_MS);
     assert_eq!(recent(&mut state, "erin", false, now), (vec![edge], 0));
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     register_at(&mut state, "erin", "main", now + MINUTE);
+    register_at(&mut state, "bob", "main", now + MINUTE);
     assert_eq!(recent(&mut state, "erin", false, now + MINUTE), (vec![], 0));
+    edited(&mut state, "bob", "src/later.rs", now + 2 * MINUTE);
+    let later = ("src/later.rs".to_owned(), 58 * MINUTE);
+    assert_eq!(
+        recent(&mut state, "erin", false, now + HOUR),
+        (vec![later], 0)
+    );
 }
 
 #[test]

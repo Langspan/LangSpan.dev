@@ -1113,6 +1113,7 @@ fn a_homebrew_install_names_the_stable_opt_path_and_survives_an_upgrade() {
     brew_keg(&home.base, "0.2.0");
     fs::remove_dir_all(old).unwrap();
     let text = brew(&["doctor", "--home", home_arg, "--root", root]);
+    assert!(text.contains("need attention"), "{text}");
     assert!(!text.contains("no longer exists"), "{text}");
     assert!(!text.contains("claude-code"), "{text}");
 }
@@ -2076,12 +2077,14 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     let marks = format!("#!/bin/sh\n: > '{}'\n", home.base.join("RAN").display());
     support::write_executable(bin.join("agy"), &marks);
     let present = |name| host(&home.hosts(), name)["present"].clone();
-    let doctor = |path: &Path| {
+    let named = home.home().to_string_lossy().into_owned();
+    let doctor = |path: &Path, option: &[&str]| {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut command, &home.home())
             .current_dir(&home.base)
             .env("PATH", path)
             .args(["doctor", "--json"])
+            .args(option)
             .output()
             .unwrap();
         String::from_utf8(output.stdout).unwrap()
@@ -2089,8 +2092,11 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     // Codex has no global macOS application bundle, so only PATH is checked.
     support::write_executable(bin.join("codex"), &marks);
     let codex = "codex: no user-level install";
-    assert!(doctor(&bin).contains(codex));
-    assert!(!doctor(Path::new("test-bin")).contains(codex));
+    assert!(doctor(&bin, &[]).contains(codex));
+    assert!(!doctor(Path::new("test-bin"), &[]).contains(codex));
+    let text = doctor(&bin, &["--home", &named]);
+    assert!(text.contains(r#""problems":0"#), "{text}");
+    assert!(!text.contains(": no user-level install"), "{text}");
     assert_eq!(present("antigravity"), false);
     let local = home.write(".local/bin/agy", &marks);
     assert_eq!(present("antigravity"), false);

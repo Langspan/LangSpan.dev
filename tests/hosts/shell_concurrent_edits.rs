@@ -157,7 +157,7 @@ impl Fixture {
             .args(["-c", &commit])
             .current_dir(self.work())
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         self.claude_bash(session, "PostToolUse", call, &commit);
@@ -345,7 +345,7 @@ fn commit_mine_after_a_long_command_commits_its_own_lines_and_leaves_the_editors
         .args(["-c", &commit])
         .current_dir(f.work())
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     f.claude_bash(ALICE, "PostToolUse", "alice-2", &commit);

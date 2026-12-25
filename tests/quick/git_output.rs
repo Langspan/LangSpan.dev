@@ -59,7 +59,7 @@ fn setup_git(root: &Path, args: &[&str]) {
         .arg(root)
         .args(args)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .unwrap();
@@ -111,7 +111,7 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
         .env("LANGSPAN_PROMISOR_TEST_ROOT", &root)
         .env("LANGSPAN_REMOTE_HELPER_MARKER", &marker)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_NO_LAZY_FETCH")
         .stdin(Stdio::null())

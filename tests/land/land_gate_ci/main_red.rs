@@ -104,7 +104,7 @@ exec /usr/bin/git "$@"
             )
             .env("HOME", &self.root)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("LANGSPAN_GATE_BASE", base)
             .env("FAKE_GH_LOG", &log)
             .env(

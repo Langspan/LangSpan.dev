@@ -133,7 +133,7 @@ impl Remote {
             .arg(run.join("signatures"))
             .arg("--remote")
             .arg(self.bare())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .expect("gate-checks cla runs");

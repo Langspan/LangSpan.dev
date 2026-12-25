@@ -436,8 +436,11 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
             ],
         )
     };
-    let doctor =
-        |state_dir: &std::path::Path| run(state_dir, &["doctor", "--root", work.to_str().unwrap()]);
+    let doctor = |state_dir: &std::path::Path| {
+        let text = run(state_dir, &["doctor", "--root", work.to_str().unwrap()]);
+        assert!(text.contains("attention."), "{text}");
+        text
+    };
     let warning = "different state directory";
 
     install(&link);

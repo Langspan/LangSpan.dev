@@ -352,7 +352,7 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
         .arg(&work)
         .args(["--budget-ms", "4000"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -451,7 +451,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             ])
             .current_dir(&work)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null()),
@@ -492,7 +492,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         ])
         .current_dir(&work)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     let message = sent(&codex_out);
@@ -539,7 +539,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         .arg(&work)
         .args(["--budget-ms", "4000"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

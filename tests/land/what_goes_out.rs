@@ -1,6 +1,10 @@
 #![cfg(unix)]
 
-use crate::{own_folders::World, support, support::git};
+use crate::{
+    own_folders::{World, developer},
+    support,
+    support::git,
+};
 use std::fs;
 
 impl World {
@@ -14,8 +18,7 @@ fn a_push_sends_nothing_that_the_yes_does_not_name() {
     let world = World::new();
     let person = world.person();
     git(&world.base, &["init", "-q", "--bare", "-b", "main", "lib"]);
-    git(&world.base, &["clone", "-q", "lib", "made"]);
-    let made = world.base.join("made");
+    let made = world.cloned("lib", "made");
     fs::write(made.join("lib.txt"), "x\n").unwrap();
     world.commit(&made, "lib.txt", "first");
     git(&made, &["push", "-q", "origin", "HEAD:main"]);
@@ -23,6 +26,7 @@ fn a_push_sends_nothing_that_the_yes_does_not_name() {
     let add = ["submodule", "--quiet", "add", "../lib", "lib"];
     git(&person, &[&file[..], &add].concat());
     let lib = person.join("lib");
+    developer(&lib);
     fs::write(lib.join("lib.txt"), "unfinished\n").unwrap();
     world.commit(&lib, "lib.txt", "unfinished");
     world.commit(&person, "lib", "moves lib");
@@ -90,8 +94,7 @@ fn a_fetch_that_meets_a_landing_tries_again() {
     );
     let program = world.base.join("meets");
     support::write_executable(&program, meets);
-    let clone = world.base.join("other");
-    git(&world.base, &["clone", "-q", "hub", "other"]);
+    let clone = world.cloned("hub", "other");
     fs::write(clone.join("theirs.txt"), "x\n").unwrap();
     world.commit(&clone, "theirs.txt", "theirs");
     git(&clone, &["push", "-q", "origin", "main"]);

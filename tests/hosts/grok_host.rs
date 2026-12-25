@@ -205,16 +205,27 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
         if own {
-            let doctor = h
-                .process(env!("CARGO_BIN_EXE_langspan"))
-                .args(["doctor", "--state-dir"])
-                .arg(&h.state)
-                .env("PATH", &bin)
-                .env("GROK_HOME", &grok_home)
-                .output()
-                .unwrap();
-            let found = String::from_utf8(doctor.stdout).unwrap();
+            let doctor = || {
+                let output = h
+                    .process(env!("CARGO_BIN_EXE_langspan"))
+                    .args(["doctor", "--state-dir"])
+                    .arg(&h.state)
+                    .env("PATH", &bin)
+                    .env("GROK_HOME", &grok_home)
+                    .output()
+                    .unwrap();
+                String::from_utf8(output.stdout).unwrap()
+            };
+            let found = doctor();
             assert!(!found.contains("grok: "), "{found}");
+            let hooks = grok_home.join("hooks/langspan.json");
+            fs::remove_file(&hooks).unwrap();
+            let wanted = format!(
+                "FIX grok: LangSpan's hooks are missing or out of date in {}",
+                hooks.display()
+            );
+            let found = doctor();
+            assert!(found.contains(&wanted), "{found}");
         }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");

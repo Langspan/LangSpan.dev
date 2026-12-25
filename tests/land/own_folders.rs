@@ -74,8 +74,7 @@ impl World {
         git(&world.base, &["init", "-q", "--bare", "-b", "main", "hub"]);
         git(&world.base, &["init", "-q", "-b", "main", "person"]);
         git(&person, &["remote", "add", "origin", "../hub"]);
-        git(&person, &["config", "user.name", "Dev"]);
-        git(&person, &["config", "user.email", "dev@example.invalid"]);
+        developer(&person);
         fs::create_dir(person.join(".langspan")).unwrap();
         let config = r#"{"version":1,"onto":"main","gate":["sh","check.sh"],"timeout_s":60}"#;
         fs::write(person.join(".langspan/land.json"), config).unwrap();
@@ -94,6 +93,13 @@ impl World {
         );
         world.agrees();
         world
+    }
+
+    pub(crate) fn cloned(&self, from: &str, name: &str) -> PathBuf {
+        git(&self.base, &["clone", "-q", from, name]);
+        let clone = self.base.join(name);
+        developer(&clone);
+        clone
     }
 
     fn own_place(&self) -> PathBuf {
@@ -125,7 +131,7 @@ impl World {
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
             .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_AUTHOR_NAME", at.file_name().unwrap());
         command
@@ -165,6 +171,11 @@ impl World {
         let subjects = git(&self.base.join("hub"), &["log", "--format=%s", "main"]);
         subjects.lines().map(str::to_owned).collect()
     }
+}
+
+pub(crate) fn developer(at: &Path) {
+    git(at, &["config", "user.name", "Dev"]);
+    git(at, &["config", "user.email", "dev@example.invalid"]);
 }
 
 pub(crate) fn said(command: &mut Command) -> (bool, String) {

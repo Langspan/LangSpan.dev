@@ -1136,7 +1136,7 @@ impl Repo {
             .env("HEAD_SHA", head)
             .env("GITHUB_OUTPUT", &output)
             .env("GITHUB_STEP_SUMMARY", self.0.join(".git/summary"))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();
@@ -4029,7 +4029,7 @@ fn run_oracle(repo: &Repo, base: &str, changes: &[(&str, &str)]) -> (bool, Strin
         .args([base, &candidate])
         .current_dir(&repo.0)
         .env("PATH", path)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -4562,7 +4562,7 @@ echo '{"findings":[]}' > "$7"
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_OUTPUT", temp.join("output"))
         .env("GITHUB_STEP_SUMMARY", temp.join("summary"))
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -4664,7 +4664,7 @@ fn run_choose_checker_step_over_base(
         )
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_OUTPUT", &output)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -4904,7 +4904,7 @@ fn approval_step_with_reviews(
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -5029,7 +5029,7 @@ fn prune_git(dir: &Path, args: &[&str], date: i64) -> String {
             "commit.gpgsign=false",
         ])
         .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .env("GIT_AUTHOR_DATE", &stamp)
         .env("GIT_COMMITTER_DATE", &stamp)
         .output()
@@ -5170,7 +5170,7 @@ esac
             .args(["-c", &script])
             .current_dir(base.join("checkout"))
             .env("PATH", &path)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("GH_REPO", "Langspan/LangSpan.dev")
             .env("GH_TOKEN", "dummy")
             .env("DRY_RUN", dry_run)

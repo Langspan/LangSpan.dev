@@ -287,7 +287,7 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
         .arg(f.work())
         .args(["-m", "add b"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

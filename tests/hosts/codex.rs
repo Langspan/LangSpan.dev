@@ -455,7 +455,7 @@ fn check_inherited_worktree(nested: bool) {
     let git = |args: &[&str]| {
         let output = Process::new("git")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .arg("-C")
             .arg(&root)
             .args(args)
@@ -616,7 +616,7 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
             .arg(&root)
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .output()
             .unwrap();
         assert!(

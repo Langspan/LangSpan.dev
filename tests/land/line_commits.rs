@@ -91,8 +91,7 @@ fn a_commit_that_fails_the_check_stays_out_and_may_be_tried_again() {
 fn a_commit_that_clashes_names_the_files() {
     let world = World::new();
     let mine = world.made("shared.txt", "mine\ntwo\nthree\n");
-    let other = world.base.join("other");
-    git(&world.base, &["clone", "-q", "hub", "other"]);
+    let other = world.cloned("hub", "other");
     fs::write(other.join("shared.txt"), "theirs\ntwo\nthree\n").unwrap();
     world.commit(&other, "shared.txt", "theirs");
     git(&other, &["push", "-q", "origin", "main"]);

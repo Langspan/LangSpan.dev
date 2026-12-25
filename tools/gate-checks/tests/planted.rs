@@ -38,6 +38,8 @@ tests/a.rs | fn a() { sleep(Duration::from_secs(1)); } | tests/a.rs:2: a fixed s
 tests/a.rs | fn a() { wait_for("x", Duration::from_secs(180), f); } | tests/a.rs:2: a limit no shorter than the time after which nextest kills the test; lower it
 tests/a.rs | fn a() { fs::write(dir.join("bin/git"), x); } | tests/a.rs:2: writes a fixture executable with fs::write
 src/app.rs | fn f() { Command::new("git"); } | src/app.rs:2: direct git outside its owner: start git through crate::git
+src/app.rs | fn f() { db.execute(sql, params![x, y]); } | src/app.rs:2: direct sql outside its owner: use crate::store
+src/app.rs | fn f() { db.prepare(sql); } | src/app.rs:2: direct sql outside its owner: use crate::store
 src/app.rs | use rusqlite::Connection; | src/app.rs:2: direct sql outside its owner: use crate::store
 src/app.rs | fn f() { println!(); } | src/app.rs:2: direct stdout outside its owner: write logs to stderr
 src/app.rs | fn f() { eprintln!(); } | src/app.rs:2: direct stderr outside its owner: write logs with crate::text::log_line
@@ -193,6 +195,11 @@ fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
             &agents,
             "AGENTS.md: 1440 bytes in 2 lines, at most 1438 in 19; it is loaded into every agent session",
         ],
+        [
+            "CLAUDE.md",
+            "a\na\na\na",
+            "CLAUDE.md: 9 bytes in 5 lines, at most 241 in 4",
+        ],
     ];
     for line in PLANTED.lines().skip(1) {
         let fields: Vec<&str> = line.splitn(3, " | ").collect();
@@ -253,6 +260,8 @@ const COUNTERS: &str = "scripts/ratchets/counters.tsv";
 #[test]
 fn of_many_places_only_the_new_ones_are_named() {
     let tree = Tree::clean("new");
+    let landed = "refs/remotes/origin/main";
+    tree.git(&["update-ref", landed, "HEAD"]);
     tree.write("src/app.rs", &"fn f() { x[0]; }\n".repeat(12));
     tree.write(COUNTERS, "index\tlangspan\t12\n");
     tree.commit();
@@ -265,6 +274,23 @@ fn of_many_places_only_the_new_ones_are_named() {
         "{out}"
     );
     assert!(out.contains(row), "{out}");
+    tree.commit();
+    let since = |base| {
+        let out = tree.run(&["ratchets", "--check"], base);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let out = since("HEAD~1");
+    assert!(
+        out.starts_with("FAILED: src/store.rs:2: langspan: 13 index expressions"),
+        "{out}"
+    );
+    let hint = "no base to tell which are new";
+    let out = since("");
+    assert!(out.starts_with("FAILED: src/app.rs:1, "), "{out}");
+    assert!(!out.contains(hint), "{out}");
+    tree.git(&["update-ref", "-d", landed]);
+    let out = since("");
+    assert!(out.contains(hint), "{out}");
 }
 
 #[test]
@@ -305,6 +331,16 @@ fn a_row_that_cannot_be_read_stops_the_check_and_is_named() {
         let (code, out) = tree.check();
         assert_eq!(code, Some(2), "{row}: {out}");
         assert!(out.contains("scripts/ratchets/counters.tsv:"), "{out}");
+        let out = tree.run(&["ratchets", "--tighten"], "HEAD");
+        assert_eq!(out.status.code(), Some(2), "{row}: {out:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        let place = format!("{COUNTERS}:{}: ", row.lines().count());
+        assert!(
+            said.contains(&place) && said.contains("tab-separated"),
+            "{said}"
+        );
+        let kept = std::fs::read_to_string(tree.0.join(COUNTERS)).unwrap();
+        assert_eq!(kept, format!("{row}\n"));
     }
 }
 

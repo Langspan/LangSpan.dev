@@ -130,7 +130,7 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
             .env("PATH", &path)
             .env("HOME", &root)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .env("LANGSPAN_GATE_BASE", "HEAD^")
             .env("CARGO_ENV_LOG", &log)
             .envs(given.iter().copied())

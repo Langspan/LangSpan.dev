@@ -1423,4 +1423,18 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.activity()["s0"].known.len(), 160, "all just read");
+    for step in [
+        BoundStep::Advance {
+            ms: BRIEF_HORIZON_MS + 1,
+        },
+        BoundStep::ObserveSource {
+            session: 0,
+            start: 160,
+            count: 1,
+        },
+    ] {
+        run_bound_step(&mut run, &step).expect("observe after the horizon");
+    }
+    assert_kept_bounds(&run.state).expect("bounds hold");
+    assert_eq!(run.state.activity()["s0"].known.len(), SPARE_KNOWN);
 }

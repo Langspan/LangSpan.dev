@@ -349,7 +349,7 @@ pub fn hermetic(command: &mut std::process::Command) -> &mut std::process::Comma
     command
         .env("LANGSPAN_AUTOSTART", "off")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
 }
 
 impl HookRun {
@@ -363,7 +363,7 @@ impl HookRun {
             .env_remove("LANGSPAN_CAPTURE_DIR")
             .env("CLAUDE_CODE_ENTRYPOINT", "cli")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS);
         let may_allow = command.get_args().any(|arg| arg == "antigravity");
         let output = hook_output(command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();

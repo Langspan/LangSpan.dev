@@ -798,6 +798,7 @@ const HOOKS: &str = "LangSpan's hooks, which run it while the tool works";
 const TOOLS: &str = "LangSpan's tools, as an MCP server";
 const STATUS_LINE: &str = "LangSpan's status line";
 const PUSH: &str = "LangSpan's check before each push";
+#[cfg(target_os = "macos")]
 const PROFILE: &str = "the profile for `codex -p langspan`";
 const GROK: &str = "Grok Build";
 

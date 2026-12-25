@@ -585,7 +585,7 @@ fn git_status(root: &Path, arguments: &[&str]) -> bool {
         ])
         .args(arguments)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()

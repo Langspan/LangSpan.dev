@@ -24,7 +24,7 @@ impl Mcp {
         command
             .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
             .arg("mcp")
             .arg("--state-dir")
             .arg(state_dir);
