@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.74.1](https://github.com/Langspan/LangSpan.dev/compare/v0.74.0...v0.74.1) (2026-12-25)
+
+
+### Bug fixes
+
+* an interface change is told once, not at every edit of a file that uses it ([#1982](https://github.com/Langspan/LangSpan.dev/issues/1982)) ([a671615](https://github.com/Langspan/LangSpan.dev/commit/a67161548ba4441c29c9af445bd7df37636d4ac3))
+
 ## [0.74.0](https://github.com/Langspan/LangSpan.dev/compare/v0.73.0...v0.74.0) (2026-12-25)
 
 
