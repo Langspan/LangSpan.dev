@@ -2901,6 +2901,8 @@ fn run_on_main(step: &str, dir: &Path, home: &Path) -> std::process::Output {
         .env("LANGSPAN_TEST_ARCHIVE", dir.join("tests.tar.zst"))
         .env_remove("LANGSPAN_GATE_CHECKS_CACHE")
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("LANGSPAN_CHECK_LINT")
+        .env_remove("LANGSPAN_CHECK_PORTABLE")
         .env("LANGSPAN_CHECK_LANE", "build")
         .envs(set)
         .output()
