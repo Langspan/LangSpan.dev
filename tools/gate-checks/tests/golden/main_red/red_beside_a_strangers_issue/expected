@@ -1,0 +1,28 @@
+exit 0
+@@@@ stdout
+Opened https://github.com/o/r/issues/7
+@@@@ argv
+gh [api] [--paginate] [repos/o/r/issues?state=open&per_page=100]
+gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
+gh [run] [list] [--repo] [o/r] [--workflow] [check.yml] [--event] [push] [--branch] [main] [--status] [success] [--limit] [1] [--json] [headSha]
+gh [label] [create] [main-red] [--repo] [o/r] [--force] [--color] [B60205] [--description] [A check is failing on main]
+gh [issue] [create] [--repo] [o/r] [--title] [main-red: Linux checks failing on main] [--label] [main-red] [--body-file] [-]
+@@@@ body
+The Linux checks ended with failure on main at [`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003).
+
+Run: https://github.com/o/r/actions/runs/200
+
+### Failing jobs
+
+- Linux tests 2: failure https://github.com/o/r/actions/runs/200/job/2
+- Linux: failure https://github.com/o/r/actions/runs/200/job/3
+
+### Failed tests
+
+- `cli_golden every_option_against_every_command`
+
+### What came in
+
+https://github.com/o/r/compare/c0ffee0000000000000000000000000000000001...c0ffee0000000000000000000000000000000003
+
+Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When Linux is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.

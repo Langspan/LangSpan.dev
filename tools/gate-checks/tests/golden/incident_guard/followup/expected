@@ -1,5 +1,6 @@
 exit 0
 @@@@ stdout
 @@@@ argv
-gh [issue] [view] [7] [--repo] [o/r] [--json] [body,labels,comments]
+gh [api] [repos/o/r/issues/7]
+gh [api] [--paginate] [repos/o/r/issues/7/comments?per_page=100]
 @@@@ body

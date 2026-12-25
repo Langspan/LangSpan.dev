@@ -93,19 +93,19 @@ fn check_cases(command: &str, cases: &[PathBuf]) {
 
 #[test]
 fn main_red_issue_transitions() {
-    check_cases("report", &cases("main_red", 16));
+    check_cases("report", &cases("main_red", 18));
 }
 
 #[test]
 fn incident_closure_guard() {
-    check_cases("guard", &cases("incident_guard", 7));
+    check_cases("guard", &cases("incident_guard", 9));
 }
 
 #[test]
 fn every_issue_written_is_one_the_land_gate_reads() {
     let red = regex::Regex::new(RED_REPORT).unwrap();
     let mut writes = 0;
-    for case in cases("main_red", 16) {
+    for case in cases("main_red", 18) {
         let ran = run_case("report", &case);
         for line in ran.argv.lines() {
             let opens = line.starts_with("gh [issue] [create] ");

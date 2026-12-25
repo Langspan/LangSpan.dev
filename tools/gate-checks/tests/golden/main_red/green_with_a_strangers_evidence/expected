@@ -1,0 +1,8 @@
+exit 0
+@@@@ stdout
+Main is green. #9 remains open for prevention.
+@@@@ argv
+gh [api] [--paginate] [repos/o/r/issues?state=open&per_page=100]
+gh [api] [repos/o/r/issues/9]
+gh [api] [--paginate] [repos/o/r/issues/9/comments?per_page=100]
+@@@@ body
