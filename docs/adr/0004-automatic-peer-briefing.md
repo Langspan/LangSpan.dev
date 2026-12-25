@@ -166,16 +166,17 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   A session's first briefing is the full view either way, since it was told
   nothing. A request without the field, from an older client, gets the full
   briefing in its old shape.
-- *What repeats, and why.* Three items repeat after they were told, once each
+- *What repeats, and why.* Two items repeat after they were told, once each
   time the session reads or edits one of their files after the last briefing
   that placed items in its context (`told_at_ms`): a peer's hold on a file in
   this checkout that the session works on (the `editing` and `overlap` path
   of that file), because admission refuses the session's edit while the hold
-  lasts; an interface change, when the session reads or edits a file that
-  mentions a changed name, because that is where a break would be written; and
+  lasts; and
   a stale read under the same rule, though reading the file again records the
   new version and so resolves it, and admission refuses an edit of it
-  (ADR 0005). Everything else is advisory and is not repeated. Refusals are not
+  (ADR 0005). An interface change repeated in the same way until 25 December
+  2026. In use, the same line came back at every edit of the file. It is now
+  told once, and again when the interface changes again. Everything else is advisory and is not repeated. Refusals are not
   briefing items: admission refuses every attempt on a held, stale or unread
   file and says why each time, and write-time interface alerts (ADR 0029) are
   given once per notice per session as before; neither changed. A read or edit
