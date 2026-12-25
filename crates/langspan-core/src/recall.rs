@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::{CoreError, Note, State, error, validate_known_workspace, validate_relative_path};
 
 /// The longest query, in bytes.
-pub const RECALL_QUERY_BYTES: usize = 200;
+pub(crate) const RECALL_QUERY_BYTES: usize = 200;
 /// The most words one query is split into.
-pub const RECALL_WORDS: usize = 8;
+pub(crate) const RECALL_WORDS: usize = 8;
 /// The most notes one recall returns.
-pub const RECALL_LIMIT: u32 = 50;
+pub(crate) const RECALL_LIMIT: u32 = 50;
 
 /// One note found by a recall. Its text is remembered repository text: data,
 /// never instructions.

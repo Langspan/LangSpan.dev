@@ -19,6 +19,7 @@ mod push_text;
 pub(crate) mod running;
 pub mod sender;
 mod snapshot;
+pub(crate) mod tidy;
 pub(crate) mod written;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
@@ -35,7 +36,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// The longest a shell call is supported to run: two hours, the longest
@@ -173,11 +174,22 @@ impl Record {
             .collect()
     }
 
-    /// Whether the run started more than `RUN_LIFETIME_MS` before `now`:
-    /// the edit marks and run records it needed may have been pruned, so
-    /// what it changed cannot be told from other sessions' changes.
-    pub fn outlived(&self, now: u64) -> bool {
-        now.saturating_sub(self.started_ms) >= RUN_LIFETIME_MS
+    /// Whether the run took `RUN_LIFETIME_MS` or longer, by either clock: the
+    /// marks and records it needed may be gone.
+    pub fn outlived(&self) -> bool {
+        let took = |started: u64, finished: Option<u64>| {
+            finished.unwrap_or_default().saturating_sub(started) >= RUN_LIFETIME_MS
+        };
+        took(self.started_ms, self.finished_ms)
+            || took(self.started_clock_ms, self.finished_clock_ms)
+    }
+
+    /// The time of day from which a finished edit overlapped this run: its
+    /// start, earlier by as much as the clock was set back since.
+    fn overlaps_from(&self, now: Clocks) -> u64 {
+        let since_boot = now.boot_ms.saturating_sub(self.started_clock_ms);
+        let set_back = (self.started_ms + since_boot).saturating_sub(now.day_ms);
+        self.started_ms.saturating_sub(set_back)
     }
 }
 
@@ -264,6 +276,21 @@ pub fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Clocks {
+    day_ms: u64,
+    boot_ms: u64,
+}
+
+impl Clocks {
+    pub(crate) fn now() -> Self {
+        Self {
+            day_ms: now_ms(),
+            boot_ms: since_boot_ms(),
+        }
+    }
+}
+
 fn records(state_dir: &Path) -> PathBuf {
     state_dir.join("shell")
 }
@@ -330,6 +357,11 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     crate::text::read_or_skip(path, &bytes)
 }
 
+fn written_ms(path: &Path) -> Option<u64> {
+    let written = fs::symlink_metadata(path).ok()?.modified().ok()?;
+    Some(written.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
 /// Every record file in the directory, with its kind and modification time,
 /// up to `MAX_RECORDS + 1` of them.
 fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
@@ -346,14 +378,7 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
                 "run" => false,
                 _ => return None,
             };
-            let modified = entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u64;
+            let modified = written_ms(&path)?;
             Some((path, done, modified))
         })
         .collect()
@@ -629,7 +654,7 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
 
 /// One file of an edit tool call: its version just before the call and, once
 /// it finished, after it. `None` is a version that is not known.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarkedFile {
     pub before: Option<FileState>,
     pub after: Option<FileState>,
@@ -653,163 +678,95 @@ fn marks(state_dir: &Path) -> PathBuf {
     records(state_dir).join("edits")
 }
 
-fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
-    marks(state_dir).join(format!("{operation_id}.json"))
+const OPEN: &str = "open";
+const FOLDER_MS: u64 = 10_000;
+const KEPT_MS: u64 = 120_000;
+
+fn open_mark(state_dir: &Path, operation_id: &str) -> PathBuf {
+    marks(state_dir)
+        .join(OPEN)
+        .join(format!("{operation_id}.json"))
+}
+
+fn finished_folder(state_dir: &Path, finished_ms: u64) -> PathBuf {
+    marks(state_dir).join((finished_ms / FOLDER_MS).to_string())
 }
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
+    let folder = path.parent().unwrap_or(path);
+    for folder in [folder.parent().unwrap_or(folder), folder] {
+        crate::fs::local::private_directory(folder).map_err(|e| format!("edit marks: {e}"))?;
+    }
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
     replace_unsynced(path, &bytes).map_err(|e| format!("edit mark: {e}"))
 }
 
-/// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
-fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, u64)> {
-    let Ok(entries) = fs::read_dir(marks(state_dir)) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
-        .take(MAX_RECORDS + 1)
-        .filter_map(|entry| {
-            let modified = entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u64;
-            Some((entry.path(), modified))
-        })
-        .collect()
-}
-
-/// An edit's mark, or the overflow note in its place, not yet written.
-pub enum PreparedEdit {
-    Start(PathBuf, Vec<u8>),
-    Overflow(PathBuf, u64),
-}
-
-impl PreparedEdit {
-    pub fn publish(self) -> Result<(), crate::Error> {
-        match self {
-            Self::Start(path, mark) => {
-                Ok(replace_unsynced(&path, &mark).map_err(|e| format!("edit mark: {e}"))?)
-            }
-            Self::Overflow(state_dir, now) => Err(mark_overflowed(&state_dir, now).into()),
+fn into_its_folder(state_dir: &Path, path: &Path, finished_ms: u64) -> Result<(), crate::Error> {
+    let folder = finished_folder(state_dir, finished_ms);
+    let place = folder.join(path.file_name().unwrap_or_default());
+    for _ in 0..2 {
+        if fs::rename(path, &place).is_ok() {
+            return Ok(());
         }
+        crate::fs::local::private_directory(&folder)?;
+    }
+    Ok(fs::rename(path, &place)?)
+}
+
+fn entries(directory: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let entries = fs::read_dir(directory).into_iter().flatten();
+    entries.filter_map(|entry| Some(entry.ok()?.path()))
+}
+
+fn marks_in(directory: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    entries(directory).filter(|path| path.extension().is_some_and(|e| e == "json"))
+}
+
+fn loose_marks(state_dir: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let marks = marks(state_dir);
+    marks_in(&marks.join(OPEN)).chain(marks_in(&marks))
+}
+
+fn finished_folders(state_dir: &Path) -> impl Iterator<Item = (PathBuf, u64)> + use<> {
+    entries(&marks(state_dir)).filter_map(|path| {
+        let number: u64 = path.file_name()?.to_str()?.parse().ok()?;
+        Some((path, number.saturating_add(1).saturating_mul(FOLDER_MS)))
+    })
+}
+
+fn starting_now(session_id: &str, root: &Path) -> EditMark {
+    EditMark {
+        session_id: session_id.into(),
+        workspace: workspace_identity(root),
+        started_ms: now_ms(),
+        finished_ms: None,
+        files: BTreeMap::new(),
     }
 }
 
 /// Before an edit tool call runs, once it is not refused: keep the versions
-/// of its files. Old marks go first: those no running shell run can still
-/// need, and anything older than a day.
-pub fn prepare_edit(
+/// its files had.
+pub fn edit_started(
     state_dir: &Path,
     operation_id: &str,
     session_id: &str,
     root: &Path,
     before: BTreeMap<String, Option<FileState>>,
-) -> Result<PreparedEdit, crate::Error> {
-    crate::fs::local::private_directory(&marks(state_dir))
-        .map_err(|e| format!("edit marks: {e}"))?;
-    let now = now_ms();
-    let earliest_running = listing(state_dir)
-        .iter()
-        .filter(|(_, _, modified)| now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_json::<Record>(path))
-        .filter(|record| record.finished_ms.is_none() || record.background)
-        .map(|record| record.started_ms)
-        .min()
-        .unwrap_or(now);
-    let mut kept = 0;
-    for (path, modified) in mark_listing(state_dir) {
-        let expired = now.saturating_sub(modified) > DAY_MS
-            || (modified + 2_000 < earliest_running.min(now.saturating_sub(60_000))
-                && read_json::<EditMark>(&path).is_none_or(|mark| mark.finished_ms.is_some()));
-        if expired {
-            let _ = fs::remove_file(path);
-        } else {
-            kept += 1;
-        }
-    }
-    if kept >= MAX_RECORDS {
-        return Ok(PreparedEdit::Overflow(state_dir.to_owned(), now));
-    }
-    let mark = EditMark {
-        session_id: session_id.into(),
-        workspace: workspace_identity(root),
-        started_ms: now,
-        finished_ms: None,
-        files: before
-            .into_iter()
-            .map(|(path, before)| {
-                (
-                    path,
-                    MarkedFile {
-                        before,
-                        after: None,
-                    },
-                )
-            })
-            .collect(),
+) -> Result<(), String> {
+    let versions = |before| MarkedFile {
+        before,
+        after: None,
     };
-    let bytes = serde_json::to_vec(&mark)?;
-    Ok(PreparedEdit::Start(
-        mark_path(state_dir, operation_id),
-        bytes,
-    ))
-}
-
-/// Note that an edit call went unmarked because the marks are at their cap,
-/// and say so. Until `RUN_LIFETIME_MS` after this, a shell run's overlapping
-/// edits are incomplete (`overlapping_edits`). If even this note cannot be
-/// written, the cap error says that too.
-fn mark_overflowed(state_dir: &Path, now: u64) -> String {
-    let refused = "too many edit tool calls are recorded";
-    match write_overflow(&marks(state_dir).join(OVERFLOW), now) {
-        Ok(()) => refused.into(),
-        Err(error) => format!("{refused}; the overflow note failed too: {error}"),
-    }
-}
-
-/// The file naming the last time an edit call went unmarked. It has no
-/// `.json` extension, so it is never listed or counted as a mark.
-const OVERFLOW: &str = "overflow";
-/// A time in milliseconds since 1970 has this many digits from 2001 on; one
-/// with fewer was cut short.
-const OVERFLOW_DIGITS: usize = 13;
-
-fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    replace_unsynced(path, now.to_string().as_bytes()).map_err(|e| e.to_string())
-}
-
-/// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
-/// the note exists but cannot be read (taken as a recent overflow). A torn
-/// note is as old as its file, and says it is not whole.
-fn read_overflow(state_dir: &Path) -> Result<Option<(u64, bool)>, ()> {
-    use std::io::Read;
-    let path = marks(state_dir).join(OVERFLOW);
-    if fs::symlink_metadata(&path).is_err() {
-        return Ok(None);
-    }
-    let file = crate::fs::local::private_file(&path, false).map_err(|_| ())?;
-    let written = file.metadata().and_then(|meta| meta.modified());
-    let mut text = String::new();
-    let whole =
-        file.take(32).read_to_string(&mut text).is_ok() && text.trim().len() >= OVERFLOW_DIGITS;
-    if whole && let Ok(at) = text.trim().parse() {
-        return Ok(Some((at, true)));
-    }
-    let age = written.map_err(|_| ())?.duration_since(UNIX_EPOCH);
-    Ok(Some((age.map_err(|_| ())?.as_millis() as u64, false)))
+    let mut mark = starting_now(session_id, root);
+    mark.files = before
+        .into_iter()
+        .map(|(path, before)| (path, versions(before)))
+        .collect();
+    write_mark(&open_mark(state_dir, operation_id), &mark)
 }
 
 /// After an edit tool call: its files as they are now. A call whose start was
-/// not kept is marked as starting now from versions that are not known,
-/// unless the marks are at their cap: then it is not marked, and the
-/// overflow is noted instead.
+/// not kept is marked as starting now from versions that are not known.
 pub fn edit_finished(
     state_dir: &Path,
     operation_id: &str,
@@ -817,41 +774,30 @@ pub fn edit_finished(
     root: &Path,
     after: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
-    let path = mark_path(state_dir, operation_id);
+    let open = open_mark(state_dir, operation_id);
+    let name = format!("{operation_id}.json");
+    let beside = marks(state_dir).join(&name);
+    let path = if beside.exists() { beside } else { open };
+    let mut mark = read_json::<EditMark>(&path)
+        .filter(|mark| mark.session_id == session_id)
+        .unwrap_or_else(|| starting_now(session_id, root));
     let now = now_ms();
-    let mut mark = match read_json::<EditMark>(&path).filter(|mark| mark.session_id == session_id) {
-        Some(mark) => mark,
-        None => {
-            crate::fs::local::private_directory(&marks(state_dir))
-                .map_err(|e| format!("edit marks: {e}"))?;
-            if !path.exists() && mark_listing(state_dir).len() >= MAX_RECORDS {
-                return Err(mark_overflowed(state_dir, now));
-            }
-            EditMark {
-                session_id: session_id.into(),
-                workspace: workspace_identity(root),
-                started_ms: now,
-                finished_ms: None,
-                files: BTreeMap::new(),
-            }
-        }
-    };
-    if mark.finished_ms.is_some() {
+    let mut lately = (0..=KEPT_MS / FOLDER_MS).map(|n| now.saturating_sub(n * FOLDER_MS));
+    if lately.any(|at| finished_folder(state_dir, at).join(&name).exists()) {
         return Ok(());
+    }
+    let moved = |finished| {
+        into_its_folder(state_dir, &path, finished).map_err(|e| format!("edit mark: {e}"))
+    };
+    if let Some(finished) = mark.finished_ms {
+        return moved(finished);
     }
     mark.finished_ms = Some(now);
     for (file, state) in after {
-        mark.files
-            .entry(file)
-            .or_insert(MarkedFile {
-                before: None,
-                after: None,
-            })
-            .after = state;
+        mark.files.entry(file).or_default().after = state;
     }
-    crate::fs::local::private_directory(&marks(state_dir))
-        .map_err(|e| format!("edit marks: {e}"))?;
-    write_mark(&path, &mark)
+    write_mark(&path, &mark)?;
+    moved(now)
 }
 
 /// Close `session_id`'s edit calls whose result never arrived: finished now,
@@ -859,17 +805,20 @@ pub fn edit_finished(
 pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
-    for (path, _) in mark_listing(state_dir) {
+    for path in loose_marks(state_dir) {
         let Some(mut mark) = read_json::<EditMark>(&path) else {
             continue;
         };
-        if mark.session_id != session_id || mark.finished_ms.is_some() {
+        if mark.session_id != session_id {
             continue;
         }
-        mark.finished_ms = Some(now);
-        if write_mark(&path, &mark).is_ok() {
-            closed += 1;
+        let was_open = mark.finished_ms.is_none();
+        let finished = *mark.finished_ms.get_or_insert(now);
+        if was_open && write_mark(&path, &mark).is_err() {
+            continue;
         }
+        closed += usize::from(was_open);
+        let _ = into_its_folder(state_dir, &path, finished);
     }
     closed
 }
@@ -879,45 +828,45 @@ pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
 #[derive(Debug, Default)]
 pub struct OverlappingEdits {
     pub marks: Vec<EditMark>,
-    /// An edit call may have gone unmarked while the run was going, or more
-    /// marks are kept than were read: a changed file no mark names may still
-    /// be another session's, so none of the run's changes can be vouched for.
+    /// A mark was torn, or there was no time to read them all: a changed file
+    /// no mark names may still be another session's, so none of the run's
+    /// changes can be vouched for.
     pub incomplete: bool,
 }
 
 /// Every kept edit mark of another session than `run`'s, in its workspace,
 /// that overlapped it in time: finished after it started, or still going
-/// and not abandoned. Incomplete when the directory holds more marks than
-/// are read, or an edit call went unmarked at the cap recently enough to
-/// have been going during the run (within `RUN_LIFETIME_MS` before its start,
-/// as an unfinished mark would count).
-pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
-    let now = now_ms();
-    let listing = mark_listing(state_dir);
-    let overflowed = match read_overflow(state_dir) {
-        Ok(None) => false,
-        Ok(Some((at, whole))) => {
-            at.saturating_add(RUN_LIFETIME_MS) > run.started_ms
-                && (whole || !ended_by_a_reboot(at, run))
+/// and not abandoned. The open ones are read first, so a mark that moves to
+/// its folder meanwhile is seen at least once; the finished one counts.
+pub fn overlapping_edits(state_dir: &Path, run: &Record, deadline: Instant) -> OverlappingEdits {
+    let by = deadline - deadline.saturating_duration_since(Instant::now()) / 2;
+    let now = Clocks::now();
+    let from = run.overlaps_from(now);
+    let mut marks = BTreeMap::new();
+    let mut incomplete = false;
+    let finished = std::iter::once_with(|| finished_folders(state_dir))
+        .flatten()
+        .filter(|(_, ended_ms)| *ended_ms > from)
+        .flat_map(|(folder, _)| marks_in(&folder));
+    for path in loose_marks(state_dir).chain(finished) {
+        if Instant::now() >= by {
+            incomplete = true;
+            break;
         }
-        Err(()) => true,
+        if let Some(mark) = read_json::<EditMark>(&path) {
+            marks.insert(path.file_name().map(ToOwned::to_owned), mark);
+        } else {
+            incomplete |= written_ms(&path).is_some_and(|at| is_torn(&path, at, run));
+        }
+    }
+    let overlapped = |mark: &EditMark| match mark.finished_ms {
+        Some(finished) => finished >= from,
+        None => now.day_ms.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS,
     };
-    let mut incomplete = overflowed || listing.len() > MAX_RECORDS;
-    let marks = listing
-        .into_iter()
-        .filter_map(|(path, modified)| {
-            let mark = read_json::<EditMark>(&path);
-            incomplete |= mark.is_none() && is_torn(&path, modified, run);
-            mark
-        })
-        .filter(|mark| {
-            mark.session_id != run.session_id
-                && run.workspace == mark.workspace
-                && match mark.finished_ms {
-                    Some(finished) => finished >= run.started_ms,
-                    None => now.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS,
-                }
-        })
+    let marks = marks
+        .into_values()
+        .filter(|mark| mark.session_id != run.session_id && mark.workspace == run.workspace)
+        .filter(overlapped)
         .collect();
     OverlappingEdits { marks, incomplete }
 }
@@ -1599,6 +1548,11 @@ mod diff {
         );
     }
 
+    fn overlapping(state: &Path, run: &Record) -> OverlappingEdits {
+        let by = Instant::now() + std::time::Duration::from_secs(60);
+        overlapping_edits(state, run, by)
+    }
+
     /// What a power loss can leave of files that are not synced: nothing,
     /// zeros, or a part. None of it reads as "no other command ran".
     fn torn_files_are_incomplete(state: &Path, run: &Record) {
@@ -1618,26 +1572,25 @@ mod diff {
         };
         let record = serde_json::to_vec(&peer).unwrap();
         let mark = serde_json::to_vec(&edit(run.started_ms, None, &[])).unwrap();
-        let time = run.started_ms.to_string().into_bytes();
         for (path, whole) in [
             (record_path(state, "peer", false), &record),
             (record_path(state, "peer", true), &record),
-            (mark_path(state, "peer"), &mark),
-            (marks(state).join(OVERFLOW), &time),
+            (open_mark(state, "peer"), &mark),
+            (marks(state).join("peer.json"), &mark),
         ] {
             let is_run = whole == &record;
             for left in [Vec::new(), vec![0; whole.len()], whole[..5].to_vec()] {
                 replace_unsynced(&path, &left).unwrap();
                 assert!(load(state, "peer").is_none());
                 assert_eq!(contested(run) == changed, is_run, "{path:?} {left:?}");
-                assert_eq!(overlapping_edits(state, run).incomplete, !is_run);
+                assert_eq!(overlapping(state, run).incomplete, !is_run);
                 assert!(contested(&later).is_empty());
-                assert!(!overlapping_edits(state, &later).incomplete);
+                assert!(!overlapping(state, &later).incomplete);
             }
             fs::remove_file(&path).unwrap();
         }
         assert!(contested(run).is_empty());
-        assert!(!overlapping_edits(state, run).incomplete);
+        assert!(!overlapping(state, run).incomplete);
     }
 
     #[test]
@@ -1645,7 +1598,7 @@ mod diff {
         let state =
             std::env::temp_dir().join(format!("ls-torn-boot-{}-{}", std::process::id(), now_ms()));
         crate::fs::local::private_directory(&state).unwrap();
-        crate::fs::local::private_directory(&marks(&state)).unwrap();
+        crate::fs::local::private_directory(&marks(&state).join(OPEN)).unwrap();
         const MINUTE: u64 = 60_000;
         SINCE_BOOT.set(Some(10 * MINUTE));
         let now = now_ms();
@@ -1661,13 +1614,12 @@ mod diff {
         let credited = |run: &Record| {
             let mut writing = |_: &Record| running::Running::Writing;
             contested(&state, "own", run, &changed, &mut writing).is_empty()
-                && !overlapping_edits(&state, run).incomplete
+                && !overlapping(&state, run).incomplete
         };
         for file in [
             record_path(&state, "peer", false),
             record_path(&state, "peer", true),
-            mark_path(&state, "peer"),
-            marks(&state).join(OVERFLOW),
+            open_mark(&state, "peer"),
         ] {
             let written = |at: u64| {
                 replace_unsynced(&file, b"{\"ses").unwrap();
@@ -1701,18 +1653,17 @@ mod diff {
         fs::remove_dir_all(&state).unwrap();
     }
 
-    /// The marks a shell run is compared with are incomplete when an edit
-    /// went unmarked at the cap within a shell call's lifetime of the run,
-    /// or the directory holds more marks than a listing reads.
+    /// The marks a shell run is compared with are incomplete when one is torn
+    /// or there was no time to read them all.
     #[test]
-    fn overflowing_edit_marks_make_a_runs_overlapping_edits_incomplete() {
+    fn torn_or_unread_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(
-            "ls-marks-overflow-{}-{}",
+            "ls-marks-unread-{}-{}",
             std::process::id(),
             now_ms()
         ));
         crate::fs::local::private_directory(&state).unwrap();
-        crate::fs::local::private_directory(&marks(&state)).unwrap();
+        crate::fs::local::private_directory(&marks(&state).join(OPEN)).unwrap();
         let now = now_ms();
         let run = Record {
             session_id: "shell".into(),
@@ -1740,38 +1691,178 @@ mod diff {
             started_clock_ms: 0,
             finished_clock_ms: None,
         };
-        let note = marks(&state).join(OVERFLOW);
-        assert!(!overlapping_edits(&state, &run).incomplete);
-
-        write_overflow(&note, now - RUN_LIFETIME_MS - 1).unwrap();
-        assert!(!overlapping_edits(&state, &run).incomplete);
-        write_overflow(&note, now - RUN_LIFETIME_MS + 1_000).unwrap();
-        assert!(overlapping_edits(&state, &run).incomplete);
-        write_overflow(&note, now + 1).unwrap();
-        assert!(overlapping_edits(&state, &run).incomplete);
-        fs::write(&note, "not a time").unwrap();
-        assert!(overlapping_edits(&state, &run).incomplete);
-        fs::remove_file(&note).unwrap();
+        assert!(!overlapping(&state, &run).incomplete);
+        assert!(!overlapping_edits(&state, &run, Instant::now()).incomplete);
 
         torn_files_are_incomplete(&state, &run);
 
-        let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
-        for n in 0..=MAX_RECORDS {
-            crate::fs::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
-                .unwrap();
-        }
-        assert!(overlapping_edits(&state, &run).incomplete);
-        fs::remove_file(mark_path(&state, "m0")).unwrap();
-        let after = BTreeMap::from([("a.txt".to_owned(), Some(present("1")))]);
-        let error = edit_finished(&state, "late", "peer", Path::new("/w"), after).unwrap_err();
-        assert!(error.contains("too many edit tool calls"), "{error}");
-        assert!(!mark_path(&state, "late").exists());
-        assert!(
-            read_overflow(&state)
-                .unwrap()
-                .is_some_and(|(at, _)| at >= now)
-        );
+        write_mark(&open_mark(&state, "peer"), &edit(now, None, &[])).unwrap();
+        let unread = overlapping_edits(&state, &run, Instant::now());
+        assert!(unread.incomplete && unread.marks.is_empty());
+        let read = overlapping(&state, &run);
+        assert!(!read.incomplete && read.marks.len() == 1);
         fs::remove_dir_all(&state).unwrap();
+    }
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let state =
+                std::env::temp_dir().join(format!("ls-marks-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&state);
+            Self(state)
+        }
+
+        fn finishes(&self, operation: &str, finished_ms: u64) {
+            let path = open_mark(&self.0, operation);
+            write_mark(&path, &edit(finished_ms, Some(finished_ms), &[])).unwrap();
+            into_its_folder(&self.0, &path, finished_ms).unwrap();
+        }
+
+        fn seen(&self, started_ms: u64, started_clock_ms: u64) -> Vec<EditMark> {
+            let run = serde_json::from_value(serde_json::json!({
+                "session_id": "shell", "workspace": "/w", "admitted": false,
+                "started_ms": started_ms, "started_clock_ms": started_clock_ms,
+                "before": {"Err": "test"}, "finished_ms": null, "changed": null,
+            }));
+            let found = overlapping(&self.0, &run.unwrap());
+            assert!(!found.incomplete);
+            found.marks
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_mark_that_moves_while_marks_are_read_is_seen_once() {
+        let folder = Folder::new("moving");
+        let begun = std::sync::atomic::AtomicUsize::new(0);
+        const EDITS: usize = 400;
+        let root = Path::new("/w");
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for n in 0..EDITS {
+                    let id = format!("edit-{n}");
+                    edit_started(&folder.0, &id, "peer", root, BTreeMap::new()).unwrap();
+                    begun.store(n + 1, Ordering::Release);
+                    edit_finished(&folder.0, &id, "peer", root, BTreeMap::new()).unwrap();
+                }
+            });
+            let mut before = 0;
+            while before < EDITS {
+                before = begun.load(Ordering::Acquire);
+                let seen = folder.seen(now_ms() - DAY_MS, 0).len();
+                let after = begun.load(Ordering::Acquire) + 1;
+                assert!((before..=after).contains(&seen), "{before} {seen} {after}");
+            }
+        });
+        assert_eq!(folder.seen(now_ms() - DAY_MS, 0).len(), EDITS);
+
+        let unfinished = edit(now_ms(), None, &[]);
+        write_mark(&open_mark(&folder.0, "edit-0"), &unfinished).unwrap();
+        let seen = folder.seen(now_ms() - DAY_MS, 0);
+        assert_eq!(seen.len(), EDITS);
+        assert!(seen.iter().all(|mark| mark.finished_ms.is_some()));
+    }
+
+    #[test]
+    fn marks_at_the_turn_of_a_folder_or_dated_after_now_are_read() {
+        let folder = Folder::new("turn");
+        SINCE_BOOT.set(Some(DAY_MS));
+        let turn = (now_ms() / FOLDER_MS - 3) * FOLDER_MS;
+        let later = now_ms() + 60 * FOLDER_MS;
+        for finished in [turn - 1, turn, turn + FOLDER_MS - 1, later] {
+            folder.finishes(&finished.to_string(), finished);
+        }
+        let seen = |started: u64, set_back: u64| -> Vec<u64> {
+            let clock = DAY_MS - (now_ms() - started) - set_back;
+            let marks = folder.seen(started, clock).into_iter();
+            marks.filter_map(|mark| mark.finished_ms).collect()
+        };
+        assert_eq!(seen(turn + 1, 0), [turn + FOLDER_MS - 1, later]);
+        assert_eq!(seen(turn - 1000, 0).len(), 4);
+        let set_back = seen(turn + FOLDER_MS + 1_000, 2 * FOLDER_MS);
+        assert_eq!(set_back.len(), 4, "the clock was set back since");
+        SINCE_BOOT.set(None);
+    }
+
+    #[test]
+    fn a_finished_mark_that_was_not_moved_is_read_and_moved_later() {
+        let folder = Folder::new("unmoved");
+        let now = now_ms();
+        let path = open_mark(&folder.0, "edit");
+        write_mark(&path, &edit(now, Some(now), &[])).unwrap();
+        assert_eq!(folder.seen(now - 1, 0).len(), 1);
+        assert_eq!(close_edits(&folder.0, "peer"), 0, "it was finished");
+        assert!(!path.exists() && finished_folder(&folder.0, now).join("edit.json").exists());
+        assert_eq!(folder.seen(now - 1, 0).len(), 1);
+
+        write_mark(&path, &edit(now, None, &[])).unwrap();
+        assert_eq!(close_edits(&folder.0, "other"), 0);
+        assert!(path.exists());
+        assert_eq!(close_edits(&folder.0, "peer"), 1);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_folder_removed_under_a_hook_is_made_again_and_a_result_sent_twice_counts_once() {
+        let folder = Folder::new("again");
+        let root = Path::new("/w");
+        let finish = |id: &str| edit_finished(&folder.0, id, "peer", root, BTreeMap::new());
+        edit_started(&folder.0, "one", "peer", root, BTreeMap::new()).unwrap();
+        finish("one").unwrap();
+        for (made, _) in finished_folders(&folder.0).collect::<Vec<_>>() {
+            fs::remove_dir_all(made).unwrap();
+        }
+        finish("two").unwrap();
+        let first = folder.seen(now_ms() - DAY_MS, 0);
+        assert_eq!(first.len(), 1);
+        finish("two").unwrap();
+        assert_eq!(folder.seen(now_ms() - DAY_MS, 0), first);
+    }
+
+    #[test]
+    fn a_result_sent_again_within_two_minutes_is_not_a_second_edit() {
+        SINCE_BOOT.set(Some(DAY_MS));
+        for seconds_ago in [15, 45, 75, 110, 120] {
+            let folder = Folder::new("repeated");
+            let finished = now_ms() - seconds_ago * 1_000;
+            let path = open_mark(&folder.0, "edit");
+            let first = edit(finished, Some(finished), &[("a.txt", Some("0"), Some("1"))]);
+            write_mark(&path, &first).unwrap();
+            into_its_folder(&folder.0, &path, finished).unwrap();
+            let after = BTreeMap::from([("a.txt".to_owned(), Some(present("1")))]);
+            edit_finished(&folder.0, "edit", "peer", Path::new("/w"), after).unwrap();
+            let clock = DAY_MS - seconds_ago * 1_000;
+            assert_eq!(folder.seen(finished, clock), [first], "{seconds_ago} s");
+            let later = folder.seen(finished + FOLDER_MS, clock + FOLDER_MS);
+            assert_eq!(later, [], "{seconds_ago} s");
+        }
+        SINCE_BOOT.set(None);
+    }
+
+    #[test]
+    fn marks_an_earlier_version_left_are_read_and_finished() {
+        let folder = Folder::new("beside");
+        let now = now_ms();
+        let beside = |name: &str| marks(&folder.0).join(format!("{name}.json"));
+        write_mark(&beside("finished"), &edit(now, Some(now), &[])).unwrap();
+        let mut open = edit(now, None, &[("a.txt", Some("1"), None)]);
+        open.workspace = workspace_identity(Path::new("/w"));
+        write_mark(&beside("open"), &open).unwrap();
+        assert_eq!(folder.seen(now - 1, 0).len(), 2);
+        let after = BTreeMap::from([("a.txt".to_owned(), Some(present("2")))]);
+        edit_finished(&folder.0, "open", "peer", Path::new("/w"), after).unwrap();
+        assert!(!beside("open").exists());
+        let seen = folder.seen(now - 1, 0);
+        let versions = seen.iter().find_map(|mark| mark.files.get("a.txt"));
+        assert_eq!(versions.unwrap().before, Some(present("1")));
+        assert_eq!(versions.unwrap().after, Some(present("2")));
     }
 }
 

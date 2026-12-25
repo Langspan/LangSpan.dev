@@ -2,14 +2,14 @@
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
 //! `events verify` and `replay`.
 
-use crate::check::unique;
-use crate::flags::number;
-use langspan::ownership::commit::running_session;
+use crate::cli::check::unique;
+use crate::cli::flags::number;
+use crate::ownership::commit::running_session;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
+pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, crate::Error> {
     match options.remove("--root") {
         Some(root) => Ok(PathBuf::from(root)),
         None => Ok(std::env::current_dir()?),
@@ -20,7 +20,7 @@ fn print_output<T: serde::Serialize>(
     value: &T,
     json: bool,
     text: impl FnOnce(&T) -> String,
-) -> Result<(), langspan::Error> {
+) -> Result<(), crate::Error> {
     if json {
         println!("{}", serde_json::to_string(value)?);
     } else {
@@ -37,7 +37,7 @@ fn commit_shared(
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
     let message = options.remove("--message").ok_or(
         "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
@@ -54,8 +54,8 @@ fn commit_shared(
     };
     let session = running_session(state_dir, &root, session)?;
     let mut gate = |[checkout, base, commit, tree]: [&str; 4]| {
-        use langspan::checks::landing::commit_gate::{self, Verdict};
-        use langspan::ownership::commit_shared::GateRun;
+        use crate::checks::landing::commit_gate::{self, Verdict};
+        use crate::ownership::commit_shared::GateRun;
         Ok(
             match commit_gate::run(state_dir, Path::new(checkout), (base, commit, tree))? {
                 Verdict::NotDeclared => GateRun::NotDeclared,
@@ -66,14 +66,14 @@ fn commit_shared(
             },
         )
     };
-    let report = langspan::ownership::commit_shared::commit_shared(
+    let report = crate::ownership::commit_shared::commit_shared(
         state_dir,
         &root,
         &session,
         (&message, &paths),
         Duration::from_secs(wait),
         (
-            &|root, head| langspan::checks::landing::commit_gate::agrees(state_dir, root, head),
+            &|root, head| crate::checks::landing::commit_gate::agrees(state_dir, root, head),
             &mut gate,
         ),
     )?;
@@ -92,7 +92,7 @@ fn commit_mine(
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     if options.remove("--shared").is_some() {
         return commit_shared(state_dir, paths, options, json);
     }
@@ -120,7 +120,7 @@ fn commit_mine(
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
         let request_id = unique("adopt", &[session.named()?.0, from]);
-        adopted.push(langspan::ownership::adopt::adopt(
+        adopted.push(crate::ownership::adopt::adopt(
             state_dir,
             &request_id,
             &session,
@@ -129,14 +129,14 @@ fn commit_mine(
         )?);
     }
     if same_task {
-        adopted.extend(langspan::ownership::adopt::adopt_same_task(
+        adopted.extend(crate::ownership::adopt::adopt_same_task(
             state_dir, &root, &session, deadline,
         )?);
     }
     let report =
-        langspan::ownership::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
+        crate::ownership::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     let handed = handoff.map(|to| {
-        langspan::ownership::commit::hand_off(
+        crate::ownership::commit::hand_off(
             state_dir,
             &root,
             &report,
@@ -176,7 +176,7 @@ pub(crate) fn git(
     apply: bool,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     match words {
         ["commit", paths @ ..] => commit_mine(state_dir, paths, options, json),
         _ => git_hook(state_dir, words, apply, options, json),
@@ -192,15 +192,15 @@ fn git_hook(
     apply: bool,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::ownership::commit::git_hook as hook;
+) -> Result<u8, crate::Error> {
+    use crate::ownership::commit::git_hook as hook;
     let root = root_dir(options)?;
     let (action, name) = match words {
         ["git-hook", action] => (*action, "pre-commit"),
         ["git-hook", action, name @ ("pre-commit" | "pre-push"), ..] => (*action, *name),
         _ => ("", ""),
     };
-    let binary = langspan::install::installed_executable(&std::env::current_exe()?)?;
+    let binary = crate::install::installed_executable(&std::env::current_exe()?)?;
     let absolute = std::path::absolute(state_dir)?;
     let (change, installed) = match (action, words.get(3..).unwrap_or_default()) {
         ("install", []) => (hook::install(&root, name, &binary, &absolute, apply)?, true),
@@ -222,7 +222,7 @@ fn git_hook(
         ("run", [from @ .., remote, url]) if name == "pre-push" && from.len() < 2 => {
             let refs = || std::io::read_to_string(std::io::stdin());
             let from = from.first().copied().unwrap_or_default();
-            let refused = langspan::hook::pre_push(&absolute, &root, (remote, url), from, refs)?;
+            let refused = crate::hook::pre_push(&absolute, &root, (remote, url), from, refs)?;
             return Ok(match refused {
                 Some(reason) => {
                     eprintln!("{reason}");
@@ -260,8 +260,8 @@ pub(crate) fn status_line(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
+) -> Result<u8, crate::Error> {
+    use crate::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
     let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
     let width = options
@@ -296,8 +296,8 @@ pub(crate) fn status_line(
 
 /// `events verify`: recompute the event log's hash chain, read-only, without
 /// the coordinator (J9). Exits 1 when the chain is broken or a receipt is not read.
-pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, langspan::Error> {
-    let verdict = langspan::store::chain::verify(&state_dir.join("state.sqlite3"))
+pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, crate::Error> {
+    let verdict = crate::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
     print_output(&verdict, json, |v| v.text())?;
     Ok(u8::from(!verdict.ok || verdict.unread_receipts > 0))
@@ -309,7 +309,7 @@ pub(crate) fn replay(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let at = options
         .remove("--at")
         .map(|at| {
@@ -318,9 +318,9 @@ pub(crate) fn replay(
         })
         .transpose()?;
     let session = options.remove("--session");
-    let (at, state) = langspan::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
+    let (at, state) = crate::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
         .map_err(|error| format!("could not replay the event log: {error}"))?;
-    let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
+    let told = crate::cli::replay::Told::of(&state, at, session.as_deref())?;
     print_output(&told, json, |t| t.text())?;
     Ok(0)
 }
@@ -333,7 +333,7 @@ pub(crate) fn adopt(
     from: &str,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let request_id = options.remove("--request-id");
@@ -341,8 +341,7 @@ pub(crate) fn adopt(
     let (me, _) = session.named()?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[me, from]));
     let deadline = Instant::now() + Duration::from_secs(30);
-    let report =
-        langspan::ownership::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
+    let report = crate::ownership::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
     print_output(&report, json, |r| r.text())?;
     Ok(0)
 }
@@ -352,11 +351,11 @@ pub(crate) fn status_mine(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let session = running_session(state_dir, &root, session)?;
-    let status = langspan::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
+    let status = crate::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
     print_output(&status, json, |s| s.text())?;
     Ok(0)
 }

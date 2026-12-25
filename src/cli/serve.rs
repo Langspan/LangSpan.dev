@@ -1,24 +1,17 @@
-//! `langspan daemon` and `mcp`: the long-running servers.
+//! `langspan mcp`: MCP over stdin/stdout, with the coordinator started first.
 
-use langspan::cli::setup::start_coordinator;
-use std::path::PathBuf;
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
-/// `daemon`: the local coordinator, in the foreground.
-pub(crate) async fn daemon(state_dir: PathBuf) -> Result<u8, langspan::Error> {
-    langspan::daemon::run(state_dir).await?;
-    Ok(0)
-}
-
-/// `mcp`: MCP over stdin/stdout, with the coordinator started first.
-pub(crate) async fn mcp(state_dir: PathBuf) -> Result<u8, langspan::Error> {
+pub(crate) async fn mcp(
+    state_dir: PathBuf,
+    start: fn(&Path, Instant) -> bool,
+) -> Result<u8, crate::Error> {
     let dir = state_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        start_coordinator(
-            &dir,
-            std::time::Instant::now() + std::time::Duration::from_secs(2),
-        )
-    })
-    .await?;
-    langspan::mcp::serve(state_dir).await?;
+    tokio::task::spawn_blocking(move || start(&dir, Instant::now() + Duration::from_secs(2)))
+        .await?;
+    crate::mcp::serve(state_dir).await?;
     Ok(0)
 }

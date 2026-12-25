@@ -10,7 +10,7 @@ pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
         .to_string();
     let mut all = fields.to_vec();
     all.push(&now);
-    langspan::hook::wire_id(kind, &all)
+    crate::hook::wire_id(kind, &all)
 }
 
 /// `check --mine`: one command against this session's lines alone.
@@ -20,7 +20,7 @@ pub(crate) fn mine(
     command: &[String],
     options: &mut BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     if json {
         return Err("option --json is not valid for this command".into());
     }
@@ -30,8 +30,8 @@ pub(crate) fn mine(
         )
         .into());
     }
-    let root = crate::local::root_dir(options)?;
+    let root = crate::cli::local::root_dir(options)?;
     let session = options.remove("--session");
-    let session = langspan::ownership::commit::running_session(state_dir, &root, session)?;
-    langspan::ownership::commit::check_mine(state_dir, &root, session.named()?.0, command)
+    let session = crate::ownership::commit::running_session(state_dir, &root, session)?;
+    crate::ownership::commit::check_mine(state_dir, &root, session.named()?.0, command)
 }

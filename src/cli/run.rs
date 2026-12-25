@@ -1,13 +1,13 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
-use crate::flags::{ParsedOptions, parse_options, state_dir};
-use crate::help::HELP;
-use crate::local::{adopt, events_verify, git, replay, status_line, status_mine};
-use crate::request::request;
-use crate::serve::{daemon, mcp};
-use langspan::cli::doctor::doctor;
-use langspan::cli::setup::{Mode, setup};
-use langspan::install::user_install::detect::UserHome;
+use crate::cli::doctor::doctor;
+use crate::cli::flags::{ParsedOptions, parse_options, state_dir};
+use crate::cli::help::HELP;
+use crate::cli::local::{adopt, events_verify, git, replay, status_line, status_mine};
+use crate::cli::request::request;
+use crate::cli::serve::mcp;
+use crate::cli::setup::{Mode, setup, start_coordinator};
+use crate::install::user_install::detect::UserHome;
 use std::path::PathBuf;
 
 fn run_doctor(
@@ -16,7 +16,7 @@ fn run_doctor(
     home_option: Option<PathBuf>,
     options: &mut std::collections::BTreeMap<String, String>,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let root = options.remove("--root").map(PathBuf::from);
     match rest {
         [] => {
@@ -48,11 +48,11 @@ fn help_asked(input: &[String]) -> Option<String> {
     if words.is_empty() && (by_word || by_option || input.is_empty()) {
         return Some(HELP.to_owned());
     }
-    let command = (by_word || by_option).then(|| crate::help::of_command(&words))?;
+    let command = (by_word || by_option).then(|| crate::cli::help::of_command(&words))?;
     command.or_else(|| by_option.then(|| HELP.to_owned()))
 }
 
-fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
+fn entry(input: &[String]) -> Result<Option<u8>, crate::Error> {
     use std::io::{ErrorKind, Write};
     if let Some(text) = help_asked(input) {
         if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
@@ -77,13 +77,13 @@ fn bare(input: &[String]) -> bool {
         && std::io::stdout().is_terminal()
 }
 
-pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, langspan::Error> {
+pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, crate::Error> {
     if bare(&input) {
         if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
             print!("{HELP}");
             return Ok(0);
         }
-        let Some(status) = langspan::cli::setup::overview(input.get(1))? else {
+        let Some(status) = crate::cli::setup::overview(input.get(1))? else {
             return Ok(0);
         };
         input = status;
@@ -104,7 +104,7 @@ pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, langspan::Error> {
             if let Some(action) = action
                 && !json =>
         {
-            crate::log_line(&format_args!("langspan {action}: {error}"));
+            crate::cli::program::log_line(&format_args!("langspan {action}: {error}"));
             Ok(1)
         }
         other => other,
@@ -116,11 +116,11 @@ fn before_state_dir(
     options: &mut std::collections::BTreeMap<String, String>,
     apply: bool,
     json: bool,
-) -> Result<Option<u8>, langspan::Error> {
+) -> Result<Option<u8>, crate::Error> {
     let code = match args {
         [action] if matches!(action.as_str(), "install" | "uninstall") => {
             let mode = if apply { Mode::Apply } else { Mode::DryRun };
-            langspan::cli::setup::install(action == "install", options, mode)?
+            crate::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup(options, json)?,
         _ => return Ok(None),
@@ -135,7 +135,7 @@ fn asks_the_coordinator(words: &[&str]) -> bool {
     )
 }
 
-async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
+async fn run_parsed(parsed: ParsedOptions) -> Result<u8, crate::Error> {
     let ParsedOptions {
         args,
         command,
@@ -151,17 +151,17 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let home_option = options.remove("--home").map(PathBuf::from);
     let state_dir = state_dir(&mut options)?;
     if home_option.is_none() && asks_the_coordinator(before_command) {
-        langspan::cli::setup::start_for_a_command(&state_dir);
+        crate::cli::setup::start_for_a_command(&state_dir);
     }
     match before_command {
         ["doctor", rest @ ..] if command.is_empty() => {
             return run_doctor(&state_dir, rest, home_option, &mut options, json);
         }
         ["check", rest @ ..] if options.remove("--mine").is_some() => {
-            return crate::check::mine(&state_dir, rest, &command, &mut options, json);
+            return crate::cli::check::mine(&state_dir, rest, &command, &mut options, json);
         }
         ["line", form @ ..] if command.is_empty() && options.is_empty() => {
-            return langspan::cli::line(&state_dir, form);
+            return crate::cli::line(&state_dir, form);
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {
@@ -169,7 +169,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
-        ["catch-up"] => return crate::land::catch_up(&state_dir, &mut options, json),
+        ["catch-up"] => return crate::cli::land::catch_up(&state_dir, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }
@@ -177,13 +177,16 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             return status_mine(&state_dir, &mut options, json);
         }
         ["land", commits @ ..] => {
-            return crate::land::land_commits(&state_dir, commits, &mut options, json);
+            return crate::cli::land::land_commits(&state_dir, commits, &mut options, json);
         }
         _ => {}
     }
     match words.as_slice() {
-        ["daemon"] => daemon(state_dir).await,
-        ["mcp"] => mcp(state_dir).await,
+        ["daemon"] => {
+            crate::daemon::run(state_dir).await?;
+            Ok(0)
+        }
+        ["mcp"] => mcp(state_dir, start_coordinator).await,
         _ => request(state_dir, words, options, apply, json),
     }
 }

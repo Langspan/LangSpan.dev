@@ -77,18 +77,10 @@ impl Fixture {
     fn write(&self, file: &str, content: &str) {
         self.claude_writes(ALICE, "write-1", file, content);
     }
-    /// The first of up to five prompts' text that says `main` moved, or the
-    /// last one's: a prompt whose Git reads run out of time on a loaded
-    /// runner tells nothing and leaves it to the next.
+    /// The first prompt's text that says `main` moved: a prompt whose Git reads
+    /// run out of time on a loaded runner tells nothing and leaves it to the next.
     fn told(&self) -> String {
-        let mut text = String::new();
-        for _ in 0..5 {
-            text = self.prompt();
-            if text.contains("moved under your work") {
-                break;
-            }
-        }
-        text
+        self.says("moved under your work")
     }
     fn git_stalls_at(&self, at: &str) {
         let bin = self.base.join("bin");
@@ -100,13 +92,15 @@ impl Fixture {
         support::write_executable(bin.join("git"), script);
     }
     fn says(&self, what: &str) -> String {
-        let mut said = String::new();
-        support::wait_until(what, WAIT, || {
+        support::wait_for(what, WAIT, || {
             let _ = fs::remove_dir(self.base.join("bin/git.once"));
-            said = self.prompt();
-            said.contains(what)
-        });
-        said
+            let said = self.prompt();
+            if said.contains(what) {
+                Ok(said)
+            } else {
+                Err(said)
+            }
+        })
     }
     /// A commit on `main`, as a merge there leaves it.
     fn on_main(&self, files: &[(&str, Option<&str>)], message: &str) {
@@ -263,7 +257,13 @@ fn a_file_changed_on_both_sides_beyond_those_compared_is_counted() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "--quiet", "-m", "many files"]);
     f.on_main(&[], "the same files");
-    let told = f.told();
+    let (mut told, mut session) = (String::new(), 0);
+    support::wait_until("the files to be compared", WAIT, || {
+        session += 1;
+        let asks_anew = format!("00000000-0000-4000-8000-{session:012}");
+        told = f.told_at("UserPromptSubmit", &asks_anew, "work", &root);
+        told.contains("` changed (commit ")
+    });
     assert!(
         told.contains("Not compared: 5 more file(s) that you and `main` changed"),
         "{told}"
@@ -327,9 +327,12 @@ fn twenty_files_changed_on_both_sides_start_git_no_more_often_than_one() {
         let f = Fixture::new();
         changed_on_both_sides(&f, files);
         known::logging(&f, "");
-        let mut prompts = (0..5).map(|_| known::counted(&f, &f.work()));
-        let told = prompts.find(|(told, _)| told.contains("moved under your work"));
-        let (_, starts) = told.expect("it is told");
+        let mut starts = 0;
+        support::wait_until("it to be told", WAIT, || {
+            let (told, started) = known::counted(&f, &f.work());
+            starts = started;
+            told.contains("moved under your work")
+        });
         assert!(starts <= 10, "{files}: {starts}");
     }
 }
@@ -391,8 +394,8 @@ fn files_of_a_branch_that_were_not_compared_are_said_once() {
             told = f.says("too many to read; 1 more file(s)");
             fs::remove_dir_all(f.base.join("bin")).unwrap();
         }
-        told.extend((0..5).map(|_| f.prompt()));
-        assert!(told.contains("`State` changed in `src/lib.rs`"), "{told}");
+        known::logging(&f, "");
+        told += &known::all_told(&f, &["`State` changed in `src/lib.rs`".into()]);
         assert_eq!(told.matches("too many to read").count(), 1, "{told}");
     }
 }

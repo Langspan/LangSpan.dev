@@ -1,7 +1,7 @@
 //! The `langspan` command's option parsing. The help is its table: see
-//! [`crate::help::entries`].
+//! [`crate::cli::help::entries`].
 
-use crate::help::{Entry, entries};
+use crate::cli::help::{Entry, entries};
 use std::{collections::BTreeMap, path::PathBuf};
 
 const EVERY_COMMAND: [&str; 1] = ["--state-dir"];
@@ -40,7 +40,7 @@ fn refuse(
     entries: &[Entry],
     words: &[&str],
     options: &BTreeMap<String, String>,
-) -> Result<(), langspan::Error> {
+) -> Result<(), crate::Error> {
     let given =
         || (options.keys().map(String::as_str)).filter(|name| !EVERY_COMMAND.contains(name));
     let refused_by = |form: &Entry| given().filter(|name| !form.takes(name)).collect::<Vec<_>>();
@@ -66,7 +66,7 @@ fn refuse(
     }
 }
 
-pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspan::Error> {
+pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, crate::Error> {
     let entries = entries();
     let (mut args, mut command) = (Vec::new(), Vec::new());
     let mut options: BTreeMap<String, String> = BTreeMap::new();
@@ -125,7 +125,7 @@ pub(crate) fn number(
     options: &mut BTreeMap<String, String>,
     name: &str,
     default: u64,
-) -> Result<u64, langspan::Error> {
+) -> Result<u64, crate::Error> {
     match options.remove(name) {
         None => Ok(default),
         Some(value) => value
@@ -134,16 +134,14 @@ pub(crate) fn number(
     }
 }
 
-pub(crate) fn state_dir(
-    options: &mut BTreeMap<String, String>,
-) -> Result<PathBuf, langspan::Error> {
+pub(crate) fn state_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, crate::Error> {
     state_dir_from(options.remove("--state-dir"), |name| std::env::var_os(name))
 }
 
 fn state_dir_from(
     option: Option<String>,
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
-) -> Result<PathBuf, langspan::Error> {
+) -> Result<PathBuf, crate::Error> {
     option
         .map(PathBuf::from)
         .or_else(|| {
@@ -151,7 +149,7 @@ fn state_dir_from(
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         })
-        .or_else(|| langspan::install::default_state_dir_from(&env))
+        .or_else(|| crate::install::default_state_dir_from(&env))
         .ok_or_else(|| "choose --state-dir; no state directory environment is available".into())
 }
 
@@ -183,7 +181,7 @@ mod option_tests {
             concat!(env!("CARGO_MANIFEST_DIR"), "/src").as_ref(),
             &mut code,
         );
-        for option in crate::help::entries()
+        for option in crate::cli::help::entries()
             .iter()
             .flat_map(|entry| &entry.options)
         {
@@ -267,7 +265,7 @@ mod option_tests {
     /// options, and with no option it does not show.
     #[test]
     fn each_command_takes_the_options_its_help_shows_and_no_other() {
-        let entries = crate::help::entries();
+        let entries = crate::cli::help::entries();
         let mut kinds = std::collections::BTreeMap::new();
         for option in entries.iter().flat_map(|entry| &entry.options) {
             let first = *kinds.entry(option.name).or_insert(option.value);
@@ -284,7 +282,7 @@ mod option_tests {
             kinds.len()
         );
         for entry in &entries {
-            let form = |more: Option<&crate::help::Opt>| {
+            let form = |more: Option<&crate::cli::help::Opt>| {
                 let mut line: Vec<&str> = (entry.words.iter())
                     .filter_map(|word| word.split('|').next())
                     .collect();
@@ -301,7 +299,7 @@ mod option_tests {
                 assert_eq!(refusal(&line), None, "{line:?}");
             }
             let words = form(None);
-            let same = |other: &&crate::help::Entry| other.words == entry.words;
+            let same = |other: &&crate::cli::help::Entry| other.words == entry.words;
             for (name, value) in &kinds {
                 if entries.iter().filter(same).any(|other| other.takes(name)) || *name == "--json" {
                     continue;

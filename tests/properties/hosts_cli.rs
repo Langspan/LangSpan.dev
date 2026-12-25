@@ -1,5 +1,5 @@
 //! Properties of the command line that fixed bugs violated: #288 and #941.
-//! Compiled into the `langspan` binary's tests from `src/cli/flags.rs`.
+//! Compiled into the library's tests from `src/cli/flags.rs`.
 
 use super::state_dir_from;
 use proptest::prelude::*;
@@ -38,7 +38,7 @@ proptest! {
     #[test]
     fn an_unusable_option_fails_the_hook(bad in unusable()) {
         let hook = ["hook", "claude-code"].map(str::to_owned);
-        let exit = format!("{:?}", crate::hook::hook([&hook[..], &bad[..]].concat()));
+        let exit = format!("{:?}", crate::cli::hook::hook([&hook[..], &bad[..]].concat()));
         prop_assert_eq!(exit, format!("{:?}", ExitCode::FAILURE));
     }
 

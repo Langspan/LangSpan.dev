@@ -15,6 +15,7 @@ mod command;
 mod decisions;
 mod error_code;
 mod event;
+mod holds;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
@@ -76,9 +77,7 @@ pub use rank::{
     Dependent, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier, rank_definitions,
     rank_dependents, rank_inputs, validate_rank,
 };
-pub use recall::{
-    RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
-};
+pub use recall::{Recall, RecalledNote, recall as recall_notes};
 pub use rename_holds::{
     HeldRename, MAX_RENAMED, PeerCallers, live_sessions, live_workspaces, validate_renamed,
 };
@@ -720,17 +719,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
 
 /// Return stable, lease-ID ordered expiration events; do not change state.
 pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
-    state
-        .leases
-        .values()
-        .filter(|lease| {
-            lease.status == LeaseStatus::Active
-                && lease.generation == state.generation
-                && !crate::live_lease(state, lease, now_ms)
-        })
-        .map(|lease| Event::LeaseExpired {
-            lease_id: lease.lease_id.clone(),
-        })
+    (state.leases.expired(now_ms).into_iter())
+        .map(|lease_id| Event::LeaseExpired { lease_id })
         .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// The command line to go on with when a tool is connected.
-pub fn overview(home_option: Option<&String>) -> Result<Option<Vec<String>>, crate::Error> {
+pub(crate) fn overview(home_option: Option<&String>) -> Result<Option<Vec<String>>, crate::Error> {
     let home = UserHome::new(home_option.map(PathBuf::from))?;
     let state = std::path::absolute(home.state_dir(None))?;
     let (connected, missing) = tools(&home, &state);

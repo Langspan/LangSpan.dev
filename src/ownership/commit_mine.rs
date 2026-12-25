@@ -4,6 +4,7 @@ use super::attribution::{Owner, Reading, file_owners, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, live_at, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
+use super::persons_files::held_once;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
 use crate::ids::{derived_from, is_own};
@@ -1277,6 +1278,11 @@ pub fn commit_mine(
             }
             Ok(_) => {}
             Err(why) => report.reverts_unchecked = Some(why.to_string()),
+        }
+        let (dirs, mut whole) = ((state_dir, &*root), report.paths.clone());
+        whole.retain(|path| report.unread.iter().all(|entry| entry.path != *path));
+        if let Some(why) = held_once(dirs, session_id, &whole, &entries, deadline) {
+            return Err(format!("Nothing was committed. {why}").into());
         }
         match commit_on(
             &root,

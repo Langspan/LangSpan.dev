@@ -283,7 +283,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     }
     state.intents.retain(|_, i| i.workspace_id != id);
     state.adoptions.retain(|_, a| a.workspace_id != id);
-    state.leases.retain(|_, l| l.workspace_id != id);
+    state.leases.forget_workspace(id);
     state.refusals.retain(|r| r.workspace_id != id);
     state.conflict_waits.remove(id);
     state.interface_notices.remove(id);

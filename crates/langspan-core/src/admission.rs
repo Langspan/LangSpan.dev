@@ -7,7 +7,7 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -513,11 +513,12 @@ fn conflicts(
     fn located<'a>(list: &'a [PathRegions], path: &str) -> Option<&'a PathRegions> {
         list.iter().find(|entry| entry.path == path)
     }
-    state
-        .leases
-        .values()
+    let on_paths = (paths.iter()).flat_map(|path| state.leases.on_path(workspace_id, path));
+    (on_paths.map(|lease| (&lease.lease_id, lease)))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
         .filter_map(|lease| {
-            if lease.workspace_id != workspace_id || !crate::live_lease(state, lease, now_ms) {
+            if !crate::live_lease(state, lease, now_ms) {
                 return None;
             }
             let intersection: Vec<_> = paths
@@ -830,6 +831,7 @@ fn check_admit_base(
         expected,
         args.whole_file,
     ));
+    stale.sort_by(|one, other| one.path.cmp(&other.path));
     if !stale.is_empty() {
         let peer = stale.iter().find_map(|file| file.changed_by.as_ref());
         let events = vec![
@@ -1277,9 +1279,9 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
         "invalid_event",
         "A lease-granted event cannot reuse an existing lease ID",
     )?;
-    let is_past =
-        |held: &Lease| held.expires_at_ms.saturating_add(MAX_TTL_MS) <= lease.expires_at_ms;
-    (state.leases).retain(|_, held| held.status == LeaseStatus::Active || !is_past(held));
+    if let Some(until_ms) = lease.expires_at_ms.checked_sub(MAX_TTL_MS) {
+        state.leases.forget_over(until_ms);
+    }
     state.leases.insert(lease.lease_id.clone(), lease.clone());
     Ok(())
 }
@@ -1333,18 +1335,17 @@ pub(crate) fn apply_lease_ended(
     validate_id(lease_id, "lease ID")?;
     let lease = state
         .leases
-        .get_mut(lease_id)
+        .get(lease_id)
         .ok_or_else(|| error("invalid_event", "Lease event references an unknown lease"))?;
     ensure(
         lease.status == LeaseStatus::Active && lease.generation == state.generation,
         "invalid_event",
         "Only an active lease in the current generation can end",
     )?;
-    state.permission_holds.remove(lease_id);
-    lease.status = if matches!(event, Event::LeaseCompleted { .. }) {
-        LeaseStatus::Completed
-    } else {
-        LeaseStatus::Expired
+    let status = match event {
+        Event::LeaseCompleted { .. } => LeaseStatus::Completed,
+        _ => LeaseStatus::Expired,
     };
+    state.leases.end(lease_id, status);
     Ok(())
 }

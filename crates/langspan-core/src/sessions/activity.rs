@@ -44,8 +44,8 @@ pub(crate) fn last_peer_edit<'a>(
 pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String> {
     state
         .leases
-        .values()
-        .filter(|lease| lease.session_id == id && live_lease(state, lease, now_ms))
+        .of_session(id)
+        .filter(|lease| live_lease(state, lease, now_ms))
         .flat_map(|lease| lease.paths.iter().cloned())
         .collect::<BTreeSet<_>>()
         .into_iter()

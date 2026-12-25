@@ -293,6 +293,7 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
+        self.begin(ids);
         let mut guarded = None;
         if let Some(call) = call {
             match worktree::guard_commit(self.config, &ids.session_id, call, self.deadline) {
@@ -501,7 +502,8 @@ impl Session<'_> {
                             &mut running,
                         );
                         if let Ok(before) = &run.before {
-                            let edits = crate::shell::overlapping_edits(state_dir, &run);
+                            let edits =
+                                crate::shell::overlapping_edits(state_dir, &run, self.deadline);
                             let (theirs, mut unknown) = crate::shell::classify_edits(
                                 &edits.marks,
                                 &changed,
@@ -536,8 +538,7 @@ impl Session<'_> {
                             );
                             run.contested.extend(rewritten.iter().cloned());
                             let mut partial = Vec::new();
-                            if edits.incomplete || run.outlived(run.finished_ms.unwrap_or_default())
-                            {
+                            if edits.incomplete || run.outlived() {
                                 run.contested.extend(changed.iter().cloned());
                                 noted.clear();
                             } else {

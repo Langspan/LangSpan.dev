@@ -14,6 +14,7 @@ use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown};
 use recall::print_recall;
 use state::print_status;
+use std::path::Path;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
 /// How long ago, for a person: seconds, minutes, hours or days.
@@ -44,7 +45,7 @@ fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
     Ok(())
 }
 
-pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
+pub(crate) fn print_human(response: &Response, state_dir: &Path) -> Result<(), crate::Error> {
     if response.replayed {
         println!(
             "Original result replayed; current daemon generation {}.",

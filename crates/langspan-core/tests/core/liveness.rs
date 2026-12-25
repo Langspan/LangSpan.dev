@@ -128,9 +128,9 @@ fn process_observations_never_renew_and_only_verified_exit_completes() {
         assert_eq!(record(&state)["observed_at_ms"], at);
         assert_eq!(record(&state)["generation"], 1);
         if status == "exited" {
-            let mut completed = before.leases().clone();
+            let mut completed = (**before.leases()).clone();
             completed.get_mut("lease").unwrap().status = LeaseStatus::Completed;
-            assert_eq!(state.leases(), &completed);
+            assert_eq!(**state.leases(), completed);
         } else {
             assert_eq!(state.leases(), before.leases());
         }

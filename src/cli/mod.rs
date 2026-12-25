@@ -1,27 +1,32 @@
-//! The `langspan` command's drivers and what it prints, in the library so
-//! a test can call them as functions (issue #300). The binary's own
-//! modules in this directory (`run.rs`, `help.rs` and each command's
-//! driver) keep the argument dispatch and help text.
+//! The `langspan` command: its drivers and what it prints, in the library so
+//! a test can call them as functions (issue #300).
 
+mod check;
 mod codex_hooks;
 pub mod doctor;
+mod flags;
+mod help;
+mod hook;
+mod land;
 mod landing_yes;
-pub mod options;
+mod local;
+mod options;
+mod program;
 mod ready;
-pub mod render;
+mod render;
 pub mod replay;
-pub mod setup;
+mod request;
+mod run;
+mod serve;
+mod setup;
 pub mod skill;
 pub mod task_skills;
 
-pub use landing_yes::line;
+use landing_yes::line;
 use langspan_core::{Command, Outcome};
+pub use program::main;
 
-pub fn ask(
-    state_dir: &std::path::Path,
-    id: String,
-    command: Command,
-) -> Result<Outcome, crate::Error> {
+fn ask(state_dir: &std::path::Path, id: String, command: Command) -> Result<Outcome, crate::Error> {
     if let Some(session) = langspan_core::acting_session(&command) {
         crate::shell::sender::not_another(state_dir, session)?;
     }

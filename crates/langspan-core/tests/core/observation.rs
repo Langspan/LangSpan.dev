@@ -190,6 +190,22 @@ fn late_observation_after_expiry_is_flagged_and_never_revives_the_lease() {
         }],
         "the holder admitted in the meantime is named"
     );
+    let complete = Command::Complete {
+        session_id: "alice".into(),
+        lease_id: "lease-a".into(),
+    };
+    let late = run(&mut state, complete, "complete-late", 710);
+    assert!(
+        matches!(&late.outcome, Outcome::Error { code, .. } if *code == "lease_expired"),
+        "{late:?}"
+    );
+    let taken = Command::Admit {
+        session_id: "alice".into(),
+        paths: paths(&["src/api.rs"]),
+        ttl_ms: 100,
+    };
+    let taken = run(&mut state, taken, "again", 720).outcome;
+    assert!(!matches!(taken, Outcome::Admitted { .. }), "{taken:?}");
     assert_eq!(authority(&state), authority(&before));
     assert_eq!(state.leases()["lease-a"].status, LeaseStatus::Expired);
 }

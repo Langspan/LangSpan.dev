@@ -417,7 +417,12 @@ fn the_lines_of_many_changed_files_are_read_with_few_git_processes() {
         let mut hook = support::hook_command(&state, "claude-code", "work", &work, &[]);
         HookRun::of(hook.env("PATH", &path), &event)
     };
-    assert_eq!(hook("PreToolUse").coverage, "shell_observing");
+    support::wait_for("the folder to be seen", Duration::from_secs(30), || {
+        let run = hook("PreToolUse");
+        (run.coverage == "shell_observing")
+            .then_some(())
+            .ok_or_else(|| format!("{run:?}"))
+    });
     for name in &names {
         fs::write(work.join(name), "b\n").unwrap();
     }

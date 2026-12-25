@@ -1,10 +1,10 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
 
-use crate::flags::number;
-use langspan::cli::render::print_human;
-use langspan::shell::sender::sign;
-use langspan::{
+use crate::cli::flags::number;
+use crate::cli::render::print_human;
+use crate::shell::sender::sign;
+use crate::{
     ipc::client,
     protocol::{Request, with_tripwire},
 };
@@ -12,8 +12,8 @@ use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub(crate) mod owner_confirm {
-    use langspan::protocol::{Request, Response};
-    use langspan::shell::sender::owner_asks;
+    use crate::protocol::{Request, Response};
+    use crate::shell::sender::owner_asks;
     use langspan_core::{Command, ErrorCode, Outcome};
     use std::io::{BufRead, IsTerminal, Write};
 
@@ -22,8 +22,8 @@ pub(crate) mod owner_confirm {
         request: &Request,
         words: &[&str],
         response: Response,
-        send: impl FnOnce() -> Result<Response, langspan::Error>,
-    ) -> Result<Response, langspan::Error> {
+        send: impl FnOnce() -> Result<Response, crate::Error>,
+    ) -> Result<Response, crate::Error> {
         let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
         if refused
             && at_terminal()
@@ -35,7 +35,7 @@ pub(crate) mod owner_confirm {
                 &mut std::io::stderr(),
             )?
         {
-            return langspan::daemon::with_owner_confirmation(state_dir, request, send);
+            return crate::daemon::with_owner_confirmation(state_dir, request, send);
         }
         Ok(response)
     }
@@ -51,7 +51,7 @@ pub(crate) mod owner_confirm {
         words: &[&str],
         input: &mut impl BufRead,
         output: &mut impl Write,
-    ) -> Result<bool, langspan::Error> {
+    ) -> Result<bool, crate::Error> {
         let Some(effect) = langspan_core::owner_grant_effect(command) else {
             return Ok(false);
         };
@@ -130,7 +130,7 @@ fn admit(
     session: &str,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
+) -> Result<Command, crate::Error> {
     Ok(Command::Admit {
         session_id: session.into(),
         paths: paths.iter().map(|p| (*p).into()).collect(),
@@ -160,7 +160,7 @@ fn made_id(command: &Command, words: &[&str]) -> String {
             | Command::WorkspaceRemove { apply: false, .. }
     );
     match words.first() {
-        Some(kind) if !reads => crate::check::unique(kind, words),
+        Some(kind) if !reads => crate::cli::check::unique(kind, words),
         _ => READ.into(),
     }
 }
@@ -173,11 +173,11 @@ pub(crate) fn request(
     mut options: BTreeMap<String, String>,
     apply: bool,
     json: bool,
-) -> Result<u8, langspan::Error> {
+) -> Result<u8, crate::Error> {
     let given = options.remove("--request-id");
     let made = given.is_none() && words.first() != Some(&"request");
     let mut request = if let ["request", body] = words.as_slice() {
-        if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
+        if body.len() >= crate::protocol::MAX_FRAME_BYTES {
             return Err("request exceeds 64 KiB".into());
         }
         serde_json::from_str::<Request>(body)?
@@ -211,7 +211,7 @@ pub(crate) fn request(
             },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
-                process: langspan::process::identify(
+                process: crate::process::identify(
                     pid.parse().map_err(|_| "PID must be an unsigned integer")?,
                 )?,
                 status: langspan_core::LivenessStatus::Alive,
@@ -330,14 +330,14 @@ pub(crate) fn request(
                     .parse()
                     .map_err(|_| "--limit must be an integer")?,
             },
-            _ => return Err(crate::flags::UNKNOWN_COMMAND.into()),
+            _ => return Err(crate::cli::flags::UNKNOWN_COMMAND.into()),
         };
         let request_id = given.unwrap_or_else(|| made_id(&command, &words));
         Request::new(request_id, command)
     };
     let here = std::env::current_dir()?;
     sign(&state_dir, Some(&here), &mut request)?;
-    let mut response = call(&state_dir, &request).map_err(|error| -> langspan::Error {
+    let mut response = call(&state_dir, &request).map_err(|error| -> crate::Error {
         if !made || request.request_id == READ {
             return error;
         }
@@ -352,7 +352,7 @@ pub(crate) fn request(
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
-            langspan::person::status_line::status_json(&state_dir, &response)?
+            crate::person::status_line::status_json(&state_dir, &response)?
         } else {
             response_json(&response)?
         };
@@ -370,7 +370,7 @@ pub(crate) fn request(
     })
 }
 
-fn response_json(response: &langspan::protocol::Response) -> Result<String, langspan::Error> {
+fn response_json(response: &crate::protocol::Response) -> Result<String, crate::Error> {
     let mut value = serde_json::to_value(response)?;
     if matches!(&response.outcome, Outcome::Conflict { .. })
         && let Some(outcome) = value
@@ -387,7 +387,7 @@ fn response_json(response: &langspan::protocol::Response) -> Result<String, lang
 fn call(
     state_dir: &std::path::Path,
     request: &Request,
-) -> Result<langspan::protocol::Response, langspan::Error> {
+) -> Result<crate::protocol::Response, crate::Error> {
     Ok(client::call(state_dir, request)?)
 }
 
@@ -400,7 +400,7 @@ fn message_command(
     text: &str,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
+) -> Result<Command, crate::Error> {
     Ok(Command::SendMessage {
         workspace_id: workspace.into(),
         from: options.remove("--from"),
@@ -457,7 +457,7 @@ fn decide_command(
     text: &str,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
+) -> Result<Command, crate::Error> {
     let (keep, avoid) = (lines(options, "--keep"), lines(options, "--avoid"));
     Ok(Command::Decide {
         workspace_id: workspace.into(),
@@ -474,7 +474,7 @@ fn intent_command(
     session: &str,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
+) -> Result<Command, crate::Error> {
     let (session_id, summary) = (
         session.to_owned(),
         options.remove("--summary").unwrap_or_default(),

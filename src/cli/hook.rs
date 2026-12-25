@@ -1,10 +1,10 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
-use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
-use langspan::cli::options::switch;
-use langspan::cli::setup::start_for_a_hook;
-use langspan::hook::{antigravity, claude_code, codex};
-use langspan::install::Vendor;
+use crate::cli::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
+use crate::cli::options::switch;
+use crate::cli::setup::start_for_a_hook;
+use crate::hook::{antigravity, claude_code, codex};
+use crate::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
@@ -40,7 +40,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     }
     let of_an_earlier_version =
         (input.iter()).any(|word| OF_AN_EARLIER_VERSION.contains(&word.as_str()));
-    let result = (|| -> Result<u8, langspan::Error> {
+    let result = (|| -> Result<u8, crate::Error> {
         let ParsedOptions {
             args, mut options, ..
         } = parse_options(without_unknown(input))?;
@@ -62,7 +62,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 .is_some_and(|event| !event.is_empty());
         if of_an_earlier_version || of_grok {
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-            let _ = langspan::hook::read_stdin_until(deadline);
+            let _ = crate::hook::read_stdin_until(deadline);
             print!("{}", fallback.unwrap_or_default());
             return Ok(0);
         }
@@ -83,15 +83,15 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             }
             (false, None) => None,
         };
-        let mut config = langspan::hook::Config {
+        let mut config = crate::hook::Config {
             native_grok,
             ttl_ms: number(&mut options, "--ttl-ms", 30_000)?,
             budget: std::time::Duration::from_millis(number(&mut options, "--budget-ms", 1500)?),
             share_prompt: switch(&mut options, "--prompt-summary")?,
-            ..langspan::hook::Config::new(state_dir(&mut options)?, vendor)
+            ..crate::hook::Config::new(state_dir(&mut options)?, vendor)
         };
         let deadline = hook_deadline(&mut config)?;
-        let input = langspan::hook::read_stdin_until(deadline);
+        let input = crate::hook::read_stdin_until(deadline);
         start_for_a_hook();
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
@@ -107,9 +107,9 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 ),
                 Vendor::ClaudeCode => claude_code::run_until(bytes.as_slice(), &config, deadline),
             },
-            Err(error) => langspan::hook::Reply {
+            Err(error) => crate::hook::Reply {
                 stdout: fallback.unwrap_or_default().into(),
-                ..langspan::hook::Reply::none(
+                ..crate::hook::Reply::none(
                     if error.kind() == std::io::ErrorKind::TimedOut {
                         "timeout"
                     } else {
@@ -128,7 +128,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             if let Some(fallback) = fallback {
                 print!("{fallback}");
             }
-            crate::log_line(
+            crate::cli::program::log_line(
                 &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unknown","message":error.to_string()}),
             );
             ExitCode::FAILURE
@@ -137,14 +137,14 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 }
 
 fn write_reply(
-    reply: langspan::hook::Reply,
+    reply: crate::hook::Reply,
     event: &std::io::Result<Vec<u8>>,
-    config: &langspan::hook::Config,
+    config: &crate::hook::Config,
     deadline: std::time::Instant,
 ) -> u8 {
-    let reply = langspan::hook::unknown_tool::told(reply, event, config);
+    let reply = crate::hook::unknown_tool::told(reply, event, config);
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
-        crate::log_line(
+        crate::cli::program::log_line(
             &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
         );
         return 1;
@@ -168,17 +168,15 @@ fn write_reply(
             ids.extend(inflight_keys.iter().map(String::as_str));
             "confirm-brief-output"
         };
-        let request = langspan::protocol::Request::new(
-            langspan::hook::wire_id(prefix, &ids),
-            command.clone(),
-        );
-        match langspan::ipc::client::call_until(&config.state_dir, &request, deadline) {
+        let request =
+            crate::protocol::Request::new(crate::hook::wire_id(prefix, &ids), command.clone());
+        match crate::ipc::client::call_until(&config.state_dir, &request, deadline) {
             Ok(answer)
                 if matches!(
                     answer.outcome,
                     langspan_core::Outcome::MessageOutputConfirmed { .. }
                 ) => {}
-            _ => crate::log_line(
+            _ => crate::cli::program::log_line(
                 &serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id}),
             ),
         }
@@ -188,7 +186,7 @@ fn write_reply(
 }
 
 fn log_reply(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
-    let _ = langspan::text::write_log_line(
+    let _ = crate::text::write_log_line(
         out,
         &serde_json::json!({"level":"info","event":"langspan_hook","coverage":coverage,"detail":detail}),
     );
@@ -232,18 +230,16 @@ fn capture(bytes: &[u8], event: &str) {
     }
 }
 
-fn hook_deadline(
-    config: &mut langspan::hook::Config,
-) -> Result<std::time::Instant, langspan::Error> {
+fn hook_deadline(config: &mut crate::hook::Config) -> Result<std::time::Instant, crate::Error> {
     hook_deadline_with(config, effective_budget)
 }
 
 fn hook_deadline_with(
-    config: &mut langspan::hook::Config,
+    config: &mut crate::hook::Config,
     adjust: impl FnOnce(std::time::Duration) -> std::time::Duration,
-) -> Result<std::time::Instant, langspan::Error> {
+) -> Result<std::time::Instant, crate::Error> {
     if !(1..=60_000).contains(&config.ttl_ms)
-        || !(1..=langspan::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
+        || !(1..=crate::hook::MAX_BUDGET.as_millis()).contains(&config.budget.as_millis())
     {
         return Err("hook limits: --ttl-ms 1..60000 and --budget-ms 1..4000".into());
     }
@@ -333,16 +329,16 @@ mod tests {
         );
     }
 
-    fn test_config(budget_ms: u64) -> langspan::hook::Config {
-        langspan::hook::Config {
+    fn test_config(budget_ms: u64) -> crate::hook::Config {
+        crate::hook::Config {
             budget: Duration::from_millis(budget_ms),
-            ..langspan::hook::Config::new(PathBuf::new(), Vendor::ClaudeCode)
+            ..crate::hook::Config::new(PathBuf::new(), Vendor::ClaudeCode)
         }
     }
 
     #[test]
     fn effective_budget_keeps_the_production_budget_and_bounds_the_debug_override() {
-        assert_eq!(langspan::hook::MAX_BUDGET, Duration::from_secs(4));
+        assert_eq!(crate::hook::MAX_BUDGET, Duration::from_secs(4));
         let default = Duration::from_millis(1_500);
         let max = Duration::from_secs(4);
         #[cfg(debug_assertions)]
@@ -385,7 +381,7 @@ mod tests {
 
     #[test]
     fn hook_budget_keeps_the_production_budget_and_bounds_the_debug_override() {
-        assert_eq!(langspan::hook::MAX_BUDGET, Duration::from_secs(4));
+        assert_eq!(crate::hook::MAX_BUDGET, Duration::from_secs(4));
         let default = Duration::from_millis(1_500);
         let max = Duration::from_secs(4);
         #[cfg(debug_assertions)]

@@ -493,13 +493,14 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         later + Duration::from_secs(5),
         || reported.elapsed() >= later,
     );
-    let mut post = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
-    for _ in 0..3 {
-        if post.coverage != "timeout" {
-            break;
+    let post = support::wait_for("the redelivery", Duration::from_secs(30), || {
+        let post = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
+        if post.coverage == "timeout" {
+            Err(format!("{post:?}"))
+        } else {
+            Ok(post)
         }
-        post = w.claude_bash(ALICE, "PostToolUse", "alice-merge", command);
-    }
+    });
     assert!(
         !matches!(post.coverage.as_str(), "timeout" | "unavailable"),
         "{post:?}"
