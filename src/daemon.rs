@@ -149,6 +149,7 @@ mod unix {
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
         pub(super) probed: Option<Probed>,
+        pub(super) snapshot: Option<oneshot::Sender<Arc<State>>>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -160,6 +161,7 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
+                snapshot: None,
             }
         }
     }
@@ -529,6 +531,7 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
+                snapshot: None,
             })
             .ok()?;
         receive

@@ -283,6 +283,10 @@ impl Owner {
 
     fn serve(&mut self, job: Job, now: Instant) {
         let parts = &mut self.parts;
+        if let Some(reply) = job.snapshot {
+            let _ = reply.send(parts.store.state_snapshot());
+            return;
+        }
         if job.reply.is_closed() && matters_to_its_caller_alone(&job.request.command) {
             return;
         }

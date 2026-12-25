@@ -3,20 +3,22 @@ use super::own_folder::{DAY, clear};
 use crate::git::agents::{self, BUSY};
 use crate::ownership::left_by_0_71::hooks_go;
 use crate::ownership::own_folder::{
-    CALLED, ENDED, FOLLOWED, HELD, last_writer, lines, local_only, made_for, parent_of, places,
+    CALLED, ENDED, FOLLOWED, HELD, lines, local_only, made_for, parent_of, places, running_turn,
     turn_is_over, warn,
 };
 use crate::process::group::{GroupCommand, noted};
-use langspan_core::{LivenessStatus, State};
+use langspan_core::{LivenessStatus, SessionActivity, State, live_lease};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::{Child, Stdio},
+    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
 const LOG_LIMIT: u64 = 1 << 20;
+const IDLE_TURN_MS: u64 = 5 * 60 * 1000;
 const CLEAR_EVERY: Duration = Duration::from_secs(30);
 const AFTER_AN_ERROR: Duration = Duration::from_secs(5);
 const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
@@ -242,6 +244,28 @@ impl Keeper {
     }
 }
 
+fn is_recent(activity: &SessionActivity, now: u64) -> bool {
+    now.abs_diff(activity.last_ms.max(activity.last_hook_ms)) < IDLE_TURN_MS
+}
+
+fn is_idle(state: &State, state_dir: &Path, writer: &str, now: u64) -> bool {
+    let family = state.sessions().values().filter(|one| {
+        let id = crate::ids::derived_from(&one.session_id).unwrap_or(&one.session_id);
+        id == writer
+            || one.parent.as_deref().or_else(|| parent_of(id)) == Some(writer)
+            || parent_of(id) == Some(writer)
+    });
+    let family: BTreeSet<_> = family.map(|one| &*one.session_id).collect();
+    let activity = state.activity();
+    let mut seen = family.iter().filter_map(|id| activity.get(*id));
+    let mut leases = state.leases().values();
+    !seen.any(|one| !one.ended && is_recent(one, now))
+        && !leases.any(|one| family.contains(&*one.session_id) && live_lease(one, now))
+        && crate::shell::open_tools(state_dir)
+            .iter()
+            .all(|id| !family.contains(&**id))
+}
+
 impl Clearer {
     pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self {
@@ -252,7 +276,12 @@ impl Clearer {
         }
     }
 
-    pub(crate) fn clear(&mut self, state: impl FnOnce(&BTreeSet<&str>) -> Option<State>) {
+    pub(crate) fn clear(
+        &mut self,
+        now: u64,
+        state: impl FnOnce(&BTreeSet<&str>) -> Option<State>,
+        whole: impl Fn() -> Option<Arc<State>>,
+    ) {
         if Instant::now() < self.clear_at {
             return;
         }
@@ -260,10 +289,10 @@ impl Clearer {
         let folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
         let writers = places(&self.state_dir)
             .into_iter()
-            .filter_map(|own| Some((last_writer(&own)?, own)));
+            .filter_map(|own| Some((running_turn(&own)?, own)));
         let writers: Vec<_> = writers.collect();
         let known = folders.iter().map(|((_, _, session), _)| &**session);
-        let known = known.chain(writers.iter().map(|(session, _)| &**session));
+        let known = known.chain(writers.iter().map(|((session, _), _)| &**session));
         let sessions = known.flat_map(|one| [Some(one), parent_of(one)]);
         let sessions: BTreeSet<_> = sessions.flatten().collect();
         let Some(state) = (!sessions.is_empty()).then(|| state(&sessions)).flatten() else {
@@ -275,15 +304,23 @@ impl Clearer {
             seen.is_some_and(|one| one.status == LivenessStatus::Exited)
         };
         let is_over = |of: &str| known(of) != Some(false) || exited(of);
-        for (writer, own) in writers {
-            if is_over(&writer) || parent_of(&writer).is_some_and(is_over) {
-                turn_is_over(&own, &writer);
+        let gone = |id: &str| exited(id) || known(id) == Some(true);
+        for ((writer, written), own) in writers {
+            let rests = || {
+                !state
+                    .activity()
+                    .get(&writer)
+                    .is_some_and(|a| is_recent(a, now))
+                    && whole().is_some_and(|state| is_idle(&state, &self.state_dir, &writer, now))
+            };
+            if is_over(&writer) || parent_of(&writer).is_some_and(gone) || rests() {
+                turn_is_over(&own, &writer, Some(written));
             }
         }
         for ((git, folder, session), (own, main)) in folders {
             let parent = parent_of(&session);
             let goes = parent.is_none_or(is_over);
-            let gone = parent.is_some_and(|parent| exited(parent) || known(parent) == Some(true));
+            let gone = parent.is_some_and(gone);
             let known = known(&session).map(|ended| ended || gone);
             let exited = exited(&session) || gone;
             let note = git.join(ENDED);
@@ -331,6 +368,169 @@ impl Clearer {
 mod tests {
     use super::*;
     use crate::ownership::own_folder::ON;
+    use langspan_core::{Session, StatusRecord};
+
+    fn activity(
+        state: &mut State,
+        id: &str,
+        parent: Option<&str>,
+        last: u64,
+        hook: u64,
+        ended: bool,
+    ) {
+        state.set_generation(1);
+        let session = Session {
+            session_id: id.into(),
+            workspace_id: "here".into(),
+            generation: 1,
+            parent: parent.map(String::from),
+            headless: false,
+            last_contact_wall_ms: 0,
+            contact_origin_ms: None,
+        };
+        let activity = SessionActivity {
+            session_id: id.into(),
+            generation: 1,
+            last_ms: last,
+            last_hook_ms: hook,
+            ended,
+            ..Default::default()
+        };
+        StatusRecord::Session {
+            key: id.into(),
+            session,
+        }
+        .apply(state)
+        .unwrap();
+        StatusRecord::Activity {
+            key: id.into(),
+            activity: activity.into(),
+        }
+        .apply(state)
+        .unwrap();
+    }
+
+    fn sweep(base: &Path, writer: &str, state: State, now: u64) -> bool {
+        let own = base.join("line/one");
+        fs::create_dir_all(&own).unwrap();
+        let note = own.join("whose-turn");
+        crate::fs::local::private_file(&note, true).unwrap();
+        fs::write(&note, format!("{writer} 42")).unwrap();
+        let mut clearer = Clearer::new(base.into());
+        clearer.clear_at = Instant::now();
+        let mut whole = state.clone();
+        whole.set_generation(whole.generation() + 1);
+        clearer.clear(
+            now,
+            |_| Some(state.clone()),
+            || {
+                let seen = state.activity().get(writer);
+                assert!(!seen.is_some_and(|a| a.last_ms == now), "asked");
+                Some(Arc::new(whole.clone()))
+            },
+        );
+        let turn = fs::read_to_string(note).unwrap();
+        if turn == format!("{writer} over:42") {
+            return true;
+        }
+        assert_eq!(turn, format!("{writer} 42"));
+        false
+    }
+
+    #[test]
+    fn an_unknown_parent_keeps_the_turn_but_an_ended_parent_releases_it() {
+        let base = std::env::temp_dir().join(format!("ls-parent-{}", std::process::id()));
+        let now = crate::time::clock::now_ms() + 1_200_000;
+        let mut state = State::default();
+        let writer = "antigravity.conversation.w123456abcdef";
+        activity(&mut state, writer, None, now, 0, false);
+        activity(&mut state, "claude-code.one", None, now, 0, true);
+        activity(
+            &mut state,
+            "claude-code.one.child",
+            Some("claude-code.one"),
+            now,
+            0,
+            false,
+        );
+        assert!(sweep(&base, "claude-code.one.child", state.clone(), now));
+        assert!(!sweep(&base, writer, state, now));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_turn_waits_for_five_idle_minutes_and_open_tools() {
+        let base = std::env::temp_dir().join(format!("ls-idle-turn-{}", std::process::id()));
+        let now = crate::time::clock::now_ms() + 1_200_000;
+        let writer = "codex.one";
+        let child = "codex.two";
+        let mut state = State::default();
+        activity(&mut state, writer, None, now - 299_999, 0, false);
+        assert!(!sweep(&base, writer, state.clone(), now));
+        activity(
+            &mut state,
+            writer,
+            None,
+            now - 1_200_000,
+            now - 299_999,
+            false,
+        );
+        assert!(!sweep(&base, writer, state.clone(), now));
+        activity(&mut state, writer, None, now - 1_200_000, 0, false);
+        activity(&mut state, child, Some(writer), 0, now, false);
+        assert!(!sweep(&base, writer, state.clone(), now));
+        activity(&mut state, child, Some(writer), 0, now - 1_200_000, false);
+        let run = serde_json::from_value(serde_json::json!({
+            "session_id": child, "workspace": &base, "started_ms": crate::shell::now_ms() - 1_200_000,
+            "started_clock_ms": now - 1_200_000, "admitted": false, "before": {"Err":"test"}
+        })).unwrap();
+        crate::shell::start(&base, "test", &run).unwrap();
+        assert!(!sweep(&base, writer, state.clone(), now));
+        assert_eq!(crate::shell::close_session(&base, child, "done"), 1);
+        crate::shell::edit_started(&base, "edit", writer, &base, BTreeMap::new()).unwrap();
+        assert!(!sweep(&base, writer, state.clone(), now));
+        assert_eq!(crate::shell::close_edits(&base, writer), 1);
+        activity(&mut state, writer, None, now - 300_000, 0, false);
+        activity(&mut state, "codex.other", None, now, now, false);
+        let elsewhere = "codex.one.child.w12345678";
+        activity(
+            &mut state,
+            elsewhere,
+            Some("codex.one.child"),
+            now,
+            0,
+            false,
+        );
+        assert!(!sweep(&base, writer, state.clone(), now));
+        activity(&mut state, elsewhere, None, now, 0, true);
+        activity(&mut state, writer, None, now + 864_000_000, 0, false);
+        assert!(
+            sweep(&base, writer, state.clone(), now),
+            "from before a reboot"
+        );
+        activity(&mut state, writer, None, now - 300_000, 0, false);
+        let note = base.join("line/one/whose-turn");
+        fs::write(&note, format!("{writer} 42")).unwrap();
+        let long_ago = SystemTime::now() - Duration::from_secs(300);
+        let file = fs::File::options().write(true).open(&note).unwrap();
+        file.set_modified(long_ago).unwrap();
+        let mut clearer = Clearer::new(base.clone());
+        clearer.clear_at = Instant::now();
+        clearer.clear(
+            now,
+            |_| Some(state.clone()),
+            || {
+                fs::write(&note, format!("{writer} 42")).unwrap();
+                Some(Arc::new(state.clone()))
+            },
+        );
+        assert_eq!(fs::read_to_string(&note).unwrap(), format!("{writer} 42"));
+        assert!(sweep(&base, writer, state, now));
+        let mut clearer = Clearer::new(base.clone());
+        clearer.clear_at = Instant::now();
+        clearer.clear(now, |_| panic!("asked"), || panic!("asked"));
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn a_waiting_piece_and_a_working_lander_each_count_as_landing() {
