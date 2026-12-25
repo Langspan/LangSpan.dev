@@ -257,6 +257,10 @@ fn lifecycle(
         folders.push(None);
     }
     let session = format!("{SOURCE}.{conversation}");
+    let begins = matches!(
+        kind,
+        LifecycleKind::Start | LifecycleKind::Prompt { prompt: Some(_) }
+    );
     let mut workspaces = Vec::new();
     let mut replies = Vec::new();
     let mut used = 0_usize;
@@ -281,11 +285,16 @@ fn lifecycle(
             continue;
         }
         let separator = if used == 0 { 0 } else { 2 };
-        let reply = hook::lifecycle_resolved(
+        if begins {
+            super::own_folder::begins(&resolved, kind == LifecycleKind::Start);
+        }
+        let parent = event.parent(&resolved.workspace_id);
+        let hears = begins && parent.is_none();
+        let mut reply = hook::lifecycle_resolved(
             SOURCE,
             (
                 &scoped_session(conversation, &resolved.workspace_id),
-                event.parent(&resolved.workspace_id),
+                parent,
             ),
             kind.clone(),
             event_name,
@@ -293,6 +302,9 @@ fn lifecycle(
             deadline,
             BRIEFING_LIMIT.saturating_sub(used + separator),
         );
+        if hears {
+            super::own_folder::tell_news(&resolved, &mut reply, event_name);
+        }
         if let Some(text) = context(&reply) {
             used += separator + text.len();
         }

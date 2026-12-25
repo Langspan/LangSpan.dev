@@ -17,8 +17,15 @@ folder of its own, what it commits goes into one line, is checked together with 
 branch when it passes. Before the first check and push in a repository LangSpan
 asks you once more.
 
-A Codex session stays in your checkout and lands its commits with
-`langspan land`. Only what an agent committed in its own folder goes there by
+A Codex session stays in your checkout. LangSpan tells it at its start to make
+one commit of each finished piece and to run `langspan land HEAD`. Codex's
+sandbox allows neither, so with its usual settings Codex asks you both times.
+If you allow `langspan land HEAD` for good, only the question about the commit
+is left. With approvals set to never, a sandboxed Codex can't commit, so nothing
+lands. Before your yes for the project, the first `langspan land HEAD` tells
+Codex what to ask you.
+
+Only what an agent committed in its own folder goes there by
 itself. If it checks out,
 merges or rebases a branch of yours, nothing goes to the main branch from that
 folder, and the agent is told which commit stopped it. A `git cherry-pick` is

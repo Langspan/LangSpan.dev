@@ -282,7 +282,7 @@ impl Agent<'_> {
         self.sent_away_in(&refusal)
     }
 
-    fn sent_away_in(&self, refusal: &str) -> PathBuf {
+    pub(crate) fn sent_away_in(&self, refusal: &str) -> PathBuf {
         assert!(
             refusal.contains("in your own folder. It is ready: "),
             "{refusal}"

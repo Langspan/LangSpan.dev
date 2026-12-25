@@ -5,7 +5,7 @@ use super::{
 use crate::{
     Error,
     git::landing_policy::{CONFIG_PATH, Policy},
-    ownership::own_folder::{ON, YES, is_off, own_place},
+    ownership::own_folder::{ON, YES, has_agreed, is_off, own_place},
     text::literal,
 };
 use serde::{Deserialize, Serialize};
@@ -410,16 +410,34 @@ impl Place {
 
 const WAITING: [&str; 2] = [LINE_TIP, "HEAD"];
 
-pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
+fn agreement(state_dir: &Path, cwd: &Path) -> Option<Result<Agreed, Missing>> {
     crate::git::identity(cwd, soon())
         .ok()
         .filter(|found| found_check::has(&found.root, "HEAD", CONFIG_PATH))?;
     let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
     let main = place.mains().next()?;
-    match place.agreed(&main, &[]).ok()? {
-        Err(Missing::Yes(question, _)) if !is_off(state_dir, &place.own) => Some(*question),
+    (!is_off(state_dir, &place.own)).then(|| place.agreed(&main, &[]).ok())?
+}
+
+pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
+    match agreement(state_dir, cwd)? {
+        Err(Missing::Yes(question, _)) => Some(*question),
         _ => None,
     }
+}
+
+pub(crate) fn hand_in(state_dir: &Path, cwd: &Path) -> Option<String> {
+    if let Some(Ok(agreed)) = agreement(state_dir, cwd) {
+        let onto = literal(&agreed.policy.onto);
+        return Some(format!("It is checked and goes to {onto}."));
+    }
+    let found = crate::git::identity(cwd, soon()).ok()?;
+    let own = own_place(&std::path::absolute(state_dir).ok()?, &found.common_dir);
+    let may_ask = has_agreed(state_dir)
+        && !is_off(state_dir, &own)
+        && !own.join(DECLINED).exists()
+        && !run(&found.root, &["remote"]).ok()?.is_empty();
+    may_ask.then(|| "Nothing is checked or pushed here yet: the first answer says what to ask the person, once.".into())
 }
 
 pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Standing, Error> {
