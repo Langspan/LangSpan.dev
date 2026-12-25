@@ -13,20 +13,20 @@ fn remove_managed(
     prune_empty: bool,
     ours: &dyn Fn(&Value) -> bool,
 ) {
-    let mut removed = 0;
     let Some(Value::Object(hooks)) = settings.get_mut(table) else {
         return;
     };
-    for &event in events {
-        let Some(Value::Array(groups)) = hooks.get_mut(event) else {
-            continue;
+    let mut removed = 0;
+    hooks.retain(|event, groups| {
+        let Value::Array(groups) = groups else {
+            return true;
         };
-        let before_event = removed;
-        if vendor.flat(event) {
-            let before = groups.len();
-            groups.retain(|hook| !ours(hook));
-            removed += before - groups.len();
+        let registered = events.contains(&event.as_str());
+        let mut entries = groups.iter().flat_map(super::entries_of);
+        if !prune_empty && !registered && !entries.all(ours) {
+            return true;
         }
+        let before_event = removed;
         groups.retain_mut(|group| {
             if let Some(Value::Array(entries)) = group.get_mut("hooks") {
                 let before = entries.len();
@@ -35,12 +35,12 @@ fn remove_managed(
                 removed += changed;
                 return changed == 0 || !entries.is_empty();
             }
-            true
+            let own = ours(group);
+            removed += usize::from(own);
+            !own
         });
-        if prune_empty && removed > before_event && groups.is_empty() {
-            hooks.shift_remove(event);
-        }
-    }
+        !groups.is_empty() || removed == before_event || (registered && !prune_empty)
+    });
     if prune_empty
         && removed > 0
         && (hooks.is_empty()

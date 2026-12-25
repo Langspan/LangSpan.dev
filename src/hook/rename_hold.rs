@@ -45,7 +45,7 @@ impl Session<'_> {
         names: &[String],
         start_by: Instant,
     ) -> Result<Outcome, Failure> {
-        let mut asked = 0;
+        let (mut asked, mut answered) = (0, None);
         loop {
             let id = [self.source, &ids.operation_id, &format!("{page}.{asked}")];
             let command = Command::CheckCalls {
@@ -53,12 +53,16 @@ impl Session<'_> {
                 calls: Vec::new(),
                 renamed: names.to_vec(),
             };
-            let outcome = (self.call_by(wire_id("rename-check", &id), command, start_by))?.outcome;
+            let outcome = match self.call_by(wire_id("rename-check", &id), command, start_by) {
+                Ok(response) => response.outcome,
+                Err(failure) => return answered.ok_or(failure),
+            };
             let next = Instant::now() + LOOK_AGAIN;
             let to_come = matches!(&outcome, Outcome::CallBreaks { coverage, ready: true, .. } if coverage.scan_running);
             if !to_come || next + LOOK_AGAIN >= start_by {
                 return Ok(outcome);
             }
+            answered = Some(outcome);
             crate::process::bounded::wait_for_deadline(next);
             asked += 1;
         }
