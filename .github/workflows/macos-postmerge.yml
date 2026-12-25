@@ -37,6 +37,7 @@ env:
     ~/.cargo/git/db
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
+  CACHE_LIMIT_MB: 3072
 concurrency:
   group: macos-postmerge${{ github.event_name == 'push' && '-kick' || '' }}
   cancel-in-progress: false
@@ -170,14 +171,13 @@ jobs:
         id: keys
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
-            echo "build=$BUILD_PREFIX$BUILD_HASH"
+            echo "build=$BUILD_PREFIX$(bash scripts/ci-cache-key.sh)"
           } >> "$GITHUB_OUTPUT"
-      # Main's entry from check.yml's macos build job, read only; only
-      # check.yml on main saves (docs/security/threat-model.md#ci-build-cache).
+      # The entry check.yml's macOS jobs restore too. This job saves it below,
+      # on main alone (docs/security/threat-model.md#ci-build-cache).
       - name: Restore the build cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -207,6 +207,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      # As check.yml does on Linux. `resolve` has checked that the commit is
+      # in main.
+      - name: Prune the build cache and check its size
+        id: size
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        env:
+          LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
+        run: bash scripts/ci-cache-prune.sh
+      - if: ${{ !cancelled() && steps.size.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.keys.outputs.build }}
   macos-lint:
     name: macOS lint
     needs: [resolve]
@@ -225,23 +238,30 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CACHE_PATHS }}
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Restore the gate-checks build
+        id: gate-checks-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
       - env:
           LANGSPAN_CHECK_LANE: lint
           LANGSPAN_CHECK_PORTABLE: "false"
-        run: |
-          sh scripts/check.sh
-          bash scripts/gate-checks.sh --binary
-          tar -cf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan" gate-checks
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: sh scripts/check.sh
+      - name: Build gate-checks to save it
+        id: gate-checks-built
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
+        run: bash scripts/gate-checks.sh --binary
+      - name: Save the gate-checks build
+        if: ${{ !cancelled() && steps.gate-checks-built.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: gate-checks-macos
-          path: ${{ runner.temp }}/gate-checks.tar
-          retention-days: 1
+          path: ~/Library/Caches/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
-    needs: [resolve, macos, macos-lint]
+    needs: [resolve, macos]
     if: needs.resolve.outputs.run == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 15
@@ -263,15 +283,17 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
+      - name: Restore the gate-checks build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/langspan/gate-checks
+          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "*-macos"
-          merge-multiple: true
+          name: tests-macos
           path: ${{ runner.temp }}
-      - name: Put the test runner on PATH and gate-checks in its cache
+      - name: Put the test runner on PATH
         run: |
-          mkdir -p "$HOME/Library/Caches/langspan"
-          tar -xf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan"
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Run this shard of the tests
