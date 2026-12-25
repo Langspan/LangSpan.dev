@@ -272,7 +272,7 @@ fn a_median_over_its_limit_fails_and_one_at_the_limit_passes() {
 #[test]
 #[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
 fn a_candidate_that_starts_or_replays_too_slowly_fails_at_that_step() {
-    for (time, step) in [(21, "startup-time"), (16, "replay-time")] {
+    for (time, step) in [(21, "startup-time"), (11, "replay-time")] {
         let slow = timed_smoke(Candidate::Binary(candidate()), Duration::from_millis(time));
         let (failed, detail) = failed_step(&slow);
         assert_eq!(failed, step, "{:#?}", slow.steps);

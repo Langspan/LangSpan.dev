@@ -43,7 +43,7 @@ server.listen(0, '127.0.0.1', async () => {
 
 const TIMED_RUNS: usize = 9;
 pub const STARTUP_LIMIT: Duration = Duration::from_millis(20);
-pub const REPLAY_LIMIT: Duration = Duration::from_millis(15);
+pub const REPLAY_LIMIT: Duration = Duration::from_millis(10);
 
 pub(crate) const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
 pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
@@ -72,8 +72,8 @@ pub struct Options {
     pub upgrade_from: Option<Published>,
     pub source: PathBuf,
     pub keep: bool,
-    /// Judged in place of each timed run's real time, so that a test does not
-    /// depend on the machine's load. The commands still run.
+    /// Replaces startup time and the extra time for replay in tests.
+    /// The commands still run.
     pub fixed_time: Option<Duration>,
 }
 
@@ -262,10 +262,54 @@ pub(crate) fn problems(doctor_json: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-pub fn within(limit: Duration, samples: &[Duration]) -> Result<String, String> {
+enum Timing {
+    Startup,
+    Replay,
+}
+
+fn timed(
+    timing: Timing,
+    fixed: Option<Duration>,
+    mut elapsed: impl FnMut(&str) -> Result<Duration, String>,
+) -> Result<String, String> {
+    let mut samples = Vec::with_capacity(TIMED_RUNS);
+    for run in 0..=TIMED_RUNS {
+        let start = elapsed("--version")?;
+        let took = match timing {
+            Timing::Startup => start,
+            Timing::Replay => elapsed("replay")?.saturating_sub(start),
+        };
+        if run > 0 {
+            samples.push(fixed.unwrap_or(took));
+        }
+    }
+    match timing {
+        Timing::Startup => within(STARTUP_LIMIT, &samples),
+        Timing::Replay => {
+            let took = median(&samples)?.as_millis();
+            let allowed = REPLAY_LIMIT.as_millis();
+            let detail = format!(
+                "replay needs {took} ms beyond the start (median of {TIMED_RUNS}), limit {allowed} ms"
+            );
+            if took > allowed {
+                return Err(format!("{detail} (over the limit)"));
+            }
+            Ok(detail)
+        }
+    }
+}
+
+fn median(samples: &[Duration]) -> Result<Duration, String> {
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
-    let median = *sorted.get(sorted.len() / 2).ok_or("nothing was timed")?;
+    sorted
+        .get(sorted.len() / 2)
+        .copied()
+        .ok_or_else(|| "nothing was timed".into())
+}
+
+pub fn within(limit: Duration, samples: &[Duration]) -> Result<String, String> {
+    let median = median(samples)?;
     let (took, allowed) = (median.as_millis(), limit.as_millis());
     if took > allowed {
         return Err(format!(
@@ -770,19 +814,12 @@ impl Smoke {
         Ok(format!("{} line(s)", ran.stdout.lines().count()))
     }
 
-    fn timed(&self, arg: &str, limit: Duration, fixed: Option<Duration>) -> Result<String, String> {
+    fn elapsed(&self, arg: &str) -> Result<Duration, String> {
         let installed = self
             .home
             .join(".npm-global/lib/node_modules/langspan/vendor/langspan");
-        let mut samples = Vec::with_capacity(TIMED_RUNS);
-        for run in 0..=TIMED_RUNS {
-            let mut command = self.command(&installed, &self.home);
-            let ran = self.ok(command.arg(arg), QUICK)?;
-            if run > 0 {
-                samples.push(fixed.unwrap_or(ran.elapsed));
-            }
-        }
-        within(limit, &samples)
+        let mut command = self.command(installed, &self.home);
+        Ok(self.ok(command.arg(arg), QUICK)?.elapsed)
     }
 
     fn two_sessions(&self) -> Result<String, String> {
@@ -868,10 +905,12 @@ impl Smoke {
         self.step("replay", |smoke| smoke.replay())?;
         self.step("two-sessions", |smoke| smoke.two_sessions())?;
         self.step("startup-time", |smoke| {
-            smoke.timed("--version", STARTUP_LIMIT, options.fixed_time)
+            timed(Timing::Startup, options.fixed_time, |arg| {
+                smoke.elapsed(arg)
+            })
         })?;
         self.step("replay-time", |smoke| {
-            smoke.timed("replay", REPLAY_LIMIT, options.fixed_time)
+            timed(Timing::Replay, options.fixed_time, |arg| smoke.elapsed(arg))
         })?;
         Ok(())
     }
@@ -962,4 +1001,37 @@ fn total(status: Status, started: Instant, detail: &str) -> Step {
         millis: started.elapsed().as_millis(),
         detail: detail.into(),
     }
+}
+
+#[test]
+fn replay_counts_only_the_median_extra_time() {
+    let measure = |pairs: [(u64, u64); 9], fixed| {
+        let mut commands = std::iter::once((1, 100))
+            .chain(pairs)
+            .flat_map(|(start, replay)| [("--version", start), ("replay", replay)]);
+        let result = timed(Timing::Replay, fixed, |arg| {
+            let (expected, millis) = commands.next().unwrap();
+            assert_eq!(arg, expected);
+            Ok(Duration::from_millis(millis))
+        });
+        assert_eq!(commands.next(), None);
+        result
+    };
+    let fast = measure([(14, 16); 9], None);
+    let expected = "replay needs 2 ms beyond the start (median of 9), limit 10 ms";
+    assert_eq!(fast.unwrap(), expected);
+    let mut pairs = [(14, 16); 9];
+    pairs[4] = (14, 100);
+    assert_eq!(measure(pairs, None).unwrap(), expected);
+    pairs[..4].fill((6, 16));
+    pairs[4] = (6, 8);
+    assert_eq!(measure(pairs, None).unwrap(), expected);
+    let slow = measure([(14, 26); 9], None).unwrap_err();
+    assert!(slow.contains("replay needs 12 ms beyond the start (median of 9), limit 10 ms"));
+    assert!(
+        measure([(14, 12); 9], None)
+            .unwrap()
+            .starts_with("replay needs 0 ms ")
+    );
+    assert!(measure(pairs, Some(Duration::from_millis(11))).is_err());
 }

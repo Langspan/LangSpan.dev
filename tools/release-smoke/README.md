@@ -40,7 +40,7 @@ Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR`
 The test fails if any of these happens:
 
 - the npm tarball or the release archive lacks a packaged file, or holds one outside its allowlist (`NPM_REQUIRED`, `ARCHIVE_REQUIRED`), such as a source map;
-- the median of 9 runs is over its limit: 20 ms for `--version`, 15 ms for `replay`;
+- the median of 9 starts exceeds 20 ms or the median extra time for `replay` exceeds 10 ms;
 - `land` works without the yes, or fails for another reason;
 - the second session is not refused and then admitted, or its coordinator or files stay behind;
 - the release archive packs `langspan` without every execute bit, which `install.sh` and Homebrew would install as packed;
@@ -76,7 +76,7 @@ In a `HOME` of its own, the older version is set up for Claude Code. Two session
 
 ## The time limits
 
-`startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`. To change one, measure on the release's runners and leave room for a slow one.
+`startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. Each step skips its first run to allow for the operating system's first-run checks. For `replay-time`, each round runs `--version` followed by `replay`. We subtract the first time from the second, count negative differences as zero and take the median of the 9 differences. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`. To change one, measure on the release's runners and leave room for a slow one.
 
 ## Tests
 
@@ -93,7 +93,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - an archive without `NOTICE` fails before anything is installed;
 - an archive whose `langspan` is packed 0644 fails before anything is installed;
 - a candidate installed over an older version in use passes `upgrade`; the older one is the program in `LANGSPAN_SMOKE_OLDER`, or else the candidate itself;
-- a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load.
+- a fixed time of 21 ms fails at `startup-time` and a fixed difference of 11 ms fails at `replay-time`.
 
 ## The report format
 
