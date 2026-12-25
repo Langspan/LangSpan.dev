@@ -8,7 +8,7 @@ pub(crate) mod push_hook {
 }
 pub(crate) use super::head_files::{read as read_blobs, unchanged as unchanged_since};
 pub(crate) use super::own_folder::{
-    Own, Touch, folder_for, follow_after_shell, settle as settle_folder, touched, wake,
+    Own, Touch, folder_for, follow_after_shell, news, settle as settle_folder, touched, wake,
 };
 pub(crate) use super::shell_credit::{Candidate, record_shell, reformat_authors};
 use super::{liveness::live_in, uncommitted};

@@ -102,9 +102,10 @@ pub(crate) fn lifecycle_event(
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
     let owes = config.native_grok && kind == LifecycleKind::Start;
-    let starts = !config.native_grok;
-    let news = (kind == LifecycleKind::Start)
-        .then(|| crate::ownership::worktree::wake(&config.state_dir, &config.root, starts));
+    let is_new = kind == LifecycleKind::Start;
+    if is_new {
+        super::own_folder::begins(&config, true);
+    }
     let event_name = &event.hook_event_name;
     let mut reply = lifecycle(
         source,
@@ -115,8 +116,8 @@ pub(crate) fn lifecycle_event(
         deadline,
         BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
-    if let Some(news) = news.flatten() {
-        super::own_folder::tell(&mut reply, event_name, news);
+    if is_new && !config.native_grok {
+        super::own_folder::tell_news(&config, &mut reply, event_name);
     }
     if owes {
         let session = format!("{source}.{host_session}");
@@ -132,7 +133,7 @@ pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Repl
     let dir = session.config.state_dir.join(OWED_STARTS);
     std::fs::remove_file(held_once::mark_path(&dir, &ids.session_id)).ok()?;
     let (_, host_session) = ids.session_id.split_once('.')?;
-    let reply = lifecycle(
+    let mut reply = lifecycle(
         session.source,
         (host_session, session.parent.map(str::to_owned)),
         LifecycleKind::Start,
@@ -143,9 +144,9 @@ pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Repl
     );
     if reply.stdout.is_empty() {
         let _ = held_once::mark(&dir, std::slice::from_ref(&ids.session_id), "");
-        return None;
     }
-    Some(reply)
+    super::own_folder::tell_news(session.config, &mut reply, "PostToolUse");
+    (!reply.stdout.is_empty()).then_some(reply)
 }
 
 fn subagent_started(

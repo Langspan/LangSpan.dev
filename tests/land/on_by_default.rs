@@ -2,11 +2,14 @@
 
 use crate::{
     line_by_itself::{Agent, LIMIT},
-    own_folders::{World, said},
+    own_folders::{World, held, said},
     support,
 };
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, process::Command};
+use std::{collections::BTreeSet, fs, path::PathBuf, process::Command};
+
+#[path = "on_by_default/every_tool.rs"]
+mod every_tool;
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
@@ -91,6 +94,34 @@ fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
     world.lands("the piece to land", "a.txt");
     let again = world.person_agrees_to_setup();
     assert!(again.contains("Already set up"), "{again}");
+}
+
+#[test]
+fn a_first_change_through_the_shell_is_sent_to_the_sessions_own_folder() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let before = held(&world.person());
+    world.person_agrees_to_setup();
+    let first = [
+        (ONE, "cat > new.txt <<'E'\nx\nE"),
+        (TWO, "sed -i '' s/one/1/ shared.txt"),
+        (THREE, "./format.sh"),
+    ];
+    let agents = first.map(|(session, change)| {
+        let agent = world.agent(session);
+        let refusal = agent.runs(change).expect_err(change);
+        assert!(refusal.contains("our own folder"), "{refusal}");
+        (agent, change)
+    });
+    support::wait_until("the line to start by itself", LIMIT, || {
+        world.lines_on() == 1
+    });
+    let folders = agents.map(|(agent, change)| {
+        let refusal = agent.runs(change).expect_err(change);
+        agent.sent_away_in(&refusal)
+    });
+    assert_eq!(BTreeSet::from(folders).len(), 3);
+    assert_eq!(held(&world.person()), before);
 }
 
 #[test]

@@ -122,8 +122,7 @@ pub(crate) fn touched(state_dir: &Path, command: &str, cwd: &Path) -> Option<(Pa
     let starts = |root: &Path| place_of(state_dir, root).is_some_and(|own| is_starting(&own));
     let of = |places: &[PathBuf], touch: Touch| {
         let mut all = places.iter().filter_map(|place| checkout_of(place));
-        let is_ours =
-            |root: &PathBuf| roots.contains(root) || touch == Touch::Write && starts(root);
+        let is_ours = |root: &PathBuf| roots.contains(root) || starts(root);
         all.find(|(root, own)| (*own || touch == Touch::Stash) && is_ours(root))
             .map(|(root, _)| (root, touch))
     };
@@ -412,25 +411,33 @@ pub(crate) fn agrees_no_more(state_dir: &Path, apply: bool) -> Result<Option<Pat
     Ok(Some(agreed))
 }
 
-/// Wakes the line here, or starts it if the person agreed. The answer is news for them.
-pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'static str> {
-    let own = place_of(state_dir, root).filter(|own| !is_off(state_dir, own))?;
-    if own.join(ON).exists() {
-        let _ = call(state_dir, &own);
+/// What the person has yet to agree to, said once: only where the tool shows it.
+pub(crate) fn news(state_dir: &Path, root: &Path) -> Option<&'static str> {
+    let told = state_dir.join(NEWS_TOLD);
+    if has_agreed(state_dir) || told.exists() || !crate::ipc::autostart::was_set_up(state_dir) {
         return None;
     }
-    if !starts {
-        return None;
+    place_of(state_dir, root).filter(|own| !is_off(state_dir, own) && !own.join(ON).exists())?;
+    fs::write(told, "").is_ok().then_some(NEWS)
+}
+
+pub(crate) fn wake(state_dir: &Path, root: &Path, is_new: bool) {
+    let Some(own) = place_of(state_dir, root).filter(|own| !is_off(state_dir, own)) else {
+        return;
+    };
+    if own.join(ON).exists() {
+        if is_new {
+            let _ = call(state_dir, &own);
+        }
+        return;
     }
     if !has_agreed(state_dir) {
-        let told = state_dir.join(NEWS_TOLD);
-        let new = crate::ipc::autostart::was_set_up(state_dir) && !told.exists();
-        return (new && fs::write(told, "").is_ok()).then_some(NEWS);
+        return;
     }
     let starting = own.join(STARTING);
     let not_on = own.join(NOT_ON);
     if is_newer_than(&not_on, TRIES_AGAIN) && !starting.exists() {
-        return None;
+        return;
     }
     let started = says_it_starts(&own).and_then(|at_work| {
         let Some(at_work) = at_work else {
@@ -451,7 +458,6 @@ pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'stat
         warn("line_not_started", root, &why);
         let _ = fs::remove_file(starting);
     }
-    None
 }
 
 fn not_yet(own: &Path, folder: PathBuf) -> Option<Own> {

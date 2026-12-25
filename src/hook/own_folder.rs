@@ -1,7 +1,7 @@
 use super::{Config, Identities, Operation, Phase, Reply};
 use crate::hosts::vendor::Vendor;
 use crate::ownership::worktree::{
-    Own, Touch, folder_for, follow_after_shell, settle_folder, touched,
+    Own, Touch, folder_for, follow_after_shell, news, settle_folder, touched, wake,
 };
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,16 @@ pub(super) fn tell(reply: &mut Reply, event: &str, said: &str) {
     let both = format!("{said}\n{}", context.as_str().unwrap_or_default());
     *context = both.into();
     reply.stdout = earlier.to_string();
+}
+
+pub(super) fn begins(config: &Config, is_new: bool) {
+    wake(&config.state_dir, &config.root, is_new);
+}
+
+pub(super) fn tell_news(config: &Config, reply: &mut Reply, event: &str) {
+    if let Some(news) = news(&config.state_dir, &config.root) {
+        tell(reply, event, news);
+    }
 }
 
 pub(super) fn before(

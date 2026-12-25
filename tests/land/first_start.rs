@@ -333,9 +333,12 @@ fn a_commit_waits_only_while_a_start_is_at_work() {
     let commit = "git add one.txt && git commit -m one.txt";
     let told = agent.runs(commit).unwrap_err();
     let same = agent.write(&person.join("two.txt"), "2\n").unwrap_err();
-    for told in [told, same] {
+    let unnamed = ["python3 fix.py", "make format"].map(|run| agent.runs(run).expect_err(run));
+    for told in [told, same].iter().chain(&unnamed) {
         assert!(told.contains("Your own folder is being made"), "{told}");
     }
+    let stash = agent.runs("git stash").unwrap_err();
+    assert!(stash.contains("shared with the person"), "{stash}");
     agent.runs("git status && git log -1").unwrap();
     assert_eq!(fs::read_to_string(person.join("one.txt")).unwrap(), "1\n");
     drop(start);
