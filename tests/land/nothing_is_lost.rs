@@ -23,7 +23,9 @@ fn over(agent: &Agent, folder: &Path) -> PathBuf {
     let world = agent.world;
     agent.event("SessionEnd", &world.person(), "", &json!({}));
     let ended = world.notes(folder).join("langspan-ended");
-    support::wait_until("the end to be noted", LIMIT, || ended.exists());
+    support::wait_until("the end to be noted", LIMIT, || {
+        ended.exists() || !folder.exists()
+    });
     ended
 }
 

@@ -359,15 +359,16 @@ pub(crate) fn after_a_commit(state_dir: &Path, root: &Path) -> Option<&'static s
     if !local_only(state_dir, &place_of(state_dir, root)?) {
         return None;
     }
-    first_notice(&own, &head)
+    first_notice(&own)
 }
 
-pub(crate) fn first_notice(own: &Agents, head: &str) -> Option<&'static str> {
+pub(crate) fn first_notice(own: &Agents) -> Option<&'static str> {
     let mut note = crate::fs::local::private_file(&own.ours.join(STAYED), true).ok()?;
     note.lock().ok()?;
     let mut last = String::new();
     note.read_to_string(&mut last).ok()?;
-    if last == head || own.head().ok()? != head {
+    let head = own.head().ok()?;
+    if last == head {
         return None;
     }
     note.rewind().ok()?;
@@ -833,7 +834,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_late_follow_cannot_repeat_the_next_commits_notice() {
+    fn a_late_follow_neither_repeats_nor_swallows_the_next_commits_notice() {
         let state = std::env::temp_dir().join(format!("ls-notice-{}", std::process::id()));
         let folder = state.join("folders/project/one");
         fs::create_dir_all(folder.join(".git")).unwrap();
@@ -849,15 +850,13 @@ mod tests {
         let head = folder.join(".git/HEAD");
         fs::write(&head, "a".repeat(40)).unwrap();
         assert_eq!(after(), Some(STAYS));
-        let following = own.head().unwrap();
         assert_eq!(after(), None);
         fs::write(&head, "b".repeat(40)).unwrap();
         assert_eq!(after(), Some(STAYS));
-        let late = first_notice(&own, &following);
-        let second = after();
+        assert_eq!((first_notice(&own), after()), (None, None));
+        fs::write(&head, "c".repeat(40)).unwrap();
+        assert_eq!((first_notice(&own), after()), (Some(STAYS), None));
         fs::remove_dir_all(state).unwrap();
-        assert_eq!(second, None);
-        assert_eq!(late, None);
     }
 
     #[test]

@@ -277,7 +277,7 @@ pub(super) fn follow(
             Ok(false)
         }
     })?;
-    if done && folder.place.local() && (is_asked || first_notice(agents, &head).is_some()) {
+    if done && folder.place.local() && (is_asked || first_notice(agents).is_some()) {
         said.push(STAYS.into());
     }
     let untold = folder.git.join(UNTOLD);
