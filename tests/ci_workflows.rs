@@ -3877,7 +3877,10 @@ exit $status"
         !ok,
         "a leftover the check's own shell started passed: {stderr}"
     );
-    let kid = stderr.lines().find_map(|line| line.strip_prefix("kid ")).unwrap();
+    let kid = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("kid "))
+        .unwrap();
     assert!(stderr.contains(&format!("{kid} sh -c")), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
