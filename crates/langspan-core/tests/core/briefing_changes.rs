@@ -448,6 +448,15 @@ fn an_item_the_hook_could_not_place_is_news_again_though_it_was_told_before() {
     assert_eq!(next.unchanged, 2, "Bob's line and his file stay told");
     ok(confirm(&mut state, "alice", &next, 5_000));
     assert!(!hook_brief(&mut state, "alice", 6_000, true).changed);
+
+    edited(&mut state, "carol", "src/c.rs", 7_000);
+    let mut placed = hook_brief(&mut state, "alice", 8_000, true);
+    let files = std::mem::take(&mut placed.peers[0].recent);
+    assert_eq!(files[0].path, "src/c.rs");
+    ok(confirm(&mut state, "alice", &placed, 8_000));
+    let next = hook_brief(&mut state, "alice", 9_000, true);
+    assert_eq!(names(&next), ["carol"], "{next:?}");
+    assert_eq!(next.peers[0].recent[0].path, "src/c.rs");
 }
 
 /// The same for every kind of keyed item: a notice, an interface change, a
@@ -549,6 +558,12 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
     assert!(!after.changed, "{after:?}");
     assert!(after.interface_changes.is_empty(), "{after:?}");
     assert!(again.peers.is_empty(), "{again:?}");
+
+    edited(&mut state, "alice", "src/api.rs", 5_000);
+    for now in [6_000, 7_000] {
+        let repeated = hook_brief(&mut state, "alice", now, true);
+        assert!(!notice(&repeated).is_empty(), "at {now}: {repeated:?}");
+    }
 }
 
 /// A confirmation is bounded, for a current session only; a retry, or keys
@@ -615,6 +630,13 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     let plain = prompt(&mut state, "bob", 5_000);
     assert!(plain.changed, "{plain:?}");
     assert!(!prompt(&mut state, "bob", 6_000).changed);
+
+    let forgets_too_many = Event::ToldForgotten {
+        session_id: "alice".into(),
+        keys: (0..=MAX_TOLD as u64).collect(),
+    };
+    let refused = apply(&mut state, &forgets_too_many).unwrap_err();
+    assert_eq!(refused.code, "invalid_event");
 }
 
 /// Review follow-up #270: a newer notice for the same file is news when it

@@ -373,6 +373,7 @@ mod follow_tests;
 mod review_regressions {
     use super::*;
     use super::{head::*, write::*};
+    use crate::git::observer::{FileKind, FileVersion};
     use langspan_core::GraphCoverage;
     use langspan_graph::MAX_SOURCE_BYTES;
     use rusqlite::OptionalExtension;
@@ -1238,7 +1239,24 @@ mod review_regressions {
 
     fn update(dir: &Dir, index: &mut Index, scan: &ScanView) {
         let far = Instant::now() + Duration::from_secs(30);
-        index.update("w", &dir.0, 0, scan, far).unwrap();
+        let dirty = |(path, digest): (&String, &String)| {
+            let version = FileVersion {
+                digest: Some(digest.clone()),
+                kind: FileKind::Regular,
+                dirty: true,
+                conflicted: false,
+            };
+            (path.clone(), version)
+        };
+        let files: BTreeMap<_, _> = scan.files.iter().map(dirty).collect();
+        let at_head =
+            |(path, blob): (&String, &Option<String>)| Some((path.clone(), blob.clone()?));
+        let look = Arc::new(Look {
+            files: Files::from(files),
+            head_objects: scan.dirty.iter().filter_map(at_head).collect(),
+            ..Look::default()
+        });
+        index.follow("w", &dir.0, 0, &look, far).unwrap();
     }
 
     /// The in-flight set, as `path: name`.

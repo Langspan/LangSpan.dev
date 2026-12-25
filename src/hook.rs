@@ -440,8 +440,7 @@ mod code_briefing_text;
 /// for each way the renderer leaves one out: a peer line that does not
 /// fit, a path past a line's cut, a task cut short, a notice without room,
 /// and a stale-read list cut short.
-/// Each placed item is in the text; each other one is among the keys the
-/// hook has forgotten.
+/// Each placed item is in the text; the hook confirms no other one.
 #[cfg(test)]
 mod placed_briefing;
 

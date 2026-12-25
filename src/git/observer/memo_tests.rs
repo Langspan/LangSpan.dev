@@ -743,32 +743,37 @@ fn a_checkout_whose_objects_are_gone_is_an_error_not_a_memory() {
 
 #[test]
 fn everything_is_read_again_once_the_memo_is_old() {
-    let repo = Repo::new("old");
-    let mut memo = repo.quick();
-    repo.warm(&mut memo);
-    let forget = |memo: &mut Memo| {
-        for file in memo.files.values_mut() {
-            if let Content::Read(read) = &mut file.content {
-                read.digest = [0; 32];
-            }
-        }
-        let forgotten = |line: &Line| Line {
-            path: line.path.clone(),
-            entry: line.entry.clone(),
-            digest: [0; 32],
-            size: line.size,
+    for spare in [0, 1024] {
+        let repo = Repo::new(&format!("old-{spare}"));
+        let mut memo = Memo {
+            spare,
+            ..repo.quick()
         };
-        let lines = memo.common.lines.iter().map(forgotten).collect();
-        memo.common = Arc::new(Common::of(lines));
-        let listing = memo.listing.as_mut().unwrap();
-        let index = listing.index.plain();
-        listing.index = Arc::new(Over::of(memo.common.clone(), index));
-    };
-    forget(&mut memo);
-    memo.relisted = true;
-    assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
-    memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+        repo.warm(&mut memo);
+        let forget = |memo: &mut Memo| {
+            for file in memo.files.values_mut() {
+                if let Content::Read(read) = &mut file.content {
+                    read.digest = [0; 32];
+                }
+            }
+            let forgotten = |line: &Line| Line {
+                path: line.path.clone(),
+                entry: line.entry.clone(),
+                digest: [0; 32],
+                size: line.size,
+            };
+            let lines = memo.common.lines.iter().map(forgotten).collect();
+            memo.common = Arc::new(Common::of(lines));
+            let listing = memo.listing.as_mut().unwrap();
+            let index = listing.index.plain();
+            listing.index = Arc::new(Over::of(memo.common.clone(), index));
+        };
+        forget(&mut memo);
+        memo.relisted = true;
+        assert_ne!(repo.remembering(&mut memo), repo.fresh(), "read too early");
+        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
+        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+    }
 }
 
 #[test]
@@ -1218,18 +1223,26 @@ fn a_merge_that_ends_during_a_scan_is_seen_whole() {
 
 #[test]
 fn an_audit_goes_on_until_every_file_was_read() {
-    let repo = Repo::new("audit");
-    let mut memo = repo.quick();
-    repo.warm(&mut memo);
-    memo.slice = Some(Duration::ZERO);
-    let files = memo.files.len() + memo.marks.len();
-    for n in 0..files {
-        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
-        repo.remembering(&mut memo);
-        assert!(n > 0 || memo.audited.contains(&false), "all read at once");
+    for spare in [0, 1024] {
+        let repo = Repo::new(&format!("audit-{spare}"));
+        let mut memo = Memo {
+            spare,
+            ..repo.quick()
+        };
+        repo.warm(&mut memo);
+        memo.slice = Some(Duration::ZERO);
+        let files = memo.files.len() + memo.marks.len();
+        for n in 0..files {
+            memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
+            repo.remembering(&mut memo);
+            let mut apart = memo.files.values();
+            let is_left =
+                memo.audited.contains(&false) || apart.any(|file| file.audit != memo.audit);
+            assert!(n > 0 || is_left, "all read at once");
+        }
+        assert!(memo.audited.is_empty());
+        assert!(memo.files.values().all(|file| file.audit == memo.audit));
     }
-    assert!(memo.audited.is_empty());
-    assert!(memo.files.values().all(|file| file.audit == memo.audit));
 }
 
 #[test]

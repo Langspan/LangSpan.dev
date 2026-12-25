@@ -370,6 +370,10 @@ fn setup_meets_a_coordinator(
 ) -> String {
     let shown = meets_a_coordinator(version, process, ends_by_signal, |base| {
         let home = base.home().to_string_lossy().into_owned();
+        started_by_one_that_is_gone(
+            &base.state_dir(),
+            &format!(" {}", langspan::protocol::PROTOCOL_VERSION),
+        );
         let output = base
             .command(&["setup", "--home", &home, "--yes"], None)
             .env(
@@ -413,6 +417,13 @@ fn meets_a_coordinator(
     }
     assert_eq!(older.ended_by(), Some(ends_by_signal), "{shown}");
     shown
+}
+
+fn started_by_one_that_is_gone(state: &Path, protocol: &str) {
+    let mut gone = Process::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    let by_whom = format!("{}{protocol}", gone.id());
+    support::older::started_on_demand_just_now(state, &by_whom);
 }
 
 fn state_of(base: &Base) -> PathBuf {
@@ -585,9 +596,7 @@ fn a_start_that_an_older_program_lost_holds_no_hook_of_this_build_back() {
     fs::create_dir_all(&repo).unwrap();
     fs::create_dir_all(&bin).unwrap();
     support::git(&repo, &["init", "--quiet"]);
-    let mut lost = Process::new("true").spawn().unwrap();
-    lost.wait().unwrap();
-    support::older::started_on_demand_just_now(&state, &lost.id().to_string());
+    started_by_one_that_is_gone(&state, "");
     let said = run_hook(&base.0, &state, 4000, &bin).1;
     assert!(said.contains("\"admitted\""), "{said}");
 }

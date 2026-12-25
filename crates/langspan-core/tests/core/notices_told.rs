@@ -144,6 +144,14 @@ fn a_shown_report_names_one_to_four_valid_notices_of_a_current_session() {
             ask("alice", (0..5).map(|n| format!("n{n}")).collect()),
             "invalid_told",
         ),
+        (
+            Command::AcknowledgeInterface {
+                session_id: "alice".into(),
+                notice_ids: Vec::new(),
+                names: Default::default(),
+            },
+            "invalid_told",
+        ),
         (ask("alice", vec!["bad id".into()]), "invalid_request_id"),
         (ask("nobody", vec!["n1".into()]), "session_not_found"),
     ] {

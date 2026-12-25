@@ -676,8 +676,7 @@ fn assert_footer_kept(text: &str) {
 }
 
 /// Review comment 4712432083: four near-cap interface lines alone do not
-/// fit a briefing. Only the ones its text shows are reported as told,
-/// in the prompt hook's composed context and in a mid-turn briefing.
+/// fit a briefing. Only the ones its text shows are reported as told.
 #[test]
 fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
     use langspan_core::{InterfaceChange, InterfaceImpact};

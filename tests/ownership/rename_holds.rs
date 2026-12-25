@@ -271,7 +271,7 @@ fn a_worktree_nobody_works_in_is_looked_at_before_a_rename_goes_through() {
             },
         });
         let mut hook = support::hook_command(&state, "claude-code", "app", &root, &[]);
-        HookRun::of(hook.env("LANGSPAN_TEST_HOOK_BUDGET_MS", "60000"), &event)
+        HookRun::of(hook.env("LANGSPAN_TEST_HOOK_BUDGET_MS", "30000"), &event)
     };
     assert_eq!(hook("PostToolUse", "Read").coverage, "read_recorded");
     let run = hook("PreToolUse", "Write");
