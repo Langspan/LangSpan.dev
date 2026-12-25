@@ -324,12 +324,7 @@ mod option_tests {
                 &["commit", "--shared", "-m", "x", "--adopt", "s"],
                 "--adopt",
             ),
-            (&["check", "run", "w", "--name", "n", "--mine"], "--mine"),
             (&["line", "off", "--root", "/other"], "--root"),
-            (
-                &["check", "run", "w", "--name", "n", "--request-id", "r"],
-                "--request-id",
-            ),
             (&["land", "HEAD", "--request-id", "r"], "--request-id"),
             (
                 &["commit", "--mine", "-m", "x", "--request-id", "r"],

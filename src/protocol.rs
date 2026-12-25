@@ -21,13 +21,12 @@ pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
 /// An event's place in the log's chain, for a request with
 /// `chained` (ADR 0043, "The audit log"): `digest` is
 /// `store::chain::link` of `prev_digest` and `stored`, the row's JSON exactly
-/// as hashed. `stored` is `None` for an event shown redacted, whose stored JSON is not
-/// sent.
+/// as hashed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
     pub(crate) digest: String,
     pub(crate) prev_digest: String,
-    pub(crate) stored: Option<String>,
+    pub(crate) stored: String,
 }
 
 /// `response` as one frame, with each event of a page given its `links`
@@ -61,13 +60,11 @@ fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
             continue;
         };
         for (key, field) in [
-            ("digest", Some(&link.digest)),
-            ("prev_digest", Some(&link.prev_digest)),
-            ("stored", link.stored.as_ref()),
+            ("digest", &link.digest),
+            ("prev_digest", &link.prev_digest),
+            ("stored", &link.stored),
         ] {
-            if let Some(text) = field {
-                fields.insert(key.into(), text.clone().into());
-            }
+            fields.insert(key.into(), field.clone().into());
         }
     }
 }
@@ -77,7 +74,7 @@ pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
     let command = serde_json::to_value(command).unwrap_or_default();
     let op = command.get("op").unwrap_or(&Value::Null);
     format!(
-        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan. If this session started before LangSpan was updated, restart the session; otherwise restart the daemon",
+        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan. If this session started before LangSpan was updated, restart the session; otherwise run `langspan setup`, which replaces an older daemon, or update this program if the daemon is newer",
         env!("CARGO_PKG_VERSION")
     )
 }

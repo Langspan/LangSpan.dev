@@ -73,7 +73,7 @@ impl Fixture {
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(&state))
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(support::daemon_log(&state));
         let mut daemon = support::Owned::spawn(&mut daemon);
         support::daemon_started(&state, &mut daemon);
         let fixture = Self {

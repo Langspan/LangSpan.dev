@@ -12,8 +12,21 @@ const BUDGET_MS: u64 = 1500;
 
 #[path = "retry/late_mark.rs"]
 mod late_mark;
+#[path = "retry/pages.rs"]
+mod pages;
 #[path = "retry/unadmitted.rs"]
 mod unadmitted;
+#[path = "retry/unanswered.rs"]
+mod unanswered;
+
+// The hook on `event` when an answer must come: only the answer ends it,
+// not a budget that a busy machine uses up first.
+pub(crate) fn answered(event: &Value, state: &std::path::Path) -> langspan::hook::Reply {
+    let vendor = langspan::install::Vendor::ClaudeCode;
+    let config = langspan::hook::Config::new(state.into(), vendor);
+    let far = Instant::now() + Duration::from_secs(60);
+    langspan::hook::claude_code::run_until(event.to_string().as_bytes(), &config, far)
+}
 
 struct StopProxy(PathBuf);
 
@@ -28,19 +41,24 @@ impl Drop for StopProxy {
 fn through_reader(
     f: &Fixture,
     event: &Value,
-    user_level: bool,
     answer: impl FnMut(&Request) -> Option<Response> + Send,
 ) -> HookRun {
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
-    with_reader(&proxy, answer, || {
-        f.hook_at(event, &proxy, BUDGET_MS, user_level)
-    })
+    with_reader(&proxy, answer, || f.hook_at(event, &proxy, BUDGET_MS))
 }
 
 fn with_reader<T>(
     proxy: &std::path::Path,
     mut answer: impl FnMut(&Request) -> Option<Response> + Send,
+    run: impl FnOnce() -> T,
+) -> T {
+    with_connections(proxy, move |request| answer(request?), run)
+}
+
+fn with_connections<T>(
+    proxy: &std::path::Path,
+    mut answer: impl FnMut(Option<&Request>) -> Option<Response> + Send,
     run: impl FnOnce() -> T,
 ) -> T {
     let socket = proxy.join("daemon.sock");
@@ -51,13 +69,14 @@ fn with_reader<T>(
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
                 let Ok(frame) = read_frame(&stream) else {
+                    answer(None);
                     continue;
                 };
                 if frame == b"stop\n" {
                     break;
                 }
                 let request = serde_json::from_slice(&frame).unwrap();
-                if let Some(response) = answer(&request) {
+                if let Some(response) = answer(Some(&request)) {
                     let _ = stream.write_all(&encode(&response).unwrap());
                 }
             }
@@ -82,6 +101,26 @@ fn busy(request: &Request) -> Response {
             ),
         },
     }
+}
+
+#[test]
+fn a_hook_asks_at_once_and_does_not_look_first_whether_anybody_is_there() {
+    let mut f = Fixture::new();
+    f.start(&[]);
+    let proxy = f.base.join("proxy");
+    support::private_dir(&proxy);
+    let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
+    let mut without_a_request = 0;
+    let run = with_connections(
+        &proxy,
+        |request| {
+            without_a_request += usize::from(request.is_none());
+            Some(client::call(&f.state_dir(), request?).unwrap())
+        },
+        || f.hook_at(&event, &proxy, 4000),
+    );
+    assert_eq!(run.coverage, "admitted", "{}", run.detail);
+    assert_eq!(without_a_request, 0);
 }
 
 fn start_with_reader_gate(f: &mut Fixture) {
@@ -164,7 +203,7 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
     let mut admits = Vec::new();
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
     behind_a_held_check(&f, |release| {
-        let run = through_reader(&f, &event, true, |request| {
+        let run = through_reader(&f, &event, |request| {
             if matches!(&request.command, Command::WorkspaceRegister { workspace_id, .. } if workspace_id.starts_with("lsh1-root-"))
             {
                 registers.push(request.clone());
@@ -196,12 +235,7 @@ fn busy_reader_exhausts_the_original_hook_budget() {
     let mut f = Fixture::new();
     start_with_reader_gate(&mut f);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
-    let config = langspan::hook::Config::new(
-        f.state_dir(),
-        "work",
-        f.work(),
-        langspan::install::Vendor::ClaudeCode,
-    );
+    let config = langspan::hook::Config::new(f.state_dir(), langspan::install::Vendor::ClaudeCode);
     assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
     behind_a_held_check(&f, |release| {
         let start = Instant::now();
@@ -217,10 +251,13 @@ fn busy_reader_exhausts_the_original_hook_budget() {
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
-        allowed_uncoordinated(&reply.stdout);
-        assert!(matches!(reply.coverage, "unavailable" | "timeout"));
+        assert_eq!(reply.coverage, "denied_unanswered", "{}", reply.detail);
+        held_back(&reply.stdout);
     });
     assert_eq!(granted(&f.events()), 0);
+    let again = f.claude(&f.event("PreToolUse", ALICE, "again", "a.txt"));
+    assert_eq!(again.coverage, "admitted", "{}", again.detail);
+    assert_eq!(added_context(&again.stdout), None);
 }
 
 #[test]
@@ -229,12 +266,7 @@ fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
-    let config = langspan::hook::Config::new(
-        proxy.clone(),
-        "work",
-        f.work(),
-        langspan::install::Vendor::ClaudeCode,
-    );
+    let config = langspan::hook::Config::new(proxy.clone(), langspan::install::Vendor::ClaudeCode);
     assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
     let (returned, release) = std::sync::mpsc::channel::<()>();
     let mut attempts = 0;
@@ -283,7 +315,7 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
     let mut attempts = Vec::new();
     let started = Instant::now();
-    let run = through_reader(&f, &event, false, |request| {
+    let run = through_reader(&f, &event, |request| {
         if matches!(request.command, Command::WorkspaceRegister { .. }) {
             assert!(attempts.len() <= BUDGET_MS as usize / 10);
             attempts.push((Instant::now(), request.clone()));
@@ -305,10 +337,18 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
     allowed_uncoordinated(&run.stdout);
     assert!(matches!(run.coverage.as_str(), "unavailable" | "timeout"));
     assert_eq!(granted(&f.events()), 0);
-    let delays_ms = [10, 20, 40].into_iter().chain(std::iter::repeat(50));
-    for (pair, delay_ms) in attempts.windows(2).zip(delays_ms) {
-        assert_eq!(pair[0].1, pair[1].1);
-        assert!(pair[1].0 - pair[0].0 >= Duration::from_millis(delay_ms));
+    let asked = &attempts[0].1.request_id;
+    let (lookup, late): (Vec<_>, Vec<_>) = attempts
+        .iter()
+        .partition(|(_, request)| request.request_id == *asked);
+    let why = "at most 25 ms are left then, and tries wait 10 and 20 ms";
+    assert!(late.len() <= 2, "{why}: {late:?}");
+    for question in [lookup, late] {
+        let delays_ms = [10, 20, 40].into_iter().chain(std::iter::repeat(50));
+        for (pair, delay_ms) in question.windows(2).zip(delays_ms) {
+            assert_eq!(pair[0].1, pair[1].1);
+            assert!(pair[1].0 - pair[0].0 >= Duration::from_millis(delay_ms));
+        }
     }
 }
 
@@ -325,7 +365,7 @@ fn a_conflict_after_a_busy_registration_is_denied_on_its_first_answer() {
     let mut admissions = 0;
     let ordinary = f.claude(&f.event("PreToolUse", BOB, "direct", "a.txt"));
     let event = f.event("PreToolUse", BOB, "edit", "a.txt");
-    let run = through_reader(&f, &event, false, |request| {
+    let run = through_reader(&f, &event, |request| {
         if matches!(request.command, Command::WorkspaceRegister { .. }) && !refused {
             refused = true;
             return Some(busy(request));
@@ -353,7 +393,7 @@ fn a_lost_admission_reply_replays_the_committed_admission() {
     f.start(&[]);
     let mut admits = Vec::new();
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
-    let run = through_reader(&f, &event, false, |request| {
+    let run = through_reader(&f, &event, |request| {
         let reply = client::call(&f.state_dir(), request).unwrap();
         if matches!(request.command, Command::AdmitTool { .. }) {
             admits.push((request.clone(), reply.clone()));

@@ -282,9 +282,18 @@ fn filter_overrides_refuses_a_configuration_it_cannot_read_whole() {
     assert!(error.to_string().contains("could not list"), "{error}");
 }
 
+fn standing(
+    changed: &Path,
+    path: &str,
+    base: &Path,
+    deadline: Instant,
+) -> Result<langspan_core::Standing, langspan::git::GitError> {
+    langspan::git::standings(changed, &[path], base, deadline)?.remove(0)
+}
+
 #[test]
 fn standing_names_each_path_it_cannot_judge() {
-    use langspan::git::{GitError, standing};
+    use langspan::git::GitError;
     use langspan_core::Standing;
     let scratch = Scratch::repo("standing-errors");
     let root = &scratch.0;
@@ -296,7 +305,7 @@ fn standing_names_each_path_it_cannot_judge() {
 
     let error = standing(&missing, "a.rs", root, soon()).unwrap_err();
     assert!(matches!(error, GitError::Failed(_)), "{error:?}");
-    assert!(error.to_string().contains("HEAD"), "{error}");
+    assert!(error.to_string().contains("rev-parse"), "{error}");
 
     let error = standing(root, "src", root, soon()).unwrap_err();
     assert!(matches!(error, GitError::Invalid(_)), "{error:?}");
@@ -308,7 +317,7 @@ fn standing_names_each_path_it_cannot_judge() {
 
     let error = standing(root, "a.rs", &missing, soon()).unwrap_err();
     assert!(matches!(error, GitError::Failed(_)), "{error:?}");
-    assert!(error.to_string().contains("compare the commit"), "{error}");
+    assert!(error.to_string().contains("ls-tree"), "{error}");
 
     assert_eq!(standing(root, "a.rs", root, soon()), Ok(Standing::Merged));
     fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
@@ -325,7 +334,6 @@ fn standing_names_each_path_it_cannot_judge() {
 
 #[test]
 fn standing_treats_a_crlf_checkout_of_the_committed_file_as_committed() {
-    use langspan::git::standing;
     use langspan_core::Standing;
     let scratch = Scratch::repo("standing-crlf");
     let root = &scratch.0;

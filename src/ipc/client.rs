@@ -28,10 +28,10 @@ pub(crate) fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Err
     }
 }
 
-/// Whether another process holds `lock`. Taking it to find out keeps it
-/// only until `lock` is dropped.
+/// Whether a coordinator holds `lock`. Asking shares it until `lock` is
+/// dropped, so it hides no other caller's answer; `take` waits for it.
 pub(crate) fn held(lock: &fs::File) -> Result<bool, crate::Error> {
-    match lock.try_lock() {
+    match lock.try_lock_shared() {
         Ok(()) => Ok(false),
         Err(fs::TryLockError::WouldBlock) => Ok(true),
         Err(fs::TryLockError::Error(error)) => {
@@ -155,6 +155,25 @@ mod ipc {
             ));
         }
         Ok(response)
+    }
+
+    pub(crate) fn who_runs(
+        state_dir: &Path,
+        deadline: Instant,
+    ) -> Result<(String, u32), ClientError> {
+        let mut request = Request::new("who", langspan_core::Command::Version);
+        let mut answer = exchange(state_dir, &request, deadline)?;
+        let is_of_another_build = answer.version != request.version;
+        if is_of_another_build {
+            request.version = answer.version;
+            answer = exchange(state_dir, &request, deadline)?;
+        }
+        match answer.outcome {
+            Outcome::Version { version, pid } => Ok((version, pid)),
+            other => Err(ClientError::Refused(format!(
+                "the coordinator answered {other:?} when asked for its process id"
+            ))),
+        }
     }
 
     /// One request and its answer.
@@ -592,9 +611,9 @@ mod ipc {
         }
 
         /// A daemon that speaks another version, or cannot read the request:
-        /// the client says to restart it and does not ask again.
+        /// the client says that setup replaces it and does not ask again.
         #[test]
-        fn a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again() {
+        fn a_daemon_of_an_earlier_build_is_replaced_by_setup_not_asked_again() {
             for (name, version, code) in [
                 ("earlier", PROTOCOL_VERSION - 1, "unsupported_version"),
                 ("unread", PROTOCOL_VERSION, "invalid_request"),
@@ -613,7 +632,7 @@ mod ipc {
                         ", are different versions"
                     ),
                     "If this session started before LangSpan was updated, restart the session",
-                    "restart the daemon",
+                    "run `langspan setup`, which replaces an older daemon",
                 ] {
                     assert!(error.contains(part), "{name}: {error}");
                 }
@@ -622,8 +641,8 @@ mod ipc {
     }
 }
 
-pub(crate) use ipc::call_timeout;
 pub use ipc::{accepts, call, call_until};
+pub(crate) use ipc::{call_timeout, who_runs};
 
 /// Pages `full_state` reads before it gives up: far more than any real
 /// history, so that a cursor that never ends cannot hold a caller forever.

@@ -19,6 +19,7 @@ use support::git;
 struct Fixture {
     base: PathBuf,
     check_limit_ms: std::cell::Cell<&'static str>,
+    budget_ms: std::cell::Cell<&'static str>,
 }
 
 impl Drop for Fixture {
@@ -52,6 +53,7 @@ impl Fixture {
         let fixture = Self {
             base,
             check_limit_ms: "5000".into(),
+            budget_ms: "4000".into(),
         };
         let work = fixture.work();
         fs::write(fixture.settings(), "[user]\n\tname = t\n").unwrap();
@@ -205,6 +207,11 @@ impl Fixture {
 
     /// The shell hook's answer in a host whose own `PATH` is `path`.
     fn shell_hook_with(&self, command: &str, path: &str) -> String {
+        let (mut hook, event) = self.shell_hook_run(command, path);
+        String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
+    }
+
+    fn shell_hook_run(&self, command: &str, path: &str) -> (Command, serde_json::Value) {
         let event = json!({
             "session_id": "00000000-0000-4000-8000-00000000000a",
             "hook_event_name": "PreToolUse",
@@ -214,11 +221,12 @@ impl Fixture {
             "tool_input": {"command": command},
         });
         let state = self.base.join("state");
-        let mut hook = support::hook_command(&state, "claude-code", "app", &self.work(), &[]);
+        let budget = ["--budget-ms", self.budget_ms.get()];
+        let mut hook = support::hook_command(&state, "claude-code", "app", &self.work(), &budget);
         self.environment(&mut hook, By::Person);
         hook.env("PATH", path)
             .env("LANGSPAN_TEST_PUSH_CHECK_MS", self.check_limit_ms.get());
-        String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
+        (hook, event)
     }
 }
 
@@ -1021,12 +1029,38 @@ fn a_git_that_does_not_answer_stops_an_agent_within_seconds_and_no_person() {
     let agent = f.judge(By::Agent, &path, &refs);
     assert_eq!(agent.status.code(), Some(10), "{}", said(&agent));
     assert!(said(&agent).contains(REFUSED), "{}", said(&agent));
-    let shell = f.shell_hook_with("git push origin feat", &path);
-    assert!(shell.contains("\"deny\""), "{shell}");
+    f.budget_ms.set("500");
+    for hooks in [None, Some("their-hooks")] {
+        if let Some(hooks) = hooks {
+            git(&f.work(), &["config", "core.hooksPath", hooks]);
+        }
+        for push in [
+            "git push origin feat",
+            "git push --no-verify origin feat",
+            "git send-pack ../origin.git feat",
+        ] {
+            let shell = f.shell_hook_with(push, &path);
+            assert!(shell.contains("\"deny\""), "{hooks:?} {push}: {shell}");
+        }
+    }
     assert!(
         started.elapsed() < Duration::from_secs(30),
         "it waited for Git"
     );
+}
+
+#[test]
+fn a_silent_coordinator_lets_no_push_round_the_check() {
+    let f = Fixture::new();
+    f.budget_ms.set("500");
+    let path = std::env::var("PATH").unwrap();
+    let state = f.base.join("state");
+    let (mut hook, event) = f.shell_hook_run("git push --no-verify origin feat", &path);
+    let socket = state.join("daemon.sock");
+    let _silent = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let said = String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap();
+    assert!(said.contains("\"deny\""), "{said}");
 }
 
 #[test]
@@ -1313,6 +1347,38 @@ fn a_missing_hook_file_is_written_where_setup_ran_and_no_push_waits_for_it() {
     assert!(!file.exists(), "setup did not run");
     assert!(f.shell_hook(push).contains("\"deny\""));
     assert!(!file.exists());
+}
+
+#[test]
+fn the_coordinator_writes_a_missing_hook_file_after_a_start_is_answered() {
+    let f = Fixture::new();
+    let (state, trace) = (f.base.join("state"), f.base.join("trace"));
+    let file = f.work().join(".git/hooks/pre-push");
+    fs::remove_file(&file).unwrap();
+    let (settings, path) = (f.settings(), old_git_first());
+    let _coordinator = support::coordinator_with(
+        &state,
+        &[
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", settings.to_str().unwrap()),
+            ("PATH", &path),
+        ],
+    );
+    let mut hook = support::hook_command(&state, "claude-code", "app", &f.work(), &[]);
+    f.environment(&mut hook, By::Person);
+    hook.env("PATH", &path).env("GIT_TRACE2_EVENT", &trace);
+    let start = json!({
+        "session_id": "00000000-0000-4000-8000-00000000000a",
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "cwd": f.work(),
+    });
+    support::hook_output(&mut hook, &start);
+    let asked = fs::read_to_string(&trace).unwrap();
+    assert!(!asked.contains("hooks/pre-push"), "{asked}");
+    if gits() > 1 || !f.runs_settings_hooks() {
+        support::wait_until("the hook file", Duration::from_secs(30), || file.exists());
+    }
 }
 
 /// Copies of this project that share a build folder take each other's

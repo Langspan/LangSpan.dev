@@ -213,12 +213,12 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
 /// Keep `entry` to send again. An entry already kept under the same request
 /// ID stays as it is, tries and all: a report is owed once however often it
 /// failed. Older reports it supersedes and expired ones are dropped, then the
-/// oldest until the bounds hold.
+/// oldest until the bounds hold, which the answer says.
 pub(crate) fn keep(
     state_dir: &Path,
     entry: &Entry,
     before_writing: impl FnOnce(),
-) -> Result<(), crate::Error> {
+) -> Result<String, crate::Error> {
     if !valid_name(&entry.request_id) {
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
@@ -235,7 +235,7 @@ pub(crate) fn keep(
     let mut others = Vec::new();
     for kept in entries(state_dir) {
         if kept.entry.request_id == entry.request_id {
-            return Ok(());
+            return Ok(String::new());
         }
         let superseded = newer.as_ref().is_some_and(|(paths, edit)| {
             kept.entry
@@ -259,8 +259,11 @@ pub(crate) fn keep(
         total -= kept.bytes;
     }
     before_writing();
-    crate::fs::local::replace_file(&path, &bytes, true)
-        .map_err(|e| format!("spool entry: {e}").into())
+    crate::fs::local::replace_file(&path, &bytes, true).map_err(|e| format!("spool entry: {e}"))?;
+    Ok(match others.len() + 1 - count {
+        0 => String::new(),
+        dropped => format!("; no room for {dropped} older report(s), dropped unsent"),
+    })
 }
 
 /// How one resend went.
@@ -471,7 +474,8 @@ mod tests {
         for n in 0..(MAX_ENTRIES + 10) {
             let mut e = entry(&format!("e{n:04}"), "s", &format!("f{n}.txt"));
             e.created_wall_ms += n as u64;
-            keep(&state, &e, || ()).unwrap();
+            let dropped = keep(&state, &e, || ()).unwrap();
+            assert_eq!(dropped.contains("no room for 1 older"), n >= MAX_ENTRIES);
         }
         let kept = entries(&state);
         assert_eq!(kept.len(), MAX_ENTRIES);

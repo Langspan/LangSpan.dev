@@ -3,6 +3,7 @@ pub(crate) mod file_state;
 pub(crate) mod identity;
 pub(crate) mod input;
 pub(crate) mod local;
+pub(crate) mod set_aside;
 pub(crate) mod settings_file;
 
 #[cfg(test)]

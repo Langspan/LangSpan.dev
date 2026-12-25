@@ -172,7 +172,7 @@ Requires Rust and a C compiler. Restart a running coordinator after upgrading; `
 
 ## Connect a native agent
 
-For [user-level setup](usage.md#all-repositories-for-this-user), use `langspan setup`. For a single checkout, see [project-level installation](usage/connect-a-native-agent.md#one-project). To remove installed hooks, MCP configuration and the service, run `langspan uninstall --apply`.
+Run `langspan setup`, once for [all repositories](usage.md#all-repositories-for-this-user). To remove installed hooks, and MCP configuration, run `langspan uninstall --apply`.
 
 ## Upgrade LangSpan
 
@@ -187,7 +187,21 @@ Upgrade the same way you installed:
 
 The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
-A coordinator store of an older format is refused when it opens, and `doctor` reports it. To start with an empty store, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
+### From 0.70.0 or earlier
+
+Run this first, while the old version is still installed. Then install again:
+
+```sh
+langspan uninstall --apply
+```
+
+It removes the background service, the Cursor hooks and older hooks that later versions no longer know. LangSpan then starts with an empty history, and your old file stays beside the new one in the state directory, as `state.sqlite3.format-4`.
+
+The rest applies only to some people:
+
+- **You had switched prompt summaries off.** The uninstall forgets that. After installing, run `langspan setup --prompt-summary off` before you start an agent.
+- **You use only the Claude Code plugin.** Run `langspan setup`. The plugin no longer brings hooks of its own.
+- **You used `langspan hooks install` for one project.** Run `langspan doctor` in that project. It names the Claude Code, Codex and Antigravity entries to delete. If you used Cursor there, also delete the entries with `langspan-managed` in `.cursor/hooks.json`, the server `langspan` in `.cursor/mcp.json` and the file `.cursor/rules/langspan.mdc`.
 
 ## Remove LangSpan
 

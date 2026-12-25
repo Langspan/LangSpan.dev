@@ -34,9 +34,9 @@
           "id": "connect-a-host",
           "name": "Connect an agent harness",
           "status": "released",
-          "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.",
-          "where": ["`langspan install`", "`langspan uninstall`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
-          "commands": ["install", "uninstall", "hooks", "hook"],
+          "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, once for every repository, and remove only what LangSpan wrote.",
+          "where": ["`langspan install`", "`langspan uninstall`", "the hook each harness runs (`langspan hook HOST`)"],
+          "commands": ["install", "uninstall", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
           "tests": ["tests/hosts/user_install.rs", "tests/hosts/hook.rs", "tests/hosts/codex.rs", "tests/hosts/antigravity.rs", "tests/quick/cursor_events.rs"],
@@ -247,18 +247,6 @@
           "verify": "langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged"
         },
         {
-          "id": "checks",
-          "name": "Recorded checks",
-          "status": "released",
-          "summary": "Run a command and bind its result to the exact tree it ran on.",
-          "where": ["`langspan check run WORKSPACE`"],
-          "commands": ["check"],
-          "modules": ["src/cli/check.rs", "crates/langspan-core/src/checks.rs"],
-          "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/check_run.rs"],
-          "verify": "langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree"
-        },
-        {
           "id": "landing",
           "name": "Landing",
           "status": "released",
@@ -267,7 +255,7 @@
           "commands": ["land", "line"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/land/line_commits.rs", "tests/land/check_run.rs"],
+          "tests": ["tests/land/line_commits.rs"],
           "verify": "langspan land COMMIT says for each commit whether it is on the branch"
         },
         {

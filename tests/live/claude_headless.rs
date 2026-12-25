@@ -33,12 +33,6 @@ const START: Duration = Duration::from_secs(5);
 /// The whole run's bound, for a one-word reply.
 const RUN: Duration = Duration::from_secs(180);
 
-fn run(command: &mut Command) -> String {
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{command:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
 #[test]
 #[ignore = "calls the real Claude Code CLI and a model; the owner runs it"]
 fn a_headless_turn_starts_within_5_seconds_with_langspan_installed() {
@@ -67,19 +61,7 @@ fn a_headless_turn_starts_within_5_seconds_with_langspan_installed() {
             "init",
         ],
     );
-    run(Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(&state)
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "live",
-            "--root",
-        ])
-        .arg(&root)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &root);
 
     let mut child = Command::new("claude")
         .current_dir(&root)

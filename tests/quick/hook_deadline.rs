@@ -15,10 +15,6 @@ fn stalled_host_input_consumes_the_same_hook_budget() {
         .args([
             "hook",
             "claude-code",
-            "--workspace",
-            "deadline-test",
-            "--root",
-            "/tmp",
             "--state-dir",
             "/tmp/langspan-unused-deadline-state",
             "--budget-ms",
@@ -58,6 +54,7 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
     let root = base.join("work");
     std::fs::create_dir_all(state.join("spool")).unwrap();
     std::fs::create_dir_all(&root).unwrap();
+    support::git(&root, &["init", "-q"]);
     for dir in [&base, &state, &state.join("spool")] {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -87,8 +84,7 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
         .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hook", "claude-code", "--workspace", "work", "--root"])
-        .arg(&root)
+        .args(["hook", "claude-code"])
         .arg("--state-dir")
         .arg(&state)
         .args(["--budget-ms", "500"])

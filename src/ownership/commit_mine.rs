@@ -280,15 +280,13 @@ pub(super) fn plan(
                 continue;
             }
         }
-        let attributed = file_owners(
-            me,
-            root,
-            &mut file,
-            &claims,
-            entries,
-            &crate::fs::file_state::file_state,
-            reading,
-        );
+        let read = std::cell::OnceCell::new();
+        let current = |root: &Path, path: &str| {
+            let read = read.get_or_init(|| crate::fs::file_state::file_state(root, path));
+            read.clone()
+        };
+        let attributed = file_owners(me, root, &mut file, &claims, entries, &current, reading);
+        file.judged = file.judged.or(read.into_inner().flatten());
         let mut owners = attributed.owners;
         let named = reading
             .named
@@ -521,21 +519,21 @@ pub(super) fn index_blob(
     )
 }
 
-/// Stage `staged` into the index at `index` (the shared one when `None`).
-/// Hunks are applied with `git apply --cached`; whole files are added from
-/// the working tree. Before the patch is applied, each file's hunks are
-/// checked to apply exactly to the version in that index; after, the index
-/// must hold exactly what they make of it (issue #106). If not, an error.
+/// Stage `staged` into the index at `private`, just read from the commit named
+/// with it, or into the shared one. Each file's hunks must apply exactly, and
+/// the index must then hold exactly what they make of it (issue #106). If not,
+/// an error, for the shared index before anything is staged.
 pub(super) fn stage(
     root: &Path,
     git_dir: &Path,
     staged: &[(FileDiff, Choice)],
-    index: Option<&Path>,
+    private: Option<(&Path, &str)>,
     deadline: Instant,
 ) -> Result<(), String> {
+    let index = private.map(|(index, _)| index);
     let mut whole: Vec<&str> = Vec::new();
     let mut patches = Vec::new();
-    let mut expected: Vec<(&str, Vec<u8>)> = Vec::new();
+    let mut patched: Vec<(&FileDiff, Vec<usize>)> = Vec::new();
     for (file, choice) in staged {
         let chosen: Vec<usize> = match choice {
             Choice::Whole if file.whole || file.untracked => {
@@ -551,29 +549,39 @@ pub(super) fn stage(
                 file.path
             )
         })?;
-        let base = if file.created {
-            Vec::new()
-        } else {
-            git_bounded(
-                root,
-                &["cat-file", "blob", &format!(":{}", file.path)],
-                index,
-                deadline,
-                MAX_DIFF_BYTES,
-            )?
-        };
-        let after = apply_exactly(&base, file, &chosen).map_err(|why| {
-            format!(
-                "the patch of {} does not apply exactly to the version in the index: {why}",
-                file.path
-            )
-        })?;
-        if !file.deleted {
-            expected.push((&file.path, after));
-        }
         patches.extend(patch(file, &chosen));
+        patched.push((file, chosen));
     }
-    if !patches.is_empty() {
+    if !patched.is_empty() {
+        let of = |place: &str| -> Vec<String> {
+            let name = |(file, _): &(&FileDiff, _)| format!("{place}:{}", file.path);
+            patched.iter().map(name).collect()
+        };
+        let expected = |bases: &[Option<Vec<u8>>]| {
+            let files = patched.iter().zip(bases);
+            let made = files.map(|((file, chosen), base)| {
+                let base = match base {
+                    None if !file.created => Err("it is not there".to_owned()),
+                    base => Ok(base.as_deref().unwrap_or_default()),
+                };
+                let made = base.and_then(|base| apply_exactly(base, file, chosen));
+                let made = made.map_err(|why| {
+                    format!(
+                        "the patch of {} does not apply exactly to the version in the index: {why}",
+                        file.path
+                    )
+                })?;
+                Ok((!file.deleted).then_some(made))
+            });
+            made.collect::<Result<Vec<_>, String>>()
+        };
+        let read = |names: &[String]| {
+            versions_or_none(root, names, index, deadline).map_err(|e| e.to_string())
+        };
+        let before = match private {
+            None => Some(expected(&read(&of(""))?)?),
+            Some(_) => None,
+        };
         let patch_file = git_dir.join(format!("{}.patch", private_name()));
         fs::write(&patch_file, &patches).map_err(|e| write_failed("the patch", &e))?;
         let applied = git_bounded(
@@ -591,19 +599,20 @@ pub(super) fn stage(
         );
         let _ = fs::remove_file(&patch_file);
         applied?;
-        for (path, after) in expected {
-            if git_bounded(
-                root,
-                &["cat-file", "blob", &format!(":{path}")],
-                index,
-                deadline,
-                MAX_DIFF_BYTES,
-            )? != after
-            {
-                return Err(format!(
-                    "the patch of {path} was applied, but the index does not hold the version it should"
-                ));
-            }
+        let mut asked = of("");
+        asked.extend(private.into_iter().flat_map(|(_, head)| of(head)));
+        let found = read(&asked)?;
+        let (held, bases) = found.split_at(patched.len());
+        let wanted = before.map_or_else(|| expected(bases), Ok)?;
+        let differs = held
+            .iter()
+            .zip(&wanted)
+            .position(|(held, want)| held != want);
+        if let Some((file, _)) = differs.and_then(|at| patched.get(at)) {
+            return Err(format!(
+                "the patch of {} was applied, but the index does not hold the version it should",
+                file.path
+            ));
         }
     }
     if !whole.is_empty() {
@@ -619,6 +628,41 @@ pub(super) fn stage(
         git_bounded(root, &args, index, deadline, MAX_DIFF_BYTES)?;
     }
     Ok(())
+}
+
+fn versions_or_none(
+    root: &Path,
+    names: &[String],
+    index: Option<&Path>,
+    deadline: Instant,
+) -> Result<Vec<Option<Vec<u8>>>, crate::Error> {
+    let env: Vec<_> = index
+        .map(|index| ("GIT_INDEX_FILE", index.as_os_str()))
+        .into_iter()
+        .collect();
+    let ask = names.join("\n") + "\n";
+    let limit = names.len().saturating_mul(MAX_DIFF_BYTES);
+    let batch = ["cat-file", "--batch"];
+    let (status, said) = crate::git::run_with_input(root, &batch, &env, ask, deadline, limit)
+        .map_err(|e| format!("git cat-file: {e}"))?;
+    let mut rest = said.as_slice();
+    let mut next = || {
+        let end = rest.iter().position(|byte| *byte == b'\n')? + 1;
+        let (header, content) = rest.split_at(end);
+        if header.ends_with(b" missing\n") {
+            rest = content;
+            return Some(None);
+        }
+        let header = std::str::from_utf8(header).ok()?.trim_end();
+        let size: usize = header.rsplit_once(' ')?.1.parse().ok()?;
+        rest = content.get(size + 1..)?;
+        Some(Some(content.get(..size)?.to_vec()))
+    };
+    let found: Vec<_> = names.iter().map_while(|_| next()).collect();
+    if !status.success() || found.len() != names.len() {
+        return Err(format!("git cat-file did not give every version ({status})").into());
+    }
+    Ok(found)
 }
 
 fn format_timeout(timeout: Duration) -> String {
@@ -644,49 +688,50 @@ fn format_timeout(timeout: Duration) -> String {
     format!("{timeout:?}")
 }
 
-/// How the owner's Git hooks are run: by `git hook run` (Git 2.36 and
-/// later), or from the hooks directory, `core.hooksPath` respected.
-enum Hooks {
-    GitHookRun,
-    Directory(PathBuf),
+#[derive(Default)]
+struct Hooks {
+    dir: PathBuf,
+    in_settings: BTreeSet<String>,
+    signs: bool,
+    git_starts_them: std::cell::OnceCell<bool>,
 }
 
 impl Hooks {
     fn find(root: &Path, deadline: Instant) -> Result<Self, String> {
-        let probe = crate::git::run_with_env(
-            root,
-            &["hook", "run", "--ignore-missing", "langspan-no-such-hook"],
-            &[],
-            deadline,
-            4096,
-        );
-        if probe.is_ok_and(|(status, _)| status.success()) {
-            return Ok(Self::GitHookRun);
+        let names = r"^(core\.hookspath|commit\.gpgsign|hook\..*\.event)$";
+        let ask = ["config", "-z", "--get-regexp", names];
+        let (status, found) = crate::git::run_with_env(root, &ask, &[], deadline, MAX_DIFF_BYTES)
+            .map_err(|e| format!("cannot read Git's settings: {e}"))?;
+        let none_is_set = status.code() == Some(1);
+        if !(status.success() || none_is_set) {
+            return Err(format!("cannot read Git's settings: {status}"));
         }
-        let configured = crate::git::run_with_env(
-            root,
-            &["config", "--path", "--get", "core.hooksPath"],
-            &[],
-            deadline,
-            8192,
-        )
-        .ok()
-        .filter(|(status, _)| status.success())
-        .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
-        .filter(|path| !path.is_empty());
-        let dir = match configured {
-            Some(path) => root.join(path),
-            None => PathBuf::from(
-                String::from_utf8_lossy(&git_in(
-                    root,
-                    &["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
-                    None,
-                    deadline,
-                )?)
-                .trim(),
-            ),
+        let mut hooks = Self::default();
+        let mut place = None;
+        for one in String::from_utf8_lossy(&found).split_terminator('\0') {
+            let (name, value) = match one.split_once('\n') {
+                Some((name, value)) => (name, Some(value)),
+                None => (one, None),
+            };
+            match name {
+                "core.hookspath" => place = Some(value.unwrap_or_default().to_owned()),
+                "commit.gpgsign" => hooks.signs = crate::git::is_on(value),
+                _ => hooks.in_settings.extend(value.map(str::to_owned)),
+            }
+        }
+        hooks.dir = match place.as_deref() {
+            Some("") => PathBuf::from("/dev/null"),
+            Some(_) => {
+                let ask = ["rev-parse", "--path-format=absolute", "--git-path", "hooks"];
+                let dir = git_in(root, &ask, None, deadline)?;
+                PathBuf::from(String::from_utf8_lossy(&dir).trim_end())
+            }
+            None => {
+                let found = crate::git::identity(root, deadline).map_err(|e| e.to_string())?;
+                found.common_dir.join("hooks")
+            }
         };
-        Ok(Self::Directory(dir))
+        Ok(hooks)
     }
 
     /// Run hook `name` as `git commit` would, with the index being
@@ -711,15 +756,36 @@ impl Hooks {
             ("GIT_EDITOR", ":".as_ref()),
             ("LANGSPAN_COMMIT_GATE", gate),
         ];
-        let status = match self {
-            Self::GitHookRun => crate::git::run_hook(root, name, args, &env, timeout),
-            Self::Directory(dir) => {
-                let path = dir.join(name);
-                if !fs::metadata(&path).is_ok_and(|m| crate::fs::local::is_executable(&m)) {
-                    return Ok(true);
-                }
+        let path = self.dir.join(name);
+        let is_there = fs::metadata(&path).is_ok_and(|m| crate::fs::local::is_executable(&m));
+        let ended_with_1 = |status: Option<std::process::ExitStatus>| {
+            status.is_some_and(|status| status.code() == Some(1))
+        };
+        let git_knows_hooks = || {
+            let ask = crate::git::run_with_env(
+                root,
+                &["hook", "-h"],
+                &[],
+                Instant::now() + step_budget(),
+                1 << 16,
+            );
+            !ask.is_ok_and(|(status, _)| ended_with_1(Some(status)))
+        };
+        if !is_there && !self.in_settings.contains(name) {
+            return Ok(true);
+        }
+        let by_git = (self.git_starts_them.get() != Some(&false))
+            .then(|| crate::git::run_hook(root, name, args, &env, timeout));
+        let git_ran_it = |ran: &std::io::Result<_>| {
+            !matches!(ran, Ok(status) if ended_with_1(*status))
+                || *self.git_starts_them.get_or_init(git_knows_hooks)
+        };
+        let status = match by_git.filter(git_ran_it) {
+            Some(ran) => ran,
+            None if is_there => {
                 crate::process::bounded::run_hook_executable(&path, root, args, &env, timeout)
             }
+            None => return Ok(true),
         }
         .map_err(|e| format!("cannot run the {name} hook: {e}"))?;
         match status {
@@ -798,6 +864,7 @@ pub(crate) fn clean_message(message: &str) -> String {
 pub(super) enum Attempt {
     /// HEAD moved after it was read: nothing was changed.
     Moved,
+    WrittenAfterItWasJudged(String),
     Failed(String),
     Uncertain(String),
 }
@@ -850,7 +917,14 @@ pub(super) fn commit_on(
     let message_file = git_dir.join(format!("{name}.msg"));
     let result = (|| {
         git_in(root, &["read-tree", head], Some(&index), deadline).map_err(failed)?;
-        stage(root, git_dir, staged, Some(&index), deadline).map_err(failed)?;
+        stage(root, git_dir, staged, Some((&index, head)), deadline).map_err(failed)?;
+        let rewritten = |file: &&FileDiff| {
+            file.judged.is_some()
+                && file.judged != crate::fs::file_state::file_state(root, &file.path)
+        };
+        if let Some(file) = staged.iter().map(|(file, _)| file).find(rewritten) {
+            return Err(Attempt::WrittenAfterItWasJudged(file.path.clone()));
+        }
         fs::write(&message_file, clean_message(message))
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let message_path = message_file.to_string_lossy().into_owned();
@@ -868,14 +942,6 @@ pub(super) fn commit_on(
             .map_err(|e| failed(write_failed("the commit message", &e)))?;
         let tree = git_in(root, &["write-tree"], Some(&index), deadline).map_err(failed)?;
         let tree = String::from_utf8_lossy(&tree).trim().to_owned();
-        let sign = crate::git::run_with_env(
-            root,
-            &["config", "--bool", "--get", "commit.gpgSign"],
-            &[],
-            deadline,
-            64,
-        )
-        .is_ok_and(|(status, value)| status.success() && value.trim_ascii() == b"true");
         let mut args = vec![
             "commit-tree",
             tree.as_str(),
@@ -884,7 +950,7 @@ pub(super) fn commit_on(
             "-F",
             message_path.as_str(),
         ];
-        if sign {
+        if hooks.signs {
             args.push("-S");
         }
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
@@ -893,13 +959,7 @@ pub(super) fn commit_on(
         // The check can run for as long as its own limit: the branch update
         // after it gets a budget of its own.
         let deadline = Instant::now() + step_budget();
-        let target =
-            crate::git::run_with_env(root, &["symbolic-ref", "-q", "HEAD"], &[], deadline, 4096)
-                .ok()
-                .filter(|(status, _)| status.success())
-                .map(|(_, bytes)| String::from_utf8_lossy(&bytes).trim().to_owned())
-                .unwrap_or_else(|| "HEAD".into());
-        publish_commit(root, &target, &commit, head, reflog, deadline)?;
+        publish_commit(root, &commit, head, reflog, deadline)?;
         let _ = hooks.run(root, ("post-commit", &[]), &index, gated, COMMIT_TIMEOUT);
         Ok(commit)
     })();
@@ -922,7 +982,6 @@ pub(super) fn step_budget() -> Duration {
 
 fn publish_commit(
     root: &Path,
-    target: &str,
     commit: &str,
     head: &str,
     reflog: &str,
@@ -930,7 +989,7 @@ fn publish_commit(
 ) -> Result<(), Attempt> {
     let update = crate::git::run_with_env(
         root,
-        &["update-ref", "-m", reflog, target, commit, head],
+        &["update-ref", "-m", reflog, "HEAD", commit, head],
         &[],
         deadline,
         MAX_DIFF_BYTES,
@@ -941,20 +1000,19 @@ fn publish_commit(
         Err(_) => false,
     };
     let deadline = Instant::now() + Duration::from_secs(60);
-    let tip = git_in(root, &["rev-parse", "--verify", target], None, deadline).map_err(|why| {
+    let tip = current_head(root, deadline).map_err(|why| {
         Attempt::Uncertain(format!(
-            "Could not verify whether {target} contains {commit}: {why}"
+            "Could not verify whether HEAD contains {commit}: {why}"
         ))
     })?;
-    let tip = String::from_utf8_lossy(&tip);
-    let tip = tip.trim();
+    let tip = tip.as_str();
     if tip == commit {
         return Ok(());
     }
     if tip == head && refused {
-        return Err(Attempt::Failed(format!(
-            "could not move {target} to the new commit"
-        )));
+        return Err(Attempt::Failed(
+            "could not move HEAD to the new commit".into(),
+        ));
     }
     if tip != head {
         let ancestry = crate::git::run_with_env(
@@ -971,7 +1029,7 @@ fn publish_commit(
         }
     }
     Err(Attempt::Uncertain(format!(
-        "The update of {target} to {commit} was not confirmed. {target} now points to {tip}"
+        "The update of HEAD to {commit} was not confirmed. HEAD now points to {tip}"
     )))
 }
 
@@ -984,46 +1042,16 @@ pub fn running_session(
     let sender = crate::shell::sender::Sender::running(state_dir, root, given, "--session")?;
     match sender.session() {
         Some(_) => Ok(sender),
-        None => Err(no_running_session(state_dir, root).into()),
+        None => Err(no_running_session(state_dir).into()),
     }
 }
 
 /// Why no running session was found, naming the state directory looked in.
-/// The usual cause is a hook installed with another `--state-dir`: when a
-/// LangSpan project hook in this checkout names one, it is suggested. Only
-/// suggested, never used: it is text read from the repository.
-fn no_running_session(state_dir: &Path, root: &Path) -> String {
+fn no_running_session(state_dir: &Path) -> String {
     let looked = crate::hosts::vendor::quote(&state_dir.to_string_lossy());
-    let session = "or pass --session ID (a briefing says \"Your session ID is ...\")";
-    let canonical = |dir: &Path| fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let same = |other: &Path| canonical(other) == canonical(state_dir);
-    let installed = root
-        .ancestors()
-        .scan(false, |past_top, dir| {
-            (!*past_top).then(|| {
-                *past_top = dir.join(".git").symlink_metadata().is_ok();
-                dir
-            })
-        })
-        .flat_map(|dir| {
-            crate::hosts::vendor::Vendor::ALL
-                .into_iter()
-                .flat_map(move |vendor| {
-                    crate::install::project_registrations(vendor, dir).unwrap_or_default()
-                })
-        })
-        .map(|registration| registration.state_dir)
-        .find(|other| !same(other) && !other.to_string_lossy().chars().any(char::is_control));
-    match installed {
-        Some(other) => format!(
-            "no session is running this command through its shell tool in the state directory {looked}; the LangSpan hook installed in this checkout uses the state directory {}: run `langspan --state-dir {} commit --mine ...` instead, {session}",
-            crate::hosts::vendor::quote(&other.to_string_lossy()),
-            crate::hosts::vendor::quote(&other.to_string_lossy()),
-        ),
-        None => format!(
-            "no session is running this command through its shell tool in the state directory {looked}; if LangSpan's hooks were installed with --state-dir, pass the same --state-dir, {session}"
-        ),
-    }
+    format!(
+        "no session is running this command through its shell tool in the state directory {looked}; if LangSpan's hooks were installed with --state-dir, pass the same --state-dir, or pass --session ID (a briefing says \"Your session ID is ...\")"
+    )
 }
 
 /// The canonical working tree top and the Git directory of the checkout
@@ -1032,6 +1060,9 @@ pub(super) fn checkout_paths(
     root: &Path,
     deadline: Instant,
 ) -> Result<(PathBuf, PathBuf), crate::Error> {
+    if let Some(found) = crate::git::own_checkout::checkout(root, deadline) {
+        return Ok((found.root, found.git_dir));
+    }
     let paths = git_in(
         root,
         &[
@@ -1182,6 +1213,7 @@ pub fn commit_mine(
     let mut head = current_head(&root, deadline)
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
     let mut moved = false;
+    let mut rewritten = false;
     let (report, commit, taken, entries) = loop {
         let (entries, unread) = journal::entries_and_unread(state_dir, &root);
         let mut files = changed_files(&root, &head, &named, deadline)?;
@@ -1263,6 +1295,10 @@ pub fn commit_mine(
             Err(Attempt::Moved) => {
                 return Err(report.failure("HEAD moved twice while the commit was being made; nothing was committed. Run the command again (`langspan commit --mine` with the same arguments).".into()));
             }
+            Err(Attempt::WrittenAfterItWasJudged(_)) if !rewritten => rewritten = true,
+            Err(Attempt::WrittenAfterItWasJudged(path)) => {
+                return Err(report.failure(written_again(&path)));
+            }
             Err(Attempt::Failed(error)) => {
                 return Err(report.failure(format!(
                     "{error}; nothing was committed, and the index is as it was"
@@ -1280,6 +1316,49 @@ pub fn commit_mine(
     ))
 }
 
+pub(super) fn written_again(path: &str) -> String {
+    format!(
+        "{path} was written twice while the commit was being made; nothing was committed. Run the command again."
+    )
+}
+
+fn short_name_and_versions(
+    root: &Path,
+    commit: &str,
+    deadline: Instant,
+) -> Option<(String, String)> {
+    let show = [
+        "-c",
+        "core.bigFileThreshold=0",
+        "-c",
+        "core.quotePath=true",
+        "diff-tree",
+        "-p",
+        "--full-index",
+        "--abbrev",
+        "--format=%h",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        commit,
+    ];
+    let said = String::from_utf8(git_in(root, &show, None, deadline).ok()?).ok()?;
+    let (short, versions) = said.split_once('\n')?;
+    Some((short.to_owned(), versions.to_owned()))
+}
+
+fn swapped_where_the_index_held_the_parents(
+    root: &Path,
+    versions: String,
+    deadline: Instant,
+) -> bool {
+    let apply = ["apply", "--cached"];
+    let has_lines = versions.lines().any(|line| line.starts_with("@@ "));
+    !has_lines
+        && crate::git::run_with_input(root, &apply, &[], versions, deadline, MAX_DIFF_BYTES)
+            .is_ok_and(|(status, _)| status.success())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finalize_committed(
     mut report: MineReport,
@@ -1293,11 +1372,9 @@ fn finalize_committed(
     taken: &BTreeMap<String, Lines>,
 ) -> MineReport {
     let deadline = Instant::now() + Duration::from_secs(60);
-    report.commit = Some(
-        git_in(root, &["rev-parse", "--short", commit], None, deadline)
-            .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
-            .unwrap_or_else(|_| commit.to_owned()),
-    );
+    let (short, versions) = short_name_and_versions(root, commit, deadline)
+        .unwrap_or_else(|| (commit.to_owned(), String::new()));
+    report.commit = Some(short);
     let left_out = |path: &String| !report.paths.contains(path);
     report.result = if report.refused.is_empty() && !report.running.keys().any(left_out) {
         "committed"
@@ -1319,7 +1396,9 @@ fn finalize_committed(
         named: Some(named),
         versions: Some(state_dir),
     };
-    if let Err(error) = update_shared_index(root, git_dir, session_id, &committed, entries, reading)
+    if !swapped_where_the_index_held_the_parents(root, versions, deadline)
+        && let Err(error) =
+            update_shared_index(root, git_dir, session_id, &committed, entries, reading)
     {
         report.index = Some(format!(
             "The commit was made, but the shared index could not be updated for it ({error}): `git status` may show this session's committed changes as staged reversals. `git diff --cached` shows them."

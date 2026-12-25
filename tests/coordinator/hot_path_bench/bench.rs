@@ -310,10 +310,6 @@ impl Arm {
             "claude-code",
             "--state-dir",
             &state.to_string_lossy(),
-            "--workspace",
-            "bench",
-            "--root",
-            &arm.root,
         ]
         .map(str::to_owned)
         .to_vec();
@@ -486,7 +482,7 @@ impl Arm {
             return Err(format!("{path}: {:?} failed: {tail}", &args[1..3]));
         }
         let found = coverage(&out.stderr);
-        if !expect.is_empty() && found == "timeout" {
+        if !expect.is_empty() && ["timeout", "denied_unanswered"].contains(&&*found) {
             *self.timeouts.get_mut(path).unwrap() += 1;
         } else if !expect.is_empty() && !expect.contains(&found.as_str()) {
             return Err(format!(

@@ -10,6 +10,7 @@ use crate::{
 };
 use langspan_core::{Command, ErrorCode, Outcome, State};
 use std::{
+    collections::BTreeSet,
     path::Path,
     time::{Duration, Instant},
 };
@@ -78,7 +79,8 @@ fn fit_frame(symbols: &mut Vec<langspan_core::SymbolRef>, rest: &impl serde::Ser
     cut
 }
 
-/// Definitions and mentioning files for names taken from a prompt. The
+/// Definitions and mentioning files for names taken from a prompt, except
+/// those `defined_widely`: such a word names no one definition. The
 /// names are used for this query only: never logged, recorded or kept.
 pub(super) fn graph_context(
     graph: Option<&crate::graph::Index>,
@@ -115,14 +117,21 @@ pub(super) fn graph_context(
         .with_coverage(&of, |graph| {
             let mut matches = Vec::new();
             for name in names {
+                if graph.defined_widely(workspace_id, name)? {
+                    continue;
+                }
                 let (definitions, total) =
                     ranked_definitions(graph, &inputs, workspace_id, name, limit)?;
                 if definitions.is_empty() {
                     continue;
                 }
                 let files = langspan_core::CONTEXT_FILES;
-                let mut mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
-                let truncated = total > limit || mentioned_in.len() > files as usize;
+                let widely = (definitions.iter()).any(|symbol| symbol.dependent_count.is_none());
+                let mut mentioned_in = Vec::new();
+                if !widely {
+                    mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
+                }
+                let truncated = widely || total > limit || mentioned_in.len() > files as usize;
                 mentioned_in.truncate(files as usize);
                 matches.push(langspan_core::NameContext {
                     name: name.clone(),
@@ -194,7 +203,7 @@ fn ranked_definitions(
         let mut dependents = langspan_core::rank_dependents(inputs, &others);
         dependents.truncate(langspan_core::CONTEXT_FILES as usize);
         symbol.dependents = Some(dependents);
-        symbol.dependent_count = Some(mentioning.saturating_sub(u32::from(own)));
+        symbol.dependent_count = mentioning.map(|files| files.saturating_sub(u32::from(own)));
     }
     Ok((definitions, total))
 }
@@ -497,22 +506,39 @@ pub(super) fn standings(
         return standings;
     };
     let deadline = Instant::now() + standing_budget();
-    for question in questions {
-        let Some(changed) = state.workspaces().get(&question.workspace_id) else {
+    let mut by_folder =
+        std::collections::BTreeMap::<&str, Vec<&langspan_core::StandingQuestion>>::new();
+    for question in &questions {
+        let folder = by_folder.entry(&question.workspace_id).or_default();
+        folder.push(question);
+    }
+    for (workspace_id, asked) in by_folder {
+        let Some(changed) = state.workspaces().get(workspace_id) else {
             continue;
         };
-        match crate::git::standing(
-            Path::new(&changed.root),
-            &question.path,
-            Path::new(&base.root),
-            deadline,
-        ) {
-            Ok(standing) => {
-                standings.insert((question.workspace_id, question.notice_id), standing);
+        let unknown = |detail: crate::git::GitError| {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"info","event":"change_standing_unknown","workspace_id":workspace_id,"detail":detail.to_string()}),
+            );
+        };
+        let paths: Vec<&str> = asked
+            .iter()
+            .map(|question| question.path.as_str())
+            .collect();
+        let (changed, base) = (Path::new(&changed.root), Path::new(&base.root));
+        match crate::git::standings(changed, &paths, base, deadline) {
+            Ok(answers) => {
+                for (question, answer) in asked.into_iter().zip(answers) {
+                    match answer {
+                        Ok(standing) => {
+                            let notice = (workspace_id.to_owned(), question.notice_id.clone());
+                            standings.insert(notice, standing);
+                        }
+                        Err(detail) => unknown(detail),
+                    }
+                }
             }
-            Err(detail) => crate::text::log_line::log_json(
-                &serde_json::json!({"level":"info","event":"change_standing_unknown","workspace_id":question.workspace_id,"detail":detail.to_string()}),
-            ),
+            Err(detail) => unknown(detail),
         }
     }
     standings
@@ -527,7 +553,7 @@ fn acknowledge_shown_notices(
     request_id: &str,
     generation: u64,
     session_id: &str,
-    notice_ids: Vec<String>,
+    (notice_ids, names): (BTreeSet<String>, BTreeSet<String>),
     now: u64,
 ) -> Option<Response> {
     if notice_ids.is_empty() {
@@ -535,7 +561,8 @@ fn acknowledge_shown_notices(
     }
     let record = Command::AcknowledgeInterface {
         session_id: session_id.to_owned(),
-        notice_ids,
+        notice_ids: notice_ids.into_iter().collect(),
+        names,
     };
     let id = super::coordinator_wire_id("interface-alert", &[request_id, &generation.to_string()]);
     match store.execute(&id, &record, &record, now) {
@@ -599,7 +626,7 @@ fn check_calls(
     }
     let mut current = std::collections::BTreeMap::new();
     let mut coverage = None;
-    for (notice_workspace, names) in &candidates {
+    for (notice_workspace, asked) in &candidates {
         let own = *notice_workspace == workspace_id;
         let registration = if own {
             Some(of.clone())
@@ -610,11 +637,7 @@ fn check_calls(
             continue;
         };
         let looked_up = graph.with_coverage(&registration, |graph| {
-            let mut found = Vec::new();
-            for name in names {
-                found.extend(graph.symbol(notice_workspace, name, crate::graph::MAX_RESULTS)?);
-            }
-            Ok(found)
+            graph.definitions_left(notice_workspace, asked)
         });
         match looked_up {
             Ok((definitions, scanned)) if scanned.scanned => {
@@ -667,9 +690,9 @@ fn check_calls(
         Ok(breaks) => breaks,
         Err(e) => return relayed(request_id, generation, e.code, e.message),
     };
-    let notice_ids = crate::regions::breaks::shown_notices(&breaks);
+    let shown = crate::regions::breaks::shown_notices(&breaks);
     if let Some(failure) =
-        acknowledge_shown_notices(store, &request_id, generation, session_id, notice_ids, now)
+        acknowledge_shown_notices(store, &request_id, generation, session_id, shown, now)
     {
         return failure;
     }

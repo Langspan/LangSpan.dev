@@ -1,6 +1,0 @@
-{"name":"register-app","now_ms":1000,"command":{"op":"workspace_register","workspace_id":"app","root":"/work/app"}}
-{"name":"session-alice","now_ms":1100,"command":{"op":"session_register","session_id":"claude-code.alice","workspace_id":"app"}}
-{"name":"session-bob","now_ms":1200,"command":{"op":"session_register","session_id":"codex.bob","workspace_id":"app"}}
-{"name":"check-passed","now_ms":2000,"command":{"op":"record_check","workspace_id":"app","name":"unit","command":"cargo test","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","head_oid":"1111111111111111111111111111111111111111","result":{"type":"passed"},"duration_ms":5000}}
-{"name":"check-failed","now_ms":2100,"command":{"op":"record_check","workspace_id":"app","name":"unit","command":"cargo test","tree_oid":"2222222222222222222222222222222222222222","head_oid":"1111111111111111111111111111111111111111","result":{"type":"failed","exit_code":101},"duration_ms":5000}}
-{"name":"check-unknown-workspace","now_ms":2200,"command":{"op":"record_check","workspace_id":"nowhere","name":"unit","command":"cargo test","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","head_oid":"1111111111111111111111111111111111111111","result":{"type":"passed"},"duration_ms":5000}}

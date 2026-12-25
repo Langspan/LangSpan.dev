@@ -4,7 +4,7 @@
 commit to hold only its own work.
 **Covers:** how `langspan commit --mine` decides which hunks are the
 session's, how it builds the commit, and what it leaves behind.
-**Before you start:** read [the shared checkout](shared-checkout.md).
+**Before you start:** read [when agents share a folder](shared-checkout.md).
 
 ## Why a plain commit isn't safe here
 
@@ -43,7 +43,7 @@ not position, so edits that shift each other's lines keep their owners.
 ## Check first, then commit
 
 To see what a commit would take, run `langspan status --mine`. This output is
-from the same run as [the shared checkout](shared-checkout.md#what-a-refused-write-says)'s
+from the same run as [when agents share a folder](shared-checkout.md#what-a-refused-write-says)'s
 examples: A changed line 1 of `src/session.rs`, and B changed line 2 and a
 line of `src/login.rs`.
 

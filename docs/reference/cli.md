@@ -60,8 +60,6 @@ return.
 | `langspan install` | Installs the hooks, the MCP server, the skill and the status line in each host's user configuration. Dry run unless `--apply`; `--statusline off` leaves the status line out. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan doctor` | Names what keeps the current folder's checkout (or `--root`'s) from being coordinated, each with the command that fixes it. Reads only; exits 1 when there is a fault. | [Troubleshooting](../troubleshooting.md) |
-| `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
-| `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook install pre-push` installs the one that [stops an agent's push to the default branch](../usage/checks-and-landing.md#an-agents-push-to-the-default-branch). `langspan git-hook run` is what the hooks call. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
 | `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
@@ -103,7 +101,6 @@ return.
 | `langspan line folder PATH [SESSION]`, `langspan line follow`, `langspan line back COMMIT` | Makes such a folder, brings it up to the newest state, or puts a commit that did not land back into it. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan line land [waiting\|watch]` | Checks and pushes what waits: once, until nothing waits, or until stopped. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
-| `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
 
 ## Messages, notes and history
 

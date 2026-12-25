@@ -106,11 +106,21 @@ impl World {
         support::line_place(&self.base.join("state"), &self.person())
     }
 
+    pub(crate) fn address(&self) -> String {
+        let hub = fs::canonicalize(self.base.join("hub")).unwrap();
+        hub.to_str().unwrap().to_owned()
+    }
+
     pub(crate) fn agrees(&self) {
         let ask = ["show", "main:.langspan/land.json"];
         let policy = git(&self.base.join("hub"), &ask);
         let policy: serde_json::Value = serde_json::from_str(&policy).unwrap();
-        support::person_agreed(&self.own_place(), "../hub", "main", policy["gate"].clone());
+        support::person_agreed(
+            &self.own_place(),
+            &self.address(),
+            "main",
+            policy["gate"].clone(),
+        );
     }
 
     pub(crate) fn never_asked(&self) {
@@ -500,23 +510,6 @@ fn a_check_without_a_result_blames_nobody() {
     fs::remove_file(world.base.join("during")).unwrap();
     assert!(world.line(&world.person(), &["land"]).0);
     assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
-}
-
-#[test]
-fn only_one_piece_goes_out_until_something_lands() {
-    let world = World::new();
-    let folder = world.folder("one");
-    for file in ["work-a.txt", "work-b.txt", "work-c.txt"] {
-        world.piece(&folder, file);
-    }
-    world.during("if ls work-*.txt; then echo 'error: no compiler'; exit 1; fi\n");
-    let (landed, text) = world.line(&world.person(), &["land"]);
-    assert!(!landed && text.contains("suspect"), "{text}");
-    assert!(!world.has("work-a.txt"), "{text}");
-    assert!(world.has("work-b.txt") && world.has("work-c.txt"), "{text}");
-    fs::remove_file(world.base.join("during")).unwrap();
-    assert!(world.line(&world.person(), &["land"]).0);
-    assert_eq!(world.on_main(), ["work-c.txt", "work-b.txt", "base"]);
 }
 
 #[test]

@@ -119,7 +119,8 @@
         "operation": {"$ref": "common.schema.json#/$defs/tool_identity"},
         "paths": {"$ref": "common.schema.json#/$defs/paths"},
         "result": {"$ref": "common.schema.json#/$defs/tool_result"},
-        "lease_id": {"type": ["string", "null"]}
+        "lease_id": {"type": ["string", "null"]},
+        "written": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/observed_file"}, "maxItems": 64}
       }
     },
     "complete": {

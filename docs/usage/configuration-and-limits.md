@@ -21,11 +21,11 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 flowchart LR
     File["config.json<br/>owner-only, 0600"] -->|"read at start"| Daemon["Coordinator"]
     File -->|"read again per use"| Again["owner_grants"]
-    Daemon -->|"out of range or older build"| Refuse["Refuses to start"]
+    Daemon -->|"out of range or unknown setting"| Refuse["Refuses to start"]
 ```
 
 *Figure 1. The coordinator reads `config.json` when it starts; `owner_grants` is
-read again at use. A value out of range stops the start.*
+read again at use. A value out of range or an unknown setting stops the start.*
 
 | Key | Range | Meaning and when it is read |
 | --- | --- | --- |
@@ -47,8 +47,6 @@ lines without replying to that line.
 | Admission TTL | 1–60000 ms. |
 | Intent summary | 2048 bytes. |
 | Prompt summary | 512 bytes. |
-| Presence record | 1 to 4 paths. |
-| Looked-at paths | Each session keeps its 16 most recent. |
 
 Summaries are redacted on receipt, and redaction never makes one longer than
 its limit. A summary that would outgrow it keeps its longest redacted prefix
@@ -188,8 +186,9 @@ it does not stop your own account from making one.
 
 ### A store of another format
 
-A build opens stores of its own format only; one an older or a newer build
-wrote is refused as it is ([what to do](retries-and-recovery.md#a-store-of-another-format)).
+A build opens stores of its own format only. The coordinator sets one of an
+earlier format aside and starts an empty one; it refuses one a newer build wrote
+and leaves it as it is ([what to do](retries-and-recovery.md#a-store-of-another-format)).
 
 `langspan doctor` names where the chain breaks. It reads for one second and
 says so when the log is too long for that. Run `langspan events verify` for the

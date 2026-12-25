@@ -667,7 +667,7 @@ mod tests {
                 let db = rusqlite::Connection::open(&database).unwrap();
                 while !done.load(ordering) {
                     db.execute(
-                        "INSERT INTO roots VALUES ('elsewhere', '/elsewhere', 0)
+                        "INSERT INTO roots VALUES ('elsewhere', '/elsewhere', 0, 0)
                          ON CONFLICT(workspace_id) DO UPDATE SET revision = revision + 1",
                         [],
                     )

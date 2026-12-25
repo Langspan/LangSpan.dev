@@ -35,6 +35,7 @@ impl World {
         let mut command = self.command(support::langspan_executable(), &self.base);
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
+            .env("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", "300")
             .env("LANGSPAN_TEST_IDLE_EXIT_MS", idle_ms)
             .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
@@ -60,7 +61,7 @@ impl World {
         support::terminal::answered(command.args(words), "y\n")
     }
 
-    fn ends_after(&self, what: &str, is_done: impl Fn(&str) -> bool) {
+    pub(crate) fn ends_after(&self, what: &str, is_done: impl Fn(&str) -> bool) {
         let mut daemon = self.coordinator_that_ends_after("100");
         support::wait_until(what, LIMIT, || is_done(&self.lander_said()));
         support::wait_until("the coordinator to end", LIMIT, || {
@@ -389,7 +390,7 @@ fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
 }
 
 impl Agent<'_> {
-    fn next_call(&self, folder: &Path) -> String {
+    pub(crate) fn next_call(&self, folder: &Path) -> String {
         let input = json!({"file_path": folder.join("check.sh")});
         self.tool(folder, "Read", &input, || ()).unwrap()
     }
@@ -510,7 +511,7 @@ fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
 }
 
 #[test]
-fn the_author_hears_of_a_clash_and_of_a_line_that_is_held() {
+fn the_author_hears_of_a_clash_and_of_a_check_that_fails() {
     let world = World::new();
     world.on();
     let _daemon = world.coordinator();
@@ -538,11 +539,9 @@ fn the_author_hears_of_a_clash_and_of_a_line_that_is_held() {
 
     world.during("if ls work-*.txt; then echo 'error: no compiler'; exit 1; fi\n");
     world.lands("the stranger's piece to land", "a stranger's");
-    for file in ["work-a.txt", "work-b.txt"] {
-        one.write(&mine.join(file), "x\n").unwrap();
-        one.commits(&mine, file);
-    }
-    hears(r#"so nothing lands. The check says: \"error: no compiler\""#);
+    one.write(&mine.join("work-a.txt"), "x\n").unwrap();
+    one.commits(&mine, "work-a.txt");
+    hears(r#"fails the check and is off the line. The check says: \"error: no compiler\""#);
 }
 
 #[test]

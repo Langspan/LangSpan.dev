@@ -1,4 +1,4 @@
-//! `langspan install`, `uninstall`, `hooks` and `setup`: the user-level and project installs.
+//! `langspan install`, `uninstall` and `setup`.
 
 mod grok_flag;
 mod overview;
@@ -12,164 +12,14 @@ use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::checks::landing::consent::known;
 use crate::install::binary_version::VERSION;
-use crate::install::user_install::{McpServer, detect::UserHome};
+use crate::install::user_install::detect::UserHome;
 use crate::ownership::own_folder;
 use std::{collections::BTreeMap, path::PathBuf};
 
-pub fn hooks(
-    vendor: crate::install::Vendor,
-    install: bool,
-    state_dir: PathBuf,
-    options: &mut BTreeMap<String, String>,
-    apply: bool,
-) -> Result<u8, crate::Error> {
-    use crate::install;
-    let root = std::fs::canonicalize(options.remove("--root").ok_or("--root DIR is required")?)
-        .map_err(|e| format!("cannot resolve --root: {e}"))?;
-    let settings = options
-        .remove("--settings")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join(vendor.project_hook_files()[0]));
-    crate::fs::settings_file::refuse_link(&settings)?;
-    let registration = match install {
-        true => Some(project_registration(options, &state_dir, &root)?),
-        false => None,
-    };
-    let project_skill = vendor == install::Vendor::Antigravity;
-    if let Some(registration) = &registration {
-        langspan_core::validate_request_id(&registration.workspace_id)
-            .map_err(|_| "--workspace must be 1..128 ASCII letters, digits, '.', '_' or '-'")?;
-    }
-    let server = registration.as_ref().map(|registration| McpServer {
-        executable: registration.executable.clone(),
-        state_dir: registration.state_dir.clone(),
-    });
-    let registration = registration.as_ref();
-    let server = server.as_ref();
-    type Plan<'a> =
-        Box<dyn Fn(Option<serde_json::Value>) -> Result<serde_json::Value, String> + 'a>;
-    let mut files: Vec<(PathBuf, Plan, bool)> = vec![(
-        settings,
-        Box::new(move |existing| install::plan_for(vendor, existing, registration)),
-        false,
-    )];
-    if let Some(mcp) = vendor.project_mcp_file() {
-        files.push((
-            root.join(mcp),
-            Box::new(move |existing| {
-                crate::install::user_install::plan_antigravity(existing, server)
-            }),
-            true,
-        ));
-    }
-    let parse = |path: &std::path::Path, mcp: bool, bytes: Option<&[u8]>| {
-        if mcp {
-            install::parse_mcp_json(vendor, path, bytes)
-        } else {
-            install::parse_json(path, bytes)
-        }
-    };
-    let mut planned_files = Vec::new();
-    for (path, plan, mcp) in &files {
-        let original = crate::fs::settings_file::read_bytes(path)?;
-        let existing = parse(path, *mcp, original.as_deref())?;
-        let planned = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
-        let unchanged = existing.as_ref() == Some(&planned) || (existing.is_none() && !install);
-        planned_files.push((path, plan, *mcp, original, planned, unchanged));
-    }
-    let mut notes = Vec::new();
-    let rule = if project_skill {
-        let path = skill::project_path(vendor, &root);
-        skill::plan_file(vendor, &path, install, &mut notes)?
-    } else {
-        None
-    };
-    for note in notes {
-        println!("{note}");
-    }
-    let mut changed = false;
-    for (path, plan, mcp, original, planned, unchanged) in planned_files {
-        if unchanged {
-            println!("{} already matches; nothing to change.", path.display());
-            continue;
-        }
-        changed = true;
-        if apply {
-            let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                let existing = parse(path, mcp, now)?;
-                if existing.is_none() && !install {
-                    return Err(format!(
-                        "{} was removed meanwhile; nothing to remove",
-                        path.display()
-                    )
-                    .into());
-                }
-                install::json_bytes(
-                    &plan(existing).map_err(|e| format!("{}: {e}", path.display()))?,
-                )
-            };
-            install::write_planned(path, original.as_deref(), &replan)?;
-            println!("Wrote {}.", path.display());
-        } else {
-            println!(
-                "Dry run; nothing was written. {} would become:",
-                path.display()
-            );
-            println!("{}", serde_json::to_string_pretty(&planned)?);
-        }
-    }
-    if let Some(rule) = rule.filter(|rule| install || !rule.unchanged()) {
-        if rule.unchanged() {
-            println!(
-                "{} already matches; nothing to change.",
-                rule.path.display()
-            );
-        } else if !apply {
-            changed = true;
-            println!("Dry run; nothing was written. {}", rule.shown());
-        } else if rule.apply()? {
-            match rule.planned {
-                Some(_) => println!("Wrote {}.", rule.path.display()),
-                None => println!("Removed {}.", rule.path.display()),
-            }
-        }
-    }
-    if changed && !apply {
-        println!("Run the same command with --apply to write it.");
-    }
-    if vendor == install::Vendor::Codex && install {
-        println!(
-            "Codex: start and resume Codex in '{}', the resolved root with no symbolic links. Codex trusts a project's hooks only at the exact path they were trusted at, so a session started or resumed under another path for the same directory (a symbolic link, or /tmp for /private/tmp on macOS) runs none of LangSpan's hooks, without a warning.",
-            root.display()
-        );
-    }
-    if vendor == install::Vendor::Antigravity && install {
-        println!(
-            "Antigravity: {} Antigravity's App, CLI and IDE all read these files; `/hooks` in the CLI lists the hooks it loaded. They hold paths on this machine, so keep LangSpan's entries out of a commit.",
-            crate::hook::antigravity::VERIFIED
-        );
-    }
-    Ok(0)
-}
-
-/// What `hooks install` writes into the project's hook commands, from its
-/// options.
-fn project_registration(
-    options: &mut BTreeMap<String, String>,
-    state_dir: &std::path::Path,
-    root: &std::path::Path,
-) -> Result<crate::install::Registration, crate::Error> {
-    use crate::install;
-    Ok(install::Registration {
-        executable: install::installed_executable(&std::env::current_exe()?)?,
-        state_dir: std::path::absolute(state_dir)?,
-        workspace_id: options
-            .remove("--workspace")
-            .ok_or("--workspace ID is required")?,
-        root: root.to_path_buf(),
-        share_prompt: switch(options, "--prompt-summary")?,
-        code_briefing: switch(options, "--code-briefing")?,
-    })
+fn left_in_project(install: bool) -> Vec<String> {
+    let here = std::env::current_dir().ok().filter(|_| install);
+    let left = here.and_then(|at| crate::install::user_install::of_one_project(&at));
+    left.into_iter().collect()
 }
 
 /// The options a user-level install writes into every hook command, read
@@ -565,7 +415,7 @@ fn user_install(
             grok_only || (every_host && grok_flag::beside_claude(grok_choice))
         }
     });
-    let mut notes: Vec<String> = Vec::new();
+    let mut notes = left_in_project(install);
     notes.extend(private.then(|| {
         "Prompt summaries stay off; `langspan install --prompt-summary on` shares them.".into()
     }));
@@ -735,7 +585,7 @@ fn user_install(
     if changed > 0 && mode == Mode::DryRun {
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
-    notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
+    notes.extend((install && mode == Mode::Apply).then(|| HOW_TO_WORK.to_owned()));
     missing.notes.splice(..0, notes);
     missing.show();
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
@@ -878,9 +728,23 @@ fn changed_json(
     })
 }
 
+pub(super) fn show_news_until_a_terminal_showed_it(state_dir: &std::path::Path) {
+    if let Some(news) = crate::fs::set_aside::news(state_dir) {
+        println!("{news}");
+        news_was_shown(state_dir);
+    }
+}
+
+fn news_was_shown(state_dir: &std::path::Path) {
+    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        crate::fs::set_aside::news_was_seen(state_dir);
+    }
+}
+
 fn check_setup(state_dir: &std::path::Path, home: &UserHome) -> Result<(), crate::Error> {
     println!("langspan doctor:");
     doctor(state_dir, None, home, false)?;
+    news_was_shown(state_dir);
     show_grok_import(home);
     Ok(())
 }
@@ -898,12 +762,16 @@ fn show_grok_import(home: &UserHome) {
     }
 }
 
-/// Whether a coordinator accepts connections, started here if none did.
-pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
+/// A call that finds no coordinator starts one.
+pub fn start_on_demand() {
     let _ = crate::ipc::client::START.set(|state_dir, until| {
         before_the_next_start();
         start_coordinator(state_dir, until)
     });
+}
+
+pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
+    start_on_demand();
     let outcome = start_for(None, state_dir, until);
     if let Some(line) = outcome.log_line(state_dir) {
         crate::text::log_line::log_json(&line);
@@ -1053,6 +921,10 @@ fn plan_and_apply(
     let waiting = codex.waiting();
     if set_up && waiting.is_none() {
         show_grok_import(&home);
+        show_news_until_a_terminal_showed_it(&state_dir);
+        if !this_version_answers(&state_dir, false) {
+            return Ok(1);
+        }
         println!("Already set up; nothing to change.");
         next_steps(&tools);
         return Ok(u8::from(!codex.settle(digest.as_deref())?));
@@ -1098,13 +970,9 @@ fn plan_and_apply(
         super::landing_yes::agreed_in_setup(question);
     }
     let approved = codex.settle(digest.as_deref())?;
-    if earlier.is_some() {
-        stop_coordinator(&state_dir, true)?;
+    if !start_for_good(&state_dir, &home, &executable, earlier.is_some())? {
+        return Ok(1);
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let started = crate::ipc::autostart::ensure(&state_dir, &executable, named, deadline);
-    plan::show_start(started, &state_dir);
-    check_setup(&state_dir, &home)?;
     next_steps(&tools);
     if !approved {
         println!(
@@ -1114,14 +982,49 @@ fn plan_and_apply(
     unless_without(&without, u8::from(!approved))
 }
 
-fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
-    use langspan_core::{Command, Outcome};
-    let asked = crate::protocol::Request::new("setup", Command::Version);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    let answer = crate::ipc::client::call_until(state_dir, &asked, until).ok()?;
-    let Outcome::Version { version, .. } = answer.outcome else {
-        return None;
+fn start_for_good(
+    state_dir: &std::path::Path,
+    home: &UserHome,
+    executable: &std::path::Path,
+    replaces: bool,
+) -> Result<bool, crate::Error> {
+    if replaces {
+        stop_coordinator(state_dir, true)?;
+    }
+    let named = home.explicit().then_some(home.home.as_path());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let started = crate::ipc::autostart::ensure(state_dir, executable, named, deadline);
+    plan::show_start(&started, state_dir);
+    check_setup(state_dir, home)?;
+    let is_off = started == crate::ipc::autostart::Outcome::Skipped("disabled");
+    Ok(this_version_answers(state_dir, is_off))
+}
+
+fn this_version_answers(state_dir: &std::path::Path, none_is_fine: bool) -> bool {
+    use std::cmp::Ordering;
+    let until = std::time::Instant::now() + crate::ipc::client::call_timeout();
+    let why = match crate::ipc::client::who_runs(state_dir, until) {
+        Ok((version, _)) if version == VERSION => return true,
+        Err(crate::ipc::client::ClientError::Unavailable(_)) if none_is_fine => return true,
+        Err(_) => "no coordinator answers. Run `langspan doctor`.".to_owned(),
+        Ok((version, pid)) => {
+            let order = crate::install::binary_version::order(&version, VERSION);
+            let fix = match order {
+                Some(Ordering::Less) => "Run `langspan setup` again, which replaces it.",
+                _ => "Update this langspan.",
+            };
+            format!(
+                "a coordinator of version {version} answers, process {pid}, and this is version {VERSION}. {fix}"
+            )
+        }
     };
+    println!("LangSpan is not working yet: {}", crate::text::literal(why));
+    false
+}
+
+fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
+    let until = std::time::Instant::now() + crate::ipc::client::call_timeout();
+    let (version, _) = crate::ipc::client::who_runs(state_dir, until).ok()?;
     let order = crate::install::binary_version::order(&version, VERSION);
     (order == Some(std::cmp::Ordering::Less)).then_some(version)
 }
@@ -1136,7 +1039,7 @@ fn chosen_tools(options: &BTreeMap<String, String>) -> String {
 }
 
 fn next_steps(tools: &str) {
-    println!("{ONE_CHECKOUT}");
+    println!("{HOW_TO_WORK}");
     for tool in tools.split(',').filter(|tool| !tool.is_empty()) {
         let review = if tool == crate::install::Vendor::Codex.name() {
             " If it asks about LangSpan's hooks, review them in /hooks."
@@ -1150,10 +1053,8 @@ fn next_steps(tools: &str) {
     }
 }
 
-/// How to work, after `install --apply` and before setup's last line: one
-/// checkout is the default, worktrees the alternative (ADR 0046).
-const ONE_CHECKOUT: &str =
-    "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
+const HOW_TO_WORK: &str =
+    "Use your tools as always: LangSpan tells each agent what the others are changing.";
 
 /// An uninstall then leaves Git's push check and the start skill.
 fn others_connected(

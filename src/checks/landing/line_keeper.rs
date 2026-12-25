@@ -1,7 +1,7 @@
-use super::line::LAND_AS_LONG_AS;
+use super::line::{CHECK, LAND_AS_LONG_AS};
 use super::own_folder::{DAY, clear};
-use crate::ownership::own_folder::{CALLED, ENDED, lines, made_for, warn};
-use crate::process::group::GroupCommand;
+use crate::ownership::own_folder::{CALLED, ENDED, HELD, lines, made_for, warn};
+use crate::process::group::{GroupCommand, noted};
 use langspan_core::{LivenessStatus, State};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,10 +15,13 @@ const LOG_LIMIT: u64 = 1 << 20;
 const CLEAR_EVERY: Duration = Duration::from_secs(30);
 const AFTER_AN_ERROR: Duration = Duration::from_secs(5);
 const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
+const LOOK_FOR_MAIN: Duration = Duration::from_secs(60);
+const LOOK_AT_MOST: Duration = Duration::from_secs(15 * 60);
 
 pub(crate) struct Keeper {
     state_dir: PathBuf,
     landers: BTreeMap<PathBuf, Lander>,
+    looks: BTreeMap<PathBuf, (Instant, Duration)>,
 }
 
 pub(crate) struct Clearer {
@@ -45,6 +48,27 @@ enum Lander {
     NotBefore(Instant),
 }
 
+fn is_time_to_look(looks: &mut BTreeMap<PathBuf, (Instant, Duration)>, own: &Path) -> bool {
+    if !own.join(HELD).exists() {
+        looks.remove(own);
+        return false;
+    }
+    let first = crate::text::test_setting::at_most("LANGSPAN_TEST_LOOK_FOR_MAIN_MS", LOOK_FOR_MAIN);
+    let next = (Instant::now() + first, first);
+    let (at, distance) = looks.entry(own.into()).or_insert(next);
+    let is_time = Instant::now() >= *at;
+    if is_time {
+        *distance = LOOK_AT_MOST.min(*distance * 2);
+        *at = Instant::now() + *distance;
+    }
+    is_time
+}
+
+fn is_checking(own: &Path) -> bool {
+    let check = noted(&own.join(CHECK));
+    check.is_some_and(|check| crate::process::probe(&check) == LivenessStatus::Alive)
+}
+
 fn clear_every() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_CLEAR_FOLDERS_MS", CLEAR_EVERY)
 }
@@ -61,16 +85,18 @@ impl Keeper {
         Self {
             state_dir,
             landers: BTreeMap::new(),
+            looks: BTreeMap::new(),
         }
     }
 
     pub(crate) fn look(&mut self) -> bool {
         let mut is_landing = false;
         for (own, root) in lines(&self.state_dir) {
+            let waits = own.join(CALLED).exists();
             let again = match self.landers.get_mut(&own) {
                 Some(Lander::Runs(child)) => match child.try_wait() {
                     Ok(None) => {
-                        is_landing = true;
+                        is_landing |= waits || is_checking(&own);
                         continue;
                     }
                     Ok(Some(ended)) if ended.success() => Instant::now(),
@@ -79,9 +105,9 @@ impl Keeper {
                 Some(Lander::NotBefore(again)) => *again,
                 None => Instant::now(),
             };
-            let waits = own.join(CALLED).exists();
             is_landing |= waits;
-            let lander = match Instant::now() >= again && waits {
+            let is_free = Instant::now() >= again;
+            let lander = match is_free && (waits || is_time_to_look(&mut self.looks, &own)) {
                 true => self.start(&own, &root).map(Lander::Runs),
                 false => Ok(Lander::NotBefore(again)),
             };
@@ -205,7 +231,10 @@ mod tests {
         let mut lander = lander.spawn_detached().unwrap();
         let ends = lander.stdin.take();
         keeper.landers.insert(own.clone(), Lander::Runs(lander));
+        assert!(!keeper.look(), "nobody called the lander that looks");
+        fs::write(own.join(CALLED), "").unwrap();
         assert!(keeper.look(), "a lander works");
+        fs::remove_file(own.join(CALLED)).unwrap();
         drop(ends);
         let Some(Lander::Runs(lander)) = keeper.landers.get_mut(&own) else {
             panic!("the lander was dropped");

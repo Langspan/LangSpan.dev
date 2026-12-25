@@ -77,6 +77,10 @@ impl World {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
+    fn install(&self) {
+        let (code, text) = self.cli(&["install", "--hosts", "claude-code", "--apply"]);
+        assert_eq!(code, 0, "{text}");
+    }
     fn hook(&self, event: Value) -> Option<String> {
         let mut command = support::hook_command(
             &self.base.join("state"),
@@ -234,10 +238,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         text.contains("FIX Coordinator not reachable") && text.contains("langspan daemon"),
         "{text}"
     );
-    assert!(
-        text.contains("claude-code hooks are not installed"),
-        "{text}"
-    );
 
     w.start();
     let (code, text) = w.doctor(false);
@@ -245,6 +245,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert!(!text.contains("FIX"), "{text}");
 
     w.edits("alice", "a1", "src/api.rs");
+    fs::remove_dir_all(w.work().join(".git")).unwrap();
     let text = w.wait_doctor("the failed scan", |_, text| {
         text.contains("the last scan failed")
     });
@@ -258,7 +259,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         line.contains(&format!(
             "at {:?}: the last scan failed",
             root.display().to_string()
-        )) && line.contains("read-only Git operation `git rev-parse` failed")
+        )) && line.contains("(this folder is not in a Git repository)")
             && line.contains(&format!("Run `git -C '{}' status`", root.display())),
         "{line}"
     );
@@ -279,35 +280,20 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         "{text}"
     );
 
-    let work = w.work();
-    let (code, _) = w.cli(&[
-        "hooks",
-        "install",
-        "claude-code",
-        "--workspace",
-        "app",
-        "--root",
-        work.to_str().unwrap(),
-        "--apply",
-    ]);
-    assert_eq!(code, 0);
+    w.install();
     let (_, text) = w.doctor(true);
     assert!(!text.contains("claude-code"), "{text}");
-    assert!(text.contains("FIX codex hooks are not installed"), "{text}");
-    let settings = work.join(".claude/settings.local.json");
-    let moved = fs::read_to_string(&settings)
-        .unwrap()
-        .replace(env!("CARGO_BIN_EXE_langspan"), "/nonexistent/langspan");
+    let settings = w.base.join("home/.claude/settings.json");
+    let installed = fs::read_to_string(&settings).unwrap();
+    let moved = installed.replace(env!("CARGO_BIN_EXE_langspan"), "/nonexistent/langspan");
     fs::write(&settings, moved).unwrap();
     let (code, text) = w.doctor(true);
     assert_eq!(code, 1);
     assert!(
-        text.contains(&format!(
-            "the executable no longer exists: run `langspan hooks install claude-code --workspace ID --root {} --apply` again",
-            work.display()
-        )),
+        text.contains("the executable no longer exists: run `langspan install --hosts claude-code --apply` again"),
         "{text}"
     );
+    fs::write(&settings, installed).unwrap();
     let (_, machine) = w.cli(&["doctor", "--json"]);
     let machine: Value = serde_json::from_str(&machine).unwrap();
     assert_eq!(machine["problems"], 0);
@@ -359,22 +345,8 @@ fn doctor_names_a_checkout_at_work_whose_scan_does_not_reach_the_index() {
 #[test]
 fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them() {
     let w = World::new();
-    let work = w.work();
-    let install = || {
-        let (code, text) = w.cli(&[
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "app",
-            "--root",
-            work.to_str().unwrap(),
-            "--apply",
-        ]);
-        assert_eq!(code, 0, "{text}");
-    };
-    install();
-    let settings = work.join(".claude/settings.local.json");
+    w.install();
+    let settings = w.base.join("home/.claude/settings.json");
     let mut value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     for event in [
         "Stop",
@@ -391,69 +363,12 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
     assert!(
         text.contains(
             ": not installed for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
-        ) && text.contains("run `langspan hooks install claude-code"),
+        ) && text.contains("run `langspan install --hosts claude-code"),
         "{text}"
     );
-    install();
+    w.install();
     let (_, text) = w.doctor(true);
     assert!(!text.contains("claude-code"), "{text}");
-}
-
-/// Issue #130: hooks installed with a state directory named through a
-/// symbolic link use the same coordinator as `doctor` run with its real
-/// path, and the other way round; a genuinely different one still warns.
-#[test]
-fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
-    let w = World::new();
-    let work = w.work();
-    let state = w.base.join("state");
-    let link = w.base.join("state-link");
-    std::os::unix::fs::symlink(&state, &link).unwrap();
-    let other = w.base.join("other");
-    fs::create_dir(&other).unwrap();
-    let run = |state_dir: &std::path::Path, args: &[&str]| -> String {
-        let output = w
-            .langspan()
-            .arg("--state-dir")
-            .arg(state_dir)
-            .args(args)
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let install = |state_dir: &std::path::Path| {
-        run(
-            state_dir,
-            &[
-                "hooks",
-                "install",
-                "claude-code",
-                "--workspace",
-                "app",
-                "--root",
-                work.to_str().unwrap(),
-                "--apply",
-            ],
-        )
-    };
-    let doctor = |state_dir: &std::path::Path| {
-        let text = run(state_dir, &["doctor", "--root", work.to_str().unwrap()]);
-        assert!(text.contains("attention."), "{text}");
-        text
-    };
-    let warning = "different state directory";
-
-    install(&link);
-    let text = doctor(&state);
-    assert!(!text.contains("claude-code"), "{text}");
-    let text = doctor(&other);
-    assert!(text.contains(warning), "{text}");
-
-    install(&state);
-    let text = doctor(&link);
-    assert!(!text.contains("claude-code"), "{text}");
-    let text = doctor(&other);
-    assert!(text.contains(warning), "{text}");
 }
 
 #[test]

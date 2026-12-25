@@ -36,8 +36,8 @@
 {"type":"operation_observed","observation":{"observation_id":"observe-bob","session_id":"bob","workspace_id":"work","operation_id":"op-b2","source":"test","tool":"Edit","paths":["src/other.rs"],"result":"succeeded","lease_id":null,"lease_relation":"not_admitted","concurrent_holders":[],"observed_at_ms":71,"generation":1}}
 {"type":"interface_changed","notice":{"notice_id":"iface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}],"by_session":"alice","at_ms":80,"generation":1}}
 {"type":"interface_changed","notice":{"notice_id":"iface-rename","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}],"by_session":null,"at_ms":80,"generation":1}}
-{"type":"interface_alerted","session_id":"erin","notice_ids":["iface"]}
 {"type":"interface_notices_told","session_id":"erin","notice_ids":["iface"],"via":"briefing"}
+{"type":"interface_alerted","session_id":"erin","notice_ids":["iface"]}
 {"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}
 {"type":"briefing_delivered","session_id":"bob","told":[9637209271403916208,11118726503870403764,8433694078030019342,2398305748137872996],"told_at_ms":90}
 {"type":"inflight_delivered","session_id":"erin","keys":["d9fe8ae0e686acb5"]}
@@ -48,8 +48,6 @@
 {"type":"note_anchor_changed","workspace_id":"work","note_id":"note-1","anchor":{"name":"upload","path":"src/api.rs","kind":"function","line":10,"body_digest":"6666666666666666666666666666666666666666666666666666666666666666"},"state":"current"}
 {"type":"remembered","note":{"note_id":"note-2","workspace_id":"work","author":"bob","text":"temporary note","paths":[]},"at":{"at_ms":111,"generation":1}}
 {"type":"forgotten","workspace_id":"work","note_id":"note-2"}
-{"type":"check_recorded","check":{"check_id":"check-1","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","result":{"type":"passed"},"duration_ms":900,"recorded_ms":130,"generation":1}}
-{"type":"check_recorded","check":{"check_id":"auto-1","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"result":{"type":"failed","exit_code":101},"duration_ms":900,"recorded_ms":132,"generation":1}}
 {"type":"briefing_delivered","session_id":"alice","told":[7669026786054045521,1607817576259546831,4740437054453460583],"told_at_ms":134}
 {"type":"scan_failed","failure":{"workspace_id":"work","detail":"deadline elapsed","at_ms":10200,"generation":1}}
 {"type":"scan_recovered","workspace_id":"work"}

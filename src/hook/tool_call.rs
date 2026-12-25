@@ -1,3 +1,4 @@
+use super::coordinator_notice::held_unanswered;
 use super::*;
 use crate::ownership::worktree;
 mod edit_mark;
@@ -27,7 +28,7 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
     valid_host_id(&joined).then_some(joined)
 }
 
-pub fn headless_host(source: &str) -> bool {
+pub(crate) fn headless_host(source: &str) -> bool {
     Vendor::of_source(source).is_some_and(Vendor::headless)
 }
 
@@ -53,10 +54,11 @@ fn not_here(
         ));
     }
     if Instant::now() >= deadline {
-        return Some(Reply::none(
-            "timeout",
-            "hook deadline elapsed before coordination",
-        ));
+        let late = Reply::none("timeout", "hook deadline elapsed before coordination");
+        return Some(match operation.phase {
+            Phase::Pre => held_unanswered(late, &config.state_dir, &ids.session_id),
+            _ => late,
+        });
     }
     super::own_folder::before(operation, config, ids, deadline)
 }
@@ -145,7 +147,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         .transpose()
     {
         Ok(result) => result,
-        Err(reply) => return reply,
+        Err(reply) => return held_unanswered(reply, &config.state_dir, &ids.session_id),
     };
     let mut reply = match operation.phase {
         Phase::Pre => {
@@ -161,13 +163,10 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                     BreakCheck::Off
                 },
             );
+            let state = &config.state_dir;
+            let reply = held_unanswered(reply, state, &ids.session_id);
             if !reply.coverage.starts_with("denied") {
-                worktree::before_edit(
-                    &config.state_dir,
-                    &ids.operation_id,
-                    &config.root,
-                    &operation.paths,
-                );
+                worktree::before_edit(state, &ids.operation_id, &config.root, &operation.paths);
             }
             reply
         }
@@ -240,8 +239,8 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                 );
             }
         }) {
-            Ok(()) => format!(
-                "{}; kept to send again at the next hook run that reaches the coordinator",
+            Ok(room) => format!(
+                "{}; kept to send again at the next hook run that reaches the coordinator{room}",
                 reply.detail
             ),
             Err(error) => format!("{}; could not be kept to send again: {error}", reply.detail),
@@ -289,12 +288,9 @@ fn report_request_id(source: &str, ids: &Identities, report: &super::spool::Repo
     match report {
         super::spool::Report::Post { result, .. } => post_request_id(source, ids, *result),
         super::spool::Report::Read { .. } => {
-            wire_id("source-read", &[source, &ids.session_id, &ids.operation_id])
+            super::observe::paged_id("source-read", source, ids, 0)
         }
-        super::spool::Report::Shell => wire_id(
-            "observe-shell",
-            &[source, &ids.session_id, &ids.operation_id],
-        ),
+        super::spool::Report::Shell => super::observe::paged_id("observe-shell", source, ids, 0),
     }
 }
 
@@ -337,31 +333,27 @@ fn resend_owed(
 /// Make the report an entry stands for, as the run that kept it would have,
 /// with the versions it read then. Every call has the request ID that run
 /// used, so whatever the daemon already recorded is answered from its
-/// receipt. Against a restarted daemon the session's registration is answered
-/// from its receipt too, so the session stays from the earlier generation:
-/// the observation is recorded as history (its admission ended with the
-/// restart), and neither a written version nor a completion is recorded.
+/// receipt. A session that runs in several repositories has one identity in each, so
+/// the entry's is asked for again; its admission ended with a restart.
 fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super::spool::Sent {
+    let adopted = crate::hook_workspace::adopted_workspace_id(config, &entry.root, until.into());
     let config = Config {
-        workspace_id: entry.workspace_id.clone(),
+        registered: adopted.is_some(),
+        workspace_id: adopted.unwrap_or_else(|| entry.workspace_id.clone()),
         root: entry.root.clone(),
-        registered: false,
         ..config.clone()
     };
-    let ids = identities_for(&entry.source, &entry.host_session, &entry.tool_use_id);
+    let (host, parent) = (entry.host_session.clone(), entry.parent.clone());
+    let (host, parent) = enter_session(&config, &entry.source, host, parent, until);
+    let mut ids = identities_for(&entry.source, &host, &entry.tool_use_id);
+    ids.register = wire_id("resend", &[&ids.register, &config.workspace_id]);
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: entry.source.clone(),
         tool: entry.tool.clone(),
         input_digest: entry.input_digest.clone(),
     };
-    let mut session = Session::new(
-        &config,
-        until,
-        &entry.source,
-        entry.parent.as_deref(),
-        false,
-    );
+    let mut session = Session::new(&config, until, &entry.source, parent.as_deref(), false);
     match &entry.report {
         super::spool::Report::Post {
             result,

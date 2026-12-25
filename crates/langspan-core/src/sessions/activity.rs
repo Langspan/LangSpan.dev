@@ -72,6 +72,7 @@ pub(crate) fn work_paths(
                 .map(|touch| RecentPath {
                     path: touch.path.clone(),
                     age_ms: now_ms.saturating_sub(touch.at_ms),
+                    elsewhere: false,
                 })
                 .collect()
         })

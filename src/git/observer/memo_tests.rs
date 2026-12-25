@@ -930,6 +930,119 @@ fn a_scan_is_published_while_the_index_and_head_move_all_the_time() {
 }
 
 #[test]
+fn a_file_moved_between_the_listing_and_the_reading_is_in_one_scan_at_its_new_path() {
+    let repo = Repo::new("moved-meanwhile");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    memo.meanwhile = Some(|root| {
+        let _ = fs::rename(root.join("src/a.rs"), root.join("src/moved.rs"));
+    });
+    let moved = repo.remembering(&mut memo);
+    assert_eq!(moved.files["src/a.rs"].kind, FileKind::Missing);
+    assert!(
+        moved.files.contains_key("src/moved.rs"),
+        "a move seen by half"
+    );
+    assert_eq!(moved, repo.fresh());
+}
+
+#[test]
+fn a_move_that_outruns_every_look_of_a_scan_is_whole_in_the_next_one() {
+    let repo = Repo::new("moves-on");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    repo.write("src/b.rs", "pub fn edited() {}\n");
+    memo.meanwhile = Some(|root| {
+        let places = ["src/a.rs", "src/a1.rs", "src/a2.rs", "src/a3.rs"].map(|at| root.join(at));
+        let at = places.iter().position(|place| place.exists()).unwrap();
+        fs::rename(&places[at], &places[at + 1]).unwrap();
+    });
+    memo.looks = 0;
+    let during = repo.remembering(&mut memo);
+    assert_eq!(memo.looks, 3);
+    assert!(during.files["src/b.rs"].dirty, "an edit does not wait");
+    let moving = |path: &&String| path.starts_with("src/a");
+    assert_eq!(during.files.keys().find(moving), None);
+    assert!(during.unobserved.contains("src/a.rs"), "a deletion alone");
+    assert!(during.coverage.omitted > 0);
+    memo.meanwhile = None;
+    memo.begin(crate::store::wall_now_ms(), false);
+    let next = scan_with_memo(&repo.root, far(), &mut memo, false, &[]).unwrap();
+    assert_eq!(next.files["src/a.rs"].kind, FileKind::Missing);
+    assert_eq!(*next, repo.fresh());
+    assert!(next.files.contains_key("src/a3.rs"));
+}
+
+#[test]
+fn files_that_go_on_moving_hold_back_one_scan_and_no_more() {
+    let repo = Repo::new("moves-forever");
+    repo.write("src/z.rs", "pub fn a() {}\n");
+    repo.git(&["add", "."]);
+    repo.commit("both names are listed");
+    fs::remove_file(repo.root.join("src/z.rs")).unwrap();
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    repo.write("src/new.rs", "pub fn new() {}\n");
+    memo.meanwhile = Some(|root| {
+        let (one, other) = (root.join("src/a.rs"), root.join("src/z.rs"));
+        let (from, to) = if one.exists() {
+            (one, other)
+        } else {
+            (other, one)
+        };
+        fs::rename(from, to).unwrap();
+    });
+    for (scan, held) in [true, false, true, false].into_iter().enumerate() {
+        let scanned = repo.remembering(&mut memo);
+        assert_eq!(memo.held_moves, held);
+        assert_eq!(scanned.files.contains_key("src/new.rs"), scan > 0);
+    }
+}
+
+#[test]
+fn a_file_that_stays_deleted_costs_no_further_look() {
+    let repo = Repo::new("stays-deleted");
+    for number in 0..1000 {
+        repo.write(&format!("many/{number}.rs"), "pub fn one() {}\n");
+    }
+    repo.write("told-not-to-look.rs", "pub fn quiet() {}\n");
+    repo.git(&["add", "."]);
+    repo.commit("many");
+    repo.git(&["update-index", "--assume-unchanged", "told-not-to-look.rs"]);
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    let looks = |memo: &mut Memo| {
+        memo.looks = 0;
+        assert_eq!(repo.remembering(memo), repo.fresh());
+        memo.looks
+    };
+    assert_eq!(looks(&mut memo), 1);
+    fs::remove_file(repo.root.join("src/a.rs")).unwrap();
+    assert_eq!([looks(&mut memo), looks(&mut memo)], [1, 1]);
+    fs::remove_dir_all(repo.root.join("many")).unwrap();
+    assert_eq!([looks(&mut memo), looks(&mut memo)], [1, 1]);
+    fs::remove_file(repo.root.join("told-not-to-look.rs")).unwrap();
+    assert_eq!([looks(&mut memo), looks(&mut memo)], [2, 1]);
+    let mut new = repo.quick();
+    assert_eq!([looks(&mut new), looks(&mut new)], [2, 1]);
+}
+
+#[test]
+fn a_file_moved_into_an_ignored_folder_meanwhile_is_a_deletion() {
+    let repo = Repo::new("moved-to-ignored");
+    fs::create_dir(repo.root.join("out")).unwrap();
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    memo.meanwhile = Some(|root| {
+        let _ = fs::rename(root.join("src/a.rs"), root.join("out/a.rs"));
+    });
+    let moved = repo.remembering(&mut memo);
+    assert_eq!(moved.files["src/a.rs"].kind, FileKind::Missing);
+    assert_eq!(moved.files.len(), 5);
+    assert_eq!(moved, repo.fresh());
+}
+
+#[test]
 fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     let repo = Repo::new("dropped");
     let mut memo = repo.quick();

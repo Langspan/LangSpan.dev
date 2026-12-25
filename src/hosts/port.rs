@@ -11,6 +11,7 @@ pub(crate) const NEXT_LIMIT: usize = 256;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub state_dir: PathBuf,
+    /// This and `root` come from each event's cwd; empty before.
     pub workspace_id: String,
     pub root: PathBuf,
     pub ttl_ms: u64,
@@ -18,14 +19,9 @@ pub struct Config {
     /// Record the first line of the owner's prompt as this session's task,
     /// so peers can be told what it is working on.
     pub share_prompt: bool,
-    /// At each prompt, tell the model where names the prompt mentions are
-    /// defined. The prompt text is used for one local index query only.
-    pub code_briefing: bool,
     /// The host whose hook this is.
     pub vendor: Vendor,
-    /// Installed once per user: `workspace_id` and `root` come from each event's cwd.
-    pub user_level: bool,
-    /// Grok runs this natively (`--caller grok`) and skips project Claude hooks.
+    /// Grok runs this natively (`--caller grok`).
     pub native_grok: bool,
     pub registered: bool,
 }
@@ -38,26 +34,18 @@ impl Config {
         }
     }
 
-    /// A project-level hook's configuration with the `langspan hook`
-    /// command's defaults for every option. Callers that set an option
+    /// A hook's configuration with the `langspan hook` command's defaults for every option. Callers that set an option
     /// override it with `Config { field: value, ..Config::new(..) }`, so a
     /// new option does not break them.
-    pub fn new(
-        state_dir: PathBuf,
-        workspace_id: impl Into<String>,
-        root: PathBuf,
-        vendor: Vendor,
-    ) -> Self {
+    pub fn new(state_dir: PathBuf, vendor: Vendor) -> Self {
         Self {
             state_dir,
-            workspace_id: workspace_id.into(),
-            root,
+            workspace_id: String::new(),
+            root: PathBuf::new(),
             ttl_ms: 30_000,
             budget: Duration::from_millis(1500),
             share_prompt: true,
-            code_briefing: true,
             vendor,
-            user_level: false,
             native_grok: false,
             registered: false,
         }
@@ -160,8 +148,10 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
     }
     let contexts: Vec<String> = replies.iter().filter_map(context).collect();
     let failed = |reply: &&Reply| {
-        matches!(reply.coverage, "unsupported" | "unknown" | "timeout")
-            || reply.coverage.starts_with("deferred")
+        matches!(
+            reply.coverage,
+            "no_repository" | "git_failed" | "unsupported" | "unknown" | "timeout"
+        )
     };
     let coverage = replies
         .iter()

@@ -551,9 +551,13 @@ Writes are recorded only by the hooks (`before_edit`, `before_shell`,
   content is kept in the owner-only state directory for up to a week. It
   never leaves the machine and is never sent to the coordinator.
 - An entry or version is synced as `state.sqlite3` is (`synchronous=FULL`,
-  `fullfsync` and `checkpoint_fullfsync` off): by `fsync(2)`, once per file.
+  `fullfsync` and `checkpoint_fullfsync` off): by `fsync(2)`, the file, the
+  folder it is in, and a new folder in the one above it. What an edit starts
+  from (`pre`), the last writer named in a refusal (`last-edit`) and the time
+  of the last pruning are not synced: nobody needs them after a restart of the
+  machine, and one that a power failure cut short does not parse and is not used.
   When LangSpan is killed, nothing written is lost. When the operating system
-  crashes, neither is, as it has given the bytes to the disk. When the power
+  crashes, no entry or version is, as it has given the bytes to the disk. When the power
   goes, a Mac's disk may lose the last writes in its own cache: the
   coordinator's last commits, these entries and the agent's edit itself,
   which its host does not sync. Lost entries make their lines no session's,

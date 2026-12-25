@@ -1581,6 +1581,24 @@ fn a_start_names_this_sessions_files_that_sessions_no_longer_shown_changed_and_c
 }
 
 #[test]
+fn an_older_change_to_this_sessions_file_is_named_with_its_place_though_its_author_is_at_work() {
+    let mut state = ready();
+    let now = 10 * HOUR;
+    let old = now - BRIEF_HORIZON_MS - MINUTE;
+    edited(&mut state, "carol", "src/api.rs", old);
+    edited(&mut state, "carol", "src/apart.rs", old + 1);
+    edited(&mut state, "carol", "src/fresh.rs", now - MINUTE);
+    register_at(&mut state, "erin", "main", now - 1);
+    edited(&mut state, "erin", "src/api.rs", now);
+    let start = start_brief(&mut state, "erin", true, now);
+    assert_eq!(start.peers[0].session_id, "carol", "at work");
+    let recent = start.recent.expect("news of its file");
+    assert_eq!((recent.paths.len(), recent.others), (1, 0), "{recent:?}");
+    assert_eq!(recent.paths[0].path, "src/api.rs");
+    assert!(recent.paths[0].elsewhere);
+}
+
+#[test]
 fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
     let mut state = ready();
     let now = 10 * HOUR;

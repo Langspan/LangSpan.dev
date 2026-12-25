@@ -1224,12 +1224,14 @@ fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     Store::open(&database.path()).expect("a store from the previous build opens");
 }
 
-/// Writes a store at `path` of a format this build does not open.
-fn write_store_of_an_older_format(path: &Path) {
+const OLDER: u32 = 5;
+const NEWER: u32 = 99;
+
+fn write_store_of_format(path: &Path, format: u32) {
     let mut store = Store::open(path).unwrap();
     register(&mut store);
     drop(store);
-    set_format(&Connection::open(path).unwrap(), 5);
+    set_format(&Connection::open(path).unwrap(), format);
 }
 
 fn set_format(connection: &Connection, format: u32) {
@@ -1238,122 +1240,6 @@ fn set_format(connection: &Connection, format: u32) {
             "PRAGMA journal_mode = DELETE; PRAGMA user_version = {format};"
         ))
         .unwrap();
-}
-
-#[test]
-fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
-    let database = Database::new();
-    let token = format!("ghp_{}", "aB3".repeat(12));
-    let record = Command::RecordCheck {
-        workspace_id: "workspace".into(),
-        name: "deploy".into(),
-        command: format!("./deploy-test --token {token}"),
-        tree_oid: "a".repeat(40),
-        head_oid: None,
-        result: langspan_core::CheckResult::Passed {},
-        duration_ms: 5,
-    };
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        register(&mut store);
-        execute(&mut store, "old-check", record.clone(), 1);
-    }
-    let stored: String = database
-        .connection()
-        .query_row(
-            "SELECT event_json FROM events
-             WHERE json_extract(event_json, '$.type') = 'check_recorded'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(stored.contains(&token), "the fixture holds the old form");
-
-    let mut store = Store::open(&database.path()).unwrap();
-    let events = Command::Events {
-        after: 0,
-        limit: 1000,
-    };
-    let replayed = store.replay("old-check", &record, 2).unwrap().unwrap();
-    let shown = [
-        serde_json::to_string(store.state().checks()).unwrap(),
-        serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
-        serde_json::to_string(&replayed.outcome).unwrap(),
-    ];
-    for shown in &shown {
-        assert!(!shown.contains(&token), "{shown}");
-    }
-    assert!(
-        shown[0].contains("./deploy-test --token [redacted]"),
-        "the program is still named: {}",
-        shown[0]
-    );
-}
-
-fn old_check(command: String) -> Command {
-    Command::RecordCheck {
-        workspace_id: "workspace".into(),
-        name: "deploy".into(),
-        command,
-        tree_oid: "a".repeat(40),
-        head_oid: None,
-        result: langspan_core::CheckResult::Passed {},
-        duration_ms: 5,
-    }
-}
-
-/// A command an earlier build accepted, 511 of the 512 bytes allowed, that
-/// unbounded redaction lengthens to 520.
-fn near_the_limit() -> String {
-    let command = format!("{} --token x", "a".repeat(501));
-    assert_eq!(command.len(), 511);
-    command
-}
-
-#[test]
-fn a_check_command_near_the_limit_recorded_before_redaction_still_opens() {
-    let database = Database::new();
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        register(&mut store);
-        execute(&mut store, "old-check", old_check(near_the_limit()), 1);
-    }
-    let store = Store::open(&database.path()).expect("an older store still opens");
-    let shown = serde_json::to_string(store.state().checks()).unwrap();
-    assert!(!shown.contains("--token x"), "{shown}");
-    assert!(shown.contains("[redacted]"), "{shown}");
-}
-
-#[test]
-fn a_check_recorded_before_redaction_is_answered_when_retried_after_upgrade() {
-    for command in [
-        format!("./deploy-test --token ghp_{}", "aB3".repeat(12)),
-        near_the_limit(),
-    ] {
-        let database = Database::new();
-        let record = old_check(command);
-        let first = {
-            let mut store = Store::open(&database.path()).unwrap();
-            register(&mut store);
-            execute(&mut store, "old-check", record.clone(), 1)
-        };
-        let Outcome::CheckRecorded { check } = first else {
-            panic!("{first:?}")
-        };
-        let mut retry = record.clone();
-        langspan::text::redact::redact_command(&mut retry);
-        let mut store = Store::open(&database.path()).unwrap();
-        let replayed = store.replay("old-check", &retry, 2).unwrap().unwrap();
-        let Outcome::CheckRecorded { check: answered } = &replayed.outcome else {
-            panic!(
-                "the retry is answered from its record: {:?}",
-                replayed.outcome
-            )
-        };
-        assert_eq!(answered.check_id, check.check_id);
-        assert!(!answered.command.contains("--token x"), "{answered:?}");
-        assert!(!answered.command.contains("ghp_"), "{answered:?}");
-    }
 }
 
 /// Whether the store writes a receipt for each command and answers a retry
@@ -1428,7 +1314,7 @@ fn store_records_and_replays_each_command_by_its_route() {
     }
 }
 
-fn assert_format_refusal(error: &str, path: &Path) {
+fn assert_format_refusal(error: &str, path: &Path, writer: &str) {
     assert!(!error.contains('\n'), "expected single-line error: {error}");
     let name = path
         .file_name()
@@ -1450,7 +1336,7 @@ fn assert_format_refusal(error: &str, path: &Path) {
         );
     }
     for needle in [
-        "an older LangSpan wrote this store",
+        &format!("{writer} LangSpan wrote this store"),
         "stop the daemon",
         &path.display().to_string(),
         &wal,
@@ -1506,16 +1392,16 @@ fn a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it() {
 }
 
 #[test]
-fn a_store_of_an_older_format_is_refused_untouched() {
+fn a_store_of_another_format_is_refused_untouched() {
     let database = Database::new();
     let path = database.path();
-    write_store_of_an_older_format(&path);
+    write_store_of_format(&path, OLDER);
     let before = fs::read(&path).unwrap();
     let error = Store::open(&path)
         .err()
         .expect("an older store must be refused")
         .to_string();
-    assert_format_refusal(&error, &path);
+    assert_format_refusal(&error, &path, "an older");
     assert_eq!(
         fs::read(&path).unwrap(),
         before,
@@ -1529,7 +1415,7 @@ fn a_store_of_an_older_format_is_refused_untouched() {
     let state_dir = base.join("state");
     support::private_dir(&state_dir);
     let store_path = state_dir.join("state.sqlite3");
-    write_store_of_an_older_format(&store_path);
+    write_store_of_format(&store_path, NEWER);
     fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
     let before = fs::read(&store_path).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
@@ -1544,7 +1430,7 @@ fn a_store_of_an_older_format_is_refused_untouched() {
         stderr.contains("open coordination store:"),
         "expected normal open-failure path: {stderr}"
     );
-    assert_format_refusal(stderr.trim(), &store_path);
+    assert_format_refusal(stderr.trim(), &store_path, "a newer");
     assert_eq!(fs::read(&store_path).unwrap(), before);
     let _ = fs::remove_dir_all(&base);
 }
@@ -1565,7 +1451,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
     let refuse_dir = refuse_base.join("state");
     support::private_dir(&refuse_dir);
     let work_db = work_refuse.join("state.sqlite3");
-    write_store_of_an_older_format(&work_db);
+    write_store_of_format(&work_db, NEWER);
     {
         let writer = Connection::open(&work_db).unwrap();
         let mode: String = writer
@@ -1608,9 +1494,9 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
 
     let error = Store::open(&refuse_db)
         .err()
-        .expect("the older WAL store must be refused")
+        .expect("the newer WAL store must be refused")
         .to_string();
-    assert_format_refusal(&error, &refuse_db);
+    assert_format_refusal(&error, &refuse_db, "a newer");
     assert!(
         fs::read(&refuse_db).unwrap() == before_db,
         "refused WAL store main file was modified"
@@ -1638,7 +1524,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_format_refusal(stderr.trim(), &refuse_db);
+        assert_format_refusal(stderr.trim(), &refuse_db, "a newer");
         assert!(
             fs::read(&refuse_db).unwrap() == before_db,
             "daemon refusal modified main file"
@@ -1656,7 +1542,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
     fs::create_dir_all(&work_accept).unwrap();
     fs::create_dir_all(&accept_dir).unwrap();
     let work_db = work_accept.join("state.sqlite3");
-    write_store_of_an_older_format(&work_db);
+    write_store_of_format(&work_db, OLDER);
     {
         let writer = Connection::open(&work_db).unwrap();
         let mode: String = writer
@@ -1666,7 +1552,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer.execute_batch("PRAGMA user_version = 7;").unwrap();
+        writer.execute_batch("PRAGMA user_version = 9;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -1714,14 +1600,14 @@ fn a_zero_byte_store_file_initializes_as_a_fresh_store() {
 }
 
 #[test]
-fn doctor_reports_a_store_of_an_older_format_as_not_ok_without_modifying_it() {
+fn doctor_reports_a_store_of_a_newer_format_as_not_ok_and_leaves_an_older_one_to_the_start() {
     let base = support::scratch_dir("langspan-n3-doctor");
     let work_dir = base.join("work");
     let state_dir = base.join("state");
     fs::create_dir_all(&work_dir).unwrap();
     support::private_dir(&state_dir);
     let work_db = work_dir.join("state.sqlite3");
-    write_store_of_an_older_format(&work_db);
+    write_store_of_format(&work_db, NEWER);
     {
         let writer = Connection::open(&work_db).unwrap();
         let _: String = writer
@@ -1771,12 +1657,59 @@ fn doctor_reports_a_store_of_an_older_format_as_not_ok_without_modifying_it() {
     assert_eq!(
         finding["ok"].as_bool(),
         Some(false),
-        "a store of an older format must be not-ok in doctor: {finding}"
+        "a store of a newer format must be not-ok in doctor: {finding}"
     );
     let detail = finding["detail"].as_str().unwrap();
-    assert_format_refusal(detail, &store_path);
+    assert_format_refusal(detail, &store_path, "a newer");
     assert!(fs::read(&store_path).unwrap() == before_db);
     assert!(fs::read(&wal_path).unwrap() == before_wal);
+
+    set_format(&Connection::open(&store_path).unwrap(), OLDER);
+    let before = fs::read(&store_path).unwrap();
+    let output = command.output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(fs::read(&store_path).unwrap() == before);
+    assert!(
+        !shown.contains("Store:") && !shown.contains("Event log:"),
+        "{shown}"
+    );
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn an_older_store_stays_where_it_is_while_another_coordinator_holds_the_lock() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = support::scratch_dir("langspan-older-in-use");
+    let state_dir = base.join("state");
+    support::private_dir(&state_dir);
+    let store_path = state_dir.join("state.sqlite3");
+    write_store_of_format(&store_path, OLDER);
+    fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let before = fs::read(&store_path).unwrap();
+    let lock = fs::File::create(state_dir.join("daemon.lock")).unwrap();
+    lock.set_permissions(fs::Permissions::from_mode(0o600))
+        .unwrap();
+    lock.lock().unwrap();
+    let mut daemon = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut daemon, &base.join("home"));
+    let output = daemon
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["daemon", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(fs::read(&store_path).unwrap(), before);
+    let files = || {
+        fs::read_dir(&state_dir)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+    };
+    assert!(
+        !files().any(|name| name.contains(".format-") || name.contains("set-aside")),
+        "{:?}",
+        files().collect::<Vec<_>>()
+    );
     let _ = fs::remove_dir_all(&base);
 }
 
@@ -1787,7 +1720,7 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
     let state_dir = base.join("state");
     support::private_dir(&state_dir);
     let store_path = state_dir.join("state.sqlite3");
-    write_store_of_an_older_format(&store_path);
+    write_store_of_format(&store_path, NEWER);
     fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
     let mode: String = Connection::open(&store_path)
         .unwrap()
@@ -1809,7 +1742,7 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_format_refusal(stderr.trim(), &store_path);
+    assert_format_refusal(stderr.trim(), &store_path, "a newer");
     assert_eq!(fs::read(&store_path).unwrap(), before);
     assert!(!wal.exists(), "daemon refusal created -wal");
     assert!(!shm.exists(), "daemon refusal created -shm");

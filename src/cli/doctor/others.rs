@@ -1,4 +1,4 @@
-use crate::install::{Vendor, project_registrations, quote};
+use crate::{ids::user_workspace_id, install::quote};
 use langspan_core::{State, Workspace};
 use std::path::{Path, PathBuf};
 
@@ -29,31 +29,33 @@ pub(super) fn perhaps_renamed(
     shown: &[&Workspace],
     root: Option<&Path>,
 ) -> Option<(bool, String)> {
-    let here = here(root).filter(|_| shown.is_empty())?;
+    let begun = match shown {
+        [] => None,
+        [one] if one.workspace_id == user_workspace_id(Path::new(&one.root)) => Some(one),
+        _ => return None,
+    };
+    let here = here(root)?;
     let mut folders = here.ancestors();
     let folder = folders.find(|folder| folder.join(".git").exists())?;
     let all = state.workspaces().values();
-    let missing: Vec<&Workspace> = all.filter(|one| !Path::new(&one.root).is_dir()).collect();
-    let hooked: Vec<_> = Vendor::ALL
-        .into_iter()
-        .filter_map(|vendor| project_registrations(vendor, folder).ok())
-        .flatten()
+    let keeps = |one: &&Workspace| {
+        let id = one.workspace_id.as_str();
+        state.notes().get(id).is_some_and(|notes| !notes.is_empty())
+    };
+    let missing: Vec<&Workspace> = all
+        .filter(|one| !Path::new(&one.root).is_dir())
+        .filter(|one| begun.is_none() || keeps(one))
         .collect();
-    let named = missing.iter().find(|one| {
-        hooked
-            .iter()
-            .any(|hook| hook.workspace_id == one.workspace_id)
-    });
-    let (which, id) = match (named, missing.as_slice()) {
-        (_, []) => return None,
-        (Some(one), _) | (None, [one]) => (
+    let (which, id) = match missing.as_slice() {
+        [] => return None,
+        [one] => (
             format!(
                 "the folder {:?} of workspace {}",
                 one.root, one.workspace_id
             ),
             quote(&one.workspace_id),
         ),
-        (None, many) => (
+        many => (
             format!(
                 "the folders of {} workspaces (`langspan workspace list`)",
                 many.len()
@@ -62,11 +64,21 @@ pub(super) fn perhaps_renamed(
         ),
     };
     let to = quote(&folder.to_string_lossy());
+    let folder = folder.display();
+    let (has, first) = match begun {
+        None => ("has no workspace".into(), String::new()),
+        Some(one) => (
+            format!("began workspace {}", one.workspace_id),
+            format!(
+                "`langspan workspace remove {} --apply`, which drops what was recorded here since, and then ",
+                quote(&one.workspace_id)
+            ),
+        ),
+    };
     Some((
         false,
         format!(
-            "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to}`.",
-            folder.display()
+            "{folder} {has}, and {which} could not be found. If it was moved or renamed to here, run {first}`langspan workspace move {id} {to}`."
         ),
     ))
 }

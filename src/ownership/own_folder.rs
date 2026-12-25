@@ -30,6 +30,7 @@ pub(crate) const ENDED: &str = "langspan-ended";
 const CACHE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 const LISTED: usize = 64 << 20;
 pub(crate) const CALLED: &str = "waiting";
+pub(crate) const HELD: &str = "held.json";
 pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
 pub(crate) const PLAN: &str = "langspan-move";
@@ -91,15 +92,6 @@ pub(crate) fn made_for(root: &Path) -> impl Iterator<Item = (PathBuf, PathBuf, S
         let folder = Path::new(pointer.trim_end()).parent()?.to_owned();
         Some((git, folder, session.trim_end().to_owned()))
     })
-}
-
-pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
-    let (_, folder, session) = made_for(root).find(|(git, _, _)| {
-        let sent = fs::read_to_string(git.join(SENT)).unwrap_or_default();
-        sent.lines()
-            .any(|line| line.split(' ').any(|one| one == piece))
-    })?;
-    Some((folder.canonicalize().unwrap_or(folder), session))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -411,15 +403,23 @@ pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'stat
         return (new && fs::write(told, "").is_ok()).then_some(NEWS);
     }
     let starting = own.join(STARTING);
-    if is_newer_than(&own.join(NOT_ON), TRIES_AGAIN) || is_newer_than(&starting, STARTS_IN) {
+    let not_on = own.join(NOT_ON);
+    if is_newer_than(&not_on, TRIES_AGAIN) && !starting.exists() {
         return None;
     }
     let started = crate::fs::local::private_directory(&own).and_then(|()| {
-        fs::write(&starting, "")?;
+        let at_work = crate::fs::local::private_file(&starting, true)?;
+        if at_work.try_lock().is_err() {
+            return Ok(());
+        }
+        (&at_work).write_all(b"\n")?;
+        let _ = fs::remove_file(not_on);
+        let form = ["start".as_ref()];
         drop(line_command(
             state_dir,
             root,
-            &["start".as_ref()],
+            &form,
+            at_work.into(),
             Stdio::null,
         )?);
         Ok(())
@@ -432,10 +432,10 @@ pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'stat
 }
 
 fn not_yet(own: &Path, folder: PathBuf) -> Option<Own> {
-    if is_newer_than(&own.join(STARTING), STARTS_IN) {
-        return Some(Own::Soon(folder));
-    }
-    let why = fs::read_to_string(own.join(NOT_ON)).ok()?;
+    let Ok(why) = fs::read_to_string(own.join(NOT_ON)) else {
+        let starts = is_newer_than(&own.join(STARTING), STARTS_IN);
+        return starts.then_some(Own::Soon(folder));
+    };
     let told = own.join(NOT_ON_TOLD);
     let is_told = fs::read_to_string(&told).is_ok_and(|told| told == why);
     if why.is_empty() || is_told {
@@ -544,6 +544,7 @@ fn line_command(
     state_dir: &Path,
     root: &Path,
     form: &[&OsStr],
+    hears: Stdio,
     says: fn() -> Stdio,
 ) -> Result<std::process::Child, Error> {
     let program = std::env::current_exe()?;
@@ -554,7 +555,7 @@ fn line_command(
             .arg("line")
             .args(form)
             .current_dir(root)
-            .stdin(Stdio::null())
+            .stdin(hears)
             .stdout(says())
             .stderr(says());
     });
@@ -567,7 +568,7 @@ fn line(
     form: &[&OsStr],
     until: Instant,
 ) -> Result<Option<(bool, String)>, Error> {
-    let mut command = line_command(state_dir, root, form, Stdio::piped)?;
+    let mut command = line_command(state_dir, root, form, Stdio::null(), Stdio::piped)?;
     let ended = poll_until(until, Duration::from_millis(10), || command.try_wait())?;
     if ended.is_none() {
         return Ok(None);

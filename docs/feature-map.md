@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Teams](#teams) | 1 | 1 | 0 | 0 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 6 | 6 | 0 | 0 |
+| [Verified delivery](#verified-delivery) | 5 | 5 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -66,10 +66,10 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Connect an agent harness
 
-`connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.
+`connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, once for every repository, and remove only what LangSpan wrote.
 
 - **Status:** released
-- **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
+- **Where you meet it:** `langspan install`, `langspan uninstall`, the hook each harness runs (`langspan hook HOST`)
 - **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/hosts/user_install.rs`, `tests/hosts/hook.rs`, `tests/hosts/codex.rs`, `tests/hosts/antigravity.rs`, `tests/quick/cursor_events.rs`
@@ -256,17 +256,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Tests:** `tests/ownership/check_mine.rs`
 - **Verify:** langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged
 
-### Recorded checks
-
-`checks`: Run a command and bind its result to the exact tree it ran on.
-
-- **Status:** released
-- **Where you meet it:** `langspan check run WORKSPACE`
-- **Code:** `src/cli/check.rs`, `crates/langspan-core/src/checks.rs`
-- **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/land/check_run.rs`
-- **Verify:** langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree
-
 ### Landing
 
 `landing`: Put commits onto the newest state of the branch and push only what passes the declared check; never forced.
@@ -275,7 +264,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Where you meet it:** `langspan land COMMIT...`
 - **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/land/line_commits.rs`, `tests/land/check_run.rs`
+- **Tests:** `tests/land/line_commits.rs`
 - **Verify:** langspan land COMMIT says for each commit whether it is on the branch
 
 ### Catch up

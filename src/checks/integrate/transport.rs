@@ -7,7 +7,7 @@ use std::{
 };
 
 #[derive(Debug)]
-pub(crate) struct FetchError(String);
+pub(crate) struct FetchError(pub(crate) String);
 
 impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -24,13 +24,17 @@ pub(crate) fn remote_tip(
     deadline: Instant,
 ) -> Result<String, Error> {
     let (remote, onto) = (revision(remote)?, revision(onto)?);
-    let ask = ["rev-parse", "--is-shallow-repository"];
-    let place = ["--path-format=absolute", "--git-common-dir"];
-    let found = text(root, &[ask, place].concat(), deadline)?;
-    let Some(common) = found.strip_prefix("false\n") else {
-        return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
+    let common = match git::own_checkout::identity(root, deadline) {
+        Some(found) => found.common_dir,
+        None => {
+            let ask = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+            text(root, &ask, deadline)?.into()
+        }
     };
-    let lock = local::private_file(&Path::new(common).join("langspan-fetch.lock"), true)?;
+    if common.join("shallow").try_exists()? {
+        return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
+    }
+    let lock = local::private_file(&common.join("langspan-fetch.lock"), true)?;
     crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
         match lock.try_lock() {
             Ok(()) => Ok(Some(())),

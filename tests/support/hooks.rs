@@ -1,9 +1,9 @@
 use std::io::Write;
 
-/// Runs one `langspan hook VENDOR --state-dir STATE --workspace WORKSPACE
-/// --root ROOT EXTRA` with autostart off, a 4 s budget unless EXTRA sets
-/// one, and `event` as JSON on stdin, and returns its exit status, stdout
-/// and stderr.
+/// Runs one `langspan hook VENDOR --state-dir STATE EXTRA` for the repository
+/// at ROOT, registered as WORKSPACE, with autostart off, a 4 s budget unless
+/// EXTRA sets one, and `event` as JSON on stdin, and returns its exit status,
+/// stdout and stderr.
 pub fn hook_call(
     state_dir: &std::path::Path,
     vendor: &str,
@@ -12,10 +12,55 @@ pub fn hook_call(
     extra: &[&str],
     event: &serde_json::Value,
 ) -> std::process::Output {
+    let mut event = event.clone();
+    if event.get("cwd").is_none() && event.get("workspacePaths").is_none() {
+        event["cwd"] = root.to_str().unwrap().into();
+    }
     hook_output(
         &mut hook_command(state_dir, vendor, workspace, root, extra),
-        event,
+        &event,
     )
+}
+
+/// Makes ROOT a repository and registers it as WORKSPACE, as far as neither is so yet.
+pub fn a_workspace(state_dir: &std::path::Path, workspace: &str, root: &std::path::Path) {
+    let Ok(root) = root.canonicalize() else {
+        return;
+    };
+    if !root.ancestors().any(|dir| dir.join(".git").exists()) {
+        super::git(&root, &["init", "--quiet", "--initial-branch=main"]);
+    }
+    let command = langspan_core::Command::WorkspaceRegister {
+        workspace_id: workspace.into(),
+        root: root.to_str().unwrap().into(),
+    };
+    let place = std::hash::BuildHasher::hash_one(
+        &std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(),
+        &root,
+    );
+    let request = langspan::protocol::Request::new(format!("a-{workspace}-{place}"), command);
+    let _ = langspan::ipc::client::call(state_dir, &request);
+}
+
+/// Puts the hooks that `langspan install` writes for HOST into the project
+/// ROOT alone, for a test that starts the real tool with the person's own home.
+pub fn hooks_of_the_install(state_dir: &std::path::Path, host: &str, root: &std::path::Path) {
+    let home = state_dir.with_file_name("install-home");
+    let mut install = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    super::in_home(&mut install, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["install", "--hosts", host, "--apply", "--home"])
+        .arg(&home)
+        .arg("--state-dir")
+        .arg(state_dir);
+    assert!(install.output().unwrap().status.success());
+    let (from, to) = match host {
+        "antigravity" => (".gemini/config/hooks.json", ".agents/hooks.json"),
+        _ => (".claude/settings.json", ".claude/settings.local.json"),
+    };
+    let to = root.join(to);
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::copy(home.join(from), to).unwrap();
 }
 
 /// The command [`hook_call`] runs, for a test that changes its environment
@@ -28,14 +73,13 @@ pub fn hook_command(
     extra: &[&str],
 ) -> std::process::Command {
     let max_budget_ms = langspan::hook::MAX_BUDGET.as_millis().to_string();
+    a_workspace(state_dir, workspace, root);
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     super::no_real_host(&mut command)
         .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .args(["hook", vendor, "--state-dir"])
         .arg(state_dir)
-        .args(["--workspace", workspace, "--root"])
-        .arg(root)
         .args(extra);
     if !extra.contains(&"--budget-ms") {
         command.args(["--budget-ms", &max_budget_ms]);

@@ -148,10 +148,7 @@ fn help_on_one_command_prints_only_that_command() {
     for line in ["help land", "land b -h", "--state-dir x land --help"] {
         assert_eq!(shown(line), land, "{line}");
     }
-    assert_eq!(
-        usages(&shown("hooks install codex --help")),
-        ["hooks install"]
-    );
+    assert_eq!(usages(&shown("workspace add w --help")), ["workspace add"]);
     assert_eq!(usages(&shown("help session")).len(), 3);
     let all = usages(&help());
     assert!(all.len() > 40, "{all:?}");
@@ -246,21 +243,10 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
-    &[
-        "hooks",
-        "install",
-        "nothing",
-        "--workspace",
-        "w",
-        "--root",
-        ".",
-    ],
-    &["hooks", "install", "claude-code", "--root", "."],
     &["hook", "nothing"],
     &["hook", "antigravity"],
     &["hook", "antigravity", "--event", "Nothing"],
     &["hook", "claude-code", "--event", "PreToolUse"],
-    &["hook", "claude-code", "--workspace", "w"],
     &["hook", "claude-code", "--ttl-ms", "0"],
     &["hook", "claude-code", "--prompt-summary", "maybe"],
     &["request", "not json"],
@@ -331,7 +317,7 @@ const FAMILIES: &[&str] = &[
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",
-    "check run w --name n -- true",
+    "check --mine -- true",
     "land HEAD",
     "commit --mine -m text",
     "adopt s2",
@@ -340,7 +326,6 @@ const FAMILIES: &[&str] = &[
     "statusline",
     "request REQUEST",
     "hook claude-code",
-    "hooks install claude-code --workspace w --root ROOT",
     "install",
     "uninstall",
 ];

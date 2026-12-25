@@ -114,7 +114,13 @@ fn read_pipe(
 }
 
 fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, RunError> {
-    poll_until(deadline, Duration::from_millis(1), || child.try_wait()).map_err(RunError::Wait)
+    let ends_with_its_pipes = deadline.min(Instant::now() + Duration::from_millis(2));
+    let mut look = |until, every| poll_until(until, every, || child.try_wait());
+    match look(ends_with_its_pipes, Duration::from_micros(50)) {
+        Ok(None) => look(deadline, Duration::from_millis(1)),
+        ended => ended,
+    }
+    .map_err(RunError::Wait)
 }
 
 pub(crate) fn run_hook_executable(

@@ -140,21 +140,7 @@ fn a_stale_whole_file_write_is_refused_and_the_peers_committed_line_survives() {
 
     let langspan = env!("CARGO_BIN_EXE_langspan");
     let _daemon = support::coordinator(&state);
-    let root = work.to_str().unwrap();
-    run(Command::new(langspan)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("--state-dir")
-        .arg(&state)
-        .args([
-            "hooks",
-            "install",
-            "antigravity",
-            "--workspace",
-            "live",
-            "--root",
-            root,
-            "--apply",
-        ]));
+    support::hooks_of_the_install(&state, "antigravity", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 

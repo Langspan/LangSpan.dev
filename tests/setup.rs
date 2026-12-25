@@ -94,6 +94,7 @@ impl Base {
                 .is_some_and(|name| {
                     name.starts_with("state.sqlite3")
                         || name.starts_with("graph.sqlite3")
+                        || name.starts_with("lsh1-signs-")
                         || name == "daemon.log"
                 })
         };
@@ -154,9 +155,8 @@ fn line_from_end(output: &Output, back: usize) -> String {
         .to_owned()
 }
 
-/// How `install --apply` and `setup` tell you to work (ADR 0046).
-const ONE_CHECKOUT: &str =
-    "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
+const HOW_TO_WORK: &str =
+    "Use your tools as always: LangSpan tells each agent what the others are changing.";
 
 #[test]
 fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {
@@ -164,13 +164,13 @@ fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {
     let home = base.home().to_string_lossy().into_owned();
     let dry = base.run(&["install", "--home", &home], None);
     assert!(dry.status.success(), "{}", text(&dry));
-    assert!(!text(&dry).contains(ONE_CHECKOUT), "{}", text(&dry));
+    assert!(!text(&dry).contains(HOW_TO_WORK), "{}", text(&dry));
     let applied = base.run(&["install", "--home", &home, "--apply"], None);
     assert!(applied.status.success(), "{}", text(&applied));
     assert!(text(&applied).contains("Wrote "), "{}", text(&applied));
-    assert_eq!(last_line(&applied), ONE_CHECKOUT, "{}", text(&applied));
+    assert_eq!(last_line(&applied), HOW_TO_WORK, "{}", text(&applied));
     let removed = base.run(&["uninstall", "--home", &home, "--apply"], None);
-    assert!(!text(&removed).contains(ONE_CHECKOUT), "{}", text(&removed));
+    assert!(!text(&removed).contains(HOW_TO_WORK), "{}", text(&removed));
 }
 
 #[test]
@@ -303,8 +303,8 @@ fn setup_yes_starts_a_coordinator_and_a_second_run_changes_nothing() {
         "Next, Claude Code: start a new session in your repository.",
         "{shown}"
     );
-    assert_eq!(line_from_end(&output, 1), ONE_CHECKOUT, "{shown}");
-    assert_eq!(shown.matches(ONE_CHECKOUT).count(), 1, "{shown}");
+    assert_eq!(line_from_end(&output, 1), HOW_TO_WORK, "{shown}");
+    assert_eq!(shown.matches(HOW_TO_WORK).count(), 1, "{shown}");
     assert!(
         base.home()
             .join(".claude/skills/langspan/SKILL.md")
@@ -326,13 +326,49 @@ fn setup_yes_starts_a_coordinator_and_a_second_run_changes_nothing() {
         "Next, Claude Code: start a new session in your repository.",
         "{shown}"
     );
-    assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");
+    assert_eq!(line_from_end(&again, 1), HOW_TO_WORK, "{shown}");
     assert_eq!(base.snapshot_of_setup(), before, "{shown}");
     assert_eq!(daemons_for(&base.0), coordinator, "{shown}");
 }
 
 #[test]
 fn setup_replaces_a_running_coordinator_of_an_earlier_version() {
+    let shown = setup_meets_a_coordinator(Some("0.1.0"), DAEMON, 15);
+    assert!(shown.contains("Stopped the coordinator."), "{shown}");
+}
+
+#[test]
+fn setup_stops_no_process_that_is_not_a_coordinator() {
+    let shown = setup_meets_a_coordinator(Some("0.1.0"), ["-c", "read _", "other", "work"], 9);
+    assert!(
+        shown.contains("is not a `langspan daemon` of yours"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn setup_never_succeeds_beside_a_newer_coordinator() {
+    let shown = setup_meets_a_coordinator(Some("99.0.0"), DAEMON, 9);
+    let why = "a coordinator of version 99.0.0 answers";
+    assert_eq!(shown.matches(why).count(), 2, "{shown}");
+    assert!(!shown.contains("Already set up"), "{shown}");
+}
+
+#[test]
+fn setup_never_succeeds_beside_a_coordinator_that_does_not_answer() {
+    let shown = setup_meets_a_coordinator(None, DAEMON, 9);
+    let why = "not working yet: no coordinator answers";
+    assert_eq!(shown.matches(why).count(), 2, "{shown}");
+    assert!(!shown.contains("Already set up"), "{shown}");
+}
+
+const DAEMON: [&str; 4] = ["-c", "read _", "langspan", "daemon"];
+
+fn setup_meets_a_coordinator(
+    version: Option<&'static str>,
+    process: [&str; 4],
+    ends_by_signal: i32,
+) -> String {
     use langspan::protocol::{Request, Response};
     use langspan_core::{Command, Outcome};
     use std::io::{BufRead, BufReader};
@@ -351,25 +387,44 @@ fn setup_replaces_a_running_coordinator_of_an_earlier_version() {
     let socket = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-    let mut earlier = Process::new("sleep").arg("60").spawn().unwrap();
+    let mut earlier = Process::new("/bin/sh")
+        .args(process)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let waits = earlier.stdin.take();
     let pid = earlier.id();
     std::thread::spawn(move || {
+        let mut unanswered = Vec::new();
         for mut stream in listener.incoming().flatten() {
             let mut line = String::new();
             if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
                 continue;
             }
+            let Some(version) = version else {
+                unanswered.push(stream);
+                continue;
+            };
             let asked: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let earlier = langspan::protocol::PROTOCOL_VERSION - 1;
+            let outcome = if asked["version"] == earlier {
+                Outcome::Version {
+                    version: version.into(),
+                    pid,
+                }
+            } else {
+                Outcome::Error {
+                    code: "unsupported_version".into(),
+                    message: "restart the daemon after upgrading LangSpan".into(),
+                }
+            };
             let answer = Response {
-                version: u16::try_from(asked["version"].as_u64().unwrap()).unwrap(),
+                version: earlier,
                 request_id: asked["request_id"].as_str().unwrap().into(),
                 replayed: false,
                 generation: 0,
                 lease_valid: None,
-                outcome: Outcome::Version {
-                    version: "0.1.0".into(),
-                    pid,
-                },
+                outcome,
             };
             let _ = writeln!(stream, "{}", serde_json::to_string(&answer).unwrap());
         }
@@ -381,23 +436,98 @@ fn setup_replaces_a_running_coordinator_of_an_earlier_version() {
         status
     });
 
+    #[cfg(target_os = "linux")]
+    let since_boot = rustix::time::ClockId::Boottime;
+    #[cfg(not(target_os = "linux"))]
+    let since_boot = rustix::time::ClockId::Monotonic;
+    let now = rustix::time::clock_gettime(since_boot);
+    let started_on_demand_just_now = (now.tv_sec * 1000).to_string();
+    let autostart = state.join("autostart.lock");
+    fs::write(&autostart, started_on_demand_just_now).unwrap();
+    fs::set_permissions(&autostart, fs::Permissions::from_mode(0o600)).unwrap();
+
     let home = base.home().to_string_lossy().into_owned();
-    let shown = text(&base.run(&["setup", "--home", &home, "--yes"], None));
+    let mut shown = String::new();
+    let runs = if ends_by_signal == 15 { 1 } else { 2 };
+    for _ in 0..runs {
+        let output = base
+            .command(&["setup", "--home", &home, "--yes"], None)
+            .env(
+                "LANGSPAN_TEST_CALL_MS",
+                if version.is_some() { "5000" } else { "300" },
+            )
+            .output()
+            .unwrap();
+        shown += &text(&output);
+        assert_eq!(output.status.success(), ends_by_signal == 15, "{shown}");
+    }
     let answer = client::call(&state, &Request::new("read", Command::Version));
     let _ = rustix::process::kill_process(
         rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
         rustix::process::Signal::KILL,
     );
     let status = ended.join().unwrap();
-    assert!(shown.contains("version 0.1.0"), "{shown}");
+    drop(waits);
     assert!(
-        std::os::unix::process::ExitStatusExt::signal(&status) == Some(15),
-        "asked to stop, not killed: {status}: {shown}"
+        version.is_none_or(|version| shown.contains(version)),
+        "{shown}"
     );
-    let Outcome::Version { version, .. } = answer.unwrap().outcome else {
-        panic!("no version: {shown}");
-    };
-    assert_eq!(version, env!("CARGO_PKG_VERSION"), "{shown}");
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&status),
+        Some(ends_by_signal),
+        "{status}: {shown}"
+    );
+    if ends_by_signal == 15 {
+        let Outcome::Version { version, .. } = answer.unwrap().outcome else {
+            panic!("no version: {shown}");
+        };
+        assert_eq!(version, env!("CARGO_PKG_VERSION"), "{shown}");
+    }
+    shown
+}
+
+fn setup_with_a_store_of_format(base: &Base, format: i64) -> (bool, String, PathBuf) {
+    let state = base.home().join(".local/state/langspan");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    let store = state.join("state.sqlite3");
+    let sql = format!("CREATE TABLE events (x); PRAGMA user_version = {format};");
+    rusqlite::Connection::open(&store)
+        .unwrap()
+        .execute_batch(&sql)
+        .unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o600)).unwrap();
+    let home = base.home().to_string_lossy().into_owned();
+    let output = base.run(&["setup", "--home", &home, "--yes"], None);
+    (output.status.success(), text(&output), state)
+}
+
+#[test]
+fn setup_starts_over_an_older_store_and_says_once_where_it_is() {
+    let base = Base::new();
+    let (success, shown, state) = setup_with_a_store_of_format(&base, 4);
+    let aside = state.join("state.sqlite3.format-4");
+    assert!(success && aside.is_file(), "{shown}");
+    let news = format!("the old one is in {}", aside.display());
+    assert_eq!(shown.matches(&news).count(), 1, "{shown}");
+    let state = state.to_string_lossy();
+    let status = text(&base.run(&["--state-dir", &state, "status"], None));
+    assert_eq!(
+        status.matches(&news).count(),
+        1,
+        "nobody saw it yet: {status}"
+    );
+}
+
+#[test]
+fn setup_fails_with_the_reason_when_the_coordinator_did_not_start() {
+    let base = Base::new();
+    let (success, shown, _) = setup_with_a_store_of_format(&base, 99);
+    assert!(!success, "{shown}");
+    let reason =
+        "nothing is coordinated yet: open coordination store: unsupported SQLite schema version 99";
+    assert!(shown.contains(reason), "{shown}");
+    assert!(!shown.contains("start a new session"), "{shown}");
 }
 
 #[test]
@@ -440,6 +570,16 @@ fn setup_refuses_apply_and_json() {
 /// One Claude Code `PreToolUse` hook for an edit under the home, as the host
 /// runs it: user-level, with `budget_ms`. Returns its run time and stderr.
 fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Duration, String) {
+    run_hook_with(&[], base, state_dir, budget_ms, bin)
+}
+
+fn run_hook_with(
+    env: &[(&str, &str)],
+    base: &Path,
+    state_dir: &Path,
+    budget_ms: u64,
+    bin: &Path,
+) -> (Duration, String) {
     let root = base.join("repo");
     fs::create_dir_all(&root).unwrap();
     let event = json!({
@@ -467,6 +607,7 @@ fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Durat
             )
             .unwrap(),
         )
+        .envs(env.iter().copied())
         .current_dir(&root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -491,6 +632,9 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
     let state_dir = base.0.join("state");
     let bin = base.0.join("bin");
     fs::create_dir_all(&bin).unwrap();
+    let repo = base.0.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
     let budget_ms = 1500;
     let results: Vec<(Duration, String)> = std::thread::scope(|scope| {
         let hooks: Vec<_> = (0..2)
@@ -721,6 +865,9 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
     let base = Base::new();
     let home = base.home();
     let state_dir = home.join(".local/state/langspan");
+    let repo = base.0.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
     let (of_setup, of_hook) = (base.0.join("setup-bin"), base.0.join("hook-bin"));
     let set_up = base.run(
         &["setup", "--home", &home.to_string_lossy(), "--yes"],
@@ -743,13 +890,7 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
         "CODEX_SANDBOX_NETWORK_DISABLED",
         "SANDBOX_RUNTIME",
     ] {
-        let output = base
-            .command(&["hook", "claude-code", "--state-dir"], Some(&of_hook))
-            .arg(&state_dir)
-            .env(sandbox, "1")
-            .output()
-            .unwrap();
-        let said = text(&output);
+        let said = run_hook_with(&[(sandbox, "1")], &base.0, &state_dir, 4000, &of_hook).1;
         assert!(said.contains("inside_a_sandbox"), "{sandbox}: {said}");
         assert!(daemons_for(&base.0).is_empty(), "{sandbox}");
     }
@@ -959,15 +1100,12 @@ fn setup_with_the_on_demand_start_off_says_who_must_start_the_coordinator() {
 fn the_on_demand_start_can_be_turned_off() {
     let base = Base::new();
     let state_dir = base.0.join("state");
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut command, &base.home())
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(&state_dir)
-        .env(langspan::ipc::autostart::ENV, "off")
-        .stdin(Stdio::null());
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{}", text(&output));
-    assert!(!state_dir.exists());
+    fs::create_dir_all(base.0.join("repo")).unwrap();
+    support::git(&base.0.join("repo"), &["init", "--quiet"]);
+    let off = [(langspan::ipc::autostart::ENV, "off")];
+    let said = run_hook_with(&off, &base.0, &state_dir, 1500, &base.0.join("bin")).1;
+    assert!(said.contains(r#""coverage":"unavailable""#), "{said}");
+    assert!(!state_dir.join("daemon.log").exists());
     assert!(daemons_for(&base.0).is_empty());
 }
 

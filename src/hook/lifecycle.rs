@@ -1,6 +1,6 @@
 use super::*;
 use crate::hook_workspace::resolve_workspace;
-use crate::ownership::worktree::left_sessions;
+use crate::ownership::worktree::{left_sessions, push_hook};
 
 /// The context the hooks may add to a typical session per turn, on average
 /// over its turns (issue #222): about 64 tokens. `langspan status` reports
@@ -75,9 +75,23 @@ pub(crate) fn lifecycle_event(
             "lifecycle event lacks a usable session identity",
         ));
     };
-    let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
+    let original = config;
+    let config = match resolve_workspace(original, event.cwd.as_deref(), deadline) {
         Ok(config) => config,
-        Err(reply) => return Some(reply),
+        Err(reply) => {
+            let name = &event.hook_event_name;
+            let reply = crate::hook_workspace::told_at_start(reply, name);
+            if original.native_grok || kind == LifecycleKind::End {
+                return Some(reply);
+            }
+            let session = format!("{source}.{host_session}");
+            return Some(super::coordinator_notice::git_failed(
+                reply,
+                name,
+                &session,
+                &original.state_dir,
+            ));
+        }
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
@@ -88,7 +102,7 @@ pub(crate) fn lifecycle_event(
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
     let owes = config.native_grok && kind == LifecycleKind::Start;
-    let starts = config.user_level && !config.native_grok;
+    let starts = !config.native_grok;
     let news = (kind == LifecycleKind::Start)
         .then(|| crate::ownership::worktree::wake(&config.state_dir, &config.root, starts));
     let event_name = &event.hook_event_name;
@@ -166,16 +180,14 @@ fn subagent_started(
     )
 }
 
-/// What a submitted prompt contributes, within the settings of the workspace
-/// it resolved to: its summary, if shared, and the names to look up, if code
-/// briefing is on.
+/// What a submitted prompt contributes: its summary, if shared, and the
+/// names to look up.
 fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, CodeAsk) {
-    let code = prompt.filter(|_| config.code_briefing);
     (
         prompt.filter(|_| config.share_prompt).map(PromptLines::new),
         CodeAsk {
-            names: code.map(prompt_identifiers).unwrap_or_default(),
-            qualifiers: code.map(prompt_qualifiers).unwrap_or_default(),
+            names: prompt.map(prompt_identifiers).unwrap_or_default(),
+            qualifiers: prompt.map(prompt_qualifiers).unwrap_or_default(),
         },
     )
 }
@@ -232,7 +244,7 @@ fn record_prompt(
 /// context when one reply joins several (at most `BRIEFING_LIMIT`). With
 /// less than the whole limit, the briefing is first looked at without
 /// delivery and delivered only if it fits `room`; otherwise nothing is
-/// delivered, and its messages and check results wait for the next event.
+/// delivered, and its messages wait for the next event.
 pub fn lifecycle_resolved(
     source: &str,
     (host_session, parent): (&str, Option<String>),
@@ -261,13 +273,6 @@ fn no_session_identity() -> Reply {
         "unsupported",
         "lifecycle event lacks a usable session identity",
     )
-}
-
-fn push_hook_apart(config: &Config, deadline: Instant) -> super::baseline::Recording {
-    let (root, state_dir) = (config.root.clone(), config.state_dir.clone());
-    super::baseline::Recording(Some(std::thread::spawn(move || {
-        crate::ownership::worktree::push_hook::complete(&root, &state_dir, deadline);
-    })))
 }
 
 fn left_apart(
@@ -307,7 +312,6 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
-    let _push_hook = starting.then(|| push_hook_apart(config, deadline));
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {
@@ -319,12 +323,12 @@ fn lifecycle(
         reply.detail.push_str(&closed);
         reply
     };
-    let upstream = super::main_moved::look(config, deadline);
+    let upstream = super::main_moved::look(config, &ids.session_id, deadline);
     let left = starting.then(|| left_apart(config, &ids.session_id, deadline));
-    let _recording = match session.attach(&ids) {
-        Ok(recording) => recording,
-        Err(failure) => return failed(failure),
-    };
+    if let Err(failure) = session.attach(&ids) {
+        let _ = starting && push_hook::complete(&config.root, &config.state_dir, deadline);
+        return failed(failure);
+    }
     session.report_liveness(&ids, start_source);
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
@@ -608,8 +612,7 @@ pub fn own_session(
 }
 
 /// End every other session of the host session `own` belongs to: the plain
-/// one and those derived for other workspaces (roadmap A14). A user-level
-/// install only; a failure leaves them to end with the daemon's own
+/// one and those derived for other workspaces (roadmap A14). A failure leaves them to end with the daemon's own
 /// liveness checks, and says so.
 fn end_host_sessions(session: &Session<'_>, own: &str, closed: &str) -> Reply {
     let others = other_sessions_ended(session, own);
@@ -620,9 +623,6 @@ fn end_host_sessions(session: &Session<'_>, own: &str, closed: &str) -> Reply {
 }
 
 fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
-    if !session.config.user_level {
-        return String::new();
-    }
     let Ok(Response {
         outcome: Outcome::Status { state, .. },
         ..
@@ -690,8 +690,7 @@ fn turn_event(
             "subagent identity is outside supported grammar",
         );
     };
-    let worker =
-        (kind == TurnKind::SubagentStop && config.user_level).then(|| format!("{source}.{own}"));
+    let worker = (kind == TurnKind::SubagentStop).then(|| format!("{source}.{own}"));
     if let Some(plain) = &worker {
         super::ended_workers::owe(&config.state_dir, plain);
     }
@@ -866,7 +865,7 @@ fn report_shown(
     briefing: &langspan_core::Briefing,
     text: &str,
 ) -> String {
-    let notice_ids = shown_notice_ids(briefing, text);
+    let (notice_ids, names) = shown_notices(briefing, text);
     if notice_ids.is_empty() {
         return String::new();
     }
@@ -875,6 +874,7 @@ fn report_shown(
         Command::InterfaceShown {
             session_id: briefing.session_id.clone(),
             notice_ids,
+            names,
         },
     ) {
         Ok(_) => String::new(),

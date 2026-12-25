@@ -1,39 +1,23 @@
-# The shared checkout
+# When agents share a folder
 
 **For:** developers who run several agents against one repository.
-**Covers:** why LangSpan defaults to one checkout, the checks a write passes
-before the host makes it, and what a refused write tells the agent.
+**Covers:** when agents share a folder, the checks a write passes before the
+host makes it, and what a refused write tells the agent.
 **Before you start:** read [how LangSpan works](how-langspan-works.md) for the
 terms session, hold and briefing.
 
-## One checkout instead of a worktree per agent
+## Who shares a folder
 
-By default, all agents work in one checkout of the repository
-([ADR 0046](../adr/0046-shared-checkout-by-default.md)). Each agent sees the
-others' uncommitted edits at once, so a clash shows up at the write, not at
-the merge.
+Once you have agreed to landing, each Claude Code, Grok Build and Antigravity
+session works in its own folder. Agents share one folder in these cases:
 
-```mermaid
-flowchart LR
-    subgraph Worktrees["A worktree per agent"]
-        WA["Agent A"] -->|"edits its copy"| WM["Merge"]
-        WB["Agent B"] -->|"edits its copy"| WM
-        WM -->|"clash found late"| WF["Combined build fails"]
-    end
-    subgraph One["One checkout with LangSpan"]
-        OA["Agent A"] -->|"holds the file"| OF["src/session.rs"]
-        OB["Agent B"] -->|"refused, told why"| OF
-    end
-```
+- The agents a session starts, such as a team, work in that session's folder.
+- Codex sessions work in your checkout, all in the same one.
+- When landing is off, every agent works in your checkout.
 
-*Figure 1. With a worktree per agent, a clash surfaces when the branches
-merge. In one checkout, the second agent's overlapping write is refused at
-the moment it would happen.*
-
-To give each agent its own worktree instead, see
-[when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
-LangSpan then briefs each agent about the others' work, but a write in one
-worktree is never held for another.
+Between folders, LangSpan briefs each agent about the others' work, but a write
+in one is never held for another. A clash comes up when the second agent
+commits.
 
 ## The checks before a write
 
@@ -57,7 +41,7 @@ wrote recently without reading them.*
 
 | Check | Refused when | The agent's next step |
 | --- | --- | --- |
-| Hold | Another session's edit of the same file or symbol is still running. | Choose other work, or retry after that edit ends. |
+| Hold | Another session's edit of the same file is still running. An edit in a different function waits for less than a second first. | Choose other work, or retry after that edit ends. |
 | Stale source | The file changed after this session last read it. | Read the file again, then edit its current content. |
 | Unread lines | The edit replaces lines another live session wrote in the last 30 minutes, and this session never read the file. | Read the file, then edit its current content. |
 
@@ -95,9 +79,9 @@ LangSpan: a call in this write may not fit a signature that another session chan
 - "src/login.rs":3 calls "refresh" with 1 argument; it now takes 2: "pub fn refresh(token: &str, deadline: Instant) -> Session" in "src/session.rs", changed by claude-code.11111111-0000-4000-8000-00000000000a 0s ago from "pub fn refresh(token: &str) -> Session" (took 1).
 ```
 
-## Shell commands in a shared checkout
+## Shell commands in a shared folder
 
-All sessions in one checkout share one Git index. A command such as
+All sessions in one folder share one Git index. A command such as
 `git add -A` would take another session's unfinished work into a commit, so
 the shell hook holds it once and names that session.
 
@@ -119,11 +103,12 @@ run either: the hook refuses it and names the landing command to run instead
 
 ## A typical day
 
-1. Start each agent session in the same checkout.
+1. Start the agents in one folder.
 2. Let the hooks brief each agent and refuse overlapping edits.
 3. Ask each agent to commit with `langspan commit --mine`.
-4. Ask each agent to run `langspan land` to put its commits on the integration
-   branch. [Land on the integration branch](land-and-promote.md) shows what happens next.
+4. In an own folder that commit lands by itself. In your checkout, ask the agent
+   to run `langspan land` with its commits.
+   [Land on the integration branch](land-and-promote.md) shows what happens next.
 
 Run `langspan status` to see the sessions.
 
@@ -131,7 +116,7 @@ Run `langspan status` to see the sessions.
 
 - Coordination covers writes that go through the hooks. An editor outside an
   agent, or a shell write the parser can't name, can bypass it.
-- In one checkout, one agent's unfinished edit can break another's build.
+- In one folder, one agent's unfinished edit can break another's build.
 - A hold doesn't establish that changes to different files are compatible.
   Interface notices match names, not resolved types.
 

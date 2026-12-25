@@ -4,10 +4,10 @@
 //! as a sequence of records in pages, each resumed after an opaque cursor.
 
 use crate::{
-    Adoption, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, Lease,
-    LeaseStatus, LivenessStatus, Message, Note, ScanCoverage, ScanFailure, Session,
-    SessionActivity, SessionId, SessionLiveness, State, UninstalledHost, Workspace, WorkspaceGit,
-    error, is_zero_u64, state::Shared,
+    Adoption, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, Lease, LeaseStatus,
+    LivenessStatus, Message, Note, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, State, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
+    state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -65,10 +65,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         witnessed_hosts: _,
         workspace_git,
         activity,
-        checks,
         interface_notices,
         notes,
-        decisions,
+        decisions: _,
         messages,
         scan_failures,
         scan_coverage,
@@ -129,10 +128,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         session_liveness: keep_keys(session_liveness, &shown_sessions),
         workspace_git: workspace_git.clone(),
         activity: view_activity,
-        checks: checks.clone(),
         interface_notices: interface_notices.clone(),
         notes: notes.clone(),
-        decisions: decisions.clone(),
         messages: messages.view().into(),
         scan_failures: scan_failures.clone(),
         scan_coverage: scan_coverage.clone(),
@@ -212,19 +209,17 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 18] = [
+const TRIMS: [Trim; 16] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
-    field!("checks", checks),
     field!("interface_notices", interface_notices),
     field!("checkouts", checkouts),
     field!("checkout_runs", checkout_runs),
     field!("uncoordinated", uncoordinated),
     field!("notes", notes),
     activity!("activity.touched", touched),
-    activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
     Trim {
         name: "adoptions",
@@ -431,7 +426,6 @@ status_table! {
     "session_liveness" => SessionLiveness { liveness: SessionLiveness }: map(session_liveness),
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
     "activity"         => Activity { activity: SessionActivity }:      map(activity),
-    "check"            => Check { check: CheckRecord }:                list(checks),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
     "message"          => Message { message: Message }:                mail(messages),

@@ -57,7 +57,7 @@ exit: Some(0)
 --- stdout
 
 --- stderr
-{"level":"info","event":"langspan_hook","coverage":"no_session","detail":"the coordinator has no record of this session; nothing to release"}
+{"level":"info","event":"langspan_hook","coverage":"stopped","detail":"reply ended; 0 open admission(s) released"}
 === user-prompt-submit
 exit: Some(0)
 --- stdout

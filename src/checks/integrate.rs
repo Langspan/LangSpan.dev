@@ -1,4 +1,4 @@
-//! Checks bound to exact trees, combining branches without a working tree,
+//! Running a check, combining branches without a working tree,
 //! and landing a result that has current evidence. Every Git write here is
 //! an object, a ref under `refs/langspan/`, or a temporary detached worktree
 //! in the system temporary directory. The owner's working tree, index, HEAD
@@ -8,11 +8,9 @@
 //! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
-pub(crate) use transport::{push_candidate, remote_tip};
+pub(crate) use transport::{FetchError, push_candidate, remote_tip};
 
 pub mod catch_up;
-mod working_tree;
-pub use working_tree::working_tree;
 
 use crate::git::oid::Oid;
 use crate::{git, git::revision, process::group::ProcessGroup};
@@ -154,28 +152,9 @@ fn spawn_group(
     .map_err(|e| format!("cannot start {program:?}: {e}").into())
 }
 
-/// Run the owner's check command in `dir`, without a shell. Its output goes
-/// to standard error, because standard output is reserved for results.
-pub fn run_command(dir: &Path, argv: &[String], limit: Duration) -> Result<(Ran, u64), String> {
-    use std::os::fd::AsFd;
-    let sink = || {
-        let shared = std::io::stderr().as_fd().try_clone_to_owned();
-        shared.map_err(|e| format!("cannot show the check's output: {e}"))
-    };
-    let signals = crate::process::exit_signals::ExitSignals::install()
-        .map_err(|e| format!("cannot handle termination: {e}"))?;
-    let started = Instant::now();
-    let (mut child, group) =
-        spawn_group(dir, argv, &[], sink()?.into(), sink()?.into()).map_err(|e| e.to_string())?;
-    let over = || started.elapsed() >= limit || signals.requested();
-    wait_bounded(&mut child, &group, started, over).map_err(|e| e.to_string())
-}
-
 pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
 
-/// As [`run_command`], with its combined output written to `log` instead
-/// of standard error, for `land COMMIT...` (issue #725), and `env` added to
-/// its environment.
+/// Run a check command in `dir`, without a shell, its output going to `log`.
 pub(crate) fn run_command_logged(
     dir: &Path,
     argv: &[String],
@@ -192,22 +171,17 @@ pub(crate) fn run_command_logged(
     if let Some((_, file)) = env.iter().find(|(name, _)| *name == NOTED) {
         crate::process::group::note(&child, file)?;
     }
-    Ok(wait_bounded(&mut child, &group, started, || started.elapsed() >= limit)?.0)
+    Ok(wait_bounded(&mut child, &group, started + limit)?)
 }
 
-/// Wait for `child` until `limit` has passed since `started`, then stop
+/// Wait for `child` until `limit`, then stop
 /// its whole process group: whatever it left running, on time-out or after
 /// a normal exit, would go on changing the tree after its result was taken.
-fn wait_bounded(
-    child: &mut Child,
-    group: &ProcessGroup,
-    started: Instant,
-    over: impl Fn() -> bool,
-) -> std::io::Result<(Ran, u64)> {
+fn wait_bounded(child: &mut Child, group: &ProcessGroup, limit: Instant) -> std::io::Result<Ran> {
     let ran = loop {
         match child.try_wait()? {
             Some(status) => break status.code().map(Ran::Exited).unwrap_or(Ran::Unfinished),
-            None if over() => {
+            None if Instant::now() >= limit => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break Ran::Unfinished;
@@ -216,8 +190,7 @@ fn wait_bounded(
         }
     };
     let _ = group.kill();
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok((ran, duration_ms))
+    Ok(ran)
 }
 
 /// Check out `commit` into a temporary detached worktree, run `body` there,
@@ -276,11 +249,11 @@ pub(crate) fn with_policy_files<T>(
         .to_str()
         .ok_or("the repository's path is not UTF-8")?;
     let (from, source) = (format!("--git-dir={common}"), format!("--source={commit}"));
+    let index = own.path().join("index");
+    let env = [("GIT_INDEX_FILE", index.as_os_str())];
     let mut args = vec![&*from, "--work-tree=.", "--literal-pathspecs", "restore"];
     args.extend([&*source, "--staged", "--worktree", "--"]);
     args.extend(there.split_terminator('\0'));
-    let index = own.path().join("index");
-    let env = [("GIT_INDEX_FILE", index.as_os_str())];
     let (status, said) = git::network_in((root, &dir), &args, &env, deadline)?;
     if !status.success() {
         return Err(format!(
@@ -297,17 +270,74 @@ mod tests {
     use std::hash::{BuildHasher, RandomState};
 
     #[test]
-    fn a_checkout_git_refuses_names_gits_own_reason() {
+    fn a_check_at_its_time_limit_leaves_nothing_running() {
+        let own = OwnTempDir::new("limit").unwrap();
+        let log = fs::File::create(own.path().join("log")).unwrap();
+        let argv = ["sh", "-c", "sleep 30 & echo $! > child; wait"].map(String::from);
+        let limit = Duration::from_millis(500);
+        let ran = run_command_logged(own.path(), &argv, limit, &log, &[]).unwrap();
+        assert_eq!(ran, Ran::Unfinished);
+        let child = fs::read_to_string(own.path().join("child")).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        let gone = crate::process::bounded::poll_until(until, Duration::from_millis(10), || {
+            let asked = Command::new("kill").args(["-0", child.trim()]).output()?;
+            Ok((!asked.status.success()).then_some(()))
+        });
+        assert_eq!(gone.unwrap(), Some(()), "the check's child runs on");
+    }
+
+    fn repository() -> (PathBuf, impl Fn(&[&str]) -> String) {
         let repo = std::env::temp_dir().join(format!(
             "ls-integrate-checkout-{:016x}",
             RandomState::new().hash_one(())
         ));
         fs::create_dir(&repo).unwrap();
-        let git = |args: &[&str]| {
-            let ran = Command::new("git").arg("-C").arg(&repo).args(args).output();
-            assert!(ran.unwrap().status.success(), "git {args:?}");
+        let at = repo.clone();
+        let git = move |args: &[&str]| {
+            let who = [
+                "-c",
+                "user.name=Dev",
+                "-c",
+                "user.email=dev@example.invalid",
+            ];
+            let ran = Command::new("git")
+                .arg("-C")
+                .arg(&at)
+                .args(who)
+                .args(args)
+                .output();
+            let ran = ran.unwrap();
+            assert!(ran.status.success(), "git {args:?}");
+            String::from_utf8(ran.stdout).unwrap()
         };
         git(&["init", "--quiet"]);
+        (repo, git)
+    }
+
+    #[test]
+    fn a_folder_of_the_persons_that_is_away_stays_known() {
+        let (repo, git) = repository();
+        git(&["commit", "--quiet", "--allow-empty", "-m", "base"]);
+        let away = repo.join("away");
+        git(&[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            away.to_str().unwrap(),
+        ]);
+        fs::rename(&away, repo.join("elsewhere")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        with_checkout(&repo, "HEAD", deadline, |_| Ok(())).unwrap();
+        let known = git(&["worktree", "list", "--porcelain"]);
+        let _ = fs::remove_dir_all(&repo);
+        assert!(known.contains("/away\n"), "{known}");
+        assert_eq!(known.matches("worktree ").count(), 2, "{known}");
+    }
+
+    #[test]
+    fn a_checkout_git_refuses_names_gits_own_reason() {
+        let (repo, _) = repository();
         let missing = "1".repeat(40);
         let deadline = Instant::now() + Duration::from_secs(30);
         let refused = with_checkout(&repo, &missing, deadline, |_| -> Result<(), crate::Error> {

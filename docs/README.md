@@ -4,17 +4,16 @@
 **Covers:** every page in `docs/`, sorted by what you want to do. Pages for
 people who work on LangSpan itself are at the end.
 
-LangSpan lets several coding agents work in one checkout of a repository at the
-same time. Its hooks brief each agent about the others' work and refuse an
-edit that overlaps another session's. The conversation you
-are in can lead a team of agents, and LangSpan checks their combined work
-before it lands.
+You keep your coding tools. LangSpan tells each agent what the others are
+changing, and puts finished work on your main branch once it passes your tests.
 
 ## Tutorial
 
-- [Quickstart](quickstart.md): install LangSpan, connect your agent, start a
-  team, see a refused edit and land the result. It also covers two sessions
-  you open yourself.
+- [Quickstart](quickstart.md): install LangSpan, connect your tools, let two
+  agents work, see the result on your main branch and start a team.
+
+- [Questions people ask](faq.md): what agents know about each other, files two
+  agents want, worktrees, cost and privacy.
 
 ## How-to guides
 
@@ -27,7 +26,7 @@ Each guide does one task and starts from its goal.
 | Install with the script, Homebrew, npm, the Claude Code plugin or by hand; verify the download; upgrade or remove LangSpan | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
 | Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md), [Antigravity](hosts/antigravity.md) |
-| Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
+| Every install option and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
 | Run the coordinator yourself | [Start the coordinator](usage/start-the-coordinator.md) |
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
 | Move a checkout, or remove a workspace | [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md) |
@@ -80,7 +79,7 @@ take over an ended session's work.
 | Concept | Covers |
 | --- | --- |
 | [How LangSpan works](concepts/how-langspan-works.md) | The parts, and what happens when an agent writes |
-| [The shared checkout](concepts/shared-checkout.md) | Many agents in one working tree, and the checks a write passes |
+| [When agents share a folder](concepts/shared-checkout.md) | Which agents share one, and the checks a write passes |
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
 | [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, and the check on the way |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session |

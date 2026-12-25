@@ -11,7 +11,6 @@ mod anchors;
 mod authority;
 mod boot;
 mod briefing;
-mod checks;
 mod command;
 mod decisions;
 mod error_code;
@@ -49,7 +48,6 @@ pub use anchors::{
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
-pub use checks::*;
 pub use command::Command;
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -241,33 +239,13 @@ fn decide_checked(
             request_id,
             now_ms,
         ),
-        Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
+        Command::Decisions { .. } => decisions::decide_decisions(state, command),
         Command::Recall {
             workspace_id,
             query,
             path,
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
-        Command::RecordCheck {
-            workspace_id,
-            name,
-            command,
-            tree_oid,
-            head_oid,
-            result,
-            duration_ms,
-        } => checks::decide_record_check(
-            state,
-            request_id,
-            workspace_id,
-            name,
-            command,
-            tree_oid,
-            head_oid,
-            result,
-            duration_ms,
-            now_ms,
-        ),
         Command::Observe {
             session_id,
             operation_id,
@@ -291,27 +269,9 @@ fn decide_checked(
             request_id,
             now_ms,
         ),
-        Command::ObserveTool {
-            session_id,
-            operation,
-            paths,
-            result,
-            lease_id,
-        } => decide_observation(
-            state,
-            ObservationInput {
-                session_id,
-                operation_id: &operation.operation_id,
-                source: &operation.source,
-                tool: &operation.tool,
-                paths,
-                result: *result,
-                lease_id: lease_id.as_deref(),
-                operation: Some(operation),
-            },
-            request_id,
-            now_ms,
-        ),
+        Command::ObserveTool { .. } => {
+            admission::decide_tool_observation(state, command, request_id, now_ms)
+        }
         Command::ObserveDisk {
             workspace_id,
             path,
@@ -412,14 +372,9 @@ fn decide_checked(
             request_id,
             now_ms,
         ),
-        Command::AcknowledgeInterface {
-            session_id,
-            notice_ids,
-        } => notices::decide_acknowledge_interface(state, session_id, notice_ids),
-        Command::InterfaceShown {
-            session_id,
-            notice_ids,
-        } => notices::decide_interface_shown(state, session_id, notice_ids),
+        Command::AcknowledgeInterface { .. } | Command::InterfaceShown { .. } => {
+            notices::decide_told(state, command)
+        }
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -586,7 +541,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HandoffOffered { .. } | Event::MessagesRead { .. } => {
             messages::apply_message_output(state, event)?
         }
-        Event::CheckRecorded { check } => checks::apply_check_recorded(state, check)?,
         Event::OperationObserved { observation } => {
             observation::apply_operation_observed(state, observation)?
         }
@@ -622,15 +576,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             observation::apply_branch_observed(state, observation)?
         }
         Event::InterfaceChanged { notice } => notices::apply_interface_changed(state, notice)?,
-        Event::InterfaceAlerted {
-            session_id,
-            notice_ids,
-        } => notices::apply_interface_alerted(state, session_id, notice_ids)?,
-        Event::InterfaceNoticesTold {
-            session_id,
-            notice_ids,
-            via,
-        } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
+        Event::InterfaceAlerted { .. } | Event::InterfaceNoticesTold { .. } => {
+            notices::apply_told(state, event)?
+        }
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }

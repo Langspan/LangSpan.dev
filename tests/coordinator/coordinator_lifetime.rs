@@ -192,6 +192,32 @@ fn every_record_the_coordinator_logs_starts_with_when_it_was_written() {
 }
 
 #[test]
+fn a_coordinator_starts_although_someone_asks_whether_one_runs() {
+    let root = Root::new();
+    let state = root.0.join("state");
+    fs::create_dir(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let lock = support::held_daemon_lock(&state);
+    lock.unlock().unwrap();
+    lock.try_lock_shared().unwrap();
+    let mut daemon = spawn_with(&root.0, None, &[]);
+    let asked = Instant::now();
+    support::wait_until("the one who asks", Duration::from_secs(30), || {
+        let ended = daemon.child().try_wait().unwrap();
+        let log = fs::read_to_string(root.0.join("daemon.log")).unwrap();
+        assert!(ended.is_none(), "{ended:?}: {log}");
+        asked.elapsed() > Duration::from_millis(400)
+    });
+    assert!(!client::running(&state).unwrap(), "two may ask at a time");
+    lock.unlock().unwrap();
+    support::daemon_started(&state, &mut daemon);
+
+    let mut second = spawn_with(&root.0, None, &[]);
+    let said = exits_within(&mut second, &root.0, Duration::from_secs(30));
+    assert!(said.contains("another daemon may own"), "{said}");
+}
+
+#[test]
 fn a_coordinator_exits_within_ten_seconds_when_its_state_directory_is_removed() {
     let root = Root::new();
     let mut daemon = start(&root.0, None);

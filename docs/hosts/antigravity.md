@@ -39,8 +39,7 @@ Setup writes these files:
 
 Antigravity's App, CLI and IDE all read these files.
 
-With a user install and a project install, `/hooks` lists the groups
-`langspan` (global) and `langspan-project` (workspace).
+`/hooks` lists the group `langspan` (global).
 
 ## What the agent sees
 
@@ -103,7 +102,7 @@ Your own hook definitions and settings stay byte for byte.
 
 ## Next
 
-- [Quickstart](../quickstart.md): try two agents in one checkout.
+- [Quickstart](../quickstart.md): let two agents work on one project.
 - [Antigravity in the connect guide](../usage/connect-a-native-agent.md#antigravity)
   and [ADR 0035](../adr/0035-antigravity-adapter.md): the sources and what is
   still unverified.

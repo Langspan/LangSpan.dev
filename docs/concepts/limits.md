@@ -12,7 +12,10 @@ shows and doesn't show.
   permissions and your review still apply.
 - Interface notices match names. They don't resolve types, so they're advisory.
 - A hold doesn't establish that changes in different files are compatible.
-- In one checkout, one agent's unfinished edit can break another's build.
+- In one folder, one agent's unfinished edit can break another's build.
+- When one command changes more than 64 files, LangSpan doesn't record which
+  lines are whose, so `langspan commit --mine` leaves those files out and lists
+  them.
 - LangSpan runs on macOS and Linux (glibc 2.35 or later). The macOS binary isn't
   signed with an Apple Developer ID, so macOS rejects it after a browser
   download. See the

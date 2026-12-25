@@ -17,9 +17,9 @@ access. To continue an ended worker's task, inspect its diff and use
 
 After a restart:
 
-1. Look at the state: `langspan status` and `langspan doctor`. Admissions,
-   leases and landing lines do not survive a restart; sessions and recorded
-   events do.
+1. Look at the state: `langspan status` and `langspan doctor`. Admissions
+   and leases do not survive a restart; sessions, recorded events and the
+   commits that wait to land do.
 2. Reattach your session: call `langspan_session_register` with your own
    session ID. It reattaches; it does not make a second participant.
 3. Refresh what you are working on: `langspan intent set SESSION PATH... --summary TEXT`

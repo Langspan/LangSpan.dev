@@ -273,10 +273,10 @@ fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
 
 #[test]
 fn the_command_writes_nothing_to_the_state_directory() {
-    let fixture = Fixture::new();
+    let files = [("a.rs", "fn indexed() {}\n")];
+    let fixture = Fixture(World::files("ls-statusline", &files).started(&[]));
     fixture.prompt(ALICE);
-    // The daemon's own work after the prompt (its first scan of the
-    // workspace) writes for a moment; wait until the directory is quiet.
+    fixture.wait_for_index("indexed", 1);
     support::settles(
         "the state directory",
         Duration::from_millis(500),

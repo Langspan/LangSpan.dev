@@ -1,10 +1,9 @@
 use super::*;
-pub use crate::install::install_at;
 
-use crate::hook_workspace::{resolve_user_workspace, resolve_workspace};
+use crate::hook_workspace::{GIT_FAILED, resolve_workspace};
 use crate::ids::derived_from;
 
-/// Resolves the session identity for a user-level install in `config`'s workspace.
+/// Resolves the session identity in `config`'s workspace.
 /// The host session keeps its plain LangSpan session where it began; in another workspace
 /// it derives `<host>.w<8 hex>` with the plain session as its parent (roadmap A14).
 pub(crate) fn enter_session(
@@ -14,7 +13,7 @@ pub(crate) fn enter_session(
     parent: Option<String>,
     deadline: impl Into<crate::hook_workspace::HookDeadline>,
 ) -> (String, Option<String>) {
-    if !config.user_level || derived_from(&host_session).is_some() {
+    if derived_from(&host_session).is_some() {
         return (host_session, parent);
     }
     let nonce = crate::shell::run_nonce();
@@ -25,16 +24,7 @@ pub(crate) fn enter_session(
             &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
         )
     };
-    if !config.registered
-        && call(
-            "enter-workspace",
-            Command::WorkspaceRegister {
-                workspace_id: config.workspace_id.clone(),
-                root: config.root.to_string_lossy().into_owned(),
-            },
-        )
-        .is_err()
-    {
+    if !config.registered {
         return (host_session, parent);
     }
     let plain = format!("{source}.{host_session}");
@@ -75,29 +65,20 @@ pub(crate) fn sessions_of_host(
         .collect()
 }
 
-/// Resolves the workspace (taking `target`'s Git toplevel for a user-level install when
-/// available, roadmap A14) and enters the session for that workspace.
+/// Resolves the workspace (taking `target`'s Git toplevel when available, roadmap A14) and enters the session for that workspace.
 pub(crate) fn resolve_and_enter(
     config: &Config,
     source: &str,
     cwd: Option<&str>,
     target: Option<&str>,
-    (host_session, parent): (String, Option<String>),
+    id: (String, Option<String>),
     deadline: crate::hook_workspace::HookDeadline,
-) -> Result<(Config, String, Option<String>), Reply> {
-    let target_dir = config
-        .user_level
-        .then(|| target.filter(|t| t.starts_with('/') && t.len() <= 4096))
-        .flatten()
+) -> Result<Entered, Reply> {
+    let target_dir = target
+        .filter(|t| t.starts_with('/') && t.len() <= 4096)
         .and_then(|t| Path::new(t).ancestors().skip(1).find(|dir| dir.is_dir()))
         .and_then(Path::to_str);
-    let resolved = match target_dir.map(|dir| resolve_user_workspace(config, Some(dir), deadline)) {
-        Some(Ok(resolved)) => resolved,
-        Some(Err(reply)) if reply.coverage == "deferred_to_project" => return Err(reply),
-        _ => resolve_workspace(config, cwd, deadline)?,
-    };
-    let (host_session, parent) = enter_session(&resolved, source, host_session, parent, deadline);
-    Ok((resolved, host_session, parent))
+    enter_first(config, source, (target_dir, cwd), id, deadline).map(|(entered, _)| entered)
 }
 
 pub(crate) fn resolve_shell<'a>(
@@ -108,17 +89,40 @@ pub(crate) fn resolve_shell<'a>(
     id: (String, Option<String>),
     deadline: crate::hook_workspace::HookDeadline,
 ) -> Result<(Entered, Option<&'a str>), Reply> {
-    if config.user_level
-        && let Some(dir) = leading_cd(command).filter(|dir| Path::new(dir).is_dir())
-        && let Ok(resolved) = resolve_workspace(config, Some(dir), deadline)
+    let moved = leading_cd(command).filter(|dir| Path::new(dir).is_dir());
+    if deadline.pre_tool
+        && let Some(refused) =
+            super::push_route::check(&config.state_dir, command, moved.or(cwd), deadline.by)
     {
-        let (host_session, parent) = enter_session(&resolved, source, id.0, id.1, deadline);
-        return Ok(((resolved, host_session, parent), Some(dir)));
+        return Err(refused);
     }
-    Ok((
-        resolve_and_enter(config, source, cwd, None, id, deadline)?,
-        cwd,
-    ))
+    enter_first(config, source, (moved, cwd), id, deadline)
+}
+
+fn enter_first<'a>(
+    config: &Config,
+    source: &str,
+    (dir, cwd): (Option<&'a str>, Option<&'a str>),
+    (host_session, parent): (String, Option<String>),
+    deadline: crate::hook_workspace::HookDeadline,
+) -> Result<(Entered, Option<&'a str>), Reply> {
+    let resolve = |at| resolve_workspace(config, at, deadline);
+    let (resolved, at) = match dir.map(|_| resolve(dir)) {
+        Some(Err(reply)) if reply.coverage != GIT_FAILED => (resolve(cwd), cwd),
+        Some(of_dir) => (of_dir, dir),
+        None => (resolve(cwd), cwd),
+    };
+    let resolved = resolved.map_err(|reply| {
+        let event = match (deadline.pre_tool, config.native_grok) {
+            (true, false) => "PreToolUse",
+            (false, true) => "PostToolUse",
+            _ => return reply,
+        };
+        let session = format!("{source}.{host_session}");
+        super::coordinator_notice::git_failed(reply, event, &session, &config.state_dir)
+    })?;
+    let (host_session, parent) = enter_session(&resolved, source, host_session, parent, deadline);
+    Ok(((resolved, host_session, parent), at))
 }
 
 pub(crate) type Entered = (Config, String, Option<String>);

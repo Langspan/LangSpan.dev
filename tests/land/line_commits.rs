@@ -18,7 +18,7 @@ impl World {
         git(&person, &["rev-parse", "HEAD"]).trim().to_owned()
     }
 
-    fn landing(&self, commits: &[&str]) -> Command {
+    pub(crate) fn landing(&self, commits: &[&str]) -> Command {
         let mut command = self.command(support::langspan_executable(), &self.person());
         command.arg("land").args(commits);
         command
@@ -33,7 +33,7 @@ impl World {
         git(&hub, &["show", &format!("main:{file}")])
     }
 
-    fn is_checked(&self, commit: &str) -> Child {
+    pub(crate) fn is_checked(&self, commit: &str) -> Child {
         let _ = fs::remove_file(self.base.join("at"));
         self.during("touch \"$HOME/at\"; while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
         let mut landing = self.landing(&[commit]);
@@ -43,7 +43,7 @@ impl World {
         landing
     }
 
-    fn check_goes_on(&self) {
+    pub(crate) fn check_goes_on(&self) {
         fs::write(self.base.join("go"), "").unwrap();
     }
 }

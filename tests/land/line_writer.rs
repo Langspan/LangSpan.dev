@@ -382,7 +382,7 @@ fn a_bad_piece_leaves_the_line_and_comes_back_repaired() {
         .collect();
     assert!(finish(&writer, &others).iter().all(is_landed));
 
-    let back = writer.remake(std::slice::from_ref(seven)).unwrap();
+    let back = writer.remake(std::slice::from_ref(seven)).unwrap().back;
     assert_eq!(
         back,
         [(twelve.clone(), Answer::Clash(vec!["shared".into()]))]
@@ -422,7 +422,7 @@ fn a_piece_taken_out_can_come_back_as_it_was() {
     let one = repo.commit("one", &[("x", Some("file\n"))]);
     let two = repo.commit("two", &[("y", Some("file\n"))]);
     assert!(finish(&writer, &[one.clone(), two]).iter().all(is_landed));
-    assert_eq!(writer.remake(std::slice::from_ref(&one)).unwrap(), []);
+    assert_eq!(writer.remake(std::slice::from_ref(&one)).unwrap().back, []);
     assert_eq!((repo.show("x"), repo.out()), (None, [one.clone()].into()));
     assert!(is_landed(&writer.finish(piece(&one))));
     assert_eq!(
@@ -642,7 +642,7 @@ fn work_on_top_of_what_main_gave_up_waits_for_its_folder() {
         matches!(&early, Answer::NotNow(why) if why.contains("made again")),
         "{early:?}"
     );
-    assert_eq!(writer.remake(&[]).unwrap(), []);
+    assert_eq!(writer.remake(&[]).unwrap().back, []);
     for (commit, base) in [(&commits[0], &at), (&commits[1], &own)] {
         let answer = writer.finish(on(commit, Some(base), &[]));
         let named = |why: &str| why.contains(&own) && why.contains("move the folder");
@@ -665,7 +665,7 @@ fn work_on_top_of_a_line_that_was_made_again_adds_only_the_difference() {
     let next = [("two", &*at, vec![("x", Some("1\n2\n"))])];
     let next = repo.commits(&next).remove(0);
     repo.move_main(&repo.commit("main", &[("m", Some("1\n"))]));
-    assert_eq!(writer.remake(&[]).unwrap(), []);
+    assert_eq!(writer.remake(&[]).unwrap().back, []);
     assert!(is_landed(&writer.finish(on(&next, Some(&at), &[]))));
     assert_eq!(repo.show("x").as_deref(), Some("1\n2"));
     assert_eq!(repo.authors(), ["one", "two"]);
@@ -701,21 +701,21 @@ fn a_piece_that_main_had_for_a_moment_is_given_back() {
             main = repo.run(&["commit-tree", &tree, "-p", &other, "-p", &one, "-m", "m"]);
         }
         repo.move_main(&main);
-        assert_eq!(writer.remake(&[]).unwrap(), []);
+        assert_eq!(writer.remake(&[]).unwrap().back, []);
         assert!(matches!(writer.finish(piece(&one)), Answer::Already(_)));
         assert_eq!(repo.out(), [].into());
         repo.move_main(&repo.start);
         let early = writer.finish(piece(&one));
         assert!(matches!(early, Answer::NotNow(_)), "{early:?}");
         assert_eq!(
-            writer.remake(&[]).unwrap(),
+            writer.remake(&[]).unwrap().back,
             [(one.clone(), Answer::MainGaveUp)]
         );
         assert_eq!(
             (repo.out(), repo.authors()),
             ([one.clone()].into(), vec!["two".into()])
         );
-        assert_eq!(writer.remake(&[]).unwrap(), []);
+        assert_eq!(writer.remake(&[]).unwrap().back, []);
         assert!(is_landed(&writer.finish(piece(&one))));
         assert_eq!(repo.out(), [].into());
         repo.whole();
@@ -895,7 +895,7 @@ fn commits_that_main_gave_up_do_not_come_back() {
             repo.move_main(main);
             let back = std::mem::take(&mut named).into_iter();
             let back: Vec<_> = back.map(|id| (id, Answer::MainGaveUp)).collect();
-            assert_eq!(writer.remake(&commits[..1]).unwrap(), back, "{kind}");
+            assert_eq!(writer.remake(&commits[..1]).unwrap().back, back, "{kind}");
             assert_eq!(repo.authors(), ["two"], "{kind}");
             repo.whole();
         }
@@ -928,7 +928,7 @@ fn a_piece_that_main_has_does_not_land_again() {
         let Answer::Already(_) = writer.finish(piece(&one)) else {
             panic!("landed twice");
         };
-        assert_eq!(writer.remake(&[]).unwrap(), []);
+        assert_eq!(writer.remake(&[]).unwrap().back, []);
         assert_eq!((repo.authors(), repo.show("x")), (vec!["two".into()], None));
         assert_eq!(
             writer.finish(piece(&one)),
@@ -950,7 +950,7 @@ fn what_is_not_the_pieces_fault_is_said_with_the_file() {
     repo.land(&writer, &commits[0]);
     assert_eq!(repo.out(), [].into());
     repo.move_main(&repo.commit("main", &[("m", Some("1\n"))]));
-    assert_eq!(writer.remake(&[]).unwrap(), []);
+    assert_eq!(writer.remake(&[]).unwrap().back, []);
 
     let store = git.join("objects");
     let folders = [
@@ -1048,7 +1048,7 @@ fn pieces_of_one_group_see_the_attributes_of_those_before() {
         );
     }
     repo.move_main(&repo.commit("main", &[("log", Some("main\n"))]));
-    assert_eq!(writer.remake(&[]).unwrap(), []);
+    assert_eq!(writer.remake(&[]).unwrap().back, []);
     assert_eq!(repo.show("log").as_deref(), Some("main\none\ntwo"));
     assert_eq!(repo.authors(), ["attributes", "one", "two"]);
 }
@@ -1128,7 +1128,7 @@ fn a_clone_without_all_files_gets_what_it_needs() {
             repo.run(&["config", "remote.origin.url", "/nowhere"]);
         }
         let before = repo.run(&["rev-parse", LINE]);
-        let back = writer.remake(&[two]);
+        let back = writer.remake(&[two]).map(|made| made.back);
         let show = repo.show("f");
         if reachable {
             assert_eq!(

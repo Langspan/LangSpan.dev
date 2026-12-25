@@ -129,4 +129,9 @@ fn cherry_picked_landing(integration_ref: &str) {
         "{context}"
     );
     assert!(!context.contains("`src/lib.rs`"), "{context}");
+
+    assert!(!f.prompt().contains(NOTICE));
+    git(&root, &["update-ref", integration_ref, "HEAD~1"]);
+    let context = f.prompt();
+    assert!(context.contains("`State` changed in"), "{context}");
 }

@@ -102,8 +102,7 @@
         "root_exists": false,
         "sessions_current": 0,
         "notes": 0,
-        "messages_pending": 0,
-        "checks": 0
+        "messages_pending": 0
       },
       {
         "workspace_id": "app",
@@ -111,8 +110,7 @@
         "root_exists": false,
         "sessions_current": 0,
         "notes": 0,
-        "messages_pending": 0,
-        "checks": 0
+        "messages_pending": 0
       },
       {
         "workspace_id": "bad",
@@ -120,8 +118,7 @@
         "root_exists": false,
         "sessions_current": 0,
         "notes": 0,
-        "messages_pending": 0,
-        "checks": 0
+        "messages_pending": 0
       }
     ]
   }
@@ -138,8 +135,7 @@
         "root_exists": false,
         "sessions_current": 0,
         "notes": 0,
-        "messages_pending": 0,
-        "checks": 0
+        "messages_pending": 0
       }
     ]
   }
@@ -494,8 +490,7 @@
     "from_root": "/work/app",
     "kept": {
       "notes": 0,
-      "messages_pending": 0,
-      "checks": 0
+      "messages_pending": 0
     }
   }
 }
@@ -535,8 +530,7 @@
     "from_root": "/work/api",
     "kept": {
       "notes": 0,
-      "messages_pending": 0,
-      "checks": 0
+      "messages_pending": 0
     }
   }
 }

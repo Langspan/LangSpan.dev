@@ -24,19 +24,6 @@ fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> 
     }
 }
 
-/// Refuses a link where a command takes `--settings`, which can name the
-/// file it leads to.
-pub(crate) fn refuse_link(settings: &Path) -> Result<(), crate::Error> {
-    if settings.is_symlink() {
-        return Err(format!(
-            "refusing settings symlink {}; choose its intended target explicitly with --settings; nothing was changed",
-            settings.display()
-        )
-        .into());
-    }
-    Ok(())
-}
-
 /// The file's exact bytes, with the symlink, type and size refusals.
 pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     if settings_metadata(path)?.is_none() {

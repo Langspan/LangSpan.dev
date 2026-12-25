@@ -117,16 +117,18 @@ END;
 CREATE INDEX files_by_content ON files(content, workspace_id);
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 CREATE TABLE contents (
-    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, partial INTEGER NOT NULL);
+    id INTEGER PRIMARY KEY, project INTEGER NOT NULL, key TEXT NOT NULL,
+    partial INTEGER NOT NULL, UNIQUE (project, key));
 CREATE TABLE mentions (
-    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
-    PRIMARY KEY (name, content)) WITHOUT ROWID;
+    name TEXT NOT NULL, project INTEGER NOT NULL, content INTEGER NOT NULL,
+    lines TEXT NOT NULL, PRIMARY KEY (name, project, content)) WITHOUT ROWID;
 CREATE INDEX mentions_by_content ON mentions(content);
 CREATE TABLE symbols (
-    name TEXT NOT NULL, content INTEGER NOT NULL, place INTEGER NOT NULL,
+    name TEXT NOT NULL, project INTEGER NOT NULL, content INTEGER NOT NULL,
+    place INTEGER NOT NULL,
     kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
     signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL,
-    block_digest TEXT, PRIMARY KEY (name, content, place)) WITHOUT ROWID;
+    block_digest TEXT, PRIMARY KEY (name, project, content, place)) WITHOUT ROWID;
 CREATE INDEX symbols_by_content ON symbols(content);
 CREATE TRIGGER content_left AFTER DELETE ON files BEGIN
     DELETE FROM contents WHERE id IN (old.content, old.baseline)
@@ -143,14 +145,15 @@ CREATE TRIGGER content_gone AFTER DELETE ON contents BEGIN
     DELETE FROM symbols WHERE content = old.id;
 END;
 CREATE VIEW defined AS
-    SELECT f.workspace_id, f.path, f.digest, s.*
-    FROM symbols s CROSS JOIN files f INDEXED BY files_by_content ON f.content = s.content;
-CREATE VIEW defined_in_files AS
-    SELECT f.workspace_id, f.path, f.digest, s.*
-    FROM files f CROSS JOIN symbols s ON s.content = f.content;
+    SELECT r.workspace_id, f.path, f.digest, s.*
+    FROM roots r CROSS JOIN symbols s USING (project)
+    CROSS JOIN files f INDEXED BY files_by_content
+    ON f.content = s.content AND f.workspace_id = r.workspace_id;
 CREATE VIEW mentioned AS
-    SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
-    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;
+    SELECT r.workspace_id, f.path, f.digest, m.name, m.lines
+    FROM roots r CROSS JOIN mentions m USING (project)
+    CROSS JOIN files f INDEXED BY files_by_content
+    ON f.content = m.content AND f.workspace_id = r.workspace_id;
 CREATE TABLE unread (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
@@ -158,7 +161,8 @@ CREATE TABLE scan_summary (
     workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE roots (
     workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
-    revision INTEGER NOT NULL) WITHOUT ROWID;
+    revision INTEGER NOT NULL, project INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE projects (id INTEGER PRIMARY KEY, common_dir TEXT NOT NULL UNIQUE);
 CREATE TABLE inflight_files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
     head_object TEXT, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
@@ -189,9 +193,18 @@ fn content_key(path: &str, digest: &str) -> String {
     format!("{digest} {language}")
 }
 
-fn known_content(tx: &Connection, key: &str) -> rusqlite::Result<Option<(i64, bool)>> {
-    tx.prepare_cached("SELECT id, partial FROM contents WHERE key = ?1")?
-        .query_row([key], |r| Ok((r.get(0)?, r.get(1)?)))
+fn project_of(tx: &Connection, workspace_id: &str) -> rusqlite::Result<i64> {
+    tx.prepare_cached("SELECT project FROM roots WHERE workspace_id = ?1")?
+        .query_row([workspace_id], |r| r.get(0))
+}
+
+fn known_content(
+    tx: &Connection,
+    project: i64,
+    key: &str,
+) -> rusqlite::Result<Option<(i64, bool)>> {
+    tx.prepare_cached("SELECT id, partial FROM contents WHERE project = ?1 AND key = ?2")?
+        .query_row(params![project, key], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
 }
 
@@ -202,7 +215,11 @@ pub(super) fn add_file_and_say_if_known(
     digest: &str,
     dirty: bool,
 ) -> Result<bool, Failure> {
-    let known = known_content(tx, &content_key(path, digest))?;
+    let known = known_content(
+        tx,
+        project_of(tx, workspace_id)?,
+        &content_key(path, digest),
+    )?;
     let (content, partial) = known.unzip();
     tx.prepare_cached(
         "INSERT INTO files(workspace_id, path, scan_digest, dirty, digest, partial, content, baseline)
@@ -220,13 +237,18 @@ pub(super) fn add_file_and_say_if_known(
 }
 
 /// The row of `contents` for these bytes read as this language, written with
-/// its definitions and mentions when no checkout had it yet.
-fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
-    if let Some((id, _)) = known_content(tx, key)? {
+/// its definitions and mentions when no checkout of the project had it yet.
+fn content_of(
+    tx: &Connection,
+    project: i64,
+    key: &str,
+    file: &super::parse::ParsedFile,
+) -> Result<i64, Failure> {
+    if let Some((id, _)) = known_content(tx, project, key)? {
         return Ok(id);
     }
-    tx.prepare_cached("INSERT INTO contents(key, partial) VALUES (?1, ?2)")?
-        .execute(params![key, file.graph.partial])?;
+    tx.prepare_cached("INSERT INTO contents(project, key, partial) VALUES (?1, ?2, ?3)")?
+        .execute(params![project, key, file.graph.partial])?;
     let id = tx.last_insert_rowid();
     let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
@@ -235,15 +257,17 @@ fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Re
             .or_default()
             .push(reference.line);
     }
-    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3)")?;
+    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3, ?4)")?;
     for (name, lines) in names {
-        insert.execute(params![name, id, serde_json::to_string(&lines)?])?;
+        insert.execute(params![name, project, id, serde_json::to_string(&lines)?])?;
     }
-    let mut insert =
-        tx.prepare_cached("INSERT INTO symbols VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO symbols VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?;
     for (place, (symbol, body)) in (0_u32..).zip(file.graph.symbols.iter().zip(&file.bodies)) {
         insert.execute(params![
             symbol.name,
+            project,
             id,
             place,
             symbol.kind.name(),
@@ -426,7 +450,7 @@ impl Index {
         };
         let changes = langspan_graph::diff(&before, after)
             .into_iter()
-            .map(|change| {
+            .filter_map(|change| {
                 let (mut after_name, mut evidence) = (None, None);
                 let (label, prev, next, number) = match change.change {
                     Change::Removed => (
@@ -468,19 +492,10 @@ impl Index {
                         None,
                         Some((before, after)),
                     ),
-                    Change::Added => (
-                        "added",
-                        None,
-                        written(after, &change.name, change.kind),
-                        None,
-                    ),
+                    Change::Added => return None,
                 };
-                let arity = |sig| {
-                    (label != "added" && number.is_none())
-                        .then(|| counts(sig))
-                        .flatten()
-                };
-                InterfaceChange {
+                let arity = |sig| number.is_none().then(|| counts(sig)).flatten();
+                Some(InterfaceChange {
                     before_name: after_name.is_some().then(|| change.name.clone()),
                     name: change.name,
                     kind: change.kind.name().into(),
@@ -495,7 +510,7 @@ impl Index {
                     evidence,
                     before_path: None,
                     private: false,
-                }
+                })
             })
             .collect::<Vec<_>>();
         let own = self.unreleased(workspace_id, path)?;
@@ -505,7 +520,6 @@ impl Index {
                 !matches!(c.change.as_str(), "removed" | "renamed")
                     || !own.contains(&(c.name.clone(), c.kind.clone()))
             })
-            .take(langspan_core::NOTICE_CHANGES)
             .collect();
         if changes.is_empty() {
             return Ok(None);
@@ -580,7 +594,7 @@ impl Index {
     }
 
     /// The notice for a file moved whole from `from` to `to`: exported
-    /// definitions, or private definitions when none are exported, or the file
+    /// definitions, or a private one when none are exported, or the file
     /// itself when it defines nothing.
     pub(super) fn moved_notice(
         &self,
@@ -611,6 +625,7 @@ impl Index {
                         && seen.insert((s.name.clone(), s.kind.clone()))
                 })
                 .map(|s| (s.name, s.kind, s.signature))
+                .take(1)
                 .collect()
         };
         if definitions.is_empty() {
@@ -619,7 +634,6 @@ impl Index {
         }
         let changes: Vec<InterfaceChange> = definitions
             .into_iter()
-            .take(langspan_core::NOTICE_CHANGES)
             .map(|(name, kind, sig)| InterfaceChange {
                 name: name.clone(),
                 kind,
@@ -647,18 +661,28 @@ impl Index {
         }))
     }
 
-    /// Forget what was indexed for `workspace_id` when its root or registration
-    /// revision changed.
+    /// Forget what was indexed for `workspace_id` when its root, registration
+    /// revision or repository changed.
     pub(super) fn start_again_at(
         &mut self,
         workspace_id: &str,
         root: &Path,
         revision: u32,
+        common_dir: &str,
     ) -> Result<(), Failure> {
-        if self.indexed_as(workspace_id, root, revision)? {
+        let tx = self.connection.unchecked_transaction()?;
+        tx.prepare_cached("INSERT OR IGNORE INTO projects(common_dir) VALUES (?1)")?
+            .execute([common_dir])?;
+        let project: i64 = self.query_one(
+            "SELECT id FROM projects WHERE common_dir = ?1",
+            [common_dir],
+            |r| r.get(0),
+        )?;
+        if self.indexed_as(workspace_id, root, revision)?
+            && project_of(&tx, workspace_id)? == project
+        {
             return Ok(());
         }
-        let tx = self.connection.transaction()?;
         for table in WORKSPACE_TABLES {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
@@ -666,10 +690,8 @@ impl Index {
             )?;
         }
         tx.execute(
-            "INSERT INTO roots(workspace_id, root, revision) VALUES (?1, ?2, ?3)
-             ON CONFLICT(workspace_id) DO UPDATE SET root = excluded.root,
-                revision = excluded.revision",
-            params![workspace_id, root.to_string_lossy(), revision],
+            "REPLACE INTO roots VALUES (?1, ?2, ?3, ?4)",
+            params![workspace_id, root.to_string_lossy(), revision, project],
         )?;
         tx.commit()?;
         Ok(())
@@ -711,7 +733,12 @@ pub(super) fn write_file(
     digest: &str,
     file: &super::parse::ParsedFile,
 ) -> Result<(), Failure> {
-    let content = content_of(tx, &content_key(path, digest), file)?;
+    let content = content_of(
+        tx,
+        project_of(tx, workspace_id)?,
+        &content_key(path, digest),
+        file,
+    )?;
     tx.prepare_cached(
         "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?5,
              baseline = iif(?4, baseline, ?5)
@@ -779,6 +806,9 @@ pub struct ScanBlind {
 /// One complete scan as the indexer needs it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanView {
+    /// The repository's common directory: its worktrees share one index of
+    /// names, and no other project's names are read for them.
+    pub common_dir: String,
     pub files: BTreeMap<String, String>,
     pub unobserved: BTreeSet<String>,
     pub blind: ScanBlind,
@@ -816,6 +846,7 @@ impl ScanView {
             .map(|(p, _)| p.clone())
             .collect();
         Self {
+            common_dir: snapshot.common_dir.clone(),
             files,
             unobserved: snapshot.unobserved.clone(),
             blind,

@@ -1,5 +1,5 @@
 {
-  "description": "Stale bases are decided per file. Alice reads a version; Bob writes over it and reports the write. Alice's next edit names the version on disk, which differs from the one she read, so it is refused once with Bob named. The refusal records the new version as hers, so her retry is admitted. Carol edits a file with no recorded read and is admitted with its base unknown.",
+  "description": "Stale bases are decided per file. Alice reads a version; Bob writes over it and reports the write. Alice's next edit names the version on disk, which differs from the one she read, so it is refused once with Bob named. The refusal records the new version as hers, so her retry is admitted. Carol edits a file with no recorded read and is admitted with its base unknown. She then reports that write with the version it left, which records the version as hers and completes her lease in one step.",
   "log": [
     {
       "seq": 1,
@@ -653,6 +653,108 @@
                 "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "now_ms": 4300,
+      "request": {
+        "version": 11,
+        "request_id": "r-13",
+        "command": {
+          "op": "observe_tool",
+          "session_id": "codex.carol",
+          "operation": {
+            "operation_id": "op-carol-1",
+            "source": "codex",
+            "tool": "Write",
+            "input_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "paths": [
+            "src/new.rs"
+          ],
+          "result": "succeeded",
+          "lease_id": "r-12",
+          "written": [
+            {
+              "path": "src/new.rs",
+              "state": {
+                "type": "present",
+                "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "type": "observed",
+        "observation": {
+          "observation_id": "r-13",
+          "session_id": "codex.carol",
+          "workspace_id": "app",
+          "operation_id": "op-carol-1",
+          "source": "codex",
+          "tool": "Write",
+          "paths": [
+            "src/new.rs"
+          ],
+          "result": "succeeded",
+          "lease_id": "r-12",
+          "lease_relation": "current",
+          "concurrent_holders": [],
+          "observed_at_ms": 4300,
+          "generation": 1
+        }
+      },
+      "log": [
+        {
+          "seq": 16,
+          "event": {
+            "type": "operation_observed",
+            "observation": {
+              "observation_id": "r-13",
+              "session_id": "codex.carol",
+              "workspace_id": "app",
+              "operation_id": "op-carol-1",
+              "source": "codex",
+              "tool": "Write",
+              "paths": [
+                "src/new.rs"
+              ],
+              "result": "succeeded",
+              "lease_id": "r-12",
+              "lease_relation": "current",
+              "concurrent_holders": [],
+              "observed_at_ms": 4300,
+              "generation": 1
+            }
+          }
+        },
+        {
+          "seq": 17,
+          "event": {
+            "type": "source_observed",
+            "session_id": "codex.carol",
+            "files": [
+              {
+                "path": "src/new.rs",
+                "state": {
+                  "type": "present",
+                  "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              }
+            ],
+            "origin": "write",
+            "at_ms": 4300,
+            "generation": 1
+          }
+        },
+        {
+          "seq": 18,
+          "event": {
+            "type": "lease_completed",
+            "lease_id": "r-12"
           }
         }
       ]

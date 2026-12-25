@@ -55,11 +55,9 @@ pub(super) fn host_worker(
         });
         let failure = match known {
             None => Some("the state owner did not answer".to_owned()),
-            Some((roots, held)) => {
+            Some(held) => {
                 let reports = crate::install::user_install::detect::report(&home, &directory);
-                let observation = crate::install::user_install::detect::observe(
-                    &reports, &roots, &directory, &held,
-                );
+                let observation = crate::install::user_install::detect::observe(&reports, &held);
                 let answer = match ask(
                     &sender,
                     super::internal_request_id("hosts", generation, now_ms()),
@@ -90,48 +88,7 @@ pub(super) fn host_worker(
 
 fn known_hosts(
     read: impl FnMut(Command) -> Result<Outcome, crate::ipc::client::ClientError>,
-) -> Option<(Vec<PathBuf>, Vec<String>)> {
-    let kinds = ["workspace", "uninstalled_host"];
-    let state = crate::ipc::client::read_kinds(Default::default(), &kinds, read).ok()?;
-    Some((
-        state
-            .workspaces()
-            .values()
-            .map(|workspace| PathBuf::from(&workspace.root))
-            .collect(),
-        state.uninstalled_hosts().keys().cloned().collect(),
-    ))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_host_check_sees_workspaces_the_status_view_left_out() {
-        use langspan_core::{Command, Outcome, State, StatusRecord, StatusSummary, Workspace};
-        let workspace = Workspace {
-            workspace_id: "docs-freeze".into(),
-            root: "/w/docs-freeze".into(),
-            verified_overlaps: Vec::new(),
-        };
-        let (roots, _) = super::known_hosts(|command| {
-            Ok(match command {
-                Command::Status => Outcome::Status {
-                    state: State::default(),
-                    summary: Some(StatusSummary {
-                        omitted: vec!["workspaces".into()],
-                        ..Default::default()
-                    }),
-                },
-                _ => Outcome::StatusRecords {
-                    records: vec![StatusRecord::Workspace {
-                        key: "docs-freeze".into(),
-                        workspace: workspace.clone(),
-                    }],
-                    next: None,
-                },
-            })
-        })
-        .unwrap();
-        assert_eq!(roots, vec![std::path::PathBuf::from("/w/docs-freeze")]);
-    }
+) -> Option<Vec<String>> {
+    let state = crate::ipc::client::read_kinds(Default::default(), &["uninstalled_host"], read);
+    Some(state.ok()?.uninstalled_hosts().keys().cloned().collect())
 }

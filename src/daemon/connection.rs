@@ -37,7 +37,7 @@ pub(super) async fn accept_socket(
     context: Context,
     connected: Arc<()>,
 ) -> Result<(), crate::Error> {
-    crate::ipc::autostart::became_ready(&context.directory);
+    crate::ipc::autostart::forget_the_last_start(&context.directory);
     let mut served = tokio::task::JoinSet::new();
     let descriptors = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
     loop {

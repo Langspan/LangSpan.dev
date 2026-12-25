@@ -87,7 +87,7 @@ ok claude-code: MCP server `langspan` registered in ~/.claude.json, state direct
 
 Then open Claude Code in a Git repository and send a prompt. Run
 `langspan status`: it lists the workspace and the session. When another
-session works in the same checkout, the briefing in each session's context
+session works in the same repository, the briefing in each session's context
 starts with `LangSpan: other agent sessions are working in this repository.`
 
 ## Remove it
@@ -111,7 +111,7 @@ To remove LangSpan entirely, see [the quickstart](../quickstart.md#remove-langsp
 
 ## Next
 
-- [Quickstart](../quickstart.md): try two agents in one checkout.
+- [Quickstart](../quickstart.md): let two agents work on one project.
 - [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - [Connect a native agent](../usage/connect-a-native-agent.md): every install
-  option, project installs and the skill.
+  option and the skill.

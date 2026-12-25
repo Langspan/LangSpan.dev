@@ -11,7 +11,7 @@ Baseline `f8894b55`.
 | Model action | Rust function |
 | --- | --- |
 | Compare the complete request with active holders, then check notices | `crates/langspan-core/src/admission.rs::holders_of`, `crates/langspan-core/src/admission.rs::decide_admit`, `crates/langspan-core/src/notices/delivery.rs::interface_hold` |
-| Publish the notice and record when a session was told | `crates/langspan-core/src/notices.rs::apply_interface_changed`, `crates/langspan-core/src/notices.rs::apply_interface_notices_told` |
+| Publish the notice and record when a session was told | `crates/langspan-core/src/notices.rs::apply_interface_changed`, `crates/langspan-core/src/notices.rs::apply_told` |
 | Release one lease or sweep all due leases | `crates/langspan-core/src/admission.rs::decide_complete`, `crates/langspan-core/src/lib.rs::expiry_events` |
 | Release the session's open tool calls on stop | `crates/langspan-core/src/sessions.rs::decide_session_stop` |
 | End the session | `crates/langspan-core/src/sessions.rs::decide_session_end` |

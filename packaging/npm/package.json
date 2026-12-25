@@ -2,7 +2,7 @@
   "name": "langspan",
   "version": "0.70.0",
   "private": true,
-  "description": "LangSpan: the shipping layer for AI coding agents. Installs the verified native CLI for macOS and Linux.",
+  "description": "Keep your AI coding tools. Get them working together. Installs the verified native CLI for macOS and Linux.",
   "license": "Apache-2.0",
   "homepage": "https://langspan.dev/",
   "bugs": "https://github.com/Langspan/LangSpan.dev/issues",

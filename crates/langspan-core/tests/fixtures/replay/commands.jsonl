@@ -50,8 +50,8 @@
 # The interface change and who hears of it.
 {"id":"iface","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/api.rs","changes":[{"name":"upload","kind":"function","change":"signature_changed","before":"fn upload(bytes: &[u8])","after":"fn upload(stream: Stream)"}]}}
 {"id":"iface-rename","at_ms":80,"command":{"op":"observe_interface","workspace_id":"work","path":"src/net.rs","changes":[{"name":"send","kind":"function","change":"renamed","before":"fn send()","after":"fn send()","after_name":"transmit","before_name":"send","evidence":"same_body"}]}}
-{"id":"alerted-erin","at_ms":82,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
-{"id":"shown-erin","at_ms":83,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
+{"id":"shown-erin","at_ms":82,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
+{"id":"alerted-erin","at_ms":83,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
 {"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"admission"}}
 #
 # Briefings, context and messages.
@@ -67,11 +67,7 @@
 {"id":"note-2","at_ms":111,"command":{"op":"remember","workspace_id":"work","author":"bob","text":"temporary note","paths":[]}}
 {"id":"forget-2","at_ms":112,"command":{"op":"forget","workspace_id":"work","note_id":"note-2"}}
 #
-# What earlier builds logged of sharing with other computers.
-#
-# Checks, automatic checks and flaky tests.
-{"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","result":{"type":"passed"},"duration_ms":900}}
-{"id":"auto-1","at_ms":132,"command":{"op":"record_check","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"result":{"type":"failed","exit_code":101},"duration_ms":900}}
+# A briefing.
 {"id":"auto-seen","at_ms":134,"command":{"op":"brief","session_id":"alice","max_peers":4,"deliver":true}}
 #
 #

@@ -201,6 +201,7 @@ pub fn commit_shared(
     let mut head = current_head(&top, fresh())
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
     let mut moved = false;
+    let mut rewritten = false;
     loop {
         let deadline = fresh();
         let entries = journal::entries_and_unread(state_dir, &top).0;
@@ -270,6 +271,10 @@ pub fn commit_shared(
             }
             Err(Attempt::Moved) => {
                 return Err("HEAD moved twice while the commit was being made; nothing was committed. Run the command again.".into());
+            }
+            Err(Attempt::WrittenAfterItWasJudged(_)) if !rewritten => rewritten = true,
+            Err(Attempt::WrittenAfterItWasJudged(path)) => {
+                return Err(super::commit_mine::written_again(&path).into());
             }
             Err(Attempt::Failed(why)) => {
                 return Err(

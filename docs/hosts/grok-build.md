@@ -37,7 +37,7 @@ was refused: Grok left the file as it was, read it again and then made the edit.
 
 ## In a team
 
-Open one window for each agent in the same checkout.
+Open one window for each agent in your project.
 [Start a team](../usage/start-a-team.md) has the details.
 
 ## Check that it works

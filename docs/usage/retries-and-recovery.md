@@ -33,8 +33,8 @@ different command under that ID is refused with `request_id_conflict`.*
 | A lost reply or a timeout | An unknown outcome: retry the original ID and arguments. |
 
 Without `--request-id` the CLI makes an ID itself. When the answer is lost, the
-error names that ID: the same command with it is done once. `check run`, `land`
-and `commit` take no request ID; a second run runs again.
+error names that ID: the same command with it is done once. `land` and
+`commit` take no request ID; a second run runs again.
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after
@@ -50,7 +50,7 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 11 and the SQLite schema marker version 7. The daemon answers version 11 only. A session that began
+The current wire protocol is version 11 and the SQLite schema marker version 9. The daemon answers version 11 only. A session that began
 before the upgrade still runs the older build's tools: each of its calls says so and asks
 to restart the session.
 
@@ -69,7 +69,8 @@ check.
 | Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
-A build stops at a store of another format, older or newer, before it reads or
+A build moves a store of an earlier format aside and starts an empty one. It
+stops at a store of a newer format before it reads or
 writes anything there. With the same format, the earlier
 build reads the store only until the later one records an event
 kind or field it doesn't know, which can happen within minutes. From then on
@@ -90,10 +91,12 @@ aside, or start the later build again.
 
 ### A store of another format
 
-A store another format of LangSpan wrote is refused at startup with one line
-that says whether an older or a newer build wrote it and names the store file;
-`state.sqlite3` and `state.sqlite3-wal` stay untouched. For a newer one, start
-that newer build. To begin again instead, stop the daemon, move only
+A store of an earlier format is moved aside at startup as
+`state.sqlite3.format-N`, N being its format, and an empty one starts. A store a
+newer build wrote is refused with one line that names the store file, and stays
+untouched: start that newer build.
+
+Only if this build refused the store and you want to begin again: stop the daemon, move only
 `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present,
 out of the state directory, keeping `config.json`, `graph.sqlite3`, and landing
 state intact, and restart.

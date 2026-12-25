@@ -35,9 +35,9 @@
 
 use crate::records::Brief;
 use langspan_core::{
-    BRIEF_HORIZON_MS, CheckResult, Command, Decision, Event, FileKind, FileState, Lease,
-    LeaseStatus, MAX_CHECKS, MAX_NOTES, MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN,
-    SnapshotRecord, SourceOrigin, State, ToolIdentity, apply, decide, expiry_events,
+    BRIEF_HORIZON_MS, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_NOTES,
+    MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN, SnapshotRecord, SourceOrigin, State,
+    ToolIdentity, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1131,9 +1131,6 @@ enum BoundStep {
         workspace: usize,
         index: usize,
     },
-    RecordCheck {
-        workspace: usize,
-    },
     RefuseWrite {
         session: usize,
     },
@@ -1161,7 +1158,6 @@ fn bound_step() -> impl Strategy<Value = BoundStep> {
         6 => ws.clone().prop_map(|workspace| BoundStep::Remember { workspace }),
         1 => (ws.clone(), 0_usize..16)
             .prop_map(|(workspace, index)| BoundStep::Forget { workspace, index }),
-        6 => ws.clone().prop_map(|workspace| BoundStep::RecordCheck { workspace }),
         4 => (0_usize..3).prop_map(|session| BoundStep::RefuseWrite { session }),
         1 => sess.clone().prop_map(|session| BoundStep::SettleRefusals { session }),
         6 => (sess, 0_usize..192, 1_usize..=16)
@@ -1175,22 +1171,11 @@ fn bound_steps() -> impl Strategy<Value = Vec<BoundStep>> {
     prop::collection::vec(bound_step(), 80..180)
 }
 
-fn hex_oid(seed: u64) -> String {
-    format!("{seed:040x}")
-}
-
 fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
     for (ws, list) in state.notes() {
         prop_assert!(
             list.len() <= MAX_NOTES,
             "workspace {ws} holds {} notes, above {MAX_NOTES}",
-            list.len()
-        );
-    }
-    for (ws, list) in state.checks() {
-        prop_assert!(
-            list.len() <= MAX_CHECKS,
-            "workspace {ws} holds {} checks, above {MAX_CHECKS}",
             list.len()
         );
     }
@@ -1210,18 +1195,6 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
         );
     }
     Ok(())
-}
-
-fn record_check_command(workspace_id: &str, name: &str, oid: String) -> Command {
-    Command::RecordCheck {
-        workspace_id: workspace_id.into(),
-        name: name.into(),
-        command: "cargo test".into(),
-        tree_oid: oid,
-        head_oid: None,
-        result: CheckResult::Passed {},
-        duration_ms: 10,
-    }
 }
 
 fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> {
@@ -1283,11 +1256,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                     note_id: id,
                 })?;
             }
-        }
-        BoundStep::RecordCheck { workspace } => {
-            let ws = WORKSPACES[workspace].0;
-            let n = run.next_id + 1;
-            run.decide_fast(record_check_command(ws, "test", hex_oid(n)))?;
         }
         BoundStep::RefuseWrite { session } => {
             let holder = (session + 1) % 3;
@@ -1397,12 +1365,6 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
     assert_eq!(run.state.notes()["w1"].len(), MAX_NOTES);
-
-    for _ in 0..(MAX_CHECKS + 16) {
-        run_bound_step(&mut run, &BoundStep::RecordCheck { workspace: 0 }).expect("ordinary check");
-        assert_kept_bounds(&run.state).expect("bounds hold");
-    }
-    assert_eq!(run.state.checks()["w1"].len(), MAX_CHECKS);
 
     for _ in 0..(MAX_UNSETTLED + 8) {
         run_bound_step(&mut run, &BoundStep::RefuseWrite { session: 0 }).expect("refuse write");

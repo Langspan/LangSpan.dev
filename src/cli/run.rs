@@ -1,16 +1,14 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
-use crate::check::evidence;
 use crate::flags::{ParsedOptions, parse_options, state_dir};
 use crate::help::HELP;
 use crate::local::{adopt, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::doctor;
-use langspan::cli::setup::{Mode, hooks, setup};
+use langspan::cli::setup::{Mode, setup};
 use langspan::install::user_install::detect::UserHome;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn run_doctor(
     state_dir: &std::path::Path,
@@ -130,26 +128,10 @@ fn before_state_dir(
     Ok(Some(code))
 }
 
-/// `hooks install|remove HOST`, if that is the command.
-fn project_hooks(
-    words: &[&str],
-    state_dir: &Path,
-    options: &mut BTreeMap<String, String>,
-    apply: bool,
-) -> Result<Option<u8>, langspan::Error> {
-    if let ["hooks", action @ ("install" | "remove"), vendor] = words
-        && let Some(vendor) = langspan::install::Vendor::from_name(vendor)
-    {
-        let install = *action == "install";
-        return hooks(vendor, install, state_dir.to_owned(), options, apply).map(Some);
-    }
-    Ok(None)
-}
-
 fn asks_the_coordinator(words: &[&str]) -> bool {
     !matches!(
         words,
-        ["daemon" | "mcp" | "hooks" | "replay" | "statusline", ..] | ["events", "verify"]
+        ["daemon" | "mcp" | "replay" | "statusline", ..] | ["events", "verify"]
     )
 }
 
@@ -178,9 +160,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["check", rest @ ..] if options.remove("--mine").is_some() => {
             return crate::check::mine(&state_dir, rest, &command, &mut options, json);
         }
-        ["check", "run", workspace] => {
-            return evidence(&state_dir, workspace, &command, &mut options, json);
-        }
         ["line", form @ ..] if command.is_empty() && options.is_empty() => {
             return langspan::cli::line(&state_dir, form);
         }
@@ -201,9 +180,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             return crate::land::land_commits(&state_dir, commits, &mut options, json);
         }
         _ => {}
-    }
-    if let Some(code) = project_hooks(&words, &state_dir, &mut options, apply)? {
-        return Ok(code);
     }
     match words.as_slice() {
         ["daemon"] => daemon(state_dir).await,

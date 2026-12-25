@@ -127,16 +127,6 @@ fn a_prompt_naming_a_defined_function_is_told_where_it_is_and_who_mentions_it() 
             (plain.coverage.as_str(), plain.stdout.as_str()),
             ("no_briefing", "")
         );
-        let off = w.prompt(
-            vendor,
-            &session,
-            "Why does upload reject an empty path?",
-            &["--code-briefing", "off"],
-        );
-        assert_eq!(
-            (off.coverage.as_str(), off.stdout.as_str()),
-            ("no_briefing", "")
-        );
     }
     w.prompt(
         "claude-code",
@@ -372,25 +362,24 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
 }
 
 #[test]
-fn with_the_prompt_summary_or_code_briefing_off_no_targets_are_recorded() {
+fn with_the_prompt_summary_off_no_targets_are_recorded() {
     let w = Fixture::new();
     w.indexed();
     let alice = w.prompt("claude-code", "alice", "make parse_header strict", &[]);
     assert_eq!(alice.coverage, "code_briefed");
-    for (session, flag) in [("carol", "--prompt-summary"), ("dave", "--code-briefing")] {
-        let run = w.prompt(
-            "codex",
-            session,
-            "fix parse_header on empty values",
-            &[flag, "off"],
-        );
-        if let Some(context) = &run.context() {
-            assert!(!context.contains("task points at"), "{context}");
-        }
-        let status = w.status();
-        let activity = &status["outcome"]["state"]["activity"][format!("codex.{session}")];
-        assert!(activity["prompt_targets"].is_null(), "{status:#}");
+    let session = "carol";
+    let run = w.prompt(
+        "codex",
+        session,
+        "fix parse_header on empty values",
+        &["--prompt-summary", "off"],
+    );
+    if let Some(context) = &run.context() {
+        assert!(!context.contains("task points at"), "{context}");
     }
+    let status = w.status();
+    let activity = &status["outcome"]["state"]["activity"][format!("codex.{session}")];
+    assert!(activity["prompt_targets"].is_null(), "{status:#}");
     let batch = w.batch("alice", "call-1");
     assert!(
         batch

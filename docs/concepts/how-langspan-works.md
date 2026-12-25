@@ -16,9 +16,10 @@ These words mean one thing each throughout the docs.
 | Agent host | The program an agent runs in, such as Claude Code or Codex. |
 | Session | One agent conversation, with an ID such as `claude-code.4f2a…`. |
 | Workspace | One checkout of a repository that LangSpan coordinates. The first hook in a Git repository registers it. |
-| Hold | A session's claim on a file or symbol while its edit runs. Another session's overlapping edit is refused until the hold ends. |
+| Hold | A session's claim on a whole file while one edit runs. Another session's edit of that file in the same folder waits or is refused until the hold ends. |
 | Briefing | The short summary of related work a hook gives an agent at session start and at each prompt. |
 | Coordinator | The local process that decides every hold and keeps the state. |
+| Own folder | The copy of the project, a Git worktree, that LangSpan makes for a session once you have agreed to landing. Codex works in your checkout instead. |
 
 ## The parts
 
@@ -38,7 +39,7 @@ flowchart LR
 ```
 
 *Figure 1. Hooks, the CLI, the MCP server and the status line all call the same
-coordinator, which is the only writer of the state.*
+coordinator, which alone writes the database.*
 
 | Part | Runs as | Does |
 | --- | --- | --- |
@@ -80,21 +81,35 @@ sequenceDiagram
 *Figure 2. An edit is admitted or refused before the host writes the file. The
 hold ends when the edit completes.*
 
-The coordinator refuses an edit for one of three reasons:
+The coordinator refuses an edit for one of four reasons:
 
-- Another session holds the file or the symbol the edit touches.
-- The edit starts from a version of the file the agent didn't read.
+- Another session holds the file. If the two edits are in different functions,
+  the second one waits for less than a second first, and usually goes through.
+- The file changed since the agent last read it.
 - The edit would change lines another live session wrote in the last 30
   minutes, and this session hasn't read the file.
+- The edit calls a function whose signature another session changed, and this
+  session hasn't been told.
 
-Each refusal names what was found and the next step: read the file again,
+All but the first are refused once: the same edit then goes through. Each refusal names what was found and the next step: read the file again,
 retry later, or choose other work. The choice stays with the agent. A
-workspace can instead [wait briefly for an active hold](../usage/coordination-policies.md).
+workspace can also [wait for every hold](../usage/coordination-policies.md).
 
-If a hook can't reach the coordinator within its deadline, it makes no
-decision. The host then applies its own permission rules, and the hook
-records the call's coverage as `unavailable`. A hook that finds no coordinator
-starts one, unless `LANGSPAN_AUTOSTART=off` is set.
+A hook that finds no coordinator starts one, unless `LANGSPAN_AUTOSTART=off` is
+set. If it still can't reach one, the edit goes through under the host's own
+permission rules, and the agent is told that its edits aren't coordinated. If a
+coordinator runs but doesn't answer in time, the edit is refused and the agent
+is asked to make it again, for at most 30 seconds.
+
+## From a commit to the main branch
+
+Once you have agreed to landing, each Claude Code, Grok Build and Antigravity
+session works in its own folder. What an agent commits there waits in one line
+per project. LangSpan puts what waits on the newest version of the main branch,
+runs your check on it and pushes it if it passes. If it fails, LangSpan finds
+the commit that breaks it, lands the others and tells its agent. A Codex session
+hands in its commits with `langspan land`, which goes through the same line.
+[Land on the integration branch](land-and-promote.md) shows the steps.
 
 ## What an agent sees
 
@@ -126,8 +141,8 @@ them can bypass it ([limits](limits.md)).
 
 ## Next
 
-- [The shared checkout](shared-checkout.md): how a write is checked against
-  the other sessions' work.
+- [When agents share a folder](shared-checkout.md): how a write is checked
+  against the other sessions' work.
 - [Commit your own lines](commit-mine.md): how `langspan commit --mine` picks
   the session's hunks.
 - [Land on the integration branch](land-and-promote.md): how commits reach the default

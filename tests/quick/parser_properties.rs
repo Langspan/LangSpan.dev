@@ -170,7 +170,6 @@ proptest! {
     fn redaction_never_panics(text in assembled(REDACT_FRAGMENTS)) {
         let once = redact::redact(&text);
         prop_assert_eq!(redact::redact(&once), once.clone());
-        redact::contains_secret(&text);
     }
 
     #[test]
@@ -188,7 +187,6 @@ proptest! {
         let text = format!("{before} {text} {after}");
         let redacted = redact::redact(&text);
         prop_assert!(!redacted.contains(&secret), "{secret:?} survived in {redacted:?}");
-        prop_assert!(redact::contains_secret(&text));
         let bounded = redact::bounded(&text, limit, None);
         prop_assert!(!bounded.contains(&secret), "{secret:?} survived in {bounded:?}");
     }

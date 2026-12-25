@@ -42,7 +42,7 @@ recorded is answered from its receipt and recorded once.
 | --- | --- |
 | Tries per entry | 3, counted before sending: a run killed mid-send still spends one |
 | Age | 1 hour, by the sleep-inclusive monotonic clock and the wall clock both; an entry from before a reboot is dropped |
-| Entries | 200, the oldest dropped first |
+| Entries | 200, the oldest dropped first; the hook's diagnostic says how many |
 | Bytes | 512 KiB in all, 64 KiB per entry |
 | Sends per hook run | 20, within half of what is left of the run's budget |
 | On failure | Stop at the first entry that does not reach the daemon |
@@ -67,20 +67,19 @@ the entry still reads as this run read it; a run that loses that race skips
 the entry. Two runs can still send the same entry at once; receipts make that
 harmless.
 
-**Against a restarted daemon** the restart has already ended the session's
-generation and its admission. The resend's registration is answered from the
-receipt of the original call, so the session stays from the earlier
-generation: a resend does not make a session that may have finished look
-present. What is recorded:
+**Placed at the resend.** The coordinator is asked again which workspace the
+folder has and which identity the session has there, since a session has one in
+each repository it works in. Until both are answered, the report stays kept.
 
-- the observation, as history: the change is in the event log, attributed to
-  the session, with its admission `invalidated`;
-- not the session's written or read version (recording one needs a current
-  session), so its own next edit of the file is admitted uncompared
-  (`base_unknown`) rather than refused as stale;
-- no completion (the admission is already over);
-- nothing in peers' briefings: a briefing names only what sessions did since
-  the restart (ADR 0004).
+**Against a restarted daemon** the restart has already ended the session's
+generation and its admission. The resend registers the session again, so:
+
+- the observation is in the event log, attributed to the session, with its
+  admission `invalidated`;
+- the version the session wrote or read is recorded;
+- there is no completion (the admission is already over);
+- peers' briefings name the edit. Its age counts from the resend, and a session
+  that has finished looks present until its liveness check says otherwise.
 
 Against a daemon that only stopped answering for a while, the same session is
 current and the resend records the observation, the version and the
@@ -103,7 +102,7 @@ Unit tests in `src/hook/spool.rs`:
 - A report lost while the daemon was down is recorded when the next tool-call
   hook run reaches it, within an hour. Lifecycle events (start, prompt, end)
   do not send what is owed; the next tool call does.
-- A resend after a restart is history only; see above.
+- Peers hear of an edit from before a restart once it is sent again; see above.
 - The versions an edit report carries are read when the report fails, so a
   resend records what the edit left, not what is on disk later. A shell
   command's resend still reads its changed files' versions when it is sent,

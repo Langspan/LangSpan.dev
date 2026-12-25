@@ -3,8 +3,9 @@ use crate::store::work::{Work, counted, take};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
-fn work_of_hooks_over(files: usize) -> [Work; 2] {
-    let base = std::env::temp_dir().join(format!("ls-hw-{}-{files}", std::process::id()));
+fn work_of_hooks_over(files: usize, next_door: usize) -> [Work; 2] {
+    let name = format!("ls-hw-{}-{files}-{next_door}", std::process::id());
+    let base = std::env::temp_dir().join(name);
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("app")).unwrap();
     let root = fs::canonicalize(base.join("app")).unwrap();
@@ -12,18 +13,39 @@ fn work_of_hooks_over(files: usize) -> [Work; 2] {
     let (events, names) = (base.join("state.sqlite3"), base.join("graph.sqlite3"));
     let mut store = Store::open(&events).unwrap();
     let mut scan = crate::graph::ScanView::default();
-    for n in 0..files {
-        let (path, text) = (
-            format!("f{n}.rs"),
-            format!("pub fn fun{n}(n: u8) {{ fun{}(); }}\n", n + 1),
-        );
+    let add = |scan: &mut crate::graph::ScanView, folder: &Path, path: String, text: String| {
         let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
-        fs::write(root.join(&path), text).unwrap();
+        fs::write(folder.join(&path), text).unwrap();
         scan.files.insert(path, digest);
+    };
+    for n in 0..files {
+        let (path, next) = (format!("f{n}.rs"), n + 1);
+        let helper = if n == 2 { "pub fn helper() {}\n" } else { "" };
+        let text = format!(
+            "pub fn fun{n}(n: u8) {{ fun{next}(); helper(); new(); }}\npub fn new() {{}}\n{helper}"
+        );
+        add(&mut scan, &root, path, text);
     }
     let until = Instant::now() + Duration::from_secs(60);
     let mut index = crate::graph::Index::open(&names).unwrap();
     index.update("app", &root, 0, &scan, until).unwrap();
+    while index.unfinished() {
+        index.update("app", &root, 0, &scan, until).unwrap();
+    }
+    let other = base.join("other");
+    fs::create_dir(&other).unwrap();
+    let mut scan = crate::graph::ScanView {
+        common_dir: "other".into(),
+        ..crate::graph::ScanView::default()
+    };
+    for n in 0..next_door {
+        let text = format!("pub fn theirs() {{ fun1({n}); helper(); }}\n");
+        add(&mut scan, &other, format!("o{n}.rs"), text);
+    }
+    index.update("other", &other, 0, &scan, until).unwrap();
+    while index.unfinished() {
+        index.update("other", &other, 0, &scan, until).unwrap();
+    }
     crate::store::work::lengthen(&events, files * 20);
     let index = crate::graph::Index::open_reader(&names)
         .unwrap()
@@ -39,28 +61,49 @@ fn work_of_hooks_over(files: usize) -> [Work; 2] {
     };
     ask(json!({"op": "workspace_register", "workspace_id": "app", "root": root}));
     let edit = |id: &str| json!({"operation_id": id, "source": "claude-code", "tool": "Edit", "input_digest": "0".repeat(64)});
-    for (session, path) in [("bob", "f1.rs"), ("alice", "f0.rs")] {
+    for (session, paths) in [("bob", &["f1.rs", "f98.rs"][..]), ("alice", &["f0.rs"])] {
         ask(json!({"op": "session_register", "session_id": session, "workspace_id": "app"}));
         ask(
-            json!({"op": "observe_tool", "session_id": session, "operation": edit(session), "paths": [path], "result": "succeeded"}),
+            json!({"op": "observe_tool", "session_id": session, "operation": edit(session), "paths": paths, "result": "succeeded"}),
         );
     }
     let arity = |most: u32| json!({"min": most, "max": most, "receiver": false});
-    ask(
-        json!({"op": "observe_interface", "workspace_id": "app", "path": "f1.rs", "changes": [{
-        "name": "fun1", "kind": "function", "change": "signature_changed", "before": "pub fn fun1()",
-        "after": "pub fn fun1(n: u8)", "before_arity": arity(0), "after_arity": arity(1)}]}),
-    );
+    for (path, name, before, after, most) in [
+        ("f1.rs", "fun1", "pub fn fun1()", "pub fn fun1(n: u8)", 1),
+        ("f98.rs", "new", "pub fn new(n: u8)", "pub fn new()", 0),
+    ] {
+        ask(
+            json!({"op": "observe_interface", "workspace_id": "app", "path": path, "changes": [{
+            "name": name, "kind": "function", "change": "signature_changed", "before": before,
+            "after": after, "before_arity": arity(1 - most), "after_arity": arity(most)}]}),
+        );
+    }
     take(&events);
     take(&names);
-    let calls = json!([{"path": "f0.rs", "line": 1, "name": "fun1", "args": 0, "member": false}]);
+    let call = |name: &str, args: u32| json!({"path": "f0.rs", "line": 1, "name": name, "args": args, "member": false});
+    let calls = [call("fun1", 0), call("new", 1)];
     let found = ask(json!({"op": "check_calls", "session_id": "alice", "calls": calls}));
     assert!(
-        matches!(&found, Outcome::CallBreaks { breaks, .. } if breaks.len() == 1),
+        matches!(&found, Outcome::CallBreaks { breaks, .. } if breaks.len() == 2),
         "{found:?}"
     );
+    let prompt = json!({"op": "graph_context", "workspace_id": "app", "names": ["new", "helper"], "limit": 1, "session_id": "alice"});
+    let Outcome::GraphContext { matches, .. } = ask(prompt) else {
+        panic!("no names")
+    };
+    let [helper] = &matches[..] else {
+        panic!("{matches:?}")
+    };
+    assert_eq!((&*helper.name, helper.truncated), ("helper", true));
+    let used_by = helper.definitions[0].dependents.iter().flatten();
+    let used_by: Vec<&str> = used_by.map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        used_by,
+        ["f0.rs", "f1.rs", "f98.rs"],
+        "the session's and its peer's"
+    );
     for hook in [
-        json!({"op": "admit_tool", "paths": ["f0.rs"], "called": ["fun1"], "ttl_ms": 5000, "operation": edit("write")}),
+        json!({"op": "admit_tool", "paths": ["f0.rs"], "called": ["fun1", "new"], "ttl_ms": 5000, "operation": edit("write")}),
         json!({"op": "observe_tool", "operation": edit("write"), "paths": ["f0.rs"], "result": "succeeded"}),
         json!({"op": "observe_source", "files": [{"path": "f0.rs", "state": {"type": "missing"}}], "origin": "read"}),
         json!({"op": "observe_tool_batch", "operation_ids": ["write"], "calls": 1}),
@@ -74,6 +117,9 @@ fn work_of_hooks_over(files: usize) -> [Work; 2] {
         hook["session_id"] = "alice".into();
         ask(hook);
     }
+    assert!(!index.name_in_more_than("app", "theirs", 3).unwrap());
+    let asked = [("theirs".to_owned(), "f0.rs".to_owned())].into();
+    assert!(index.definitions_left("app", &asked).unwrap().is_empty());
     let work = [&events, &names].map(|store| {
         let work = take(store);
         work.reads_no_table_in_one_step(store);
@@ -85,9 +131,11 @@ fn work_of_hooks_over(files: usize) -> [Work; 2] {
 
 #[test]
 fn hooks_do_the_same_work_in_a_repository_ten_times_larger() {
-    let [events, names] = work_of_hooks_over(100);
-    let [more_events, more_names] = work_of_hooks_over(1_000);
+    let [events, names] = work_of_hooks_over(260, 10);
+    let [more_events, more_names] = work_of_hooks_over(2_600, 10);
     assert!(names.steps.len() > 4, "{:?}", names.steps);
     assert_eq!(names.steps, more_names.steps);
     assert_eq!(events.steps, more_events.steps);
+    let [_, beside_more] = work_of_hooks_over(260, 2_600);
+    assert_eq!(names.steps, beside_more.steps, "another project grew");
 }

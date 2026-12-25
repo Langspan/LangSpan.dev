@@ -546,12 +546,9 @@ mod tests {
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
         let config = super::super::Config {
             budget: std::time::Duration::from_secs(4),
-            ..super::super::Config::new(
-                state.clone(),
-                "app",
-                root.clone(),
-                crate::hosts::vendor::Vendor::ClaudeCode,
-            )
+            workspace_id: "app".into(),
+            root: root.clone(),
+            ..super::super::Config::new(state.clone(), crate::hosts::vendor::Vendor::ClaudeCode)
         };
         let deadline = Instant::now() + config.budget;
         let session = Session {

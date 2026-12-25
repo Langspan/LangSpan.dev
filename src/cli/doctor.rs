@@ -2,14 +2,13 @@
 
 use super::ask;
 use crate::cli::codex_hooks as codex_trust;
+use crate::fs::set_aside;
 use crate::install::user_install::detect::UserHome;
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
-use in_use::InUse;
 use langspan_core::{Command, Outcome};
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
-mod in_use;
 mod others;
 mod stale_copy;
 mod state_split;
@@ -57,6 +56,18 @@ fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::Client
     }
 }
 
+fn git_finding(at: &std::path::Path) -> Option<String> {
+    let until = std::time::Instant::now() + CHAIN_TIME;
+    let failed = crate::hook_workspace::event_root(at.to_str(), until).err()?;
+    (failed.coverage == crate::hook_workspace::GIT_FAILED).then(|| {
+        format!(
+            "LangSpan does not coordinate edits in {}, because Git fails there. Run `git status` there and do what it says. {}",
+            at.display(),
+            failed.detail
+        )
+    })
+}
+
 const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What `doctor` found, each as whether it is only a note and what it says:
@@ -71,16 +82,25 @@ pub fn findings(
     let mut first: Vec<(bool, String)> = Vec::new();
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
-    let mut in_use: Option<InUse> = None;
+    let mut at_work = BTreeSet::new();
     let mut running: Option<(String, u32)> = None;
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
     let coordinator_state = match state_for_doctor(state_dir) {
         Err(error) => {
-            note(false, status_failure(state_dir, error));
+            let older = match version_of_the_running(state_dir) {
+                (older, Some(_)) => older,
+                (_, None) => None,
+            };
+            note(
+                false,
+                older.unwrap_or_else(|| status_failure(state_dir, error)),
+            );
             None
         }
         Ok(state) => {
-            in_use = Some(InUse::new(&state));
+            let ids = state.sessions().keys();
+            let hosts = ids.filter_map(|id| Some(id.as_str().split_once('.')?.0.to_owned()));
+            at_work = hosts.collect();
             let (old, answered) = version_of_the_running(state_dir);
             old.into_iter().for_each(|text| note(false, text));
             running = answered;
@@ -91,151 +111,34 @@ pub fn findings(
             Some(state)
         }
     };
-    let chain = event_log_finding(state_dir, std::time::Instant::now() + chain_time);
-    let files = [
-        chain,
-        store_writers_finding(state_dir),
-        source_index_finding(state_dir),
-    ];
-    for (ok, text) in files.into_iter().flatten() {
+    if crate::store::earlier_format(&state_dir.join("state.sqlite3")).is_none() {
+        let until = std::time::Instant::now() + chain_time;
+        let store = [
+            event_log_finding(state_dir, until),
+            store_writers_finding(state_dir),
+        ];
+        for (ok, text) in store.into_iter().flatten() {
+            note(ok, text);
+        }
+    }
+    let news = set_aside::news(state_dir).map(|news| (true, news));
+    for (ok, text) in source_index_finding(state_dir).into_iter().chain(news) {
         note(ok, text);
     }
-    if let Some(root) = root {
-        use crate::install::{self, Vendor};
-        for vendor in Vendor::ALL {
-            let path = root.join(vendor.project_hook_files()[0]);
-            let (managed, missing, stale): (Vec<install::Registration>, Vec<&str>, Vec<&str>) =
-                match install::read(&path) {
-                    Err(error) => {
-                        note(false, format!("{}: {error}", path.display()));
-                        continue;
-                    }
-                    Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
-                    Ok(Some(settings)) => {
-                        let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
-                        for problem in project_hook_findings(vendor, &settings, &path, root, home) {
-                            note(false, problem);
-                        }
-                        (
-                            install::managed_hooks(&settings, ours)
-                                .iter()
-                                .filter_map(|hook| install::parse_project_hook(vendor, hook))
-                                .collect(),
-                            install::missing_events(vendor, &settings, ours),
-                            install::stale_matchers(vendor, &settings, ours),
-                        )
-                    }
-                };
-            if managed.is_empty() && vendor == Vendor::Antigravity {
-                continue;
-            }
-            if managed.is_empty() {
-                note(
-                    false,
-                    format!(
-                        "{} hooks are not installed in {}. Run `langspan hooks install {} --workspace ID --root {} --apply`.",
-                        vendor.name(),
-                        root.display(),
-                        vendor.name(),
-                        root.display()
-                    ),
-                );
-                continue;
-            }
-            let points_here = managed
-                .iter()
-                .all(|hook| install::same_directory(&hook.state_dir, state_dir));
-            let exists = managed.iter().all(|hook| hook.executable.is_file());
-            for hook in &managed {
-                if install::same_directory(&hook.state_dir, state_dir) {
-                    binaries.push((
-                        format!("Hooks ({}) in {}", vendor.name(), root.display()),
-                        hook.executable.clone(),
-                    ));
-                }
-            }
-            let name = vendor.name();
-            let again = format!(
-                "run `langspan hooks install {name} --workspace ID --root {} --apply` again",
-                root.display()
-            );
-            for problem in hook_problems(&missing, &stale, exists, points_here, &again) {
-                note(
-                    false,
-                    format!("{name} hooks in {}: {problem}.", root.display()),
-                );
-            }
-            let here = managed
-                .iter()
-                .filter(|hook| install::same_directory(&hook.state_dir, state_dir))
-                .map(|hook| (hook.workspace_id.as_str(), hook.root.as_path()));
-            for text in in_use
-                .iter()
-                .flat_map(|in_use| in_use.misbound(vendor.name(), here.clone()))
-            {
-                note(false, text);
-            }
-            if let Some(mcp) = vendor.project_mcp_file() {
-                let mcp = root.join(mcp);
-                match install::read_mcp(vendor, &mcp).map(|config| {
-                    config
-                        .as_ref()
-                        .and_then(|config| config.get("mcpServers"))
-                        .and_then(|servers| servers.get(crate::install::user_install::SERVER_NAME))
-                        .map(crate::install::user_install::parse_claude_entry)
-                }) {
-                    Err(error) => note(false, format!("{}: {error}", mcp.display())),
-                    Ok(None) => note(
-                        false,
-                        format!(
-                            "{name}: the MCP server is not registered in {}; run `langspan hooks install {name} --workspace ID --root {} --apply`.",
-                            mcp.display(),
-                            root.display()
-                        ),
-                    ),
-                    Ok(Some(None)) => note(
-                        false,
-                        format!(
-                            "{name}: an MCP server named `langspan` is registered in {} but LangSpan did not write it.",
-                            mcp.display()
-                        ),
-                    ),
-                    Ok(Some(Some(server))) => {
-                        let here = install::same_directory(&server.state_dir, state_dir);
-                        for problem in
-                            hook_problems(&[], &[], server.executable.is_file(), here, &again)
-                        {
-                            note(
-                                false,
-                                format!("{name}: MCP server in {}: {problem}.", mcp.display()),
-                            );
-                        }
-                        if here {
-                            binaries.push((
-                                format!("MCP server ({name}) in {}", mcp.display()),
-                                server.executable,
-                            ));
-                        }
-                    }
-                }
-                let install = format!(
-                    "langspan hooks install {name} --workspace ID --root {} --apply",
-                    root.display()
-                );
-                let path = crate::cli::skill::project_path(vendor, root);
-                if let Some(text) = skill_finding(vendor, &path, &install) {
-                    note(false, text);
-                }
-            }
-        }
-        for text in worktree_install_findings(state_dir, root) {
-            note(false, text);
-        }
+    let here = root.map_or_else(std::env::current_dir, |root| Ok(root.to_owned()));
+    let here = here.ok();
+    let of_here = [
+        here.as_deref().and_then(git_finding),
+        here.as_deref()
+            .and_then(crate::install::user_install::of_one_project),
+    ];
+    for text in of_here.into_iter().flatten() {
+        note(false, text);
     }
     if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
         note(false, "GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
     }
-    let user_level = user_level_findings(state_dir, root, home, in_use.as_ref(), &mut binaries)?;
+    let user_level = user_level_findings(state_dir, home, &at_work, &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
         .chain(grok_finding(home))
@@ -288,10 +191,10 @@ fn hook_problems(
 
 fn version_of_the_running(state_dir: &std::path::Path) -> (Option<String>, Option<(String, u32)>) {
     let cli = crate::install::binary_version::VERSION;
-    let answer = match ask(state_dir, "read".into(), Command::Version) {
-        Ok(Outcome::Version { version, pid }) => {
-            let restart = restart_hint(Some(pid));
-            let mut finding = coordinator_version(&version, pid, cli, &restart);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let answer = match client::who_runs(state_dir, until) {
+        Ok((version, pid)) => {
+            let mut finding = coordinator_version(&version, pid, cli);
             if crate::process::is_throttled(pid) {
                 finding
                     .get_or_insert_with(|| format!("Coordinator version {version}, process {pid}."))
@@ -299,9 +202,7 @@ fn version_of_the_running(state_dir: &std::path::Path) -> (Option<String>, Optio
             }
             return (finding, Some((version, pid)));
         }
-        Ok(Outcome::Error { message, .. }) => message,
-        Ok(other) => format!("unexpected answer {other:?}"),
-        Err(error) => error.to_string(),
+        Err(error) => error,
     };
     let restart = restart_hint(None);
     let text = format!(
@@ -313,27 +214,24 @@ fn version_of_the_running(state_dir: &std::path::Path) -> (Option<String>, Optio
 /// The coordinator's version against this command's own: an older
 /// coordinator keeps running the old build after an upgrade until it is
 /// restarted, and nothing else says so.
-fn coordinator_version(version: &str, pid: u32, cli: &str, restart: &str) -> Option<String> {
+fn coordinator_version(version: &str, pid: u32, cli: &str) -> Option<String> {
     let order = crate::install::binary_version::order(version, cli);
     (order == Some(std::cmp::Ordering::Less)).then(|| format!(
-        "Coordinator version {version}, process {pid}, is older than this langspan, version {cli}: it still runs the build from before the upgrade. Restart it: {restart}."
+        "Coordinator version {version}, process {pid}, is older than this langspan, version {cli}: it still runs the build from before the upgrade. Run `langspan setup`, which replaces it."
     ))
 }
 
 #[cfg(test)]
 #[test]
-fn a_coordinator_older_than_this_command_is_a_fix_with_its_restart() {
-    let text = coordinator_version("0.65.1", 10876, "0.67.0", "`restart`").unwrap();
+fn a_coordinator_older_than_this_command_is_a_fix_that_setup_makes() {
+    let text = coordinator_version("0.65.1", 10876, "0.67.0").unwrap();
     assert!(text.contains("0.65.1") && text.contains("0.67.0"), "{text}");
-    assert!(text.ends_with("Restart it: `restart`."), "{text}");
-    assert_eq!(
-        coordinator_version("0.67.0", 1, "0.67.0", "`restart`"),
-        None
+    assert!(
+        text.ends_with("Run `langspan setup`, which replaces it."),
+        "{text}"
     );
-    assert_eq!(
-        coordinator_version("0.68.0", 1, "0.67.0", "`restart`"),
-        None
-    );
+    assert_eq!(coordinator_version("0.67.0", 1, "0.67.0"), None);
+    assert_eq!(coordinator_version("0.68.0", 1, "0.67.0"), None);
 }
 
 fn scan_findings(
@@ -591,92 +489,6 @@ fn an_event_log_check_past_its_deadline_stops_reading_and_is_informational() {
     assert!(text.contains("langspan events verify"), "{text}");
 }
 
-/// What `doctor` says about each linked worktree of `root`'s repository with
-/// a LangSpan install of its own that the host may not run there
-/// (`Vendor::worktree_hooks`, ADR 0003).
-fn worktree_install_findings(state_dir: &std::path::Path, root: &std::path::Path) -> Vec<String> {
-    use crate::{
-        hook::install_at,
-        install::{Vendor, WorktreeHooks},
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let list = ["worktree", "list", "--porcelain", "-z"];
-    let Ok(listed) = crate::git::output(root, &list, deadline, 1 << 20) else {
-        return Vec::new();
-    };
-    let mut trees = listed
-        .split(|byte| *byte == 0)
-        .filter_map(|field| field.strip_prefix(b"worktree "))
-        .filter_map(|path| std::fs::canonicalize(String::from_utf8_lossy(path).as_ref()).ok());
-    let Some(main) = trees.next() else {
-        return Vec::new();
-    };
-    let mut findings = Vec::new();
-    for tree in trees {
-        for vendor in Vendor::ALL {
-            let Some((file, _)) = install_at(vendor, state_dir, &tree) else {
-                continue;
-            };
-            if !matches!(vendor.worktree_hooks(), WorktreeHooks::MainOnly) {
-                continue;
-            }
-            let problem = match install_at(vendor, state_dir, &main) {
-                None => "has none".into(),
-                Some((main_file, registration)) => {
-                    match main_install_problem(vendor, &main_file, &registration) {
-                        Some(problem) => format!("in {} {problem}", main_file.display()),
-                        None => continue,
-                    }
-                }
-            };
-            let name = vendor.name();
-            findings.push(format!(
-                "{name}: nothing coordinates a session started in linked worktree {}: it does not run the hooks in {} but the main checkout's, which {problem}. Run `langspan hooks install {name} --workspace ID --root {} --apply`.",
-                tree.display(),
-                file.display(),
-                main.display()
-            ));
-        }
-    }
-    findings
-}
-
-/// Why the main checkout's hook in `file`, with `registration`, cannot run
-/// for a linked worktree, if it cannot: its executable is gone or it lacks
-/// an event the host sends. Checked as `doctor` checks the root it is given,
-/// since for a host that runs only the main checkout's hooks it is the one
-/// hook a worktree session has.
-fn main_install_problem(
-    vendor: crate::install::Vendor,
-    file: &std::path::Path,
-    registration: &crate::install::Registration,
-) -> Option<String> {
-    use crate::install;
-    let mut problems = Vec::new();
-    if !registration.executable.is_file() {
-        problems.push("cannot start: its executable no longer exists".to_owned());
-    }
-    match install::read(file) {
-        Ok(Some(settings)) => {
-            let missing = install::missing_events(vendor, &settings, |hook| {
-                install::is_managed_for(vendor, hook)
-            });
-            if !missing.is_empty() {
-                problems.push(format!("is not installed for {}", missing.join(", ")));
-            }
-            let stale = install::stale_matchers(vendor, &settings, |hook| {
-                install::is_managed_for(vendor, hook)
-            });
-            if !stale.is_empty() {
-                problems.push(format!("has, for {}, {STALE_MATCHER}", stale.join(", ")));
-            }
-        }
-        Ok(None) => problems.push("could not be read".to_owned()),
-        Err(error) => problems.push(format!("could not be read: {error}")),
-    }
-    (!problems.is_empty()).then(|| problems.join(" and "))
-}
-
 /// What `doctor` says of the tool events whose installed matcher is not the
 /// one this version writes (`install::stale_matchers`).
 const STALE_MATCHER: &str = "the matcher does not name the tools this version handles";
@@ -797,9 +609,8 @@ fn outdated_entry_findings(
 
 fn user_level_findings(
     state_dir: &std::path::Path,
-    root: Option<&std::path::Path>,
     home: &UserHome,
-    in_use: Option<&InUse>,
+    at_work: &BTreeSet<String>,
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     use crate::{install, install::Vendor, install::user_install};
@@ -832,7 +643,7 @@ fn user_level_findings(
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
                     if vendor == Vendor::Codex
                         && let Some(problem) =
-                            codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
+                            codex_trust::problem(&files.hooks, &files.mcp, &settings, ours)
                     {
                         findings.push((false, problem));
                     }
@@ -879,19 +690,15 @@ fn user_level_findings(
         let readable = findings.len() == before;
         user_skill_findings(vendor, &files, &mut findings);
         if hooks.is_empty() && server.is_none() {
-            let uncovered = in_use.filter(|in_use| {
-                in_use.hosts.iter().any(|host| host != name)
-                    && readable
-                    && user_install::detect::lacks_project_install(vendor, &in_use.roots, state_dir)
-            });
+            let uncovered = readable && at_work.iter().any(|host| host != name);
             findings.push((
-                uncovered.is_none(),
+                !uncovered,
                 format!(
-                    "{name}: no user-level install under {}; repositories need a project install, or run `{}`.{}",
+                    "{name}: not installed under {}; run `{}`.{}",
                     home.home.display(),
                     user_install::detect::install_command(vendor, home, state_dir),
-                    if uncovered.is_some() {
-                        " Sessions of another host use this coordinator and no registered workspace has a project install for this one, so its edits are not coordinated."
+                    if uncovered {
+                        " Sessions of another host use this coordinator, so this one's edits are not coordinated."
                     } else {
                         ""
                     }
@@ -961,28 +768,6 @@ fn user_level_findings(
     Ok(findings)
 }
 
-fn project_hook_findings(
-    vendor: crate::install::Vendor,
-    settings: &serde_json::Value,
-    path: &std::path::Path,
-    root: &std::path::Path,
-    home: &UserHome,
-) -> Vec<String> {
-    use crate::install::{self, Vendor};
-    let mut findings = Vec::new();
-    if vendor == Vendor::Codex {
-        findings.extend(codex_trust::problem(
-            path,
-            &home.files(vendor).mcp,
-            Some(root),
-            settings,
-            |hook| install::is_managed_for(vendor, hook),
-        ));
-    }
-    findings.extend(settings_problems(vendor, path, settings));
-    findings
-}
-
 /// What `doctor` says when the host is told not to run LangSpan's hooks in
 /// the file at `path` at all, or when they have options no install of this
 /// version writes, which the hook ignores.
@@ -995,10 +780,10 @@ fn settings_problems(
     let (name, path) = (vendor.name(), path.display());
     let off = install::switched_off(vendor, settings).then(|| format!(
         "{name}: the `{}` hook definition in {path} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
-        vendor.installed_table(settings),
+        vendor.table(),
     ));
     let unwritten = install::unwritten_option(settings, |hook| {
-        install::is_managed_for(vendor, hook) || install::is_user_managed_for(vendor, hook)
+        install::is_user_managed_for(vendor, hook)
     })
     .map(|option| format!("{name}: LangSpan's hooks in {path} have {option}, which this version does not write: run the install again."));
     off.into_iter().chain(unwritten)

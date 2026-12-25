@@ -11,8 +11,8 @@ baseline (F1, issue #69), listed under "Not now" until then, was built on
 
 **Amended 24 December 2026.** Removed: the automatic check, its wider check,
 the flaky-test labels and the failure classes. The check was off by default
-and served neither coordination nor landing. `check run`, `integrate check`
-and `land` keep their checks (ADR 0007).
+and served neither coordination nor landing. `check run`, which this decision
+builds on, is gone too (ADR 0007).
 
 ## Context
 

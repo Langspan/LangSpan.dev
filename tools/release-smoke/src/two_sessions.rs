@@ -46,6 +46,8 @@ pub fn run(dir: &Path, command: impl Fn(&Path) -> Command) -> Result<Seen, Strin
     fs::create_dir_all(work.join("src")).map_err(|error| error.to_string())?;
     let rest = "\n".repeat(20) + "ten\n";
     write(&work.join(FILE), &format!("one{rest}"))?;
+    let mut init = Command::new("git");
+    proc::run(init.args(["init", "--quiet"]).arg(&work), QUICK)?.require_success()?;
     let langspan = || {
         let mut langspan = command(&work);
         langspan
@@ -68,8 +70,7 @@ pub fn run(dir: &Path, command: impl Fn(&Path) -> Command) -> Result<Seen, Strin
             ),
         )?;
         let mut hook = langspan();
-        hook.args(["hook", "claude-code", "--workspace", "smoke", "--root"])
-            .arg(&work)
+        hook.args(["hook", "claude-code"])
             .args(["--budget-ms", "4000"]);
         let event = fs::File::open(&event).map_err(|error| error.to_string())?;
         let ran = proc::run_with(&mut hook, event.into(), QUICK)?;

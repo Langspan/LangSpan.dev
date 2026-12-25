@@ -114,16 +114,7 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
     };
     let _daemon = support::coordinator(&state);
     let root = work.to_str().unwrap();
-    cli(&[
-        "hooks",
-        "install",
-        "claude-code",
-        "--workspace",
-        "live",
-        "--root",
-        root,
-        "--apply",
-    ]);
+    support::hooks_of_the_install(&state, "claude-code", &work);
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
     cli(&["workspace", "add", "live", root, "--request-id", "ws"]);

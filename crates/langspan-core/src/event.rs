@@ -3,16 +3,18 @@
 //! the wire depend on its serde shape; the banners group its variants by
 //! domain, in their order.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 
 use crate::{
-    Adoption, AnchorState, BranchObservation, CheckRecord, CheckoutChange, CheckoutRun,
-    ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Lease, Message, Note,
-    NoteAnchor, NoticeVia, Observation, ObservedFile, Policy, PolicyCase, RefusalKind,
-    ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin, Stamp,
-    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit,
+    Adoption, AnchorState, BranchObservation, CheckoutChange, CheckoutRun, ClockAnchor, Delivery,
+    DiskObservation, Intent, InterfaceNotice, Lease, Message, Note, NoteAnchor, NoticeVia,
+    Observation, ObservedFile, Policy, PolicyCase, RefusalKind, ScanCoverage, ScanFailure, Session,
+    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, UncoordinatedChange, UninstalledHost,
+    WaitResult, Workspace, WorkspaceGit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -233,6 +235,8 @@ pub enum Event {
     InterfaceAlerted {
         session_id: String,
         notice_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        names: BTreeSet<String>,
     },
     /// These interface notices were placed in the session's context, by a
     /// briefing (issue #214) or by holding a write (issue #881). One a hold
@@ -240,6 +244,8 @@ pub enum Event {
     InterfaceNoticesTold {
         session_id: String,
         notice_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        names: BTreeSet<String>,
         via: NoticeVia,
     },
     SourceObserved {
@@ -248,9 +254,6 @@ pub enum Event {
         origin: SourceOrigin,
         at_ms: u64,
         generation: u64,
-    },
-    CheckRecorded {
-        check: CheckRecord,
     },
     InterfaceChanged {
         notice: InterfaceNotice,

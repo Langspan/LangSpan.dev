@@ -55,29 +55,26 @@ fn doctor_checks_recorded_trust_for_each_managed_codex_hook() {
         if let Some(issue) = issue {
             let (ok, line) = trust[0];
             assert!(!ok && line.contains(issue) && line.contains("PreToolUse"));
-            assert!(line.contains("open Codex at the checkout") && line.contains("/hooks"));
+            assert!(line.contains("open Codex and review") && line.contains("/hooks"));
         }
     }
     fs::remove_dir_all(base).unwrap();
 }
 
 #[test]
-fn doctor_checks_project_stop_hook_against_user_trust() {
+fn doctor_checks_a_stop_hooks_trust_without_its_matcher() {
     let base = support::scratch_dir("ls-project-codex-trust");
     let root = base.join("repo");
     let state = base.join("state");
     let home = UserHome::new(Some(base.join("home"))).unwrap();
     let config = home.files(Vendor::Codex).mcp;
-    let hooks = root.join(".codex/hooks.json");
+    let hooks = home.files(Vendor::Codex).hooks;
     fs::create_dir_all(hooks.parent().unwrap()).unwrap();
     fs::create_dir_all(config.parent().unwrap()).unwrap();
-    let registration = langspan::install::Registration {
+    let registration = UserRegistration {
         executable: "langspan".into(),
         state_dir: state.clone(),
-        workspace_id: "fixture".into(),
-        root: root.clone(),
         share_prompt: true,
-        code_briefing: true,
     };
     let command = registration.command_for_event(Vendor::Codex, Some("Stop"));
     let group = json!({"matcher":"ignored","hooks":[{"type":"command","command":command}]});
@@ -103,11 +100,10 @@ fn doctor_checks_project_stop_hook_against_user_trust() {
     };
     let missing = trust();
     let [(false, line)] = missing.as_slice() else {
-        panic!("expected one project hook trust finding");
+        panic!("expected one hook trust finding");
     };
-    let resolved = root.canonicalize().unwrap();
     assert!(line.contains("Stop (stop:0:0) not recorded"));
-    assert!(line.contains(&format!("open Codex at {} ", resolved.display())));
+    assert!(line.contains("open Codex and review"));
     fs::write(
         config,
         format!("[hooks.state.{key}]\ntrusted_hash = \"sha256:{hex}\"\n"),

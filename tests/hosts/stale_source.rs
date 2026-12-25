@@ -371,3 +371,28 @@ fn a_file_a_peer_left_dirty_before_the_session_started_is_admitted_unread() {
     w.codex(BOB).writes("a.txt", "hi\n").admitted();
     started(&w, ALICE).asks_to_write("a.txt").admitted();
 }
+
+#[test]
+fn a_start_is_answered_without_a_look_at_every_file_and_the_coordinator_looks_after_it() {
+    let w = committed();
+    fs::write(w.work().join("a.txt"), "dirty\n").unwrap();
+    let (state, trace) = (w.state_dir(), w.base.join("trace"));
+    let mut hook = support::hook_command(&state, "claude-code", "work", &w.work(), &[]);
+    let start = support::HookRun::of(
+        hook.env("GIT_TRACE2_EVENT", &trace),
+        &json!({
+            "session_id": ALICE, "cwd": w.work(), "hook_event_name": "SessionStart",
+            "source": "startup",
+        }),
+    );
+    assert_eq!(start.coverage, "no_briefing", "{start:?}");
+    let asked = fs::read_to_string(&trace).unwrap();
+    assert!(asked.contains("\"--no-walk=unsorted\""), "{asked}");
+    assert!(!asked.contains("\"status\""), "{asked}");
+    support::wait_until("the look", std::time::Duration::from_secs(30), || {
+        let kept = fs::read_dir(state.join("baseline")).unwrap();
+        let names: Vec<_> = kept.map(|entry| entry.unwrap().path()).collect();
+        names.len() == 1 && names[0].extension().is_none()
+    });
+    w.claude(ALICE).asks_to_write("a.txt").admitted();
+}

@@ -51,7 +51,8 @@ measurement.
 
 - `bash scripts/gate-checks.sh test-integrity counts LOG --summaries N` for each
   shard's counts.
-- `langspan line` for what waits, and `lander.log` in its folder for what each check said.
+- `langspan line land` checks and pushes what waits and says what it did;
+  `check.log` and `lander.log` in the line's folder hold what the checks said.
 
 ## Examples
 

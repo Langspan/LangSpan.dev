@@ -1,5 +1,4 @@
-use super::user_event_root;
-use crate::hosts::vendor::Vendor;
+use super::{NO_REPOSITORY, event_root};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -16,7 +15,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn init_repository(dir: &Path) {
+pub(crate) fn init_repository(dir: &Path) {
     let status = Command::new("git")
         .args(["init", "--quiet"])
         .current_dir(dir)
@@ -26,9 +25,9 @@ fn init_repository(dir: &Path) {
 }
 
 fn detail(dir: &Path, deadline: Instant) -> String {
-    let reply = user_event_root(Vendor::Codex, dir.to_str(), deadline, None, true)
-        .expect_err("the hook must not place this cwd");
-    assert_eq!(reply.coverage, "unsupported");
+    let reply = event_root(dir.to_str(), deadline).expect_err("the hook must not place this cwd");
+    let outside = reply.detail == NOT_A_REPOSITORY;
+    assert_eq!(reply.coverage == NO_REPOSITORY, outside, "{reply:?}");
     reply.detail
 }
 

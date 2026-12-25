@@ -77,17 +77,7 @@ fn a_tripwire_note_is_in_the_tool_result_of_another_sessions_first_write() {
         c.arg("--state-dir").arg(&state);
         c
     };
-    run(langspan()
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "live",
-            "--root",
-        ])
-        .arg(&root)
-        .arg("--apply"));
+    support::hooks_of_the_install(&state, "claude-code", &root);
 
     let first = claude(&root, &state, "Reply with the single word: ready", &[]);
     let a = first

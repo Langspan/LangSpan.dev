@@ -311,22 +311,15 @@ mod tests {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             fs::create_dir(&root).unwrap();
+            crate::hook_workspace::tests::init_repository(&root);
             Self(fs::canonicalize(root).unwrap())
         }
 
         fn config(&self) -> Config {
             Config {
-                state_dir: self.0.join("state"),
                 workspace_id: "demo".into(),
                 root: self.0.clone(),
-                ttl_ms: 30_000,
-                budget: Duration::from_millis(1500),
-                share_prompt: true,
-                code_briefing: true,
-                vendor: crate::hosts::vendor::Vendor::Codex,
-                user_level: false,
-                native_grok: false,
-                registered: false,
+                ..Config::new(self.0.join("state"), crate::hosts::vendor::Vendor::Codex)
             }
         }
 

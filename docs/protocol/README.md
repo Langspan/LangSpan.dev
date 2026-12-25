@@ -329,13 +329,17 @@ succeeded.
 ### `observe_tool`
 
 Fields: `session_id`, `operation` (a tool identity), `paths`, `result`
-(`succeeded`, `failed` or `interrupted`) and `lease_id` (the lease the call
-was admitted under, or `null`).
+(`succeeded`, `failed` or `interrupted`), `lease_id` (the lease the call
+was admitted under, or `null`) and OPTIONAL `written` (at most 64 files, each
+with the version the call left).
 
 The coordinator records the report as evidence and answers `observed` with
 the observation. It logs `operation_observed`. An observation never grants,
-renews, completes or reactivates a lease. Its `lease_relation` says how it
-relates to the named lease when it is recorded: `current`, `completed`,
+renews or reactivates a lease. With `written`, one that `succeeded` also records
+those of its `paths` as `observe_source` with origin `write` does, and one whose
+relation is `current` completes the lease; each logs its event after
+`operation_observed`. Without it, neither happens. `lease_relation` says how the
+observation relates to the named lease when it is recorded: `current`, `completed`,
 `expired`, `invalidated`, `not_admitted` (no lease named, or none found),
 `scope_mismatch` (a path the lease did not cover) or `input_mismatch` (a
 tool identity different from the lease's). `concurrent_holders` lists the
@@ -394,9 +398,9 @@ know, and still read the rest of the page.
 | `session_registered` | `session` | `session_register` succeeds. |
 | `session_liveness_observed` | `liveness`: `session_id`, `process`, `status`, `observed_at_ms`, `generation` | `observe_session_liveness` succeeds. |
 | `lease_granted` | `lease` | An admission succeeds. |
-| `lease_completed` | `lease_id` | `complete` succeeds. |
+| `lease_completed` | `lease_id` | `complete` succeeds, or `observe_tool` with `written` under a current lease. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
-| `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
+| `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` or `observe_tool` with `written` succeeds, or a stale base is refused (`origin: refused`). |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
 | `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
@@ -432,9 +436,7 @@ For a request with `chained`, each entry of an `events` page carries, beside
 | `prev_digest` | The digest it chains from. |
 | `stored` | The event's JSON exactly as hashed, as a string. |
 
-A coordinator MUST send all three, except that it leaves out `stored` on an
-event it shows redacted (the reference removes secrets from a check's output when
-it shows one). A request without `chained` is sent none of them
+A coordinator MUST send all three. A request without `chained` is sent none of them
 on a page.
 
 A client checks two things:

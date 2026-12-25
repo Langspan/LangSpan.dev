@@ -36,7 +36,10 @@ no version and no name. The daemon sends every client the whole answer.
 **A daemon of another build is named, not worked with.** After an upgrade the
 old process may still run. It answers a request it cannot read with
 `invalid_request` and no request ID, or in its own version. Nothing took effect
-then; the client says to restart the daemon and does not ask again. The client
+then; the client says that `langspan setup` replaces the daemon and does not ask
+again. Setup, uninstall and doctor ask that daemon only for its version and
+process, in the version its refusal names; setup and uninstall end it by that
+process ID, if it is a `langspan daemon` of the same user. The client
 takes an error without a request ID as the answer, and still refuses any other
 answer whose ID differs.
 

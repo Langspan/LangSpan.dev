@@ -160,12 +160,8 @@ pub struct SessionActivity {
     /// generation, as they measured it (issue #222).
     #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
     pub context: ContextUse,
-    /// Interface notices this session was alerted to at a write, newest
-    /// first. Each is alerted once (ADR 0029).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub alerted: Vec<String>,
-    /// Interface notices told to this session by a briefing or a hold,
-    /// newest first (issue #214).
+    /// Interface notices told to this session by a briefing, a hold or a
+    /// break alert, newest first (issue #214, ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
     /// In-flight signatures told to this session, newest first, at most

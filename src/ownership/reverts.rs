@@ -4,7 +4,7 @@
 //! through. Short lines (braces, blanks) are ignored.
 
 use super::attribution::lines_of;
-use super::commit::diff;
+use super::commit::made_by;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
 use super::liveness::{Live, live_in};
@@ -63,7 +63,7 @@ impl PeerLines {
         commits: &[(String, String)],
         live: &Live,
         deadline: Instant,
-    ) -> Self {
+    ) -> Result<Self, crate::Error> {
         let peer = |session: &str| !is_own(me, session) && live.has(session);
         let mut lines = Self::default();
         for entry in entries
@@ -74,15 +74,11 @@ impl PeerLines {
                 lines.add(&entry.path, key, &entry.session_id);
             }
         }
-        let mut seen = BTreeSet::new();
         let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
-        for (commit, session) in commits {
-            if !peer(session) || !seen.insert(commit) {
-                continue;
-            }
-            let Ok(files) = diff(root, &[&format!("{commit}^"), commit], &literal, deadline) else {
-                continue;
-            };
+        let newest_last = commits.iter().rev();
+        let theirs = newest_last.filter(|(_, session)| peer(session));
+        let theirs = theirs.map(|(commit, session)| (commit.as_str(), session.as_str()));
+        for (session, files) in made_by(root, &theirs.collect(), &literal, deadline)? {
             for file in files {
                 for key in file.hunks.iter().flat_map(|h| &h.added) {
                     lines.add(&file.path, key, session);
@@ -96,13 +92,16 @@ impl PeerLines {
                 }
             }
         }
-        lines
+        Ok(lines)
     }
 }
 
 /// The latest `commit --mine` commits `HEAD` moved to, newest first, each
 /// with the session that made it.
-fn mine_commits(root: &Path, deadline: Instant) -> Result<Vec<(String, String)>, crate::Error> {
+pub(crate) fn mine_commits(
+    root: &Path,
+    deadline: Instant,
+) -> Result<Vec<(String, String)>, crate::Error> {
     let limit = format!("-n{MAX_MOVES}");
     let listed = git_bounded(
         root,
@@ -171,7 +170,7 @@ pub(super) fn held(
     let writers = entries.iter().map(|entry| entry.session_id.as_str());
     let writers = writers.chain(commits.iter().map(|(_, session)| session.as_str()));
     let live = live_in(state_dir, &workspace, writers, deadline)?;
-    let peers = PeerLines::read(me, root, &paths, &entries, &commits, &live, deadline);
+    let peers = PeerLines::read(me, root, &paths, &entries, &commits, &live, deadline)?;
     let found: Vec<Revert> = staged
         .iter()
         .flat_map(|(file, choice)| {

@@ -8,7 +8,7 @@ LangSpan has no screen of its own: your agents' status bars show it, and `langsp
 
 ## Read it from a script
 
-`langspan status --json` includes a `summary` across all workspaces. It groups the local sessions of the current coordinator run into active, waiting for a landing turn, needing human input, settled and snoozed; the first three add up to `total`. `refusals_today` counts the refused writes and held commits since local midnight.
+`langspan status --json` includes a `summary` across all workspaces. It groups the local sessions of the current coordinator run into active, waiting for a file that another session holds, settled and snoozed; the first two add up to `total`. `refusals_today` counts the refused writes and held commits since local midnight.
 
 ## Replay
 

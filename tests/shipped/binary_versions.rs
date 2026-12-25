@@ -165,7 +165,9 @@ fn version_line<'a>(findings: &'a [(bool, String)], binary: &Path) -> &'a (bool,
     let named = format!("{} version", binary.display());
     findings
         .iter()
-        .find(|(_, text)| text.starts_with("Hooks (claude-code)") && text.contains(&named))
+        .find(|(_, text)| {
+            text.starts_with("User-level hooks (claude-code)") && text.contains(&named)
+        })
         .unwrap_or_else(|| panic!("no version finding for {}: {findings:#?}", binary.display()))
 }
 
@@ -178,15 +180,8 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
         let mut command = Process::new(&keg);
         support::in_home(&mut command, &fixture.base.join("home"));
         command
-            .args([
-                "hooks",
-                "install",
-                "claude-code",
-                "--workspace",
-                "app",
-                "--root",
-            ])
-            .arg(&root)
+            .args(["install", "--hosts", "claude-code", "--home"])
+            .arg(fixture.base.join("home"))
             .arg("--apply")
             .arg("--state-dir")
             .arg(fixture.state_dir());
@@ -254,49 +249,30 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
     let keg = fixture.keg();
     let home = fixture.base.join("home");
     fs::create_dir_all(home.join(".claude")).unwrap();
-    for args in [
-        vec![
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "app",
-            "--root",
-            root.to_str().unwrap(),
-            "--apply",
-        ],
-        vec![
-            "install",
-            "--hosts",
-            "claude-code",
-            "--home",
-            home.to_str().unwrap(),
-            "--apply",
-        ],
-    ] {
-        let installed = support::output_once_not_busy(|| {
-            let mut command = Process::new(&keg);
-            support::in_home(&mut command, &home);
-            command
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(&args)
-                .arg("--state-dir")
-                .arg(fixture.state_dir());
-            command
-        });
-        assert!(installed.status.success(), "{args:?}: {installed:?}");
-    }
+    let args = [
+        "install",
+        "--hosts",
+        "claude-code",
+        "--home",
+        home.to_str().unwrap(),
+        "--apply",
+    ];
+    let installed = support::output_once_not_busy(|| {
+        let mut command = Process::new(&keg);
+        support::in_home(&mut command, &home);
+        command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .arg("--state-dir")
+            .arg(fixture.state_dir());
+        command
+    });
+    assert!(installed.status.success(), "{args:?}: {installed:?}");
     let old_bin = fixture.base.join("old/bin");
     fs::create_dir_all(&old_bin).unwrap();
     let old = old_bin.join("langspan");
     let older = older();
     rewrite_version(&old, &older);
-    repoint_event(
-        &root.join(".claude/settings.local.json"),
-        "PreToolUse",
-        &keg,
-        &old,
-    );
     repoint_event(
         &home.join(".claude/settings.json"),
         "PreToolUse",
@@ -313,9 +289,8 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
         .find(|(_, text)| text.contains(&named))
         .unwrap_or_else(|| panic!("no finding for {}: {findings:#?}", old.display()));
     assert!(!stale.0, "{}", stale.1);
-    for label in ["Hooks (claude-code)", "User-level hooks (claude-code)"] {
-        assert!(stale.1.contains(label), "{label}: {}", stale.1);
-    }
+    let label = "User-level hooks (claude-code)";
+    assert!(stale.1.contains(label), "{}", stale.1);
     assert!(stale.1.contains("is newer than this binary"), "{}", stale.1);
     let current = keg.display().to_string();
     assert!(
@@ -331,38 +306,25 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
     let keg = fixture.keg();
     let home = fixture.base.join("home");
     fs::create_dir_all(home.join(".claude")).unwrap();
-    for args in [
-        vec![
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "app",
-            "--root",
-            root.to_str().unwrap(),
-            "--apply",
-        ],
-        vec![
-            "install",
-            "--hosts",
-            "claude-code",
-            "--home",
-            home.to_str().unwrap(),
-            "--apply",
-        ],
-    ] {
-        let installed = support::output_once_not_busy(|| {
-            let mut command = Process::new(&keg);
-            support::in_home(&mut command, &home);
-            command
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(&args)
-                .arg("--state-dir")
-                .arg(fixture.state_dir());
-            command
-        });
-        assert!(installed.status.success(), "{args:?}: {installed:?}");
-    }
+    let args = [
+        "install",
+        "--hosts",
+        "claude-code",
+        "--home",
+        home.to_str().unwrap(),
+        "--apply",
+    ];
+    let installed = support::output_once_not_busy(|| {
+        let mut command = Process::new(&keg);
+        support::in_home(&mut command, &home);
+        command
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .arg("--state-dir")
+            .arg(fixture.state_dir());
+        command
+    });
+    assert!(installed.status.success(), "{args:?}: {installed:?}");
     let fifo = fixture.base.join("fifo-langspan");
     assert!(
         Process::new("mkfifo")
@@ -373,14 +335,14 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
     );
     let missing = fixture.base.join("gone/langspan");
     repoint_event(
-        &root.join(".claude/settings.local.json"),
+        &home.join(".claude/settings.json"),
         "PostToolUse",
         &keg,
         &fifo,
     );
     repoint_event(
         &home.join(".claude/settings.json"),
-        "PostToolUse",
+        "UserPromptSubmit",
         &keg,
         &missing,
     );
@@ -394,12 +356,6 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
         .unwrap_or_else(|| panic!("no finding for the FIFO: {findings:#?}"));
     assert!(!unread.0, "{}", unread.1);
     assert!(unread.1.contains("not a regular file"), "{}", unread.1);
-    let project = findings
-        .iter()
-        .find(|(_, text)| text.starts_with("claude-code hooks in "))
-        .unwrap_or_else(|| panic!("{findings:#?}"));
-    assert!(!project.0, "{}", project.1);
-    assert!(project.1.contains("no longer exists"), "{}", project.1);
     let user = findings
         .iter()
         .find(|(_, text)| text.starts_with("claude-code: ") && text.contains("settings.json: "))
@@ -417,15 +373,8 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
         let mut command = Process::new(&keg);
         support::in_home(&mut command, &fixture.base.join("home"));
         command
-            .args([
-                "hooks",
-                "install",
-                "claude-code",
-                "--workspace",
-                "app",
-                "--root",
-            ])
-            .arg(&root)
+            .args(["install", "--hosts", "claude-code", "--home"])
+            .arg(fixture.base.join("home"))
             .arg("--apply")
             .arg("--state-dir")
             .arg(fixture.state_dir());
@@ -446,7 +395,7 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     assert_eq!(code, Some(1), "{findings:#?}");
     let text = findings
         .iter()
-        .find(|(_, text)| text.starts_with("Hooks (claude-code)"))
+        .find(|(_, text)| text.starts_with("User-level hooks (claude-code)"))
         .unwrap_or_else(|| panic!("{findings:#?}"));
     assert!(!text.0, "{}", text.1);
     assert!(text.1.contains("does not record its version"), "{}", text.1);
@@ -527,22 +476,15 @@ fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_a
         let mut command = Process::new(&keg);
         support::in_home(&mut command, &home);
         command
-            .args([
-                "hooks",
-                "install",
-                "claude-code",
-                "--workspace",
-                "app",
-                "--root",
-            ])
-            .arg(&root)
+            .args(["install", "--hosts", "claude-code", "--home"])
+            .arg(fixture.base.join("home"))
             .arg("--apply")
             .arg("--state-dir")
             .arg(fixture.state_dir());
         command
     });
     assert!(installed.status.success(), "{installed:?}");
-    let settings = root.join(".claude/settings.local.json");
+    let settings = home.join(".claude/settings.json");
     fixture.start();
     let before = run_installed_hook(&settings, "SessionStart", &root, &home);
     assert!(before.status.success(), "before the upgrade: {before:?}");

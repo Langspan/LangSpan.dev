@@ -348,8 +348,6 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
             "--state-dir",
         ])
         .arg(f.state_dir())
-        .args(["--workspace", "work", "--root"])
-        .arg(&work)
         .args(["--budget-ms", "4000"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)
@@ -435,10 +433,9 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         // exec-replacing itself, so `caller_host()` skips the inner shell
         // wrapper and records the outer host process PID.
         format!(
-            "'{}' hook {vendor} {event_flag} --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < {name} >/dev/null; status=$?; exit $status",
+            "'{}' hook {vendor} {event_flag} --state-dir '{}' --budget-ms 4000 < {name} >/dev/null; status=$?; exit $status",
             env!("CARGO_BIN_EXE_langspan"),
-            f.state_dir().display(),
-            work.display()
+            f.state_dir().display()
         )
     };
     let mut agy = support::Owned::spawn(
@@ -535,8 +532,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             "--state-dir",
         ])
         .arg(f.state_dir())
-        .args(["--workspace", "work", "--root"])
-        .arg(&work)
         .args(["--budget-ms", "4000"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", crate::support::GIT_SETTINGS)

@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Registration, UserRegistration, Vendor, is_managed_for, is_user_managed_for};
+use super::{UserRegistration, Vendor, is_user_managed_for};
 
 fn remove_managed(
     vendor: Vendor,
@@ -50,30 +50,9 @@ fn remove_managed(
     }
 }
 
-/// Return the settings with LangSpan's entries replaced (install) or removed.
-pub fn plan(existing: Option<Value>, registration: Option<&Registration>) -> Result<Value, String> {
-    plan_for(Vendor::ClaudeCode, existing, registration)
-}
-
-/// Plan one host's registration without changing another host's entries or
-/// trust configuration. Codex inherits project trust from the native host.
-pub fn plan_for(
-    vendor: Vendor,
-    existing: Option<Value>,
-    registration: Option<&Registration>,
-) -> Result<Value, String> {
-    let command = registration.map(|r| move |event: &str| r.command_for_event(vendor, Some(event)));
-    plan_hooks(
-        vendor,
-        existing,
-        command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
-        &|hook| is_managed_for(vendor, hook),
-        HookFile::Project,
-    )
-}
-
-/// The same plan for the host's user-level file. Only user-level entries
-/// are replaced or removed; anything else in the file is left as it is.
+/// Plan one host's settings with a registration, or without any. Only
+/// LangSpan's entries are replaced or removed; anything else in the file is
+/// left as it is.
 pub fn plan_user_for(
     vendor: Vendor,
     existing: Option<Value>,
@@ -91,7 +70,6 @@ pub fn plan_user_for(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum HookFile {
-    Project,
     User,
     Grok,
 }
@@ -104,7 +82,6 @@ pub(super) fn plan_hooks(
     ours: &dyn Fn(&Value) -> bool,
     file: HookFile,
 ) -> Result<Value, String> {
-    let user = file != HookFile::Project;
     let events = match file {
         HookFile::Grok => super::grok::EVENTS.to_vec(),
         _ => vendor.hook_events(),
@@ -114,11 +91,7 @@ pub(super) fn plan_hooks(
         Some(Value::Object(map)) => map,
         Some(_) => return Err("settings file must contain a JSON object".into()),
     };
-    let table = if vendor == Vendor::Antigravity && !user {
-        super::ANTIGRAVITY_PROJECT_GROUP
-    } else {
-        vendor.table()
-    };
+    let table = vendor.table();
     if let Some(hooks) = settings.get(table)
         && !hooks.is_object()
     {

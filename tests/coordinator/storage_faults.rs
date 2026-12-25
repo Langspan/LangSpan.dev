@@ -34,6 +34,7 @@ impl World {
     fn new() -> Self {
         let base = support::scratch_dir("ls-st-fault");
         fs::create_dir_all(base.join("work")).unwrap();
+        support::git(&base.join("work"), &["init", "-q"]);
         support::private_dir(&base.join("state"));
         Self { base, daemon: None }
     }
@@ -101,8 +102,7 @@ impl World {
         let mut child = support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
-                .args(["hook", "claude-code", "--workspace", "work", "--root"])
-                .arg(self.work())
+                .args(["hook", "claude-code"])
                 .arg("--state-dir")
                 .arg(self.state())
                 .args(["--budget-ms", &BUDGET_MS.to_string()])

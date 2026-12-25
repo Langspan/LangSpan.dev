@@ -106,7 +106,7 @@ impl Session<'_> {
         };
         let mut located = write.locate(self, half);
         let calls = self.written_calls(&keys, edits, contents);
-        let attached = self.attach(ids).map(drop);
+        let attached = self.attach(ids);
         let (whole_file, started) =
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = self.called_names(&calls);
@@ -358,7 +358,7 @@ impl Session<'_> {
         deadline: Instant,
         (edits, contents): Writes,
     ) -> (Vec<String>, Vec<(String, Option<String>)>) {
-        use super::baseline::Since;
+        use crate::ownership::worktree::baseline::Since;
         let sessions: Vec<&str> = [Some(ids.session_id.as_str()), self.parent]
             .into_iter()
             .flatten()
@@ -371,7 +371,12 @@ impl Session<'_> {
             };
             let dirs = (self.config.state_dir.as_path(), self.root);
             let by = ids.operation_id.as_str();
-            match super::baseline::since_start(dirs, (&sessions, by), file, deadline) {
+            match crate::ownership::worktree::baseline::since_start(
+                dirs,
+                (&sessions, by),
+                file,
+                deadline,
+            ) {
                 Since::Unchanged => false,
                 Since::Changed(peer) => {
                     started.push((path.clone(), peer));

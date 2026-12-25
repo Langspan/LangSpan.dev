@@ -332,8 +332,8 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     .map_err(|error| format!("cannot open physical workspace: {error}"))?)
 }
 
-/// So often a scan begins anew when `HEAD`, a branch or the index moved while it
-/// ran, so that a merge is seen whole. Then what was read counts.
+/// So often a scan begins anew when a ref, the index or a listed file moved while
+/// it ran, so that a merge or a move is seen whole. Then what was read counts.
 const LOOKS: u32 = 3;
 
 /// `scan_with_limits`, reading only what changed since the scan that last
@@ -350,6 +350,7 @@ pub(crate) fn scan_with_memo(
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
     let mut looks = LOOKS;
+    ask |= memo.held_moves;
     loop {
         let refs = memo.refs();
         let before = memo::stamps(&refs);
@@ -358,7 +359,7 @@ pub(crate) fn scan_with_memo(
         }
         let read = memo.read(deadline, others)?;
         (ask, looks) = (true, looks - 1);
-        if looks == 0 || before == memo::stamps(&refs) {
+        if looks == 0 || before == memo::stamps(&refs) && memo.settled() {
             return Ok(memo.publish(read));
         }
     }

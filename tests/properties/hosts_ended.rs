@@ -117,10 +117,7 @@ fn a_finished_subagent_ends_in_every_repository_and_no_other_session_does() {
         let state = Scratch::new("e");
         let state_dir = state.0.join("s");
         let coordinator = Coordinator::start(&state_dir);
-        let config = Config {
-            user_level: true,
-            ..Config::new(state_dir, "", PathBuf::new(), Vendor::ClaudeCode)
-        };
+        let config = Config::new(state_dir, Vendor::ClaudeCode);
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut sessions = BTreeSet::new();
         let entered = its_own.iter().map(|at| (finished, *at)).chain(others);

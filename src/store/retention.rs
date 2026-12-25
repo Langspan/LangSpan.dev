@@ -16,7 +16,7 @@
 //! only a compaction that deleted events writes, and every event after that
 //! one is still in the log.
 
-use super::{Store, StoreResult, redact_event};
+use super::{Store, StoreResult};
 use langspan_core::{
     Command, CompactionReport, Event, LeaseStatus, Outcome, SnapshotRecord, State, apply,
 };
@@ -105,9 +105,8 @@ pub(super) fn replay_after(
             return Err("event history contains a non-positive sequence".into());
         }
         let json: String = row.get(1)?;
-        let mut event: Event = serde_json::from_str(&json)
+        let event: Event = serde_json::from_str(&json)
             .map_err(|error| format!("invalid persisted event at sequence {sequence}: {error}"))?;
-        redact_event(&mut event);
         before(u64::try_from(sequence)?, state)?;
         apply(state, &event).map_err(|error| {
             format!("invalid persisted transition at sequence {sequence}: {error}")

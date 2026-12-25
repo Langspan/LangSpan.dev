@@ -127,9 +127,6 @@ impl Store {
                     .is_none_or(|key| !self.inflight_output_told(session_id, key))
             });
         }
-        if let Outcome::CheckRecorded { check } = &mut outcome {
-            crate::text::redact::redact_check(check);
-        }
         if let Outcome::Adopted { recorded, .. } = outcome {
             let decision = decide(&self.state, original, request_id, now_ms);
             outcome = match decision.outcome {

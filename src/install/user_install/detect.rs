@@ -325,28 +325,6 @@ pub fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
         .collect()
 }
 
-/// The hosts to tell the owner about: proposed, present with no user-level
-/// install, and with no project install in any of `roots` (the registered
-/// workspaces) for this state directory.
-pub(crate) fn not_installed(
-    reports: &[HostReport],
-    roots: &[PathBuf],
-    state_dir: &Path,
-) -> Vec<Vendor> {
-    reports
-        .iter()
-        .filter(|report| report.not_installed())
-        .filter_map(|report| Vendor::from_name(report.name))
-        .filter(|&vendor| lacks_project_install(vendor, roots, state_dir))
-        .collect()
-}
-
-pub(crate) fn lacks_project_install(vendor: Vendor, roots: &[PathBuf], state: &Path) -> bool {
-    !roots
-        .iter()
-        .any(|root| install::install_at(vendor, state, root).is_some())
-}
-
 /// One daemon check: the hosts to hold as not installed, and why any host
 /// could not be inspected.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -358,15 +336,11 @@ pub(crate) struct Observation {
 /// What the daemon's check reports, given the hosts already `held` as not
 /// installed. A held host whose inspection is unknown stays held: neither
 /// an install nor a removal is established, so its notice is not cleared.
-pub(crate) fn observe(
-    reports: &[HostReport],
-    roots: &[PathBuf],
-    state_dir: &Path,
-    held: &[String],
-) -> Observation {
-    let mut not_installed: Vec<String> = not_installed(reports, roots, state_dir)
-        .into_iter()
-        .map(|vendor| vendor.name().to_owned())
+pub(crate) fn observe(reports: &[HostReport], held: &[String]) -> Observation {
+    let mut not_installed: Vec<String> = reports
+        .iter()
+        .filter(|report| report.not_installed())
+        .map(|report| report.name.to_owned())
         .collect();
     let mut errors = Vec::new();
     for report in reports {

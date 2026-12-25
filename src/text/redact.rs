@@ -30,12 +30,6 @@ pub(crate) fn redact(text: &str) -> String {
     redact_with_home(text, home.as_deref())
 }
 
-/// Whether `text` holds something redaction would replace, apart from the
-/// owner's home directory.
-pub fn contains_secret(text: &str) -> bool {
-    redact_with_home(text, None) != text
-}
-
 /// Redact every field of `command` that carries owner or agent text.
 pub fn redact_command(command: &mut Command) {
     match command {
@@ -48,9 +42,6 @@ pub fn redact_command(command: &mut Command) {
         Command::Remember { text, .. }
         | Command::SendMessage { text, .. }
         | Command::Handoff { text, .. } => *text = redact(text),
-        Command::RecordCheck { command, .. } => {
-            *command = redact_bounded(command, langspan_core::MAX_CHECK_COMMAND_BYTES);
-        }
         Command::ObserveCheckoutRun {
             command: Some(command),
             ..
@@ -59,12 +50,6 @@ pub fn redact_command(command: &mut Command) {
         }
         _ => {}
     }
-}
-
-/// Redact the command line of a check record that may have been stored
-/// before check commands were redacted, so it is never shown as typed.
-pub fn redact_check(check: &mut langspan_core::CheckRecord) {
-    check.command = redact_bounded(&check.command, langspan_core::MAX_CHECK_COMMAND_BYTES);
 }
 
 fn redact_bounded(text: &str, limit: usize) -> String {
@@ -643,7 +628,7 @@ mod tests {
         let home = Some("/Users/owner");
         let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
         for limit in [
-            langspan_core::MAX_CHECK_COMMAND_BYTES,
+            langspan_core::MAX_CHECKOUT_COMMAND_BYTES,
             langspan_core::MAX_PROMPT_SUMMARY_BYTES,
             langspan_core::MAX_INTENT_SUMMARY_BYTES,
         ] {

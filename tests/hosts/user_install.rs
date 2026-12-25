@@ -589,7 +589,7 @@ fn the_installed_user_level_hook_coordinates_any_repository_by_its_cwd() {
         &outside,
         &edit(&outside, &outside.join("x.txt"), "toolu_u2"),
     );
-    assert_eq!((coverage.as_str(), stdout.as_str()), ("unsupported", ""));
+    assert_eq!((coverage.as_str(), stdout.as_str()), ("no_repository", ""));
 
     let report = home.langspan(&["doctor"]);
     let text = String::from_utf8(report.stdout).unwrap();
@@ -738,88 +738,241 @@ fn an_entry_naming_the_default_state_dir_is_outdated_and_install_rewrites_it() {
     assert_eq!((home.files()[0].clone(), home.claude_json()), installed);
 }
 
-#[test]
-fn a_repository_with_a_project_install_is_left_to_that_install() {
-    let mut home = Home::new();
-    home.claude_and_codex();
-    home.ok(&["install", "--apply"]);
-    home.start();
-    let repo = home.repo("covered");
-    for vendor in ["claude-code", "codex"] {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args([
-                "hooks",
-                "install",
-                vendor,
-                "--workspace",
-                "covered",
-                "--apply",
-            ])
-            .arg("--root")
-            .arg(&repo)
-            .arg("--state-dir")
-            .arg(home.state_dir())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-    }
-    let claude = home.installed_command(".claude/settings.json", "PreToolUse");
-    let (stdout, coverage) = home.run_hook(
-        &claude,
-        &repo,
-        &edit(&repo, &repo.join("src/a.rs"), "toolu_p1"),
-    );
-    assert_eq!(
-        (coverage.as_str(), stdout.as_str()),
-        ("deferred_to_project", "")
-    );
-    let codex = home.installed_command(".codex/hooks.json", "SessionStart");
-    let start = json!({
-        "session_id": SESSION,
-        "hook_event_name": "SessionStart",
-        "cwd": repo.join("src"),
-        "source": "startup",
-    });
-    let (stdout, coverage) = home.run_hook(&codex, &repo, &start);
-    assert_eq!(
-        (coverage.as_str(), stdout.as_str()),
-        ("deferred_to_project", "")
-    );
-    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
-    else {
-        panic!("status expected");
-    };
-    assert!(
-        !state.workspaces().contains_key(&user_workspace_id(&repo)),
-        "the user-level hook registered nothing"
-    );
+fn codex_patch(cwd: &Path) -> Value {
+    json!({"session_id": SESSION, "turn_id": "turn", "cwd": cwd,
+        "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_use_id": "c1",
+        "tool_input": {"command": "*** Begin Patch\n*** Add File: x.txt\n+x\n*** End Patch"}})
 }
 
 #[test]
-fn a_user_level_hook_adopts_the_id_a_project_install_already_registered() {
+fn a_session_outside_a_repository_is_told_once_and_its_tool_calls_pass() {
+    let home = Home::new();
+    let plain = home.base.join("plain");
+    fs::create_dir(&plain).unwrap();
+    let sentence = "This folder is not in a Git repository, so LangSpan does not";
+    for (host, tool) in [
+        ("claude-code", edit(&plain, &plain.join("x.txt"), "toolu_1")),
+        ("codex", codex_patch(&plain)),
+    ] {
+        let start = json!({"session_id": SESSION, "hook_event_name": "SessionStart",
+            "cwd": plain, "source": "startup"});
+        let prompt = json!({"session_id": SESSION, "hook_event_name": "UserPromptSubmit",
+            "cwd": plain, "prompt": "go on"});
+        for (event, told) in [(start, true), (prompt, false), (tool, false)] {
+            let command = format!(
+                "'{}' hook {host} --state-dir '{}'",
+                env!("CARGO_BIN_EXE_langspan"),
+                home.state_dir().display()
+            );
+            let (stdout, coverage) = home.run_hook(&command, &plain, &event);
+            assert_eq!(coverage, "no_repository", "{host} {event}");
+            assert_eq!(
+                stdout.matches(sentence).count(),
+                usize::from(told),
+                "{stdout}"
+            );
+            assert_eq!(stdout.is_empty(), !told, "{stdout}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_where_git_fails_is_named_once_and_never_called_well() {
+    let mut home = Home::new();
+    home.start();
+    let repo = home.repo("theirs");
+    let settings = support::GIT_SETTINGS;
+    let of_another = format!(
+        "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL='{settings}' GIT_TEST_ASSUME_DIFFERENT_OWNER=1"
+    );
+    let run = |host: &str, event: &Value| {
+        let command = format!(
+            "{of_another} '{}' hook {host} --state-dir '{}'",
+            env!("CARGO_BIN_EXE_langspan"),
+            home.state_dir().display()
+        );
+        home.run_hook(&command, &repo, event)
+    };
+    let told = |stdout: &str| {
+        stdout.contains("does not coordinate your edits in this folder")
+            && stdout.contains("dubious ownership")
+            && stdout.contains("tell the person")
+    };
+    let mut turn = json!({"session_id": SESSION, "hook_event_name": "SessionStart",
+        "cwd": repo, "source": "startup"});
+    let write = edit(&repo, &repo.join("src/a.rs"), "toolu_1");
+    let mut later = write.clone();
+    later["session_id"] = "00000000-0000-4000-8000-0000000000ff".into();
+    for (host, event, says) in [
+        ("claude-code", &turn, true),
+        ("claude-code", &write, false),
+        ("claude-code", &later, true),
+        ("claude-code", &later, false),
+        ("codex", &codex_patch(&repo), true),
+    ] {
+        let (stdout, coverage) = run(host, event);
+        assert_eq!(coverage, "git_failed", "{host} {event}");
+        assert_eq!(told(&stdout), says, "{host} {event}: {stdout}");
+        assert_eq!(stdout.is_empty(), !says, "{stdout}");
+        assert!(!stdout.contains("permissionDecision"), "{stdout}");
+    }
+    turn = json!({"conversationId": SESSION, "workspacePaths": [repo], "invocationNum": 0});
+    let (stdout, _) = run("antigravity --event PreInvocation", &turn);
+    assert!(told(&stdout), "{stdout}");
+
+    let mut doctor = home.command(&["doctor"]);
+    let doctor = doctor
+        .current_dir(&repo)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", settings)
+        .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+    let said = String::from_utf8(doctor.output().unwrap().stdout).unwrap();
+    assert!(said.contains("because Git fails there"), "{said}");
+}
+
+#[test]
+fn install_and_uninstall_work_from_a_deleted_folder() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let gone = home.base.join("gone");
+    for (at, command) in ["install", "uninstall"].into_iter().enumerate() {
+        fs::create_dir(&gone).unwrap();
+        let words = [command, "--hosts", "claude-code,codex", "--apply"];
+        let mut run = Process::new("/bin/sh");
+        run.args(["-c", "rmdir \"$PWD\" && exec \"$0\" \"$@\""])
+            .arg(env!("CARGO_BIN_EXE_langspan"))
+            .args(words)
+            .arg("--home")
+            .arg(home.home())
+            .arg("--state-dir")
+            .arg(home.state_dir())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .current_dir(&gone);
+        let output = run.output().unwrap();
+        assert!(output.status.success(), "{command}: {output:?}");
+        let settings = home.home().join(".claude/settings.json");
+        let ours = fs::read_to_string(settings).is_ok_and(|text| text.contains("hook claude-code"));
+        assert_eq!(ours, at == 0, "{command}");
+    }
+}
+
+#[test]
+fn a_mere_warning_of_git_leaves_the_folder_coordinated() {
+    let mut home = Home::new();
+    home.start();
+    let repo = home.repo("warned");
+    let command = format!(
+        "GIT_TRACE=1 '{}' hook claude-code --state-dir '{}'",
+        env!("CARGO_BIN_EXE_langspan"),
+        home.state_dir().display()
+    );
+    let write = edit(&repo, &repo.join("src/new.rs"), "toolu_1");
+    let (_, coverage) = home.run_hook(&command, &repo, &write);
+    assert_eq!(coverage, "admitted");
+}
+
+/// An earlier version wrote hooks into one project too; both would run.
+#[test]
+fn hooks_left_in_one_project_do_nothing_and_the_install_names_them() {
+    let mut home = Home::new();
+    home.claude_and_codex();
+    let repo = home.repo("project");
+    let left = |host: &str, event: &str| {
+        format!(
+            "'{}' hook {host}{event} --state-dir '{}' --workspace 'w' --root '{}' # langspan-managed:{host}:v1",
+            env!("CARGO_BIN_EXE_langspan"),
+            home.state_dir().display(),
+            repo.display()
+        )
+    };
+    let commands = [
+        left("claude-code", ""),
+        left("codex", ""),
+        left("antigravity", " --event PreToolUse"),
+    ];
+    let files = [
+        ".claude/settings.local.json",
+        ".codex/hooks.json",
+        ".agents/hooks.json",
+    ];
+    for (file, command) in files.iter().zip(&commands) {
+        let path = repo.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let entry = json!([{"hooks": [{"type": "command", "command": command}]}]);
+        fs::write(path, json!({"hooks": {"PreToolUse": entry}}).to_string()).unwrap();
+    }
+    home.start();
+    let event = edit(&repo, &repo.join("src/a.rs"), "toolu_1").to_string();
+    for (command, answer) in commands.iter().zip(["", "", r#"{"decision":"allow"}"#]) {
+        let mut shell = Process::new("/bin/sh");
+        shell.args(["-c", command]).env("LANGSPAN_AUTOSTART", "off");
+        let ran = support::hook_output(&mut shell, &serde_json::from_str(&event).unwrap());
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(String::from_utf8(ran.stdout).unwrap(), answer);
+    }
+    let state = client::full_state(&home.state_dir()).unwrap();
+    assert!(state.workspaces().is_empty() && state.sessions().is_empty());
+
+    let said = install_said_in(&home, &repo.join("src"));
+    for file in files {
+        let path = repo.join(file).display().to_string();
+        assert_eq!(said.matches(&path).count(), 1, "{path}: {said}");
+    }
+    assert!(
+        said.contains("Delete the entries with `langspan-managed`"),
+        "{said}"
+    );
+}
+
+fn install_said_in(home: &Home, at: &Path) -> String {
+    let said = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .current_dir(at)
+        .args(["install", "--home"])
+        .arg(home.home())
+        .arg("--state-dir")
+        .arg(home.state_dir())
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&said.stdout).into_owned()
+}
+
+#[test]
+fn a_projects_old_server_and_rule_are_named_only_where_langspan_wrote_them() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let repo = home.repo("project");
+    let mcp = repo.join(".agents/mcp_config.json");
+    let rule = repo.join(".agents/rules/langspan.md");
+    fs::create_dir_all(rule.parent().unwrap()).unwrap();
+    let server = |command: &str| {
+        let state = home.state_dir();
+        let args = ["mcp", "--state-dir", state.to_str().unwrap()];
+        json!({"mcpServers": {"langspan": {"command": command, "args": args}}}).to_string()
+    };
+    fs::write(&mcp, server("/opt/someone/else")).unwrap();
+    fs::write(&rule, "Ask before you use LangSpan.\n").unwrap();
+    let said = install_said_in(&home, &repo);
+    assert!(!said.contains(repo.to_str().unwrap()), "{said}");
+
+    fs::write(&mcp, server(env!("CARGO_BIN_EXE_langspan"))).unwrap();
+    fs::write(&rule, "<!-- langspan-managed:skill:v1 -->\nold\n").unwrap();
+    let said = install_said_in(&home, &repo);
+    let named = format!(
+        "Delete the server `langspan` in {}, and the file {}.",
+        mcp.display(),
+        rule.display()
+    );
+    assert_eq!(said.matches(&named).count(), 1, "{named}: {said}");
+}
+
+#[test]
+fn a_hook_adopts_the_id_a_person_registered_for_the_repository() {
     let mut home = Home::new();
     home.claude_and_codex();
     home.ok(&["install", "--apply"]);
     home.start();
     let repo = home.repo("mixed");
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args([
-            "hooks",
-            "install",
-            "claude-code",
-            "--workspace",
-            "covered",
-            "--apply",
-        ])
-        .arg("--root")
-        .arg(&repo)
-        .arg("--state-dir")
-        .arg(home.state_dir())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
     let project = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["workspace", "add", "covered"])
@@ -1084,17 +1237,6 @@ fn a_homebrew_install_names_the_stable_opt_path_and_survives_an_upgrade() {
         home_arg,
         "--apply",
     ]);
-    brew(&[
-        "hooks",
-        "install",
-        "claude-code",
-        "--workspace",
-        "app",
-        "--root",
-        root,
-        "--apply",
-    ]);
-
     let stable = home.base.join("brew/opt/langspan/bin/langspan");
     let quoted = format!("'{}'", stable.display());
     let claude: Value =
@@ -1106,9 +1248,7 @@ fn a_homebrew_install_names_the_stable_opt_path_and_survives_an_upgrade() {
     );
     let user = home.installed_command(".claude/settings.json", "PreToolUse");
     assert!(user.starts_with(&quoted), "{user}");
-    let project = fs::read_to_string(repo.join(".claude/settings.local.json")).unwrap();
-    assert!(project.contains(&quoted), "{project}");
-    assert!(!project.contains("Cellar"), "{project}");
+    assert!(!user.contains("Cellar"), "{user}");
 
     brew_keg(&home.base, "0.2.0");
     fs::remove_dir_all(old).unwrap();
@@ -1725,71 +1865,6 @@ fn doctor_warns_when_codex_would_not_read_the_whole_section() {
     );
 }
 
-#[test]
-fn antigravity_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
-    use langspan::{cli::skill, install::Vendor};
-    let home = Home::new();
-    let root = home.repo("project");
-    let hooks = |args: &[&str]| {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(args)
-            .arg("--root")
-            .arg(&root)
-            .arg("--state-dir")
-            .arg(home.state_dir())
-            .output()
-            .unwrap()
-    };
-    let rule = root.join(".agents/rules/langspan.md");
-    let dry = hooks(&["hooks", "install", "antigravity", "--workspace", "demo"]);
-    assert!(dry.status.success(), "{dry:?}");
-    let dry = String::from_utf8(dry.stdout).unwrap();
-    assert!(
-        dry.contains(&format!("{} would become (", rule.display())),
-        "{dry}"
-    );
-    assert!(!rule.exists());
-
-    let applied = hooks(&[
-        "hooks",
-        "install",
-        "antigravity",
-        "--workspace",
-        "demo",
-        "--apply",
-    ]);
-    assert!(applied.status.success(), "{applied:?}");
-    assert_eq!(
-        fs::read_to_string(&rule).unwrap(),
-        skill::render(Vendor::Antigravity)
-    );
-    let doctor = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["doctor", "--root"])
-        .arg(&root)
-        .arg("--home")
-        .arg(home.home())
-        .arg("--state-dir")
-        .arg(home.state_dir())
-        .output()
-        .unwrap();
-    let text = String::from_utf8(doctor.stdout).unwrap();
-    assert!(!text.contains("LangSpan skill"), "{text}");
-
-    let removed = hooks(&["hooks", "remove", "antigravity", "--apply"]);
-    assert!(removed.status.success(), "{removed:?}");
-    assert!(!rule.exists());
-    assert!(
-        !root.join(".agents/hooks.json").exists() || {
-            let settings: Value =
-                serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
-                    .unwrap();
-            settings == json!({})
-        }
-    );
-}
-
 const HOSTS: [&str; 3] = ["claude-code", "codex", "antigravity"];
 
 #[test]
@@ -2045,7 +2120,7 @@ fn hosts_recognizes_each_antigravity_data_directory_and_uses_it_in_the_plan() {
             .any(|finding| {
                 finding["detail"]
                     .as_str()
-                    .is_some_and(|detail| detail.starts_with("antigravity: no user-level install"))
+                    .is_some_and(|detail| detail.starts_with("antigravity: not installed"))
             })
     };
     assert!(!doctor_sees_host());
@@ -2076,6 +2151,9 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     fs::create_dir_all(&bin).unwrap();
     let marks = format!("#!/bin/sh\n: > '{}'\n", home.base.join("RAN").display());
     support::write_executable(bin.join("agy"), &marks);
+    let path = std::env::var("PATH").unwrap();
+    let git = format!("#!/bin/sh\nexport PATH='{path}'\nexec git \"$@\"\n");
+    support::write_executable(bin.join("git"), &git);
     let present = |name| host(&home.hosts(), name)["present"].clone();
     let named = home.home().to_string_lossy().into_owned();
     let doctor = |path: &Path, option: &[&str]| {
@@ -2091,12 +2169,12 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     };
     // Codex has no global macOS application bundle, so only PATH is checked.
     support::write_executable(bin.join("codex"), &marks);
-    let codex = "codex: no user-level install";
+    let codex = "codex: not installed";
     assert!(doctor(&bin, &[]).contains(codex));
     assert!(!doctor(Path::new("test-bin"), &[]).contains(codex));
     let text = doctor(&bin, &["--home", &named]);
     assert!(text.contains(r#""problems":0"#), "{text}");
-    assert!(!text.contains(": no user-level install"), "{text}");
+    assert!(!text.contains(": not installed"), "{text}");
     assert_eq!(present("antigravity"), false);
     let local = home.write(".local/bin/agy", &marks);
     assert_eq!(present("antigravity"), false);
@@ -2243,7 +2321,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     let doctor = || String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
     let report = doctor();
     assert!(
-        report.contains("note antigravity: no user-level install"),
+        report.contains("note antigravity: not installed"),
         "{report}"
     );
     let repo = home.repo("project");
@@ -2269,7 +2347,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     }
     let report = doctor();
     assert!(
-        report.contains("FIX antigravity: no user-level install"),
+        report.contains("FIX antigravity: not installed"),
         "{report}"
     );
     assert!(
