@@ -188,6 +188,8 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             "daemon",
             "doctor",
             "init",
+            "land-refused",
+            "agree",
             "land",
             "replay",
             "two-sessions",

@@ -14,7 +14,7 @@ cargo run --locked --manifest-path tools/release-smoke/Cargo.toml -- \
   packaged --binary target/release/langspan --report packaged.tsv
 ```
 
-It needs `node` (18 or later), `npm`, `git` and `tar` on `PATH`, and it makes no network request.
+It needs `node` (18 or later), `npm`, `git`, `tar` and `script` on `PATH`, and it makes no network request.
 
 The test uses the packaging path the release uses:
 
@@ -29,7 +29,9 @@ Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR`
 - starts the coordinator in its default state directory under the new `HOME`;
 - runs `doctor`, which must find no problem;
 - creates a Git repository with `.langspan/land.json`, a gate script and a local bare remote, and registers it as a workspace;
-- lands a commit onto the bare remote through the gate;
+- runs `land` on a commit before anybody agreed to it: it must refuse with exit status 1 and that reason, and the bare remote must not move;
+- agrees as a person does: runs `langspan setup` and, in the repository, `langspan line on`, and types `y` to each in a terminal that `script` opens;
+- lands the commit onto the bare remote through the gate;
 - runs `replay`;
 - sends the hook calls of two sessions that edit one file, to a coordinator of their own: the second is refused with the conflict notice while the first holds the file and admitted afterwards, and nothing is left behind;
 - times `--version` and `replay`, last, so that a slow run does not hide a fault in another step;
@@ -39,12 +41,15 @@ The test fails if any of these happens:
 
 - the npm tarball or the release archive lacks a packaged file, or holds one outside its allowlist (`NPM_REQUIRED`, `ARCHIVE_REQUIRED`), such as a source map;
 - the median of 9 runs is over its limit: 20 ms for `--version`, 15 ms for `replay`;
+- `land` works without the yes, or fails for another reason;
 - the second session is not refused and then admitted, or its coordinator or files stay behind;
 - the release archive packs `langspan` without every execute bit, which `install.sh` and Homebrew would install as packed;
 - an installed file is not executable;
 - the installed command or binary resolves outside the new `HOME`;
 - `doctor` or `replay` prints a path outside the scratch directory;
 - any command, or the coordinator's log, prints the host's own home directory. A `PATH` entry the test passed in, such as an nvm copy of `node`, does not count.
+
+LangSpan takes the yes only from a person. When an agent runs this test, `line on` refuses and the test fails at `agree`: run it in CI or in a terminal of your own.
 
 A failed run keeps its scratch directory and prints its path.
 
@@ -74,7 +79,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - a tarball without `package/install.js` fails at `tarball-contents`;
 - an archive without `NOTICE` fails before anything is installed;
 - an archive whose `langspan` is packed 0644 fails before anything is installed;
-- a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load;
+- a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load.
 
 ## The report format
 
