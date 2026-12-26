@@ -26,7 +26,7 @@ Close Claude Code if it's open, because setup changes its settings. Then go to y
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-Free and open source, for macOS and Linux. No account, no tracking. It shows you what it would add to your tools' own settings and asks first. After that, it runs in the background only while your agents work.
+Free and open source, for macOS and Linux. No account, no tracking. It shows you what it would add to the settings of your tools and of Git, and asks first. After that, it runs in the background only while your agents work.
 
 [Homebrew, npm and other ways to install](docs/install.md) · [What leaves your machine](docs/reference/what-leaves-your-machine.md)
 

@@ -39,7 +39,7 @@ The plan is about a screen long:
 | Item | Detail |
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
-| Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). One more line is for your Git settings (`~/.gitconfig`), which get the [check before each push](checks-and-landing.md#set-it-up). |
 | Landing | Agents work in folders of their own. Their commits wait in one line. `langspan line off` stops automatic checks and pushes. Bring waiting commits into your checkout with `langspan line land`. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`, and for Codex `config.toml` gets it under `sandbox_workspace_write.writable_roots`. Uninstall takes both out again. In a repository that names its check, the plan also asks for [your yes to the first check and push](checks-and-landing.md#your-yes-once-per-repository) there. |
 
 If setup cannot detect a supported host, it explains how to select one with
