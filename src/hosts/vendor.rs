@@ -79,6 +79,10 @@ impl Vendor {
     pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
         self == Self::ClaudeCode && start == Some("resume")
     }
+
+    pub(crate) fn commits_directly(self) -> bool {
+        self != Self::Codex
+    }
 }
 
 pub fn quote(word: &str) -> String {

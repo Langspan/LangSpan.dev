@@ -9,8 +9,8 @@ pub(crate) use super::head_files::{read as read_blobs, unchanged as unchanged_si
 pub(crate) use super::left_by_0_71::refusal as refusal_in_an_old_folder;
 pub(crate) use super::line_authors::before_stop;
 pub(crate) use super::own_folder::{
-    MOVES, Own, Touch, after_a_commit, anothers, end_turns, folder_for, line_back, news,
-    own_folder_in, settle as settle_folder, takes_over, touched, unfinished, wake,
+    MOVES, Own, Touch, after_a_commit, announced, anothers, end_turns, folder_for, line_back, news,
+    own_folder_in, prepare, settle as settle_folder, takes_over, touched, unfinished, wake,
 };
 pub(crate) use super::shell_credit::{Candidate, record_shell, reformat_authors};
 use super::{liveness::live_in, uncommitted};

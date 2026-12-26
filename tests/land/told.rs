@@ -23,6 +23,199 @@ fn begins() -> (World, Owned) {
     (world, daemon)
 }
 
+const HERE: &str = "Read here as you like, but make every change in your own folder: ";
+
+fn announced(agent: &Agent) -> PathBuf {
+    assert_eq!(agent.told.matches(HERE).count(), 1, "{}", agent.told);
+    let line = agent
+        .told
+        .lines()
+        .find(|line| line.starts_with(HERE))
+        .unwrap();
+    assert!(line.len() <= 300);
+    line[HERE.len()..]
+        .strip_suffix(". `git commit` there is all.")
+        .unwrap()
+        .into()
+}
+
+fn first_write(agent: &Agent) -> PathBuf {
+    let folder = announced(agent);
+    assert!(!folder.exists());
+    let told = agent.write(&folder.join("first.txt"), "mine\n").unwrap();
+    assert!(!told.contains(HERE));
+    assert!(folder.join("check.sh").exists());
+    assert_eq!(
+        fs::read_to_string(folder.join("first.txt")).unwrap(),
+        "mine\n"
+    );
+    folder
+}
+
+fn prompt(agent: &Agent) -> String {
+    let reply = agent.event_with(
+        "UserPromptSubmit",
+        &agent.world.person(),
+        ("", &json!({})),
+        &json!({"prompt": "write first.txt"}),
+    );
+    reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn announced_folder_before_landing_consent() {
+    let world = World::new();
+    world.on();
+    world.never_asked();
+    let agent = world.agent(ONE);
+    assert!(!prompt(&agent).contains(HERE));
+    let folder = first_write(&agent);
+    let said = agent.commits(&folder, "first.txt");
+    assert!(said.contains("wait locally"), "{said}");
+    assert_eq!(world.on_main(), ["base"]);
+}
+
+#[test]
+fn announced_folder_at_the_first_prompt_after_setup() {
+    let world = World::new();
+    let mut agent = world.agent(ONE);
+    assert!(!agent.told.contains(HERE));
+    world.on();
+    agent.told = prompt(&agent);
+    assert!(!prompt(&agent).contains(HERE));
+    first_write(&agent);
+}
+
+#[test]
+fn announced_folder_is_remembered_after_a_checkout_refusal() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = announced(&agent);
+    assert_eq!(agent.sent_away(), folder);
+    fs::remove_dir_all(folder).unwrap();
+    assert!(!prompt(&agent).contains(HERE));
+}
+
+#[test]
+fn announced_folder_waits_while_off() {
+    for off in [&["off"][..], &["off", "everywhere"]] {
+        let world = World::new();
+        world.on();
+        assert!(world.line(&world.person(), off).0);
+        let mut agent = world.agent(ONE);
+        assert!(!agent.told.contains(HERE));
+        assert!(!prompt(&agent).contains(HERE));
+        if off.len() == 2 {
+            assert!(world.line(&world.person(), &["on", "everywhere"]).0);
+        } else {
+            world.on();
+        }
+        agent.told = prompt(&agent);
+        announced(&agent);
+    }
+}
+
+#[test]
+fn announced_folder_is_made_for_the_first_write_and_the_commit_lands() {
+    let (world, _daemon) = begins();
+    let agent = world.agent(ONE);
+    let folder = first_write(&agent);
+    agent.commits(&folder, "first.txt");
+    world.lands("first write lands", "first.txt");
+    let shell = world.agent(TWO);
+    let folder = announced(&shell);
+    assert!(!folder.exists());
+    let command = format!("cd {} && echo shell > second.txt", folder.display());
+    shell.runs(&command).unwrap();
+    assert!(folder.join("check.sh").exists());
+    assert!(
+        world
+            .command("sh", &world.person())
+            .args(["-c", &command])
+            .status()
+            .unwrap()
+            .success()
+    );
+    shell.commits(&folder, "second.txt");
+    world.lands("shell write lands", "second.txt");
+}
+
+#[test]
+fn announced_folder_is_made_before_cd_or_redirection() {
+    let world = World::new();
+    world.on();
+    for id in [ONE, TWO] {
+        let agent = world.agent(id);
+        let folder = announced(&agent);
+        assert!(!folder.exists());
+        let path = folder.display();
+        let command = if id == ONE {
+            format!("cd {path} && echo x > first.txt")
+        } else {
+            format!("echo x > {path}/first.txt")
+        };
+        agent.runs(&command).unwrap();
+        assert!(folder.join("check.sh").exists());
+        assert!(
+            world
+                .command("sh", &world.person())
+                .args(["-c", &command])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(fs::read_to_string(folder.join("first.txt")).unwrap(), "x\n");
+    }
+}
+
+#[test]
+fn announced_folder_is_withheld_when_the_project_directory_is_blocked() {
+    let world = World::new();
+    world.on();
+    let folder = announced(&world.agent(ONE));
+    fs::rename(folder.parent().unwrap(), world.base.join("moved")).unwrap();
+    fs::write(folder.parent().unwrap(), "occupied").unwrap();
+    assert!(!world.agent(TWO).told.contains(HERE));
+}
+
+#[test]
+fn announced_folder_is_ready_for_a_standalone_cd() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = announced(&agent);
+    agent.runs(&format!("cd \"{}\"", folder.display())).unwrap();
+    assert!(folder.join("check.sh").exists());
+}
+
+#[test]
+fn announced_folder_matches_the_refusal_and_is_only_told_where_needed() {
+    let world = World::new();
+    assert!(!world.agent(ONE).told.contains(HERE));
+    world.on();
+    first_write(&world.agent(ONE));
+    let agent = world.agent(TWO);
+    let folder = announced(&agent);
+    assert!(!folder.exists());
+    assert_eq!(agent.sent_away(), folder);
+    assert!(
+        !world
+            .agent_that_starts(("claude-code", TWO), &folder)
+            .told
+            .contains(HERE)
+    );
+    assert_eq!(announced(&world.agent(TWO)), folder);
+    git(&world.person(), &["checkout", "-qb", "topic"]);
+    assert!(!world.agent(THREE).told.contains(HERE));
+    git(&world.person(), &["checkout", "-q", "main"]);
+    assert!(world.line(&world.person(), &["off"]).0);
+    assert!(!world.agent(THREE).told.contains(HERE));
+}
+
 fn commits(folder: &Path, file: &str, text: &str) {
     fs::write(folder.join(file), text).unwrap();
     git(folder, &["add", file]);

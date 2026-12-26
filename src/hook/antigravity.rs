@@ -224,12 +224,10 @@ fn lifecycle(
         }
         let parent = event.parent(&resolved.workspace_id);
         let hears = begins && parent.is_none();
+        let host = scoped_session(conversation, &resolved.workspace_id);
         let mut reply = hook::lifecycle_resolved(
             SOURCE,
-            (
-                &scoped_session(conversation, &resolved.workspace_id),
-                parent,
-            ),
+            (&host, parent),
             kind.clone(),
             event_name,
             &resolved,
@@ -237,6 +235,7 @@ fn lifecycle(
             BRIEFING_LIMIT.saturating_sub(used + separator),
         );
         if hears {
+            let session = format!("{SOURCE}.{host}");
             super::own_folder::tell_news(&resolved, &mut reply, event_name, &session);
         }
         if let Some(text) = context(&reply) {
@@ -285,12 +284,12 @@ fn tool_call(
         .filter(|args| args.is_object())
         .ok_or_else(|| unsupported("Antigravity tool call has no args"))?;
     let text = |key: &str| args.get(key).and_then(Value::as_str);
-    let resolve = |folder| {
-        crate::hook_workspace::resolve_workspace(
-            config,
-            folder,
-            crate::hook_workspace::HookDeadline::new(deadline, pre),
-        )
+    let by = crate::hook_workspace::HookDeadline::new(deadline, pre);
+    let resolve = |folder, file, shell| {
+        let resolved = crate::hook_workspace::resolve_workspace(config, folder, by)?;
+        let host = scoped_session(conversation, &resolved.workspace_id);
+        super::own_folder::prepare_target(&resolved, &host, folder, file, shell, by)?;
+        Ok(resolved)
     };
     if tool == SHELL_TOOL {
         let command = text("CommandLine")
@@ -306,7 +305,7 @@ fn tool_call(
         {
             return Err(refused);
         }
-        let config = resolve(folder)?;
+        let config = resolve(folder, None, Some(command))?;
         let operation = hook::shell_operation(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
@@ -326,7 +325,7 @@ fn tool_call(
         false => Reply::not_read("the tool call names no file"),
     })?;
     let cwd = event.directory(Some(file_path));
-    let config = resolve(cwd)?;
+    let config = resolve(cwd, Some(file_path), None)?;
     let key = file_key(&config.root, cwd, file_path)
         .map_err(|error| Reply::none("unsupported", error))?;
     let phase = match (pre, reads, event.failed()) {
