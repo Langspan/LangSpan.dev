@@ -497,9 +497,9 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     let builder = Builder::new();
     builder.variant("slow");
     support::write_prewarmed_executable(
-        builder.dir.join("fake/sleep"),
+        builder.dir.join("fake/perl"),
         format!(
-            "#!/bin/sh\nPATH=/bin:/usr/bin\n{}\necho \"$1\" > \"$FAKE_CARGO_DIR/slept\"\n",
+            "#!/bin/sh\nPATH=/bin:/usr/bin\ncase $2 in sleep*) ;; *) exec perl \"$@\" ;; esac\n{}\necho \"$3\" > \"$FAKE_CARGO_DIR/slept\"\nexec perl -e \"$2\" 0 \"$4\"\n",
             support::until_there("$FAKE_CARGO_DIR/pid")
         ),
     );
@@ -522,6 +522,29 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     let key = entries(&builder.cache());
     assert_eq!(key.len(), 1, "{key:?}");
     assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_fails_at_once_leaves_no_watchdog_that_holds_the_output() {
+    let builder = Builder::new();
+    builder.variant("fails");
+    let slow = builder.dir.join("slow");
+    fs::write(
+        &slow,
+        "set -T\ntrap 'case \"$BASH_SUBSHELL $BASH_COMMAND\" in 0*) ;; *\"=\\$!\") sleep 1 ;; esac' DEBUG\n",
+    )
+    .unwrap();
+    support::write_prewarmed_executable(
+        builder.dir.join("fake/cargo"),
+        "#!/bin/sh\nsleep 0.4\nexit 1\n",
+    );
+    let output = builder
+        .command(500, true)
+        .env("BASH_ENV", slow)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 #[cfg(unix)]
