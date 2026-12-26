@@ -62,6 +62,20 @@ again and merge. The same write sent again is allowed through to Antigravity's
 own policy. A `read_file` or `view_file` of the current file admits the write;
 if the file changes after that read, the write is refused.
 
+## Let finished work go in
+
+Before LangSpan pushes for the first time, it needs your yes. Antigravity
+1.5.25 cancels that question without showing it, so answer it in a terminal, in
+your project's folder:
+
+```sh
+langspan line on
+```
+
+It shows the address, the branch and the check, and asks `Agree? [y/N]`.
+[Your yes, once per repository](../usage/checks-and-landing.md#your-yes-once-per-repository)
+says what it covers.
+
 ## Check that it works
 
 Run:
