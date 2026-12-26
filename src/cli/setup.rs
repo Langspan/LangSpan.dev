@@ -961,8 +961,7 @@ fn plan_and_apply(
         if !this_version_answers(&state_dir, false) {
             return Ok(1);
         }
-        println!("Already set up; nothing to change.");
-        next_steps(&tools);
+        already_set_up(&state_dir, agreed, &tools)?;
         return Ok(u8::from(!codex.settle(digest.as_deref())?));
     }
     if !verbose && files > 0 {
@@ -991,6 +990,9 @@ fn plan_and_apply(
             show_grok_import(&home);
             return Ok(0);
         }
+    }
+    if lands {
+        own_folder::make_folders_before_a_tool_starts(&state_dir)?;
     }
     if files > 0 {
         without = user_install(true, options, Mode::ApplyInSetup { lands })?.2;
@@ -1075,6 +1077,19 @@ fn chosen_tools(options: &BTreeMap<String, String>) -> String {
         tools.push_str(crate::hosts::vendor::GROK_BUILD);
     }
     tools
+}
+
+fn already_set_up(
+    state_dir: &std::path::Path,
+    agreed: bool,
+    tools: &str,
+) -> Result<(), crate::Error> {
+    if agreed {
+        own_folder::make_folders_before_a_tool_starts(state_dir)?;
+    }
+    println!("Already set up; nothing to change.");
+    next_steps(tools);
+    Ok(())
 }
 
 fn next_steps(tools: &str) {

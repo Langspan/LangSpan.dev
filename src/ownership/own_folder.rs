@@ -539,10 +539,14 @@ pub(crate) fn has_agreed(state_dir: &Path) -> bool {
     state_dir.join(AGREED).exists()
 }
 
-pub(crate) fn agree(state_dir: &Path) -> Result<(), Error> {
+pub(crate) fn make_folders_before_a_tool_starts(state_dir: &Path) -> Result<(), Error> {
     for folders in [agents::FOLDERS, agents::CODEX_FOLDERS] {
         crate::fs::local::private_directory(&state_dir.join(folders))?;
     }
+    Ok(())
+}
+
+pub(crate) fn agree(state_dir: &Path) -> Result<(), Error> {
     crate::fs::local::private_file(&state_dir.join(AGREED), true)?;
     Ok(())
 }

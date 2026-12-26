@@ -96,12 +96,6 @@ fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
 
     let done = world.person_agrees_to_setup();
     assert!(world.settings().contains(&world.folders()), "{done}");
-    for all in ["state/folders", "state/codex-folders"] {
-        assert!(
-            world.base.join(all).is_dir(),
-            "a tool that starts now ignores {all}"
-        );
-    }
     let agent = world.agent(TWO);
     let folder = agent.sent_away_soon();
     fs::write(folder.join("a.txt"), "x\n").unwrap();
@@ -314,6 +308,35 @@ fn claude_code_may_write_in_the_folders_until_langspan_goes() {
     assert_eq!(world.settings(), own);
     assert_eq!(world.lines_on(), 0, "the line outlives LangSpan");
     assert!(!world.base.join("state/landing-agreed").exists());
+}
+
+#[test]
+fn an_allowed_folder_is_there_before_a_tool_can_start_and_ignore_it() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let all = ["state/folders", "state/codex-folders"].map(|one| world.base.join(one));
+    fs::create_dir(world.base.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(world.base.join("elsewhere"), &all[0]).unwrap();
+    let refused = world.person_agrees_to_setup();
+    assert!(allowed_or_none(&world.settings()).is_empty(), "{refused}");
+    fs::remove_file(&all[0]).unwrap();
+
+    let done = world.person_agrees_to_setup();
+    assert_eq!(allowed_or_none(&world.settings()), [world.folders()]);
+    assert!(all.iter().all(|one| one.is_dir()), "{done}");
+    for one in &all {
+        fs::remove_dir(one).unwrap();
+    }
+    let again = world.person_agrees_to_setup();
+    assert!(again.contains("Already set up"), "{again}");
+    assert!(all.iter().all(|one| one.is_dir()), "{again}");
+}
+
+fn allowed_or_none(settings: &str) -> Vec<String> {
+    match settings {
+        "" => Vec::new(),
+        settings => allowed(settings),
+    }
 }
 
 #[test]
