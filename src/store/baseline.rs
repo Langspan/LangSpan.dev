@@ -1,6 +1,7 @@
 use super::{IDENTITY_CHANGED, StoreResult, scan::observed_file_state};
 use crate::git::observer::{
-    Change, Files, Look, common::Stored, diff_from, holds_commit, same_root, with_digests,
+    Change, Files, Look, changed_in_git, common::Stored, diff_from, holds_commit, same_root,
+    with_digests,
 };
 use langspan_core::validate_observed_file;
 use serde::{Deserialize, Serialize};
@@ -130,6 +131,7 @@ pub(crate) struct VerifiedBaseline {
     pub(super) scan: Arc<Look>,
     pub(super) same: bool,
     pub(super) changes: Vec<Change>,
+    pub(super) committed_files: Option<u32>,
     rows: Option<Rows>,
     pub(crate) scanned_from_ms: Option<u64>,
 }
@@ -169,6 +171,7 @@ impl VerifiedBaseline {
             scan: snapshot.clone(),
             same: true,
             changes: Vec::new(),
+            committed_files: None,
             rows: None,
             scanned_from_ms: snapshot.scanned_from_ms,
             previous,
@@ -187,6 +190,8 @@ impl VerifiedBaseline {
         let changes = diff_from(previous.map(|previous| &**previous), snapshot);
         checked.changes = with_digests(root, changes, Instant::now() + LONGEST_ASK)?;
         if let Some(previous) = previous {
+            checked.committed_files =
+                changed_in_git(previous, snapshot, Instant::now() + LONGEST_ASK);
             checked.scan = carried(previous, snapshot);
         }
         checked.same = previous.is_some_and(|previous| same_scan(previous, &checked.scan));
