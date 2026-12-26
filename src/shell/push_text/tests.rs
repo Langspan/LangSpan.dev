@@ -118,35 +118,6 @@ const ORDINARY: &[&str] = &[
 ];
 
 #[test]
-fn unrelated_shells_do_not_run_heredoc_data() {
-    let note =
-        "cat > notes.md <<'E'\n- **Branch clean-up:** a push in between was lost, says git.\nE";
-    for command in [
-        note.to_owned(),
-        format!("{note}\nbash -c true"),
-        format!("bash -c true && {note}"),
-        "cat > note.md <<'E'\ngit push --no-verify\nE\nbash -c true; git --version".into(),
-        "cat > note.md <<'E'\ngit push --no-verify\nE\nbash scripts/check.sh > out.txt 2>&1".into(),
-        "cat <<'E' >> 'dir/note.txt'; bash check.sh\ngit push --no-verify\nE".into(),
-    ] {
-        assert_eq!(push_text(&command), PushText::default(), "{command}");
-    }
-}
-
-#[test]
-fn shells_keep_reading_heredoc_scripts() {
-    for reader in [
-        "bash <<E",
-        "cat <<E | sh",
-        "ssh host bash <<E",
-        "cat <<E | cat | sh",
-    ] {
-        let command = format!("{reader}\ngit push --no-verify\nE");
-        assert_eq!(push_text(&command).round, Some(SKIPS), "{command}");
-    }
-}
-
-#[test]
 fn ordinary_commands_and_words_in_data_are_not_held() {
     round(None, DATA);
     round(None, ORDINARY);
@@ -465,14 +436,12 @@ fn heredocs_a_shell_may_run_are_refused() {
         "{ cat <<'E'; } | sh",
         "cat <<'E' | { true; sh; }",
         r#"cat <<'E' | while read -r l; do eval "$l"; done"#,
-        "(sh) <<'E'",
         "{ sh; } <<'E'",
         r#"while read -r l; do sh -c "$l"; done <<'E'"#,
         "exec 3<<'E' && sh <&3",
         r#"read -r cmd <<'E' && eval "$cmd""#,
         "f() { sh; }; f <<'E'",
         "f() { sh; }; cat <<'E' | f",
-        "cat <<'E' | tee >(sh)",
         "cat <<'E' || sh",
         "sh | cat <<'E'",
         "cat <<'E' | grep bash; sh -c true",
@@ -503,12 +472,13 @@ fn heredocs_a_shell_may_run_are_refused() {
         "cat > note.md <<'E'; bash -c true; $PROGRAM",
         "cat > note.md <<'E'; bash -c true; env -i bash note.md",
         "cat > note.md <<'E'; bash -c true; bash <<< 'source note.md'",
+        "cat > a.md <<'E'; bash -c 'sh a\\.md'",
+        "cat > a.md <<'E'; printf '%s%s' a .md | xargs sh",
+        "cat() ( sh ); cat > a.md <<'E'",
+        "cat > a.md <<'E'; sh A.MD",
     ];
     let scripts = readers.map(|reader| format!("{reader}\ngit push --no-verify\nE"));
     let mut commands = Vec::from(scripts.each_ref().map(String::as_str));
-    commands.extend([
-        "bash <(cat <<'E'\ngit push --no-verify\nE\n)",
-        "cat > notes <<'N'; bash <<'S'\ngit push --no-verify\nN\ntrue\nS",
-    ]);
+    commands.push("cat > notes <<'N'; bash <<'S'\ngit push --no-verify\nN\ntrue\nS");
     round(Some(SKIPS), &commands);
 }

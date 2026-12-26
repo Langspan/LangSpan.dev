@@ -126,7 +126,7 @@ impl Written {
         };
         let (mut here, mut moved) = (cwd.clone(), false);
         for command in &commands {
-            for (_, text) in &command.substituted {
+            for text in &command.substituted {
                 self.read(text, &here, nesting + 1);
             }
             self.at(&command.writes, &here);

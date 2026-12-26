@@ -41,7 +41,7 @@ pub(crate) struct PushText {
 pub(crate) fn push_text(command: &str) -> PushText {
     let mut found = PushText::default();
     if may_push(command) {
-        found.read(command, 0, false);
+        found.read(command, 0);
     }
     found.refuse(found.pushes && found.settings, SETTINGS);
     found
@@ -181,7 +181,7 @@ fn joined(words: &[Word]) -> String {
 }
 
 impl PushText {
-    fn read(&mut self, text: &str, nesting: usize, shell_input: bool) {
+    fn read(&mut self, text: &str, nesting: usize) {
         let commands = match Lexer::new(text).commands() {
             Ok(commands) if nesting <= MAX_NESTING && text.len() <= MAX_GIT_COMMAND_BYTES => {
                 commands
@@ -196,29 +196,15 @@ impl PushText {
             }
         };
         let into_a_shell = commands.iter().any(|command| runs_text(&command.words));
-        let reads_input = shell_input
-            || into_a_shell
-            || commands
-                .iter()
-                .flat_map(|c| &c.substituted)
-                .any(|(op, sub)| {
-                    *op == '>'
-                        && Lexer::new(sub)
-                            .segments()
-                            .is_ok_and(|parts| parts.iter().any(|words| runs_text(words)))
-                });
         for command in &commands {
-            for (op, sub) in &command.substituted {
-                self.read(sub, nesting + 1, *op == '<' && runs_text(&command.words));
+            for text in &command.substituted {
+                self.read(text, nesting + 1);
             }
-            let script = reads_input
-                && command.input.is_some()
-                && (shell_input || !note(command, &commands));
-            self.command(command, into_a_shell, script, nesting);
+            self.command(command, into_a_shell, nesting);
         }
     }
 
-    fn command(&mut self, command: &Command, into_a_shell: bool, script: bool, nesting: usize) {
+    fn command(&mut self, command: &Command, into_a_shell: bool, nesting: usize) {
         let words = command.words.as_slice();
         let printed = matches!(words.first().map(name), Some("echo" | "printf"));
         let pushes = words.iter().any(|word| word.text == "push");
@@ -260,20 +246,12 @@ impl PushText {
             self.pushes = true;
             self.refuse(true, SKIPS);
         }
-        if (into_a_shell || script) && (git.is_none() || printed) {
-            let arguments = if into_a_shell {
-                joined(words.get(1..).unwrap_or_default())
-            } else {
-                String::new()
-            };
-            let input = command
-                .input
-                .as_deref()
-                .filter(|_| script)
-                .unwrap_or_default();
+        if into_a_shell && (git.is_none() || printed) {
+            let arguments = joined(words.get(1..).unwrap_or_default());
+            let input = command.input.as_deref().unwrap_or_default();
             for text in [arguments.as_str(), input] {
                 if may_push(text) {
-                    self.read(text, nesting + 1, false);
+                    self.read(text, nesting + 1);
                     self.refuse(self.pushes && clears(words), SETTINGS);
                     let expands = words.iter().any(|word| word.expanded);
                     self.refuse(self.pushes && expands && text == arguments, OPTIONS);
@@ -321,7 +299,7 @@ impl PushText {
             self.refuse(has(sets), SETTINGS);
             self.refuse(may_push(&text) && unreadable(rest), OPTIONS);
             if may_push(&text) {
-                self.read(&text, nesting + 1, false);
+                self.read(&text, nesting + 1);
             }
         }
     }
@@ -361,30 +339,6 @@ fn directory(word: &Word) -> Option<String> {
 
 fn runs_text(words: &[Word]) -> bool {
     words.iter().any(|word| RUN_TEXT.contains(&name(word)))
-}
-
-fn note(command: &Command, commands: &[Command]) -> bool {
-    let ([cat], [target]) = (command.words.as_slice(), command.writes.as_slice()) else {
-        return false;
-    };
-    if cat.literal() != Some("cat")
-        || command.other_io
-        || target.expanded
-        || !(target.text.ends_with(".md") || target.text.ends_with(".txt"))
-    {
-        return false;
-    }
-    let file = name(target);
-    let names = |text: &str| text.contains(file) || text.contains(['*', '?', '[', '{', '$', '`']);
-    let mentions = |word: &Word| word.expanded || names(&word.text);
-    !commands.iter().any(|other| {
-        let mut words = other.words.iter().chain(&other.reads);
-        other.substituted.iter().any(|(_, sub)| sub.contains(file))
-            || !std::ptr::eq(other, command)
-                && (words.any(mentions)
-                    || other.writes.iter().any(mentions)
-                    || other.input.as_deref().is_some_and(names))
-    })
 }
 
 #[cfg(test)]

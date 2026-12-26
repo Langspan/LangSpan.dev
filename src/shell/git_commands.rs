@@ -57,7 +57,7 @@ fn steps_in(
         words, substituted, ..
     } in Lexer::new(command).commands()?
     {
-        for (_, text) in &substituted {
+        for text in &substituted {
             steps_in(text, cwd.clone(), cwd_known, nesting + 1, steps)?;
         }
         let words = command_words(&words);
@@ -125,7 +125,7 @@ fn moves_checkout_in(command: &str, nesting: usize) -> bool {
         command
             .substituted
             .iter()
-            .any(|(_, text)| moves_checkout_in(text, nesting + 1))
+            .any(|text| moves_checkout_in(text, nesting + 1))
             || match command_words(&command.words) {
                 [first, rest @ ..] if first.text == "git" || first.text.ends_with("/git") => {
                     subcommand(rest).is_some_and(|name| CHECKOUT_SUBCOMMANDS.contains(&name))
@@ -435,11 +435,9 @@ impl Part {
 #[derive(Default)]
 pub(super) struct Command {
     pub(super) words: Vec<Word>,
-    pub(super) substituted: Vec<(char, String)>,
+    pub(super) substituted: Vec<String>,
     pub(super) input: Option<String>,
     pub(super) writes: Vec<Word>,
-    pub(super) reads: Vec<Word>,
-    pub(super) other_io: bool,
     pub(super) ends_a_subshell: bool,
 }
 
@@ -448,7 +446,7 @@ pub(super) struct Lexer {
     at: usize,
     pending: Vec<(String, bool, bool)>,
     depth: usize,
-    substituted: Vec<(char, String)>,
+    substituted: Vec<String>,
 }
 
 impl Lexer {
@@ -471,27 +469,27 @@ impl Lexer {
             .collect())
     }
 
-    fn substitute(&mut self, operator: char) -> Result<(), &'static str> {
+    fn substitute(
+        &mut self,
+        skip: fn(&mut Self) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         let start = self.at;
         self.depth += 1;
-        let skipped = match operator {
-            '`' => self.backquoted(),
-            _ => self.substitution(),
-        };
+        let skipped = skip(self);
         self.depth -= 1;
         skipped?;
         if self.depth == 0 {
             let end = self.at.saturating_sub(1).max(start);
             let text = self.chars.get(start..end).unwrap_or_default();
-            self.substituted.push((operator, text.iter().collect()));
+            self.substituted.push(text.iter().collect());
         }
         Ok(())
     }
 
     fn backquote(&mut self, quoted: bool) -> Result<(), &'static str> {
         let kept = self.substituted.len();
-        self.substitute('`')?;
-        if let Some((_, text)) = self.substituted.get_mut(kept) {
+        self.substitute(Self::backquoted)?;
+        if let Some(text) = self.substituted.get_mut(kept) {
             let mut decoded = String::with_capacity(text.len());
             let mut chars = text.chars().peekable();
             while let Some(c) = chars.next() {
@@ -541,11 +539,6 @@ impl Lexer {
                     let mut said = segments.iter_mut().rev();
                     if let Some(last) = said.find(|one| !one.words.is_empty()) {
                         last.ends_a_subshell |= c == ')';
-                        if c == '|' && self.peek(0) == Some('|') {
-                            self.at += 1;
-                        } else {
-                            last.other_io |= c == '|';
-                        }
                     }
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
@@ -575,13 +568,9 @@ impl Lexer {
                 '<' | '>' if self.peek(1) == Some('(') => self.word_part(&mut word)?,
                 '<' | '>' => {
                     let here_string = c == '<' && self.peek(1) == Some('<');
-                    let descriptor = word
-                        .as_ref()
-                        .filter(|w| {
-                            !w.text.is_empty() && w.text.bytes().all(|b| b.is_ascii_digit())
-                        })
-                        .map(|w| w.text == "1");
-                    if descriptor.is_some() {
+                    if word.as_ref().is_some_and(|w| {
+                        !w.text.is_empty() && w.text.bytes().all(|b| b.is_ascii_digit())
+                    }) {
                         word = None;
                     }
                     end_word(&mut segments, &mut word);
@@ -591,16 +580,12 @@ impl Lexer {
                         "]]" => false,
                         _ => inside,
                     });
-                    let start = self.at;
                     self.at += 1;
                     let mut copies = false;
                     while matches!(self.peek(0), Some('>' | '&' | '|' | '<')) {
                         copies |= self.peek(0) == Some('&');
                         self.at += 1;
                     }
-                    let redirect = self.chars.get(start..self.at);
-                    let stdout =
-                        descriptor != Some(false) && matches!(redirect, Some(['>'] | ['>', '>']));
                     while matches!(self.peek(0), Some(' ' | '\t')) {
                         self.at += 1;
                     }
@@ -618,18 +603,14 @@ impl Lexer {
                         let digits = |c: char| c.is_ascii_digit() || c == '-';
                         to.text == "/dev/null" || copies && to.text.trim_matches(digits).is_empty()
                     });
-                    if let Some(command) = segments.last_mut() {
-                        command.other_io |= !stdout || nowhere || compares;
-                        if here_string {
-                            command.input =
-                                target.and_then(|text| text.literal().map(str::to_owned));
-                        } else if !(nowhere || compares) {
-                            if c == '>' {
-                                command.writes.extend(target);
-                            } else {
-                                command.reads.extend(target);
-                            }
-                        }
+                    if c == '>'
+                        && !(nowhere || compares)
+                        && let Some(command) = segments.last_mut()
+                    {
+                        command.writes.extend(target.clone());
+                    }
+                    if here_string && let Some(command) = segments.last_mut() {
+                        command.input = target.and_then(|text| text.literal().map(str::to_owned));
                     }
                 }
                 _ => self.word_part(&mut word)?,
@@ -645,7 +626,6 @@ impl Lexer {
         segments.retain(|command| {
             !(command.words.is_empty()
                 && command.substituted.is_empty()
-                && command.input.is_none()
                 && command.writes.is_empty())
         });
         Ok(segments)
@@ -720,7 +700,7 @@ impl Lexer {
             '<' | '>' if self.peek(0) == Some('(') => {
                 word.expanded = true;
                 self.at += 1;
-                self.substitute(c)?;
+                self.substitute(Self::substitution)?;
             }
             '*' | '?' | '[' | '~' | '{' => {
                 word.expanded = true;
@@ -767,7 +747,7 @@ impl Lexer {
         match self.peek(0) {
             Some('(') => {
                 self.at += 1;
-                self.substitute('$')
+                self.substitute(Self::substitution)
             }
             Some('{') => {
                 self.at += 1;
@@ -834,7 +814,7 @@ impl Lexer {
                 }
                 '$' if self.peek(0) == Some('(') => {
                     self.at += 1;
-                    self.substitute('$')?;
+                    self.substitute(Self::substitution)?;
                 }
                 '`' => {
                     let quoted = brace.quoted || brace.double;
@@ -869,7 +849,7 @@ impl Lexer {
             .collect())
     }
 
-    fn heredoc_substitutions(body: &str) -> Result<Vec<(char, String)>, &'static str> {
+    fn heredoc_substitutions(body: &str) -> Result<Vec<String>, &'static str> {
         let mut lexer = Self::new(body);
         while let Some(c) = lexer.peek(0) {
             lexer.at += 1;
@@ -877,7 +857,7 @@ impl Lexer {
                 '\\' if matches!(lexer.peek(0), Some('$' | '`' | '\\' | '\n')) => lexer.at += 1,
                 '$' if lexer.peek(0) == Some('(') => {
                     lexer.at += 1;
-                    lexer.substitute('$')?;
+                    lexer.substitute(Self::substitution)?;
                 }
                 '$' if lexer.peek(0) == Some('{') => {
                     lexer.at += 1;
