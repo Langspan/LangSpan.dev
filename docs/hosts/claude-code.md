@@ -27,7 +27,7 @@ Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.claude/settings.json` | Hooks for 11 events |
+| `~/.claude/settings.json` | LangSpan's hooks |
 | `~/.claude.json` | The MCP server `langspan` |
 | `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-start` in sibling directories |
 

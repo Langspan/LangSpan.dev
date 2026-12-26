@@ -32,7 +32,7 @@ Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.gemini/config/hooks.json` | A hook definition named `langspan` for 4 events, beside your own |
+| `~/.gemini/config/hooks.json` | A hook definition named `langspan`, beside your own |
 | `~/.gemini/config/mcp_config.json` | The MCP server `langspan` |
 | `~/.gemini/config/rules/langspan.md` | The LangSpan skill, as an always-on rule |
 | `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a team, shared with the other tools that read this folder |
