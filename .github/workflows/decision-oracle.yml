@@ -28,7 +28,6 @@ jobs:
           git --config-env="http.${GITHUB_SERVER_URL}/.extraheader=AUTH_HEADER" fetch --no-tags --depth=1 origin "$BASE_SHA"
           runner_ref="$BASE_SHA"
           if ! git cat-file -e "$runner_ref:scripts/frozen-decision-oracle.sh"; then
-            # The first promotion to main has the vectors but predates the runner.
             runner_ref=6ad34918d9b34998cc4048cb89441314807294f5
             git --config-env="http.${GITHUB_SERVER_URL}/.extraheader=AUTH_HEADER" fetch --no-tags --depth=1 origin "$runner_ref"
           fi

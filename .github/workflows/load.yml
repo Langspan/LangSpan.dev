@@ -1,16 +1,8 @@
 name: Load
-# The whole test suite on main once a night, under load: every test runs
-# once (no retry), with one test thread per vCPU of the runner, so a test
-# that passes alone but fails when the machine is busy shows. A local
-# baseline on an Apple M-series laptop (8 December 2026) ran 3,144 tests
-# four times this way with no failure. Not a required check; a failure
-# opens or updates one issue and changes nothing else.
 on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
-# No token permission unless a job asks for it; only flake-report writes,
-# and only issues.
 permissions: {}
 env:
   CARGO_INCREMENTAL: 0
@@ -21,7 +13,6 @@ jobs:
   load:
     name: Load
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    # A cold build, then the suite.
     timeout-minutes: 120
     permissions:
       contents: read
@@ -46,15 +37,10 @@ jobs:
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       - name: Build the tests
         run: cargo nextest run --workspace --locked --no-run
-      # One thread per vCPU, as the local baseline ran one per core (18 on
-      # an 18-core laptop): the runner is loaded fully without running more
-      # tests at once than it has CPUs.
       - name: Run every test once
         run: |
           echo "vCPUs: $(nproc)"
           cargo nextest run --workspace --locked --profile ci --no-fail-fast --retries 0 --test-threads "$(nproc)"
-      # The failed tests' names, from the JUnit report, at most 30, for the
-      # issue. Names only: no test output leaves the runner this way.
       - name: Name the failed tests
         id: failed
         if: failure()
@@ -71,11 +57,6 @@ jobs:
           print(",".join(seen[:30]))
           ' target/nextest/ci/junit.xml 2>/dev/null || true)
           echo "names=$names" >> "$GITHUB_OUTPUT"
-  # A failed load run opens one issue labelled flake, or comments on it while
-  # it is open, so a test that keeps failing under load stays one issue. Only
-  # this job can write, and only issues; it checks out nothing and runs no
-  # repository code. The body is the commit, the run's link and the failed
-  # tests' names, quoted as data.
   flake-report:
     name: Load flake report
     needs: [load]
@@ -98,7 +79,6 @@ jobs:
             if [ -n "$name" ]; then printf -- "- \`%s\`\n" "$name"; fi
           done)
           body=$(printf 'The nightly load run failed on main at %s: the whole suite, once, with no retry and one test thread per vCPU.\n\n%s\n\nRun: %s\n\nA test that passes alone and fails under load is a flaky test: give it a deterministic fix (docs/development-process.md).' "${SHA:-an unknown commit}" "${list:-No failed test was named; the build or the runner failed. See the run.}" "$RUN_URL")
-          # The label, made once; an existing one is left as it is.
           gh label create flake --color FBCA04 --description 'A test that fails only sometimes' 2>/dev/null || true
           number=$(gh issue list --state open --label flake --search "\"$TITLE\" in:title" --json number,title \
             --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')

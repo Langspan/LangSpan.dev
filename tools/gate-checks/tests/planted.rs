@@ -33,6 +33,9 @@ tests/a.rs | #[expect(dead_code)] fn f() {} | tests/a.rs:2: tests: 1 lint suppre
 src/app.rs | // why | src/app.rs:2: rs: 1 comment lines, 0 allowed. LangSpan blocks comments (ADR 0064)
 src/app.rs | /// why | src/app.rs:2: rs-doc: 1 comment lines
 a.sh | echo '# no' "# no"  # why | a.sh:2: sh: 1 comment lines
+a.yaml | key: value # why | a.yaml:2: yaml: 1 comment lines
+a.yml | # why | a.yml:2: yaml: 1 comment lines
+a.toml | key = "# data" # why | a.toml:2: toml: 1 comment lines
 tests/a.rs | fn a() { wait_for("x", Duration::from_secs(4), f); } | tests/a.rs:2: tests: 1 raw sleeps or waits shorter than 5 s, 0 allowed. Wait on the real signal
 tests/a.rs | fn a() { sleep(Duration::from_secs(1)); } | tests/a.rs:2: a fixed sleep of 200 ms or more; wait on the condition
 tests/a.rs | fn a() { wait_for("x", Duration::from_secs(180), f); } | tests/a.rs:2: a limit no shorter than the time after which nextest kills the test; lower it

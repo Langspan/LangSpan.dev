@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Holds CI's build cache under its size limit (.github/workflows/check.yml).
-# Adds up the size of each path in CACHE_PATHS (one per line, `~` for the
-# home; a missing path counts as 0) and writes save=true to $GITHUB_OUTPUT
-# when the total is at most LIMIT_MB megabytes, and save=false with a
-# warning otherwise. Main runs it after pruning what the cache doesn't keep,
-# and saves only on save=true.
 set -euo pipefail
 
 : "${CACHE_PATHS:?set CACHE_PATHS to the cached paths, one per line}"

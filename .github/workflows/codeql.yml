@@ -1,8 +1,4 @@
 name: CodeQL
-# Advanced setup, replacing GitHub's default setup: only the languages this
-# repository has, with the analysis tuned by .github/codeql/codeql-config.yml.
-# Advisory: results go to the code scanning tab and never gate a merge.
-# The default setup must be off for this workflow to upload.
 on:
   push:
     branches: [main]
@@ -19,8 +15,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      contents: read # check out the repository
-      security-events: write # upload the results to code scanning
+      contents: read
+      security-events: write
     strategy:
       fail-fast: false
       matrix:

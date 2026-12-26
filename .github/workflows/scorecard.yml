@@ -1,10 +1,4 @@
 name: Scorecard
-# OpenSSF Scorecard: https://github.com/ossf/scorecard-action
-# Results go to the code scanning tab and, with publish_results, to the
-# public Scorecard API for the README badge. Publishing requires this
-# workflow to keep the action's restrictions: no top-level env or write
-# permission, and only the listed actions in the analysis job.
-# Runs only in the public repository; skipped in any other copy.
 on:
   branch_protection_rule:
   schedule:
@@ -22,9 +16,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read # check out the repository
-      security-events: write # upload the SARIF to code scanning
-      id-token: write # publish results to the Scorecard API
+      contents: read
+      security-events: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

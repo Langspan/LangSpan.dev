@@ -1,11 +1,4 @@
 name: Nightly DST
-# The deterministic simulations at 100,000 seeds each, and the writer of the
-# landing line killed at every step, every night on main or when started by
-# hand. The simulations are the lib's `sim_tests` (src/store/sim_tests.rs,
-# src/daemon/unix/owner_sim_tests.rs, src/daemon/liveness_worker/sim_tests.rs);
-# the landing gate and the full lane run each at its default 16 to 24 seeds.
-# A pull request that changes the landing line runs the killed writer.
-# Not a required check.
 on:
   schedule:
     - cron: "41 4 * * *"
@@ -20,8 +13,6 @@ on:
       - src/checks/landing/**
       - tests/land/line_writer.rs
       - .github/workflows/dst-nightly.yml
-# No token permission unless a job asks for it; only nightly-report writes,
-# and only issues.
 permissions: {}
 env:
   CARGO_INCREMENTAL: 0
@@ -29,9 +20,6 @@ concurrency:
   group: dst-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Builds the lib's unit tests once and archives them for the shards, which
-  # build nothing. It restores main's Linux build cache from check.yml, read
-  # only (docs/security/threat-model.md#ci-build-cache).
   build:
     name: DST build
     if: github.event_name != 'pull_request'
@@ -76,14 +64,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-  # Shard K of N runs every simulation on its own seed range, K-th of N
-  # equal parts of the total, through LANGSPAN_DST_SEED_START and
-  # LANGSPAN_DST_SEEDS (src/time.rs). Measured on an Apple M5 Max debug
-  # build at 1,000 seeds: the store crash sim takes 40 ms a seed, the owner
-  # sim 8.8, the store writer sim 7.6 and the liveness sim 5.2, so the crash
-  # sim sets a shard's time (about 11 minutes locally for 16,667 seeds;
-  # expect two to three times that on a standard runner). A failing seed
-  # names itself and the command that reruns it alone.
   sims:
     name: DST seeds ${{ matrix.shard }}
     needs: [build]
@@ -107,7 +87,6 @@ jobs:
         with:
           name: dst-tests
           path: ${{ runner.temp }}
-      # An artifact keeps no file mode.
       - name: Put the test runner on PATH
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
@@ -168,9 +147,6 @@ jobs:
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       - name: Kill the line's writer at every step
         run: cargo nextest run --locked -p langspan --test land --profile dst --ignore-default-filter --run-ignored only --no-capture a_writer_killed_at_every_step_loses_nothing
-  # A failed nightly run opens one issue, or comments on it while it is open.
-  # Only this job can write, and only issues; it checks out nothing and runs
-  # no repository code. The body is only the commit and the run's link.
   nightly-report:
     name: Nightly DST report
     needs: [build, sims, killed-writer]

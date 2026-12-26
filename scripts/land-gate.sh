@@ -1,8 +1,4 @@
 #!/usr/bin/env sh
-# The landing gate: what `langspan land COMMIT...` runs on exactly the result
-# before it pushes (.langspan/land.json, ADR 0054): `gate-checks tier1`, the
-# checks that end within a minute. The full suite is scripts/check.sh, which
-# CI runs on main after the push.
 set -eu
 policy_scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 case "${1:-}" in

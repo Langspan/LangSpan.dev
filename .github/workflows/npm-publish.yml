@@ -1,28 +1,4 @@
 name: npm publish
-# Publishes one release's npm package: `langspan` (packaging/npm), the
-# CLI launcher staged from the release's SHA256SUMS. It carries
-# npm provenance for this run.
-#
-# The release workflow calls this one once its published archives pass
-# verification. It publishes its draft with the workflow's own token, and
-# GitHub starts no workflow for an event that token causes, so the release
-# event alone would never start this one. A release a person publishes starts
-# it, and a dispatch with a release's tag publishes that release again.
-#
-# npm trusted publishing: no npm token. npm 11.5.1 or later exchanges this
-# job's GitHub OIDC token for a short-lived publish credential. The package
-# trusts release.yml, the workflow that calls this one, so only that call can
-# publish. A run started here by a dispatch or a release event is not a
-# trusted caller and npm refuses its publish; to publish that way, the owner
-# first adds npm-publish.yml as a trusted publisher of the package on
-# npmjs.com (docs/security/threat-model.md#npm-publishing).
-#
-# The job runs in the npm-release environment, whose deployment branch
-# policy allows the branch main alone. release.yml's call runs on main, and
-# npm's trusted publisher for it is bound to that environment, so a run on
-# any other ref gets no publish credential. A release event runs on its tag
-# and is refused there; dispatch a republish on main, since the job checks
-# out the tag it is given. The release event of a pre-release skips the job.
 on:
   release:
     types: [published]
@@ -51,15 +27,13 @@ jobs:
     environment: npm-release
     permissions:
       contents: read
-      id-token: write # npm trusted publishing and provenance
-      attestations: read # gh attestation verify
+      id-token: write
+      attestations: read
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      # A published release only: the withdraw job marks a failed one as a
-      # prerelease.
       - name: Check the tag names a published release
         run: |
           set -euo pipefail
@@ -73,14 +47,19 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      # The archives the CLI package pins, each checked against SHA256SUMS
-      # and its build attestation from the release workflow.
       - name: Download and verify the release archives
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
           gh release download "$TAG" --pattern SHA256SUMS --pattern 'langspan-*.tar.gz'
+          for archive in langspan-*.tar.gz; do
+            awk -v file="$archive" '
+              length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/ && substr($0, 67) == file { n++ }
+              END { exit n != 1 }
+            ' SHA256SUMS ||
+              { echo "Expected exactly one checksum for $archive" >&2; exit 1; }
+          done
           grep '\.tar\.gz$' SHA256SUMS | sha256sum --check --strict
           for archive in langspan-*.tar.gz; do
             gh attestation verify "$archive" --repo "$GH_REPO" \
@@ -94,11 +73,8 @@ jobs:
           node-version: "22.18"
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-      # Node 22's npm 10 can't publish through OIDC; 11.5.1 is the first that
-      # can. One exact version, checked against the registry's integrity hash.
       - name: Install npm 11.5.1
         run: npm install -g npm@11.5.1 --ignore-scripts --no-audit --no-fund # zizmor: ignore[adhoc-packages] - one pinned npm release, which trusted publishing needs; Node 22 ships npm 10
-      # The suite runs against the release's own Linux binary.
       - name: Test the CLI package
         working-directory: packaging/npm
         run: node --test test/package.test.js
@@ -113,7 +89,6 @@ jobs:
           got=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$manifest")
           [ "$got" = "$VERSION" ] ||
             { echo "$manifest has version $got, not $VERSION from $TAG; nothing was published" >&2; exit 1; }
-      # It skips a version npm already has, so a rerun passes.
       - name: Publish langspan
         run: |
           if npm view "langspan@$VERSION" version >/dev/null 2>&1; then

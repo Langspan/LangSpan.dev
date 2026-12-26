@@ -1,20 +1,4 @@
 name: Prune landed branches
-# Nightly (`schedule`) or on demand (`workflow_dispatch`, a dry run unless
-# `dry_run` is unticked), delete a branch only when all of these hold:
-# - it is not trunk, main, cla-signatures or a dependabot/* branch;
-# - `git cherry origin/main <branch>` lists at least one commit already on
-#   main (`-`) and none missing from it (`+`);
-# - it holds no merge commit main lacks, since `git cherry` skips merges and a
-#   merge can carry content of its own;
-# - its tip commit is at least 24 hours old;
-# - no open pull request has it as head or base;
-# - its tip is still the commit checked when the deletion is sent.
-# At most MAX_DELETIONS (25) branches are deleted a run; past that the job
-# logs that it stopped at the cap, and the next run takes the rest.
-# Each deletion is logged as `DELETED <branch> <tip sha>` in the job output and
-# the job summary, so a wrongly deleted branch can be pushed back from that sha.
-# A branch name with characters outside [A-Za-z0-9._/-] is skipped, not
-# deleted, since its ref path would need URL encoding.
 on:
   schedule:
     - cron: '41 6 * * *'
@@ -53,6 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           cutoff=$(( $(date +%s) - 86400 ))
+          repo_id=$(gh api "repos/$GH_REPO" --jq .node_id)
           deleted=0
           printf '## Prune landed branches\n\nDry run: %s\n\n' "$DRY_RUN" >> "$GITHUB_STEP_SUMMARY"
           echo 'A branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.' >> "$GITHUB_STEP_SUMMARY"
@@ -97,7 +82,13 @@ jobs:
             if [ "$DRY_RUN" = true ]; then
               line="WOULD DELETE $branch $tip"
             else
-              gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch" --silent
+              gh api graphql --silent -f repo="$repo_id" -f ref="refs/heads/$branch" -f tip="$tip" -F query=@- <<'GRAPHQL'
+                mutation($repo: ID!, $ref: GitRefname!, $tip: GitObjectID!) {
+                  updateRefs(input: {repositoryId: $repo, refUpdates: [{
+                    name: $ref, beforeOid: $tip, afterOid: "0000000000000000000000000000000000000000"
+                  }]}) { clientMutationId }
+                }
+          GRAPHQL
               line="DELETED $branch $tip"
             fi
             echo "$line"

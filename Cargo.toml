@@ -8,8 +8,6 @@ license = "Apache-2.0"
 repository = "https://github.com/Langspan/LangSpan.dev"
 homepage = "https://langspan.dev"
 
-# The path lives here so release-please skips the target-specific entry below:
-# it fails on a target dependency that has a path and no version.
 [workspace.dependencies]
 
 [package]
@@ -23,8 +21,6 @@ repository.workspace = true
 homepage.workspace = true
 description = "Local cooperative coordination for AI coding agents"
 
-# Its tests are the library's: a test program of its own is 64 MB more to
-# link and for macOS to examine.
 [[bin]]
 name = "langspan"
 path = "src/main.rs"
@@ -52,9 +48,6 @@ rustix = { version = "=1.1.6", features = ["pty", "stdio"] }
 [profile.dev]
 debug = "line-tables-only"
 
-# The bundled SQLite is C that every store read and write runs through, and
-# each event insert evaluates the events table's partial-index predicates.
-# Unoptimized, inserting 2,000,000 events took 56 s (#1565); optimized, 21 s.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
 
