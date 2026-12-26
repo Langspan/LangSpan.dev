@@ -142,7 +142,7 @@ Then run `langspan setup`, read the plan and answer yes. Setup shows LangSpan's 
 
 An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 
-Your first agent session in a repository registers its workspace. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
+Your first agent session in a repository registers its workspace. Start your agents in your own checkout. After your yes to setup, each one makes its changes in [a copy of its own](usage/checks-and-landing.md#landing-by-itself). Before that, they share your checkout, and LangSpan [checks each write](concepts/shared-checkout.md). Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
 
 <a id="verify-a-download"></a>
 

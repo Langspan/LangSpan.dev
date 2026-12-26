@@ -9,9 +9,9 @@ skill tells it how. In Claude Code you can also type `/langspan-start GOAL`.
 
 Your conversation leads. It splits the goal and starts the agents with the
 tool's own subagents. Each one is an ordinary LangSpan session: it hears what
-the others change, is refused an edit that overlaps another's, and commits its
-own lines. Subagents work in the
-folder of the session that started them. `langspan status` lists them all.
+the others change, and commits its own work. A subagent that changes something gets
+[a folder of its own](checks-and-landing.md#landing-by-itself) at its first
+write. `langspan status` lists them all.
 
 | Tool | How the team starts |
 | --- | --- |

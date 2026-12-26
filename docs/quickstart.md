@@ -88,7 +88,8 @@ this: fix the failing parser test and run the parser suite." Your conversation
 leads: it splits the work, starts the other agents and tells you who is done or
 stuck. [Start a team](usage/start-a-team.md) says how it works in each tool.
 
-The agents of one team share a folder. There, only one agent at a time can
+Each agent of a team that changes something works in a copy of its own, too.
+Where agents share a folder, for example before setup, only one at a time can
 write a file:
 
 - A second edit of the same function is refused, and the agent is told who has
