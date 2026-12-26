@@ -19,8 +19,8 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 The script checks the download against the release's `SHA256SUMS`. It
 installs `langspan` in `~/.local/bin` without root and, in an interactive
-terminal, runs `langspan setup`, which asks before it changes anything. If the script prints a line that adds
-`~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
+terminal, runs `langspan setup`, which asks before it changes anything. If the script prints two lines
+that put `~/.local/bin` on your `PATH`, run both. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
@@ -33,7 +33,8 @@ langspan setup
 ```
 
 Run it in your project. It shows one plan, with the tools it found and each
-file it would change, and asks once. Nothing changes until you answer yes. It
+file it would change, and asks once: `Set this up? [Y/n]`. Nothing changes until
+you answer yes. It
 adds LangSpan's status line to Claude Code and Grok Build, and keeps one you
 already have. For Codex, enable `features.hooks`; setup then shows LangSpan's
 Codex hooks and asks about them on their own.
