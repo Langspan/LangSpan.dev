@@ -6075,8 +6075,8 @@ fn prune_conditions_deletion_on_the_checked_tip() {
     let script = step_script("prune-landed-branches.yml", "name: Delete branches");
     assert!(!script.contains("--method DELETE"));
     for required in [
-        "updateRefs(input:",
-        "$ref: GitRefname!",
+        "mutation($repo: ID!, $ref: GitRefname!, $tip: GitObjectID!)",
+        "updateRefs(input: {repositoryId: $repo,",
         "beforeOid: $tip",
         "afterOid: \"0000000000000000000000000000000000000000\"",
         "name: $ref",
