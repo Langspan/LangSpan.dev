@@ -397,7 +397,8 @@ pub(super) fn clear(
     let left = left(&agents, Safe::OnMain)?;
     if left.unsaved {
         unfinished::draft(&place.own, path, session, task)?;
-    } else {
+    }
+    if !left.unsaved || !agents.ours.join(ENDED).exists() {
         unfinished::forget_folder(&place.own, path);
     }
     if left.files || (others || !left.named.is_empty()) && !is_over()? {

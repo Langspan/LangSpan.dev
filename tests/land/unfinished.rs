@@ -49,6 +49,30 @@ fn refused_piece_passes_once_after_the_author_ends() {
 }
 
 #[test]
+fn a_refusal_passes_an_unknown_subagent_of_an_ended_session() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let one = world.agent(ONE);
+    let folder = one.sent_away();
+    world.holds_the_check();
+    one.write(&folder.join("bad.txt"), "BROKEN\n").unwrap();
+    one.commits(&folder, "bad.txt");
+    support::wait_until("the check to run", LIMIT, || world.base.join("at").exists());
+    let authors = world.own_place().join("authors");
+    let notes = fs::read_to_string(&authors).unwrap();
+    let unknown = notes.replace(&format!("{ONE}\""), &format!("{ONE}.never-seen\""));
+    assert_ne!(notes, unknown);
+    fs::write(&authors, unknown).unwrap();
+    one.event("SessionEnd", &world.person(), "", &json!({}));
+    world.check_goes_on();
+    support::wait_until("the note for the next session", LIMIT, || {
+        pending(&world) == 1
+    });
+    assert!(world.agent(TWO).told.contains("line back "));
+}
+
+#[test]
 fn refused_piece_stays_with_a_live_author() {
     let world = World::new();
     world.on();

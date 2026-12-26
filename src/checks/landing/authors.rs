@@ -41,15 +41,7 @@ impl Place {
                 return Ok(());
             };
             if matches!(recipient, Recipient::NextSession) {
-                let how = match why.as_str() {
-                    "taken out" => {
-                        let lines = super::gate_log::failure_lines(&self.log_of(piece));
-                        let error = lines.into_iter().next().unwrap_or_default();
-                        format!("fails the check and is off the line. The check says: {error}")
-                    }
-                    why => format!("is off the line: {}", crate::text::redact::redact(why)),
-                };
-                unfinished::refused(&self.own, to, &self.subject(piece), &how)?;
+                self.leaves_it_to_the_next(piece, to, why)?;
                 continue;
             }
             let back = match to.folder == self.checkout {
@@ -73,7 +65,11 @@ impl Place {
                 _ => self.delivers(to, &what, &text),
             };
             match delivery {
-                Some(true) => note_told(&self.own, piece)?,
+                Some(true) => match self.recipient(to) {
+                    Some(Recipient::NextSession) => self.leaves_it_to_the_next(piece, to, why)?,
+                    Some(_) => note_told(&self.own, piece)?,
+                    None => return Ok(()),
+                },
                 Some(false) => {}
                 None => return Ok(()),
             }
@@ -124,6 +120,18 @@ impl Place {
         Ok(())
     }
 
+    fn leaves_it_to_the_next(&self, piece: &str, to: &Sent, why: &str) -> Result<(), Error> {
+        let how = match why {
+            "taken out" => {
+                let lines = super::gate_log::failure_lines(&self.log_of(piece));
+                let error = lines.into_iter().next().unwrap_or_default();
+                format!("fails the check and is off the line. The check says: {error}")
+            }
+            why => format!("is off the line: {}", crate::text::redact::redact(why)),
+        };
+        unfinished::refused(&self.own, to, &self.subject(piece), &how)
+    }
+
     fn says_itself(&self, sent: &Sent) -> bool {
         self.asked_for.borrow().contains(&sent.commit)
     }
@@ -142,7 +150,7 @@ impl Place {
         let deadline = super::line::soon();
         while let Some(id) = &current {
             if !seen.insert(id.clone()) {
-                return None;
+                break;
             }
             let known = client::records_of(
                 &["session", "session_liveness", "activity"],
@@ -156,7 +164,8 @@ impl Place {
                     .get(id)
                     .is_some_and(|l| l.status == langspan_core::LivenessStatus::Exited);
             let session = known.sessions().get(id);
-            if !ended && id == author {
+            let is_known = session.is_some() || parent_of(id).is_none();
+            if !ended && id == author && is_known {
                 return Some(Recipient::Author);
             }
             if !ended && session.is_some() {
