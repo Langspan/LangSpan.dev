@@ -1,6 +1,3 @@
-//! Working copies that lack lines `HEAD` gained, with no live session owning
-//! the edit (issue #899).
-
 use crate::{
     git,
     git::observer::same_root,
@@ -18,21 +15,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How many first-parent commits on `HEAD` are checked for gained lines.
 const MAX_HEAD_COMMITS: usize = 64;
-/// How many modified working files one check inspects, at most.
 const MAX_CANDIDATE_FILES: usize = 200;
-/// Output size limit for `git diff` and `git log` reads.
 const GIT_DIFF_LIMIT: usize = 8 * 1024 * 1024;
-/// Time limit for the Git reads of one checkout.
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
-/// ASCII record separator prefixing each commit header in `git log`.
 const COMMIT_MARK: u8 = 0x1e;
 
-/// Checkouts looked at together, at most.
 const MAX_WORKERS: usize = 8;
 
-/// What is known about the session that last wrote a flagged file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LastWriter {
     Live(String),
@@ -62,15 +52,12 @@ impl LastWriter {
     }
 }
 
-/// One working file that lacks lines `HEAD` gained, with no live session
-/// owning their removal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StaleCopy {
     pub(super) path: String,
     pub(super) missing_lines: usize,
     pub(super) newest_commit: String,
     pub(super) writer: LastWriter,
-    /// The live sessions with work in the file; `None` when nobody can tell.
     pub(super) ask: Option<BTreeSet<String>>,
 }
 
@@ -140,8 +127,6 @@ fn workspace_for_root<'a>(state: &'a State, root: &Path) -> Option<&'a str> {
     })
 }
 
-/// Detect working copies in `root` that lack meaningful lines gained by recent
-/// modifying commits on `HEAD`, with no live session owning their removal.
 fn detect(state_dir: &Path, root: &Path, workspace: Option<(&State, &str)>) -> Vec<StaleCopy> {
     let deadline = Instant::now() + GIT_TIMEOUT;
     let Ok(identity) = git::identity(root, deadline) else {
@@ -233,7 +218,6 @@ fn git_with_overrides(
     Ok(git::output(root, &full, deadline, GIT_DIFF_LIMIT)?)
 }
 
-/// Meaningful line keys removed from `HEAD` in the working tree, per path.
 fn removed_from_head(
     root: &Path,
     overrides: &[String],
@@ -290,8 +274,6 @@ fn is_meaningful_line(body_line: &[u8]) -> bool {
     text.trim_ascii().len() >= MIN_TEXT
 }
 
-/// Meaningful line keys added to `paths` by recent modifying first-parent
-/// commits on `HEAD` (including merge syncs via `-m --first-parent`).
 fn head_gained_lines(
     root: &Path,
     overrides: &[String],
@@ -388,8 +370,6 @@ fn find_diff_start(bytes: &[u8]) -> Option<usize> {
     None
 }
 
-/// Whether `session` is live directly, or its ended work was adopted by a
-/// session that is live.
 fn session_is_live_or_adopted(
     session_id: &str,
     live: &Live,
@@ -403,7 +383,6 @@ fn session_is_live_or_adopted(
         .is_some_and(|adoption| live.has(&adoption.session_id))
 }
 
-/// Whether a live session's journaled edit owns the removal of `key`.
 fn owned_by_live(
     entries: &[Entry],
     path: &str,
@@ -424,7 +403,6 @@ fn owned_by_live(
     })
 }
 
-/// The live sessions that wrote `path`, adopted its lines or hold it.
 fn live_with_work(
     entries: &[Entry],
     path: &str,

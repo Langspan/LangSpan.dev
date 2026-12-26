@@ -1,21 +1,7 @@
-//! Once-only holds: a write held for something (a rename, issue #213; a
-//! standing decision, issue #863) is held once per session and item, and
-//! its repetition is let through. The same call delivered again is held
-//! again.
-//!
-//! Each mark is one owner-only file under a directory of the state
-//! directory, named by a digest of its key and holding the operation ID
-//! that was held. Marks a day old are removed at a later mark.
-
 use super::{BreakCheck, Identities, Reply, Session, Writes};
 use std::path::{Path, PathBuf};
 
 impl Session<'_> {
-    /// The holds a write meets before it takes an admission: a name other
-    /// worktrees' uncommitted files use, renamed (issue #213), checked
-    /// only with `BreakCheck::Now`; a standing decision reversed (issue
-    /// #863). `Ok` is the first hold; `Err` the notes for the diagnostic,
-    /// and the write goes on to admission.
     pub(super) fn holds(
         &self,
         ids: &Identities,
@@ -56,8 +42,6 @@ pub(super) fn mark_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(name.get(..32).unwrap_or(&name))
 }
 
-/// Whether `key` can still be held: it has not been, or it was by this
-/// same call (`operation_id`), delivered again.
 pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
     use std::io::Read;
     let path = mark_path(dir, key);
@@ -72,7 +56,6 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
         && held == operation_id
 }
 
-/// Mark each of `keys` as held by `operation_id`.
 pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<(), String> {
     crate::fs::local::private_directory(dir).map_err(|e| e.to_string())?;
     super::wait::prune(dir);

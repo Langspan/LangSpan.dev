@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! A session's briefings after its first carry only what changed since it was
-//! last told (issue #222), through real hook processes, a real daemon and a
-//! real Git repository: no repeats while peers keep to the same work, a
-//! peer's change named alone, a hold repeated when the session acts on the
-//! held file again, the full view on request, and the context each turn adds
-//! measured in `langspan status` and held to its budget.
 
 use crate::support;
 use support::{HookRun, World};
@@ -18,8 +12,6 @@ use std::{
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
-/// How the briefing labels each session: its host and the first eight
-/// characters of its ID, which the three share; the rest tells them apart.
 const BOB_LINE: &str = "codex session 00000000";
 const CAROL_LINE: &str = "claude-code session 00000000";
 crate::fixture!(Fixture);
@@ -35,8 +27,6 @@ impl Fixture {
                 .started(&[]),
         )
     }
-    /// The peer's branch is part of what a briefing says: learn it before the
-    /// first briefing, so that a scan finishing mid-test is not news.
     fn wait_for_repository(&self) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while self.state().workspace_git().is_empty() {
@@ -51,7 +41,6 @@ impl Fixture {
         });
         self.hook("claude-code", event)
     }
-    /// A Codex `apply_patch` of `file`, admitted and left open: Bob holds it.
     fn codex_hold(&self, session: &str, call: &str, file: &str) {
         let event = json!({
             "session_id": session, "turn_id": "turn", "transcript_path": null,
@@ -63,8 +52,6 @@ impl Fixture {
         });
         assert_eq!(self.hook("codex", &event).coverage, "admitted");
     }
-    /// A Claude Code `Write` of `file` admitted after a read and not yet
-    /// finished: the session holds the file.
     fn claude_hold(&self, session: &str, call: &str, file: &str) {
         self.claude_reads(session, &format!("{call}-read"), file);
         let input = json!({"file_path": self.work().join(file), "content": "theirs\n"});
@@ -74,8 +61,6 @@ impl Fixture {
     }
 }
 
-/// Two peers at work before Alice starts: Bob holds `a.txt`, Carol edited
-/// `b.txt` and then `src/c.rs`.
 fn two_peers_at_work(f: &Fixture) {
     f.codex_hold(BOB, "bob-1", "a.txt");
     f.claude_writes(CAROL, "carol-1", "b.txt", "one\n");
@@ -120,11 +105,6 @@ fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first(
     }
 }
 
-/// Review comment 4711375989: a briefing whose lines do not all fit its
-/// budget leaves some peers out ("other session(s)"). Those were
-/// never placed in the model's context, so they are not told: the next
-/// prompt names them, though nothing about them changed, and the peers that
-/// were shown are not repeated.
 #[test]
 fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
     let f = Fixture::new();
@@ -222,10 +202,6 @@ fn a_hold_on_a_file_the_session_works_on_repeats_when_it_acts_on_that_file_again
     assert_eq!(f.claude_prompts(ALICE, "carry on").told(), "");
 }
 
-/// The most context LangSpan may add to a typical session per turn, on
-/// average over its turns, briefings and the mid-turn notes together: about
-/// 64 tokens. The session below measured 158 bytes per turn with briefings
-/// of changes only, and 338 when every change repeated the full view.
 const BUDGET_BYTES_PER_TURN: u64 = langspan::hook::CONTEXT_BUDGET_BYTES_PER_TURN;
 
 #[test]
@@ -281,12 +257,6 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
     assert!(line.contains("tokens"), "{line}");
 }
 
-/// Issue #753: a start or prompt hook counts its turn before it asks for
-/// the briefing, so a hook that runs out of its budget once the briefing is
-/// delivered has still counted the turn. Before, the turn was counted last,
-/// and a loaded machine's dry run measured sessions with no turn at all. A
-/// process test: the order of the daemon's events from real hook calls is
-/// what it checks.
 #[test]
 fn a_turn_is_counted_before_its_briefing_is_asked_for() {
     let f = Fixture::new();

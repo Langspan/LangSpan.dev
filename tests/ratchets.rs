@@ -1,7 +1,3 @@
-//! The architecture ratchets (docs/development-process.md#ratchets): file
-//! size, function length, module dependencies and public surface may not
-//! grow past `scripts/ratchets/counters.tsv`, as tools/gate-checks checks.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -9,7 +5,6 @@ use std::process::Command;
 
 mod support;
 
-/// The `.rs` files under `dir`, recursively, except `tests/support/`.
 fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(dir).expect("read a directory under tests/") {
         let path = entry.expect("read an entry under tests/").path();
@@ -147,9 +142,6 @@ fn no_ratchet_grows_past_its_baseline() {
     assert!(output.status.success(), "{report}");
 }
 
-/// A second reading of the namespaces, independent of the gate-checks lexer: the
-/// files and directories of src/ and the `mod` lines of lib.rs are exactly the
-/// `namespace` rows of scripts/ratchets/namespaces.tsv.
 #[test]
 fn the_top_level_modules_are_the_listed_namespaces() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -504,8 +496,6 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     use std::os::unix::process::ExitStatusExt;
     let builder = Builder::new();
     builder.variant("slow");
-    // The deadline passes as soon as the fake cargo runs, however busy the
-    // machine is; the seconds the script would have waited are kept.
     support::write_prewarmed_executable(
         builder.dir.join("fake/sleep"),
         format!(

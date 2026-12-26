@@ -1,4 +1,3 @@
-//! Which sessions count as working, waiting, idle and over.
 use crate::records;
 use langspan_core::{BRIEF_HORIZON_MS, Command, Event, State, ToolResult, apply, state_summary};
 use proptest::prelude::*;
@@ -55,8 +54,6 @@ fn run(state: &mut State, id: &str, command: Command, now: u64) {
     records::run_ok(state, id, command, now);
 }
 
-/// Each session has a repository of its own, so that a summary of the
-/// repository tells what that session does.
 fn ready() -> State {
     let mut state = records::booted();
     for (session, root) in SESSIONS {
@@ -110,9 +107,6 @@ fn stopped(state: &mut State, session: &str, now: u64) {
     run(state, &format!("stop-{session}-{now}"), command, now);
 }
 
-/// A session whose last tool call is a long command sends nothing while it
-/// runs (issue #714). In a reply it counts as working past the 30 minutes
-/// after its last step; once the reply stops, it is idle.
 #[test]
 fn a_session_in_a_long_command_stays_working_until_its_reply_stops() {
     let mut state = ready();
@@ -127,8 +121,6 @@ fn a_session_in_a_long_command_stays_working_until_its_reply_stops() {
     assert!(!working(&state, ALICE, later));
 }
 
-/// Issue #714: Claude Code stops a foreground command after ten minutes, so a
-/// session last heard at the start of one is still working then.
 #[test]
 fn a_session_is_working_for_the_briefing_horizon_after_its_last_hook() {
     let mut state = ready();

@@ -1,9 +1,3 @@
-//! The one writer of `refs/langspan/line`, a commit that holds the whole state, so
-//! one move of one ref changes everything or nothing. Its parents:
-//! - `line^1`, the last commit of the line: to stand on, and to push;
-//! - `line^2`, the main commit under the line;
-//! - `line^3`, if there are any, the list of the known pieces that are not on it.
-
 pub(crate) mod signing;
 
 use super::{Locks, MERGE_SETTINGS, agents, identity, network_env, oid::Oid, said};
@@ -32,12 +26,10 @@ const GIT_LIMIT: Duration = Duration::from_secs(120);
 const START_LIMIT: Duration = Duration::from_secs(2);
 const LEFT_BEHIND: &str = "a Git that an interrupted landing left behind still works on the line; it ends by itself: try again in a minute";
 const POLL: Duration = Duration::from_millis(20);
-/// On a Mac `fsync` empties the whole drive's memory: `update-ref` does it for all.
 const FLUSH: &str = match cfg!(target_os = "macos") {
     true => "core.fsyncMethod=writeout-only",
     false => "core.fsyncMethod=fsync",
 };
-/// `fast-import` waits for the packed refs to clear a ref that was never there.
 const SETTINGS: [&str; 6] = [
     "core.hooksPath=/dev/null",
     "core.fsync=all",
@@ -50,10 +42,7 @@ const SETTINGS: [&str; 6] = [
 #[derive(Debug, Clone, Default)]
 pub struct Piece {
     pub commit: String,
-    /// What the author's folder stood on: what is part of it is not new work.
     pub base: Option<String>,
-    /// The pieces that this one repairs or contains. The service fills it in, with
-    /// pieces from the same folder only, and never an agent.
     pub replaces: Vec<String>,
 }
 
@@ -119,12 +108,10 @@ pub struct LineWriter {
     root: PathBuf,
     git: PathBuf,
     main: String,
-    /// Git runs here, and so writes nothing into the person's checkout.
     own: PathBuf,
     programs: PathBuf,
     unsigned: bool,
     waiting: Mutex<Vec<Waiting>>,
-    /// Locked as long as the writer lives or a Git that has it as its input.
     turn: Mutex<File>,
 }
 
@@ -379,8 +366,6 @@ fn last_lines(message: &[u8]) -> impl Iterator<Item = &[u8]> {
     lines.take_while(|line| !line.is_empty())
 }
 
-/// Only under a given base does a name prove the content: `git commit --amend`
-/// leaves the name of the old piece in the author's own commit.
 fn place<'a>(
     piece: &Piece,
     [commit, given]: &'a [Option<String>; 2],
@@ -581,7 +566,6 @@ impl<'a> Git<'a> {
         ran.map_err(|error| Answer::NotNow(format!("git {ask:.40}: {error}")))
     }
 
-    /// Git's words can come from a commit, so they do not decide whose fault it is.
     fn blame(&self, why: String) -> Answer {
         let probe = self.writer.git.join("objects/tmp_obj_langspan");
         let tried = fs::write(&probe, vec![1; 1 << 20]);
@@ -722,7 +706,6 @@ impl<'a> Git<'a> {
         Ok(put.zip(made).chain(self.signed.drain()).collect())
     }
 
-    /// Only the writer moves the line, so a lock that is left is from a Git that died.
     fn move_line(&mut self, to: &str, old: &str) -> Result<(), Answer> {
         let ask = format!("-c core.fsyncMethod=fsync update-ref {LINE} {to} {old}");
         if !self.run(&ask, "")?.0.success() {
@@ -737,7 +720,6 @@ impl<'a> Git<'a> {
         Ok(sync(&self.writer.git.join("refs"))?)
     }
 
-    /// Git flushes no single object that an author's commit wrote unless told.
     fn flush(&mut self) -> Result<(), Answer> {
         let ask = "diff-tree --stdin --always -r -t --format=%H%n%T";
         let brought = self.lines(ask, self.brought.join("\n") + "\n")?;
@@ -765,7 +747,6 @@ impl<'a> Git<'a> {
         Ok(folders.iter().try_for_each(|folder| sync(folder))?)
     }
 
-    /// Again if Git fails: `git gc` may just have removed an empty objects folder.
     fn merge(&mut self, ours: String, theirs: &str, base: &str) -> Result<String, Answer> {
         let how = "merge-tree --write-tree -z --name-only --no-messages";
         let ask = format!("--attr-source={ours} {how} --merge-base={base} {ours} {theirs}");

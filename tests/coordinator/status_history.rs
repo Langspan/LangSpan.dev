@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! `status` stays within one frame however much history the coordinator
-//! holds, and `status --all` pages through every record of it.
 
 use crate::support;
 
@@ -48,9 +46,6 @@ impl Fixture {
             .to_owned()
     }
 
-    /// A real store with 10,000 admissions a restart ended, across 50 sessions,
-    /// written as the events the coordinator itself records, in one
-    /// transaction so the fixture is quick to build.
     fn fill(&self) {
         let path = self.state_dir().join("state.sqlite3");
         let generation = {
@@ -117,8 +112,6 @@ impl Fixture {
         }
     }
 
-    /// A real store holding 400 workspaces whose last scan failed: about
-    /// 100 KiB of current state and no history, written as events.
     fn fill_scan_failures(&self) {
         let path = self.state_dir().join("state.sqlite3");
         {
@@ -298,7 +291,6 @@ fn frame_bytes(response: &Response) -> usize {
     serde_json::to_vec(response).unwrap().len() + 1
 }
 
-/// Two of the old sessions come back and each holds one open admission.
 fn open_two(f: &Fixture) {
     for session in ["session-03", "session-41"] {
         assert!(matches!(
@@ -434,8 +426,6 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(leases, SESSIONS * PER_SESSION + 2);
 }
 
-/// Issue #888, with the operating system and the command line in it: a
-/// real store whose live view, not its history, is larger than a frame.
 #[test]
 fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
     let mut f = Fixture::new();
@@ -459,8 +449,6 @@ fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
 }
 
 impl Fixture {
-    /// One workspace, one session and one state entry larger than a frame: the session's 256
-    /// edited files with paths near their 512-byte limit.
     fn fill_large(&self) -> Store {
         let mut store = Store::open(&self.state_dir().join("state.sqlite3")).unwrap();
         let mut commands = vec![
@@ -588,10 +576,6 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     assert_eq!(whole.activity()["big"].touched.len(), 256);
 }
 
-/// A reader may ask for smaller pages (the MCP adapter does, since its reply
-/// carries each page twice). Even a page size of nothing is raised to the
-/// floor, so every page moves the cursor on and the pages still put back
-/// exactly the state a full-size read gives.
 #[test]
 fn smaller_pages_asked_for_still_read_every_record() {
     let f = Fixture::new();

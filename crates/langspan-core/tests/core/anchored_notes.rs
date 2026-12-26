@@ -1,6 +1,3 @@
-//! Notes anchored to a definition, their staleness and their tags (roadmap
-//! E1). The index is the daemon's; here its answers are given directly, as
-//! the daemon prepares them.
 use crate::records;
 
 use langspan_core::{
@@ -302,8 +299,6 @@ fn briefed(state: &mut State, id: &str, mentioned: &[&str], now: u64) -> Vec<Not
     brief(state, id, mentioned, now, false)
 }
 
-/// The notes of one briefing, `changes_only` as a prompt after the first
-/// asks for it.
 fn brief(
     state: &mut State,
     id: &str,
@@ -362,8 +357,6 @@ fn a_session_whose_files_mention_the_name_is_told_the_note_with_its_state() {
     assert_eq!(told[0].anchor_state, Some(AnchorState::Changed));
 }
 
-/// A briefing of changes only (issue #222) leaves out a note the session
-/// was told, but an anchored note whose state changed since is news again.
 #[test]
 fn a_changes_only_briefing_tells_a_note_again_when_its_state_changes() {
     let mut state = ready();
@@ -522,9 +515,6 @@ fn a_definition_found_only_in_another_file_reads_gone() {
     assert_eq!(note(&state, "note-7").anchor_state, Some(AnchorState::Gone));
 }
 
-/// Review comment 4713922957: a deleted or moved anchor file has no row in
-/// the index, so it is never fresh; a complete scan that holds no row for
-/// it reads the note gone, not unknown.
 #[test]
 fn a_deleted_or_moved_anchor_file_reads_gone_after_a_complete_scan() {
     for (case, definitions) in [
@@ -563,9 +553,6 @@ fn a_deleted_or_moved_anchor_file_reads_gone_after_a_complete_scan() {
     }
 }
 
-/// Only a confirmed absence reads gone: a file the index holds a row for
-/// but cannot read now (waiting, a syntax error, a bound reached) stays
-/// unknown after a complete scan.
 #[test]
 fn a_present_but_unreadable_anchor_file_stays_unknown_after_a_complete_scan() {
     let mut state = ready();
@@ -586,8 +573,6 @@ fn a_present_but_unreadable_anchor_file_stays_unknown_after_a_complete_scan() {
     );
 }
 
-/// Review comment 4713922965: the daemon looks a name up in the files each
-/// note names, and workspace-wide only for a note that names none.
 #[test]
 fn anchored_lists_each_notes_own_files_and_a_workspace_lookup_only_without_them() {
     let mut state = ready();
@@ -623,8 +608,6 @@ fn anchored_lists_each_notes_own_files_and_a_workspace_lookup_only_without_them(
     assert!(lookup["parse_upload"].workspace);
 }
 
-/// Review follow-up #281: the cap on looked-up paths is per note, so notes
-/// on one name that together name more than 65 files each keep theirs.
 #[test]
 fn anchored_keeps_every_notes_paths_when_notes_share_a_name() {
     let mut state = ready();
@@ -649,8 +632,6 @@ fn anchored_keeps_every_notes_paths_when_notes_share_a_name() {
     assert!(!lookups["check_size"].workspace);
 }
 
-/// Review follow-up on #405: the per-call cap counts distinct paths, so a
-/// repeated path does not push a later one out of the lookup.
 #[test]
 fn remember_lookups_caps_distinct_paths_not_repeated_entries() {
     let mut named = vec!["a.rs"; 65];
@@ -673,8 +654,6 @@ fn remember_lookups_caps_distinct_paths_not_repeated_entries() {
     assert!(!lookup["parse_upload"].paths.contains("f/065.rs"));
 }
 
-/// A workspace-wide lookup that reached its cap counts what it found as a
-/// lower bound.
 #[test]
 fn a_capped_workspace_lookup_counts_its_definitions_as_a_lower_bound() {
     let mut state = ready();

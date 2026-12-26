@@ -1,43 +1,20 @@
-//! Whether another session's shell run that is open, or started in the
-//! background, is still running (issue #1903). Such a run contests every
-//! file another run changes while it lasts, and a background launch of an
-//! agent lasts as long as the agent: every file the agent's own commands
-//! wrote went to no session. A run is matched to a live process of this
-//! user by the start of its recorded command, which both Claude Code
-//! (`zsh -c … eval '<command>'`) and Antigravity (`zsh -c <command>`) keep
-//! in the shell's arguments.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
 
-/// What another session's open or background run is, for `contested`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Running {
-    /// No live process carries its command: it has ended, at some time
-    /// before now.
     Ended,
-    /// Alive, with a registered session's agent among its descendants: it
-    /// launched that agent, whose own runs and edits are recorded under
-    /// that agent's session. It contests only the files it names.
     Launcher,
-    /// Alive, or not known to have ended: it may write any file.
     Writing,
 }
 
-/// Hosts whose shell is seen to keep the command line in its arguments.
 const VERIFIED: [&str; 2] = ["claude-code.", "antigravity."];
 
-/// The shortest command start matched against process arguments; a
-/// shorter one could match unrelated processes too often to be useful.
 const MIN_KEY: usize = 12;
 
-/// The start of a recorded command that a live shell's arguments contain
-/// verbatim: up to the first character the record or a host may have
-/// changed (a quote, an escape, a redaction mark, a control or non-ASCII
-/// character), when that leaves at least `MIN_KEY` bytes.
 fn command_key(command: &str) -> Option<&str> {
     let end = command
         .find(|c: char| !(c == ' ' || c.is_ascii_graphic()) || matches!(c, '\'' | '"' | '\\' | '['))
@@ -46,8 +23,6 @@ fn command_key(command: &str) -> Option<&str> {
     (key.len() >= MIN_KEY).then_some(key)
 }
 
-/// What `run` is, given this user's processes (`pid`, `parent`, arguments)
-/// and the processes of registered sessions other than `run`'s.
 pub(crate) fn classify(
     run: &super::Record,
     table: &[(u32, u32, String)],
@@ -88,7 +63,6 @@ fn ended_dir(state_dir: &Path) -> PathBuf {
     super::records(state_dir).join("ended")
 }
 
-/// When a run was first seen to have ended, if it was.
 pub(crate) fn ended_by(state_dir: &Path, operation_id: &str) -> Option<u64> {
     fs::read_to_string(ended_dir(state_dir).join(operation_id))
         .ok()?
@@ -97,8 +71,6 @@ pub(crate) fn ended_by(state_dir: &Path, operation_id: &str) -> Option<u64> {
         .ok()
 }
 
-/// Note that the run `operation_id` was seen to have ended by `now`, unless
-/// an earlier sighting is noted. Notes older than a day are removed.
 pub(crate) fn note_ended(state_dir: &Path, operation_id: &str, now: u64) {
     if ended_by(state_dir, operation_id).is_some() {
         return;

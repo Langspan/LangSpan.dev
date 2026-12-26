@@ -1,5 +1,3 @@
-//! `langspan hook`: the driver each host's hook runs, one event per process.
-
 use crate::checks::landing::consent::hand_in;
 use crate::cli::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
 use crate::cli::options::switch;
@@ -10,15 +8,10 @@ use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
 
-/// Entries that an earlier version left, in one project or as 0.70.0's background watcher, do
-/// nothing: the person's own hooks run beside them and would lose their news to a second run.
 const OF_AN_EARLIER_VERSION: [&str; 2] = ["--workspace", "--mode"];
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
-    // Antigravity documents a JSON answer for every event, and 1.5.14 reads
-    // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:
-    // the explicit allow there, else `{}`.
     let fallback: Option<&'static str> = match host {
         Some(Vendor::Antigravity) => Some(antigravity::fallback(
             input
@@ -129,7 +122,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     })();
     match result {
         Ok(code) => ExitCode::from(code),
-        // Exit 1 is a non-blocking error for Claude Code.
         Err(error) => {
             if let Some(fallback) = fallback {
                 print!("{fallback}");
@@ -234,8 +226,6 @@ fn log_reply(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
     );
 }
 
-/// Stdout treats an invalid descriptor as a successful write. A hook that
-/// counts a reply as delivered needs the operating system's write result.
 fn write_output(bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let stdout = std::io::stdout();
@@ -246,9 +236,6 @@ fn write_output(bytes: &[u8]) -> std::io::Result<()> {
     std::fs::File::from(output).write_all(bytes)
 }
 
-/// Opt-in, for capturing what a real host sends so it can become a
-/// fixture. Off unless `LANGSPAN_CAPTURE_DIR` names an existing directory;
-/// a failure to write is ignored and never changes the hook's answer.
 fn capture(bytes: &[u8], event: &str) {
     use std::io::Write;
     let Some(dir) = std::env::var_os("LANGSPAN_CAPTURE_DIR").map(PathBuf::from) else {

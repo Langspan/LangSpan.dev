@@ -1,10 +1,3 @@
-//! The two checkout layouts whose place needs no Git process: an ordinary
-//! repository of this user, with nothing in its settings that could move the
-//! checkout, and a worktree `git worktree add` linked to one. A clone that
-//! LangSpan made of one for an agent counts as that one, with LangSpan's own
-//! Git directory for it. Anything else is `None`, and Git is asked. Read again
-//! for every event; nothing is kept.
-
 use super::Identity;
 use std::{
     fs,
@@ -181,7 +174,6 @@ fn is_detached(head: &str) -> bool {
         .is_some_and(super::oid::Oid::is_valid)
 }
 
-/// A branch checked out. An unusual `HEAD` is left to Git.
 fn names_a_head(head: &str) -> bool {
     head.strip_prefix("ref: refs/heads/")
         .and_then(|branch| branch.strip_suffix('\n'))
@@ -193,9 +185,6 @@ fn names_a_head(head: &str) -> bool {
         })
 }
 
-/// Whether every line is of the form `git init` and `git config` write and
-/// none can move the checkout, make it bare, read another file or change the
-/// repository's format.
 fn plain_config(config: &str) -> bool {
     let mut section = String::new();
     let mut versioned = false;

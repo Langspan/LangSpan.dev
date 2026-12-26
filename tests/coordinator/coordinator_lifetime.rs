@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! A coordinator outlives nothing that started it for a test (issue #239):
-//! it stops when its state directory goes away or opens to others, a test
-//! that panics stops its coordinator, and in a debug build a coordinator
-//! left by a test that was killed ends once it is idle.
 
 #[path = "../support/fixture_name.rs"]
 mod fixture_name;
@@ -20,8 +16,6 @@ use std::{
 };
 use support::Owned;
 
-/// Names the folder a supervised test works in. Unset, a supervised test
-/// does nothing, so `cargo test -- --ignored` runs it harmlessly.
 const SUPERVISED: &str = "LANGSPAN_TEST_SUPERVISED_ROOT";
 const IDLE: &str = "LANGSPAN_TEST_IDLE_EXIT_MS";
 
@@ -42,13 +36,10 @@ fn answers(state_dir: &Path) -> bool {
     client::call(state_dir, &Request::new("ready", Command::Status)).is_ok()
 }
 
-/// Starts a coordinator for `root/state`, logging to `root/daemon.log`, and
-/// waits until it answers.
 fn start(root: &Path, idle_ms: Option<u64>) -> Owned {
     start_with(root, idle_ms, &[])
 }
 
-/// `start`, with `env` set for the coordinator.
 fn start_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned {
     let state_dir = root.join("state");
     let mut daemon = spawn_with(root, idle_ms, env);
@@ -66,7 +57,6 @@ fn start_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned 
     daemon
 }
 
-/// Spawns the coordinator `start_with` describes, without waiting for it.
 fn spawn_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned {
     let state_dir = root.join("state");
     let log = fs::File::create(root.join("daemon.log")).unwrap();
@@ -86,7 +76,6 @@ fn spawn_with(root: &Path, idle_ms: Option<u64>, env: &[(&str, &str)]) -> Owned 
     Owned::spawn(&mut command)
 }
 
-/// Waits up to `limit` for `daemon` to exit by itself, and returns its log.
 fn exits_within(daemon: &mut Owned, root: &Path, limit: Duration) -> String {
     let deadline = Instant::now() + limit;
     while daemon.child().try_wait().unwrap().is_none() {
@@ -107,7 +96,6 @@ fn stopping_line(log: &str) -> serde_json::Value {
         .unwrap_or_else(|| panic!("no daemon_stopping line in: {log}"))
 }
 
-/// Unix milliseconds of an `at` stamp, `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 fn stamp_ms(at: &str) -> u64 {
     let digits: Vec<u64> = at
         .split(['-', 'T', ':', '.', 'Z'])
@@ -143,8 +131,6 @@ fn wall_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Every record in the coordinator's log starts with `at`, when it was
-/// written, so a slow start or stop can be timed from the log alone.
 #[test]
 fn every_record_the_coordinator_logs_starts_with_when_it_was_written() {
     let root = Root::new();
@@ -263,8 +249,6 @@ fn a_coordinator_exits_when_its_state_directory_is_opened_to_others() {
     );
 }
 
-/// A later test that reuses the path gets a new folder, never an answer
-/// from the coordinator of the old one.
 #[test]
 fn a_coordinator_exits_when_its_state_directory_is_replaced() {
     let root = Root::new();
@@ -279,8 +263,6 @@ fn a_coordinator_exits_when_its_state_directory_is_replaced() {
     );
 }
 
-/// Runs `test` from this test binary in a child process, with
-/// `SUPERVISED` naming `root`, and returns the child.
 fn supervise(test: &str, root: &Path, idle_ms: Option<u64>) -> Owned {
     let mut command = Process::new(std::env::current_exe().unwrap());
     command
@@ -298,7 +280,6 @@ fn supervise(test: &str, root: &Path, idle_ms: Option<u64>) -> Owned {
     Owned::spawn(&mut command)
 }
 
-/// Waits for the supervised test to write its coordinator's process ID.
 fn coordinator_pid(test: &mut Owned, root: &Path) -> i32 {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -319,8 +300,6 @@ fn coordinator_pid(test: &mut Owned, root: &Path) -> i32 {
     }
 }
 
-/// Kills `pid` when dropped, so a supervising test that fails does not
-/// itself leave the coordinator it was checking.
 struct KillOnDrop(i32);
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
@@ -330,8 +309,6 @@ impl Drop for KillOnDrop {
     }
 }
 
-/// Supervised by the test below: starts a coordinator, says which process
-/// it is, then fails an assertion.
 #[test]
 #[ignore = "run by a_test_that_panics_leaves_no_coordinator_running"]
 fn supervised_panics_with_a_coordinator_running() {
@@ -363,10 +340,6 @@ fn a_test_that_panics_leaves_no_coordinator_running() {
     );
 }
 
-/// A process that has exited but that no parent has reaped is a zombie:
-/// signal 0 still finds it. A coordinator orphaned to an init that does not
-/// reap (some Linux containers) stays one after it exits, so the tests here
-/// wait with `support::running`, which counts a zombie as stopped.
 #[test]
 fn a_zombie_process_counts_as_stopped() {
     let mut child = Process::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
@@ -383,8 +356,6 @@ fn a_zombie_process_counts_as_stopped() {
     child.wait().unwrap();
 }
 
-/// Supervised by the test below: starts a coordinator with a short idle
-/// limit, says which process it is, then hangs until it is killed.
 #[test]
 #[ignore = "run by a_killed_test_leaves_a_coordinator_that_ends_once_idle"]
 fn supervised_hangs_with_a_coordinator_running() {
@@ -401,9 +372,6 @@ fn supervised_hangs_with_a_coordinator_running() {
     }
 }
 
-/// A test killed on a timeout runs no `Drop`; its coordinator, a debug
-/// build with an idle limit (five minutes unless the test sets one), ends
-/// by itself.
 #[cfg(debug_assertions)]
 #[test]
 fn a_killed_test_leaves_a_coordinator_that_ends_once_idle() {
@@ -429,8 +397,6 @@ fn a_killed_test_leaves_a_coordinator_that_ends_once_idle() {
     assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
 }
 
-/// The idle limit counts from the last request: a coordinator that is
-/// called more often than that keeps running.
 #[cfg(debug_assertions)]
 #[test]
 fn a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness() {
@@ -484,7 +450,6 @@ fn a_coordinator_does_not_stop_for_idleness_while_work_waits_to_land() {
     assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
 }
 
-/// With the idle exit turned off, an idle coordinator keeps running.
 #[test]
 fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
     let root = Root::new();
@@ -497,9 +462,6 @@ fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
     assert!(answers(&root.0.join("state")));
 }
 
-/// A panic in a coordinator thread stops the process with a failure status
-/// and one structured line, and removes its socket, so a hook
-/// starts one instead of waiting for answers (issue #329). Debug builds only: a release build has no switch that panics.
 #[cfg(debug_assertions)]
 #[test]
 fn a_coordinator_thread_that_panics_stops_the_coordinator() {
@@ -524,12 +486,6 @@ fn a_coordinator_thread_that_panics_stops_the_coordinator() {
     assert!(!log.contains("panicked at"), "{log}");
 }
 
-/// Starts a coordinator whose worker `thread` panics as it starts, and
-/// checks that the panic stops the whole process the way a panic in the
-/// state owner does (issue #360). A process test on purpose: what it checks
-/// is the process-wide panic hook, the exit status and the socket. The
-/// socket exists before any worker starts, so its absence shows the hook
-/// removed it.
 #[cfg(debug_assertions)]
 fn a_panic_in_the_worker_stops_the_coordinator(thread: &str) {
     let root = Root::new();
@@ -560,8 +516,6 @@ fn a_panic_in_the_host_worker_stops_the_coordinator() {
     a_panic_in_the_worker_stops_the_coordinator("langspan-hosts");
 }
 
-/// A state directory whose socket listens but never answers, and an empty
-/// home: what `doctor` sees of a stuck coordinator.
 fn stuck_socket(root: &Root) -> (PathBuf, PathBuf, std::os::unix::net::UnixListener) {
     let state_dir = root.0.join("state");
     support::private_dir(&state_dir);
@@ -573,8 +527,6 @@ fn stuck_socket(root: &Root) -> (PathBuf, PathBuf, std::os::unix::net::UnixListe
     (state_dir, home, listener)
 }
 
-/// Runs `doctor` for `state_dir` and returns its stdout, failing the test
-/// if it runs past `limit`.
 fn doctor_within(state_dir: &Path, home: &Path, limit: Duration) -> String {
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
@@ -604,16 +556,10 @@ fn doctor_within(state_dir: &Path, home: &Path, limit: Duration) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// `doctor` reports a coordinator that no longer accepts and whose listen
-/// backlog is full, instead of waiting on its socket: a blocking connect
-/// there does not return on Linux.
 #[test]
 fn doctor_reports_a_coordinator_whose_listen_backlog_is_full() {
     let root = Root::new();
     let (state_dir, home, _listener) = stuck_socket(&root);
-    // Queues connections until the backlog is full. On Linux the last
-    // connect blocks; on macOS it is refused, and the thread keeps the
-    // queued ones open.
     let socket = state_dir.join("daemon.sock");
     let queued = std::sync::Arc::new(AtomicU64::new(0));
     let counter = queued.clone();
@@ -635,8 +581,6 @@ fn doctor_reports_a_coordinator_whose_listen_backlog_is_full() {
     assert!(stdout.contains("Coordinator"), "{stdout}");
 }
 
-/// `doctor` names a coordinator that accepts connections but does not
-/// answer, and says how to restart it (issue #329).
 #[test]
 fn doctor_names_a_coordinator_that_accepts_but_does_not_answer() {
     let root = Root::new();

@@ -1,6 +1,3 @@
-//! What Git reports as differing from `HEAD`, read within bounds and a
-//! deadline, and the files whose content differs between two snapshots.
-
 use langspan_core::{FileKind, FileState};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,15 +7,10 @@ use std::{
     time::Instant,
 };
 
-/// At most this many changed paths in one snapshot.
 pub const MAX_SNAPSHOT_FILES: usize = 1024;
-/// At most this many bytes of changed files are read for one snapshot.
 pub const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_STATUS_BYTES: usize = 1024 * 1024;
 
-/// One path Git reports as differing from `HEAD` or the index: its status
-/// codes (two with `--no-renames` when, say, it is both deleted from the
-/// index and untracked) and its content version on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub codes: Vec<String>,
@@ -32,20 +24,14 @@ impl Entry {
     }
 }
 
-/// What Git reports as differing, with each such file's content version. A
-/// warning means Git may have missed untracked files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub head: Option<String>,
-    /// The branch checked out, as `refs/heads/NAME`; `None` when `HEAD` is
-    /// detached, or in a record written before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default)]
     pub warned: bool,
     pub files: BTreeMap<String, Entry>,
-    /// A merge, rebase, cherry-pick or revert is under way, or a file is
-    /// conflicted. Nothing is denied then.
     pub in_progress: bool,
 }
 
@@ -58,7 +44,6 @@ fn git_line(bytes: &[u8]) -> Result<&str, &'static str> {
         .map_err(|_| "Git printed a path that is not UTF-8")
 }
 
-/// One listing gives the commit checked out and what differs from it.
 const STATUS: [&str; 8] = [
     "status",
     "--porcelain=v2",
@@ -70,7 +55,6 @@ const STATUS: [&str; 8] = [
     "--no-renames",
 ];
 
-/// The Git directory of the working tree whose top level is `root`.
 fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
     const NOT_THE_TOP: &str = "the workspace root is not the top level of its Git working tree";
     if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
@@ -103,8 +87,6 @@ fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Erro
 
 type Listed<'a> = Vec<(String, &'a str)>;
 
-/// The commit checked out, `None` before the first, and each listed path
-/// with its two status letters, a space for an unchanged side.
 fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::Error> {
     const UNEXPECTED: &str = "an unexpected git status entry";
     let mut head = None;
@@ -135,7 +117,6 @@ fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::E
     Ok((head.ok_or("git status named no commit")?, entries))
 }
 
-/// Runs no program of the repository: a file Git would convert is listed as different.
 pub(crate) fn differing(
     state_dir: &Path,
     root: &Path,
@@ -220,12 +201,6 @@ pub(crate) fn keep_a_copy(
         .map(|copy| copy.is_some())
 }
 
-/// Snapshot the workspace at `root`, which must be the top level of a Git
-/// working tree. Only files Git lists are read, so the cost follows the
-/// number of changed files, not the size of the repository. Git's own
-/// racy-clean check compares the content of a file modified too recently to
-/// trust its timestamp. Every failure and every bound is an error: an
-/// incomplete snapshot is never used.
 pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snapshot, String> {
     let git_dir = git_dir_of_top(root, deadline).map_err(|e| e.to_string())?;
     let in_progress = [
@@ -260,7 +235,6 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
         if matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU") {
             snapshot.in_progress = true;
         }
-        // A nested repository is listed as a directory; it is not covered.
         if path.ends_with('/') {
             continue;
         }
@@ -295,7 +269,6 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
     Ok(snapshot)
 }
 
-/// The version of a file on disk; a symbolic link's is its target.
 pub(crate) fn version(root: &Path, path: &str) -> Option<FileState> {
     crate::fs::file_state::file_state(root, path).or_else(|| {
         let target = fs::read_link(root.join(path)).ok()?;
@@ -305,9 +278,6 @@ pub(crate) fn version(root: &Path, path: &str) -> Option<FileState> {
     })
 }
 
-/// The branch `HEAD` names in the Git directory `git_dir`, as
-/// `refs/heads/NAME`, read from its `HEAD` file (at most 1 KiB). `None` when
-/// it is detached or cannot be read.
 fn checked_out_branch(git_dir: &Path) -> Option<String> {
     use std::io::Read;
     let mut text = String::new();
@@ -323,20 +293,14 @@ fn checked_out_branch(git_dir: &Path) -> Option<String> {
         .then(|| reference.to_owned())
 }
 
-/// The checkout a run's Git command left (`Record::checkout`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckoutLeft {
     pub branch: Option<String>,
     pub head: Option<String>,
-    /// It changed no file's content, as a commit does. Absent from a record
-    /// written before it was kept.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub files_unchanged: bool,
 }
 
-/// What a run whose command runs a Git operation that changes the checkout
-/// (`moves_checkout`) left, when the checkout changed while it ran: another
-/// branch or HEAD, or files changed with them in place (a restore or stash).
 pub fn checkout_left(
     before: &Snapshot,
     after: &Snapshot,
@@ -351,10 +315,6 @@ pub fn checkout_left(
     })
 }
 
-/// The files whose content differs between two snapshots of one workspace,
-/// and those of them the command may not have changed. One listed only before
-/// is compared as it is now, one listed only after with the `HEAD` of before,
-/// by `unchanged`, unless Git tells that it changed.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
@@ -408,7 +368,6 @@ mod tests {
         command.output().unwrap().stdout
     }
 
-    /// What two more Git commands said before one listing gave both.
     fn agrees(root: &Path) -> Snapshot {
         let deadline = Instant::now() + Duration::from_secs(20);
         let state = root.parent().unwrap().join("state");

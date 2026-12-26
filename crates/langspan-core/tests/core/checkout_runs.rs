@@ -1,5 +1,3 @@
-//! A checkout change a session's own shell command explains (issue #139):
-//! not told to that session, and named to the others.
 use crate::records;
 
 use langspan_core::{CHECKOUT_RUN_GRACE_MS, CheckoutNotice, Command, Outcome, State, ToolResult};
@@ -12,7 +10,6 @@ fn oid(digit: char) -> String {
     digit.to_string().repeat(40)
 }
 
-/// Alice and Bob in one checkout, each with an edit at time 10.
 fn ready() -> State {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     for session in ["alice", "bob"] {
@@ -34,7 +31,6 @@ fn ready() -> State {
     state
 }
 
-/// The scan sees HEAD move on `branch` to `to`, at `now`.
 fn checkout(state: &mut State, id: &str, branch: &str, to: char, now: u64) {
     let outcome = run(
         state,
@@ -55,13 +51,10 @@ fn checkout(state: &mut State, id: &str, branch: &str, to: char, now: u64) {
     );
 }
 
-/// `session`'s `git merge` ran for `ran` ms and left `main` at `to`;
-/// reported at `now`, as it finished.
 fn merged(state: &mut State, session: &str, to: char, ran: u64, now: u64) -> Outcome {
     reported(state, session, to, ran, 0, now)
 }
 
-/// As `merged`, finished `ago` ms before it was reported at `now`.
 fn reported(state: &mut State, session: &str, to: char, ran: u64, ago: u64, now: u64) -> Outcome {
     run(
         state,
@@ -80,8 +73,6 @@ fn reported(state: &mut State, session: &str, to: char, ran: u64, ago: u64, now:
     )
 }
 
-/// `session`'s `git commit` ran for `ran` ms and moved `main` to `to`,
-/// changing no file; reported at `now`, as it finished.
 fn committed(state: &mut State, session: &str, to: char, ran: u64, now: u64) -> Outcome {
     run(
         state,
@@ -100,7 +91,6 @@ fn committed(state: &mut State, session: &str, to: char, ran: u64, now: u64) -> 
     )
 }
 
-/// The scan sees `files` restored with branch `main` and HEAD `at` in place.
 fn restored(state: &mut State, id: &str, at: char, now: u64) {
     let outcome = run(
         state,
@@ -170,9 +160,6 @@ fn the_first_change_after_the_command_at_the_checkout_it_left_is_its_own() {
     assert!(alice.iter().all(|notice| notice.by_session.is_none()));
 }
 
-/// Once a scan while the command ran saw the checkout it left, a later
-/// change at that same state within the grace period (the owner restoring
-/// dirty files, with branch and HEAD unchanged) came after it: not its own.
 #[test]
 fn a_change_after_the_run_whose_result_was_already_seen_is_not_its_own() {
     let mut state = ready();
@@ -199,10 +186,6 @@ fn a_change_after_the_run_whose_result_was_already_seen_is_not_its_own() {
     assert_eq!(notices(&mut state, "alice", 3_100), []);
 }
 
-/// A commit moves HEAD and changes no file, so the scan records no checkout
-/// change for it. A restore of dirty files the owner makes afterward, within
-/// the grace period, at the branch and HEAD the commit left, is the first
-/// change after the run, but not its own.
 #[test]
 fn a_restore_after_a_commit_that_changed_no_file_is_not_its_own() {
     let mut state = ready();
@@ -231,9 +214,6 @@ fn a_restore_after_a_commit_that_changed_no_file_is_not_its_own() {
     assert_eq!(notices(&mut state, "alice", 3_100), []);
 }
 
-/// Commits add checkout runs but no checkout change, so the two lists move
-/// independently. Later runs do not push out the run that explains a change
-/// still held.
 #[test]
 fn later_commits_keep_the_run_that_explains_a_held_change() {
     let mut state = ready();
@@ -418,10 +398,6 @@ fn an_invalid_source_clock_never_records_a_checkout_run() {
     }
 }
 
-/// The hook measures how long ago the command finished each time it sends
-/// the report, so a retry of a request the daemon already recorded differs
-/// only in that age: the same request, answered from its receipt rather
-/// than refused as another command.
 #[test]
 fn a_retry_differing_only_in_the_finish_age_is_the_same_request() {
     let command = |to, ran, ago| Command::ObserveCheckoutRun {
@@ -446,9 +422,6 @@ fn a_retry_differing_only_in_the_finish_age_is_the_same_request() {
     );
 }
 
-/// A workspace rebound to another checkout starts its checkout history
-/// again: a run from the old checkout explains nothing in the new one, even
-/// a restore within the grace period at the branch and HEAD it left there.
 #[test]
 fn a_run_from_before_a_move_does_not_explain_a_change_in_the_new_checkout() {
     let mut state = ready();
@@ -477,8 +450,6 @@ fn a_run_from_before_a_move_does_not_explain_a_change_in_the_new_checkout() {
     assert_eq!(bob[0].by_session, None);
 }
 
-/// A removed workspace takes its checkout runs with it, so a later
-/// registration under the same ID does not inherit them.
 #[test]
 fn a_removed_workspace_leaves_no_checkout_runs() {
     let mut state = ready();

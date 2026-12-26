@@ -1,13 +1,4 @@
 #![cfg(unix)]
-//! The contributor license agreement check (issue #539): .github/workflows/cla.yml
-//! runs for every pull request, forks included, and `gate-checks cla` records
-//! each signature on the `cla-signatures` branch and decides the `CLA`
-//! status.
-//!
-//! The command runs here against a real bare Git repository as
-//! the remote, since storing a signature is a Git fetch, commit and push;
-//! the pull request, its commits and its comments are written as the files
-//! the workflow fetches with `gh api`.
 
 use crate::support;
 
@@ -51,7 +42,6 @@ fn user(login: &str, id: u64) -> Value {
     json!({"login": login, "id": id, "type": kind})
 }
 
-/// Pull request 7 as `gh api repos/R/pulls/7` gives it.
 fn pull(author: Value, association: &str, commits: usize) -> Value {
     json!({"number": 7, "user": author, "author_association": association, "commits": commits})
 }
@@ -83,14 +73,10 @@ impl Remote {
         self.0.join("remote.git")
     }
 
-    /// Runs the check once for pull request 7, opened by AUTHOR from outside
-    /// the organization.
     fn check(&self, author: Value, commits: &[Value], comments: &[Value]) -> (bool, Value, String) {
         self.run(&pull(author, "NONE", commits.len()), commits, comments, "")
     }
 
-    /// Runs the check once, in a work directory of its own as each CI run
-    /// has. Returns its exit success, the status it printed and stderr.
     fn run(
         &self,
         pull: &Value,
@@ -146,7 +132,6 @@ impl Remote {
         )
     }
 
-    /// The signatures stored on the remote's branch, or None without the branch.
     fn stored(&self) -> Option<Vec<Value>> {
         let shown = Command::new("git")
             .arg("--git-dir")
@@ -221,10 +206,6 @@ fn a_fork_contributor_signs_by_comment_once_for_every_later_pull_request() {
     assert_eq!(state(&status), "failure", "{status}");
 }
 
-/// Two pull requests' runs can push at once, and GitHub refuses the one
-/// that is no longer a fast-forward; that run fetches the branch again and
-/// records its signature on top. A pre-receive hook refuses the first push;
-/// bob's signature, stored before, must survive the retry.
 #[test]
 fn a_refused_push_is_retried_on_the_branch_as_it_now_is() {
     let remote = Remote::new();
@@ -402,8 +383,6 @@ fn more_commits_than_were_read_is_an_error_not_a_status() {
     assert_eq!(remote.stored(), None);
 }
 
-/// The workflow's own text, read as data: it runs for fork pull requests,
-/// never on their code, and uses the check's sign line and files.
 #[test]
 fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     let text = fs::read_to_string(root().join(".github/workflows/cla.yml")).unwrap();
@@ -414,8 +393,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
         .split("\npermissions:")
         .next()
         .unwrap();
-    // pull_request_target is the trigger that gets a writing token for a
-    // fork's pull request; pull_request gets a read-only one there.
     assert!(
         on.lines().any(|l| l.starts_with("  pull_request_target:")),
         "{on}"
@@ -434,8 +411,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     assert!(text.contains("persist-credentials: false"));
     assert!(text.contains("bash scripts/gate-checks.sh cla --pull"));
     assert!(!text.contains("cla.py"));
-    // Every commit is read: compare pages past the 250 the pull request's
-    // own commits endpoint stops at (the rolling pull request had 323).
     assert!(text.contains("\"repos/$REPO/compare/$base...$sha?per_page=100\""));
     assert!(!text.contains("pulls/$PR/commits\""));
     assert!(text.contains("CLA_EXEMPT: ${{ vars.CLA_EXEMPT }}"));

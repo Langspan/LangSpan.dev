@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! A checkout whose workspace ID is bound to a root that is gone. A real
-//! coordinator and the real hook executable.
 
 use crate::support;
 use support::{coordinator, git, hook_call};
@@ -31,8 +29,6 @@ fn checkout(root: &Path) {
     git(root, &["commit", "--quiet", "-m", "fixture"]);
 }
 
-/// A working agent reads a file. (A shell command's start sends nothing
-/// before the command runs; its end and every read and edit do.)
 fn read_file(state_dir: &Path, root: &Path, call: &str) -> String {
     let event = json!({
         "session_id": SESSION, "transcript_path": "/dev/null", "cwd": root,
@@ -47,7 +43,6 @@ fn read_file(state_dir: &Path, root: &Path, call: &str) -> String {
     stderr
 }
 
-/// Waits until the coordinator has recorded the workspace's repository.
 fn scanned(state_dir: &Path, workspace_id: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !langspan::ipc::client::full_state(state_dir)
@@ -61,11 +56,6 @@ fn scanned(state_dir: &Path, workspace_id: &str) {
     }
 }
 
-/// Issue #726: the shared checkout that was refused all day was a new linked
-/// worktree of the repository whose deleted worktree the ID was bound to.
-/// Registering the ID there takes it over, as `workspace move` would, with no
-/// refusal, and the hook then works under it: a real deleted directory, Git's
-/// common directory and the real hook and coordinator are what decide it.
 #[test]
 fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
     let base = Dir(support::scratch_dir("ls-taken"));

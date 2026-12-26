@@ -1,27 +1,13 @@
-//! Properties of the hand-written parsers that read text from hosts, agents
-//! and the repository (issue #337): the secret redactor, the Codex
-//! `apply_patch` parser and the shell tokenizer. Each never panics on
-//! arbitrary text, nor on text assembled from the fragments its computed
-//! slices depend on, and each gets back what a generated valid input was
-//! built from.
-//!
-//! A failing case is saved under `proptest-regressions/parser_properties.txt`
-//! and replayed first on every later run; commit that file with the fix.
-
 use langspan::regions::{Hunk, HunkLine, PatchSection, patch_paths, unique_sections};
 use langspan::shell::{git_steps, heredoc_write, moves_checkout, write_targets};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use std::collections::BTreeSet;
 
-// The redactor's module is private to the crate; its source is compiled here
-// as well, so the bounded form (`bounded`) can be tried at every limit. Its
-// own unit tests come with it and run here a second time.
 #[allow(dead_code)]
 #[path = "../../src/text/redact.rs"]
 mod redact;
 
-// The redactor's unit tests load this helper too; it holds one pure function.
 #[allow(clippy::duplicate_mod)]
 #[path = "../support/secret_shape.rs"]
 mod secret_shape;
@@ -38,9 +24,6 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// Text joined from `fragments` and arbitrary characters, so that the
-/// markers each parser slices around meet multi-byte characters, quotes and
-/// line ends far more often than arbitrary text would.
 fn assembled(fragments: &'static [&'static str]) -> impl Strategy<Value = String> {
     let piece = prop_oneof![
         3 => prop::sample::select(fragments).prop_map(str::to_owned),
@@ -91,8 +74,6 @@ const REDACT_FRAGMENTS: &[&str] = &[
     "/Users/owner",
 ];
 
-/// A secret in one of the shapes the redactor documents, and the text it is
-/// written in. The secret's value is what must not survive.
 fn seeded_secret() -> impl Strategy<Value = (String, String)> {
     let alnum = "[A-Za-z0-9]{35,40}";
     prop_oneof![
@@ -157,8 +138,6 @@ fn seeded_secret() -> impl Strategy<Value = (String, String)> {
     ]
 }
 
-/// Words around a seeded secret: they hold no character that would join
-/// the secret's own run, so it keeps the shape it was given.
 fn surrounding() -> impl Strategy<Value = String> {
     prop::collection::vec("[a-z.,;!]{0,8}|é|日本", 0..6).prop_map(|words| words.join(" "))
 }
@@ -191,7 +170,6 @@ proptest! {
         prop_assert!(!bounded.contains(&secret), "{secret:?} survived in {bounded:?}");
     }
 
-    /// Every limit the mark fits in. Below that, see the test after this.
     #[test]
     fn bounded_redaction_fits_its_limit(
         text in assembled(REDACT_FRAGMENTS),
@@ -203,9 +181,6 @@ proptest! {
     }
 }
 
-/// Every limit below the mark's length, where the mark itself is cut to fit
-/// (#392). Every caller's limit is at least 256 bytes, so this guards the
-/// function's contract rather than a path a caller takes today.
 #[test]
 fn bounded_redaction_fits_a_limit_shorter_than_the_mark() {
     proptest!(config(), |(text in assembled(REDACT_FRAGMENTS), limit in 0_usize..10)| {
@@ -245,7 +220,6 @@ enum Section {
     Delete,
     Update {
         moved_to: Option<String>,
-        /// Whether the first hunk is written without its `@@` line.
         bare_first: bool,
         hunks: Vec<Vec<(HunkLine, String)>>,
     },
@@ -279,7 +253,6 @@ fn section() -> impl Strategy<Value = Section> {
     ]
 }
 
-/// A valid patch of distinct paths, with what it was built from.
 fn valid_patch() -> impl Strategy<Value = (String, Vec<(String, Section)>)> {
     prop::collection::vec((patch_path(), section()), 1..6)
         .prop_filter("distinct paths", |sections| {
@@ -439,9 +412,7 @@ const SHELL_FRAGMENTS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 struct Written {
-    /// The path as the command writes it: quoted, or after `./`.
     written: String,
-    /// The path `write_targets` reports.
     path: String,
 }
 
@@ -460,7 +431,6 @@ fn shell_path() -> impl Strategy<Value = Written> + Clone {
         })
 }
 
-/// One simple command of the supported set, and the paths it writes.
 fn simple_command() -> impl Strategy<Value = (String, Vec<String>)> {
     let one = shell_path();
     let some = prop::collection::vec(shell_path(), 1..4);

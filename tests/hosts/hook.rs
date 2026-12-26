@@ -1,5 +1,4 @@
 #![cfg(unix)]
-//! The Claude Code hook as a real child process against a real daemon.
 
 use langspan::{
     hook::claude_code::identities,
@@ -35,7 +34,6 @@ impl Fixture {
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
     }
-    /// Closed admissions are only counted by `status`; `status --all` lists them.
     fn lease_status(&self, lease_id: &str) -> LeaseStatus {
         client::full_state(&self.state_dir()).unwrap().leases()[lease_id]
             .status
@@ -63,11 +61,9 @@ impl Fixture {
         }
         event
     }
-    /// One Claude Code hook, whose admission lasts 30 s.
     fn claude(&self, event: &Value) -> HookRun {
         self.hook_with("claude-code", &["--ttl-ms", "30000"], event)
     }
-    /// The same against the coordinator at `state`, for at most `budget_ms`.
     fn hook_at(&self, event: &Value, state: &Path, budget_ms: u64) -> HookRun {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command

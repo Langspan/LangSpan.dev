@@ -195,7 +195,6 @@ fn a_refusal_keeps_gits_last_lines_bounded_and_without_credentials() {
     assert!(said.starts_with("...") && said.len() <= langspan::git::SAID_LIMIT + 3);
 }
 
-/// A temporary directory for one test in this process, removed on drop.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -206,7 +205,6 @@ impl Scratch {
         Self(path)
     }
 
-    /// A repository holding `a.rs` and `src/b.rs` in one commit.
     fn repo(test: &str) -> Self {
         let scratch = Self::new(test);
         setup_git(&scratch.0, &["init", "--quiet", "--initial-branch=main"]);

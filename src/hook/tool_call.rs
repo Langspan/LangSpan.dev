@@ -2,11 +2,6 @@ use super::coordinator_notice::held_unanswered;
 use super::*;
 use crate::ownership::worktree;
 
-/// The host identity of a subagent: the parent's host session joined to the
-/// subagent's ID, so each subagent is its own LangSpan session with its own
-/// read and written versions. An agent ID outside the grammar, or long
-/// enough to push the joined ID past 100 bytes, is replaced by a digest, so
-/// two subagents never share an identity.
 pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
     if !valid_host_id(host_session) || agent_id.is_empty() || agent_id.len() > 4096 {
         return None;
@@ -86,7 +81,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         tool: operation.tool,
         input_digest: operation.input_fingerprint,
     };
-    // Before any daemon call: another session's command may write meanwhile (ADR 0011).
     let left =
         matches!(operation.phase, Phase::Post(_)).then(|| versions(&config.root, &operation.paths));
     let files = match operation.phase {
@@ -278,8 +272,6 @@ fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Rep
         session.report_liveness(ids, None);
     }
 }
-/// The request ID of the report a spool entry stands for: the one its first
-/// call to record the observation carries, so a resend is the same request.
 fn report_request_id(source: &str, ids: &Identities, report: &super::spool::Report) -> String {
     match report {
         super::spool::Report::Post { result, .. } => post_request_id(source, ids, *result),
@@ -301,13 +293,6 @@ pub(super) fn post_request_id(source: &str, ids: &Identities, result: ToolResult
     )
 }
 
-/// Send what earlier hook runs could not, before this run's own report
-/// ([ADR 0014](../docs/adr/0014-observation-spool.md)). Only when the daemon
-/// accepts a connection (the client's nonblocking connect, bounded like the
-/// rest), so a daemon that is down or not accepting spends no tries,
-/// and within half of what is left of this run's budget. `live` is this run's
-/// own report: the same report kept earlier, and older ones of the same
-/// files, are owed no longer.
 fn resend_owed(
     config: &Config,
     deadline: Instant,
@@ -325,11 +310,6 @@ fn resend_owed(
     })
 }
 
-/// Make the report an entry stands for, as the run that kept it would have,
-/// with the versions it read then. Every report has the request ID that run
-/// used, so whatever the daemon already recorded is answered from its
-/// receipt. A session that runs in several repositories has one identity in each, so
-/// the entry's is asked for again.
 fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super::spool::Sent {
     let adopted = crate::hook_workspace::adopted_workspace_id(config, &entry.root, until.into());
     let config = Config {
@@ -371,7 +351,6 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
     }
 }
 
-/// Stable map ordering; only the digest enters storage, never edit text.
 pub fn input_fingerprint(tool: &str, input: &Value) -> String {
     fn canonical(value: &Value) -> Value {
         match value {

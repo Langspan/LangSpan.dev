@@ -1,6 +1,3 @@
-//! Properties of the coordination core and its store through their public API
-//! (issues #244, #333, #1308 and #1352).
-
 #[path = "core_scratch.rs"]
 mod core_scratch;
 
@@ -78,9 +75,6 @@ fn missing(path: &str) -> ObservedFile {
 proptest! {
     #![proptest_config(config(128))]
 
-    /// #244: whichever files can no longer be read after a wait, the write is
-    /// refused once as a stale base over all its paths, only the readable
-    /// files become known versions, and the refusal is settled once.
     #[test]
     fn a_wait_that_ends_unreadable_is_one_stale_refusal(
         readable in prop::collection::vec(any::<bool>(), 1..=6),
@@ -178,7 +172,6 @@ fn open(path: &Path) -> Store {
     Store::open(path).unwrap()
 }
 
-/// The stored events other than those every open of the store appends.
 fn effects(path: &Path) -> Vec<String> {
     let connection = Connection::open(path).unwrap();
     let mut rows = connection
@@ -198,9 +191,6 @@ fn effects(path: &Path) -> Vec<String> {
 proptest! {
     #![proptest_config(config(16))]
 
-    /// #1352: whatever a request did, and whatever ran before and after it,
-    /// a retry whose receipt can't be read never repeats an effect, and is
-    /// answered as the request was when it had one.
     #[test]
     fn a_retry_with_an_unreadable_receipt_repeats_no_effect(
         before in prop::collection::vec(request(), 0..4),
@@ -243,9 +233,6 @@ proptest! {
         }
     }
 
-    /// #333: a store holding a record this build can't read is refused with
-    /// the name of the build that wrote it exactly when that build is newer,
-    /// and nothing in it changes.
     #[test]
     fn a_newer_builds_unreadable_store_is_refused_by_name(
         part in 0..3_usize,

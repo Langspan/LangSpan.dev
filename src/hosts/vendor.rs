@@ -1,6 +1,3 @@
-//! The hosts LangSpan installs hooks for, by name, and the shell quoting
-//! their installed commands use.
-
 pub(crate) const FOLDERS: &str = "folders";
 pub(crate) const CODEX_FOLDERS: &str = "codex-folders";
 
@@ -35,8 +32,6 @@ const GROK: HostRow = HostRow {
     display_name: "Grok Build",
 };
 
-/// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
-/// native hooks install with `--hosts claude-code` (#1505).
 pub const HOST_TABLE: [HostRow; 4] = [CLAUDE_CODE, CODEX, ANTIGRAVITY, GROK];
 
 pub fn display_name(id: &str) -> Option<&'static str> {
@@ -47,7 +42,6 @@ pub fn display_name(id: &str) -> Option<&'static str> {
 }
 
 impl Vendor {
-    /// Every host, in the order help text, checks and the guide list them.
     pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Antigravity];
 
     const fn row(self) -> &'static HostRow {
@@ -66,7 +60,6 @@ impl Vendor {
         self.row().display_name
     }
 
-    /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|vendor| vendor.name() == name)
     }

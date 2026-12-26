@@ -382,8 +382,6 @@ fn a_git_filename_outside_the_core_grammar_is_left_out_and_counted() {
     );
 }
 
-/// `git stash` and `git reset --hard`
-/// change the checkout under its sessions; a commit does not.
 #[test]
 fn stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not() {
     let fixture = Fixture::new();
@@ -439,10 +437,6 @@ fn stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not() {
     assert_eq!(reset[0].to_branch.as_deref(), Some("refs/heads/main"));
 }
 
-/// Issue #129: a Codex session resumed under another path for the same
-/// directory runs none of LangSpan's hooks. A real scan that sees a file
-/// change no session reported records it once, naming the Codex session; a
-/// reported write and a checkout change are not uncoordinated.
 #[test]
 fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     let fixture = Fixture::new();
@@ -521,11 +515,6 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     );
 }
 
-/// Found by Linux CI on PR #30: a session edits a file, the edit lands
-/// before any scan sees the file changed, then the edit is committed. The
-/// next scan sees HEAD moved and the file changed, as a checkout would look,
-/// but the file's new version is the one the session wrote: that is a commit,
-/// not the checkout changing under the sessions.
 #[test]
 fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     let fixture = Fixture::new();
@@ -570,8 +559,6 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     assert_eq!(store.state().checkouts().get("work").map(Vec::len), Some(1));
 }
 
-/// A scan of more branches than once were allowed is recorded, and the next
-/// one tells only of the branch that is gone.
 #[test]
 fn a_change_made_while_a_file_was_over_the_size_bound_is_not_missed() {
     let fixture = Fixture::new();

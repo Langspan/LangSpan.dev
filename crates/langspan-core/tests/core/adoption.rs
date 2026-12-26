@@ -1,6 +1,3 @@
-//! Taking over an ended session's uncommitted work (issue #161): who may
-//! adopt whom, the recorded transfer, its reason, replay, and the
-//! briefing that names an ended session's work left in the checkout.
 use crate::records;
 
 use langspan_core::{
@@ -42,7 +39,6 @@ fn end(state: &mut State, session: &str) {
     );
 }
 
-/// Alice (ended), Bob and Carol in `work`; Dave (ended) in `other`.
 fn ready() -> State {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob", "carol"]);
     run(
@@ -308,8 +304,6 @@ fn adopt_same_task(state: &mut State, session: &str, from: &str) -> Outcome {
     )
 }
 
-/// Issue #729: `commit --mine --same-task` adopts only an ended session
-/// whose task line is the adopter's; a live one keeps its lines even then.
 #[test]
 fn a_same_task_adoption_is_refused_for_another_task_and_for_a_live_session() {
     let mut state = ready();
@@ -343,7 +337,6 @@ fn a_same_task_adoption_is_refused_for_another_task_and_for_a_live_session() {
     }
 }
 
-/// A task line under a request ID of its own, so a session can change it.
 fn retask(state: &mut State, session: &str, summary: &str, n: u64) {
     run(
         state,

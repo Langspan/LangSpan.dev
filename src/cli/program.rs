@@ -39,8 +39,6 @@ pub fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// The other copy of this project whose tests started this program, when both
-/// are here. Cargo names the one it tests to every program below it.
 #[cfg(debug_assertions)]
 fn tested_copy() -> Option<String> {
     let named = |name: &str| std::env::var(name).ok();
@@ -50,8 +48,6 @@ fn tested_copy() -> Option<String> {
     (std::path::Path::new(&tested) != built && built.exists()).then_some(tested)
 }
 
-/// A command's error for stderr: plain text for a person at a terminal,
-/// one JSON line for a program or with --json (issue #291).
 fn error_line(message: &str, input: impl IntoIterator<Item = impl AsRef<OsStr>>) -> ErrorLine {
     use std::io::IsTerminal;
     error_text(

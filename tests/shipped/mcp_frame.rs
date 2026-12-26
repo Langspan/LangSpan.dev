@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! Every MCP tool's reply fits one frame (issue #143). A tool result carries
-//! its answer twice, as structured content and as JSON text that escapes
-//! every quotation mark and backslash again, so a 48 KiB daemon page full of
-//! them is far larger than a frame. These tests fill pages with such text
-//! through the real MCP adapter over stdio, against a real daemon, and check
-//! that each reply fits, says it was cut and leads to the rest.
 
 use crate::support;
 
@@ -25,15 +19,11 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::TokioChildProcess;
 use serde_json::{Value, json};
 
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(150);
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// Text made only of the two characters JSON escapes, `bytes` long.
 fn escaping(bytes: usize) -> String {
     "\"\\".repeat(bytes / 2)
 }
@@ -93,7 +83,6 @@ impl World {
         outcome
     }
 
-    /// The CLI's `--json` answer.
     fn cli(&self, args: &[&str]) -> Value {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -107,8 +96,6 @@ impl World {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
-    /// `count` sessions, each with an intent whose summary is 2,000 bytes
-    /// of escaping text.
     fn intents(&self, count: usize) {
         for index in 0..count {
             let session_id = format!("claude-code.s{index:02}");
@@ -158,15 +145,12 @@ async fn tool(client: &RunningService<RoleClient, ()>, name: &str, arguments: Va
     Reply::checked(result)
 }
 
-/// A tool result that fits one frame, with its parts.
 struct Reply {
     response: Value,
     notes: Vec<String>,
 }
 
 impl Reply {
-    /// Check the reply fits one frame with room for the JSON-RPC envelope,
-    /// that its text copy is its structured content, and split it.
     fn checked(result: CallToolResult) -> Self {
         let bytes = serde_json::to_vec(&result).unwrap().len();
         assert!(
@@ -195,7 +179,6 @@ impl Reply {
         &self.response["outcome"]
     }
 
-    /// The note saying the page was cut, if it was.
     fn cut(&self) -> Option<&str> {
         self.notes
             .iter()
@@ -204,8 +187,6 @@ impl Reply {
     }
 }
 
-/// The status-records pages the MCP tool gives, from the start, and how
-/// many were cut. Each page must fit; a cut one names its cursor.
 async fn status_pages(client: &RunningService<RoleClient, ()>) -> (Vec<Value>, usize) {
     let mut after: Option<String> = None;
     let mut records = Vec::new();
@@ -233,7 +214,6 @@ async fn status_pages(client: &RunningService<RoleClient, ()>) -> (Vec<Value>, u
     panic!("status pages did not end");
 }
 
-/// The records of `kind`, whole or reassembled from parts.
 fn of_kind(records: &[Value], kind: &str) -> Vec<Value> {
     let mut found = Vec::new();
     let mut part = String::new();
@@ -256,7 +236,6 @@ fn of_kind(records: &[Value], kind: &str) -> Vec<Value> {
     found
 }
 
-/// The keys of the records of `kind`.
 fn keys(records: &[Value], kind: &str) -> BTreeSet<String> {
     of_kind(records, kind)
         .iter()

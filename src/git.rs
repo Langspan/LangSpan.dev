@@ -1,4 +1,3 @@
-//! Read-only Git operations with bounded output and a caller-owned deadline.
 pub(crate) mod agents;
 #[cfg(test)]
 mod identity_tests;
@@ -21,8 +20,6 @@ use std::{
     time::Instant,
 };
 
-/// A branch or commit name supplied by the owner. It is passed to Git as a
-/// revision, so it must not be readable as an option.
 pub(crate) fn revision(name: &str) -> Result<&str, String> {
     if name.is_empty()
         || name.len() > 255
@@ -38,21 +35,13 @@ pub(crate) fn revision(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-/// Why a Git operation failed, in the classes a caller acts on. Its text is
-/// the message the operation gives people.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitError {
-    /// Git could not be started, or does not run on this platform.
     Unavailable(String),
-    /// The caller's deadline passed before Git finished.
     TimedOut,
-    /// Git ran and failed, or warned.
     Failed(String),
-    /// Git's answer was not of the form asked for, or over its bound.
     Corrupt(String),
-    /// A worktree file or Git's output could not be read.
     Io(String),
-    /// The caller asked for something Git would read as something else.
     Invalid(String),
 }
 
@@ -99,8 +88,6 @@ pub struct Identity {
     pub common_dir: PathBuf,
 }
 
-/// One Git process for both paths: `--path-format` leaves `--show-toplevel`,
-/// which is absolute already, as it is.
 const IDENTITY: [&str; 4] = [
     "rev-parse",
     "--show-toplevel",
@@ -135,8 +122,6 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
     identity_from(cwd, &paths, deadline).map(Some)
 }
 
-/// The two lines `IDENTITY` prints. A path that holds a newline makes more
-/// than two; each is then asked for alone.
 fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity, GitError> {
     let path = |bytes: &[u8]| -> Result<PathBuf, GitError> {
         let text = std::str::from_utf8(bytes).map_err(|_| corrupt("Git path is not UTF-8"))?;
@@ -158,20 +143,12 @@ fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity
     })
 }
 
-/// `-c` arguments that switch off every filter driver configured for the
-/// repository, so a Git command that may hash working files (`status`,
-/// `add`) does not run a repository-specified clean or process program, and
-/// a required filter that is not installed (Git LFS absent) is not an error.
-/// Content is then hashed as the raw bytes on disk, as the observer reads it.
-/// Only the driver names are read from the configuration, never the values.
 pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, GitError> {
     settings(cwd, deadline).map(|settings| settings.no_filters)
 }
 
 pub(crate) struct Settings {
     pub(crate) no_filters: Vec<String>,
-    /// Git may then take a file it left out as there once it is, and says
-    /// nothing of it in the index.
     pub(crate) sparse: bool,
 }
 
@@ -237,8 +214,6 @@ pub fn output(
     output_with_env(cwd, args, &[], deadline, limit)
 }
 
-/// As `output`, with extra environment for the Git process. Used only by the
-/// paths that write LangSpan's own objects and refs.
 pub(crate) fn output_with_env(
     cwd: &Path,
     args: &[&str],
@@ -253,7 +228,6 @@ pub(crate) fn output_with_env(
     Err(unanswered(args, status))
 }
 
-/// Repository-controlled stderr can contain private values; it is not relayed.
 pub(crate) fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
     GitError::Failed(format!(
         "read-only Git operation `git {}` failed ({status}); check repository state",
@@ -268,9 +242,6 @@ fn warned() -> GitError {
     )
 }
 
-/// Run Git and return its exit status with its bounded standard output, for
-/// the commands whose non-zero exit is an answer rather than a failure
-/// (`merge-tree` reporting conflicts, `merge-base --is-ancestor`).
 pub fn run_with_env(
     cwd: &Path,
     args: &[&str],
@@ -285,9 +256,6 @@ pub fn run_with_env(
     Ok((status, bytes))
 }
 
-/// As `run_with_env`, also returning the end of Git's standard error, for a
-/// caller that relays it on failure through `said`. A warning on success is
-/// returned, not an error.
 pub fn run_with_errors(
     cwd: &Path,
     args: &[&str],
@@ -298,7 +266,6 @@ pub fn run_with_errors(
     run(cwd, args, env, deadline, limit)
 }
 
-/// As `run_with_env`, with `input` on Git's standard input.
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
@@ -311,7 +278,6 @@ pub(crate) fn run_with_input(
         .map(|(status, output, _)| (status, output))
 }
 
-/// Git holds `input` open for as long as it lives, also when this process is killed.
 pub(crate) fn run_holding(
     cwd: &Path,
     args: &[&str],
@@ -332,8 +298,6 @@ fn fed(input: String) -> Result<std::process::Stdio, GitError> {
     Ok(reader.into())
 }
 
-/// What `each` makes of every one of `blobs`, one at a time in memory, and
-/// `None` for one that Git does not have.
 pub(crate) fn each_blob<T: Send + 'static>(
     root: &Path,
     options: &[&str],
@@ -397,9 +361,6 @@ pub(crate) fn each_blob<T: Send + 'static>(
         .ok_or_else(|| corrupt("Git could not read a complete blob"))
 }
 
-/// The file Git runs as the hook `name` at `dir`, and whether it is inside the
-/// repository's Git directory; `None` outside a repository. `core.hooksPath`
-/// or a link may lead to a tracked folder or one that repositories share.
 pub(crate) fn hook_place(
     dir: &Path,
     name: &str,
@@ -433,8 +394,6 @@ pub(crate) fn hook_place(
     Ok(Some((path, inside)))
 }
 
-/// Whether this machine has one Git, so that a shell with another `PATH` than
-/// this process finds the same.
 pub(crate) fn only_one() -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
@@ -467,17 +426,9 @@ pub(crate) fn run_hook(
     )
 }
 
-/// The setting a landing pushes with: its commits passed their check, so
-/// LangSpan's own `pre-push` hook lets them through. The owner's still run.
 pub(crate) const PUSH_CHECKED: &str = "hook.langspan.enabled=false";
 
-/// The SSH command used for network Git when the owner has not chosen one:
-/// fail instead of asking for a passphrase or a host-key confirmation.
-/// Keys from an agent still work.
 pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
-/// What Git runs when it would ask a person for a username or password: a
-/// command that fails, so Git gives up at once. Credential helpers are asked
-/// before it and still answer.
 pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
 
 pub fn run_as_the_agent() {
@@ -489,14 +440,6 @@ pub(crate) fn is_on(value: Option<&str>) -> bool {
     value.is_none_or(|value| !off.contains(&&*value.to_lowercase()))
 }
 
-/// As `run_with_env`, for commands that talk to a remote. A server may print
-/// progress or notices on standard error when nothing is wrong, so only the
-/// exit status decides.
-///
-/// Nothing may wait for a person: there is no terminal prompt, no askpass
-/// program, and SSH runs in batch mode unless the owner set their own
-/// `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`, which is then left in
-/// charge (and is responsible for not prompting).
 pub fn run_network(
     cwd: &Path,
     args: &[&str],
@@ -505,13 +448,8 @@ pub fn run_network(
     network(cwd, args, deadline).map(|(status, _)| status)
 }
 
-/// The most of Git's own words kept from a failed network command.
 pub const SAID_LIMIT: usize = 1024;
 
-/// As `run_network`, also returning the end of what Git and the server wrote
-/// on standard error (see `said`). It is the server's text, so a caller
-/// relays it labeled as Git's and decides nothing from it but whether a
-/// refusal is permanent.
 pub fn network(
     cwd: &Path,
     args: &[&str],
@@ -520,7 +458,6 @@ pub fn network(
     network_run(cwd, args, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
 }
 
-/// As `network` at `root`, run in `cwd` with settings of the caller's own in the environment.
 pub(crate) fn network_in(
     (root, cwd): (&Path, &Path),
     args: &[&str],
@@ -531,7 +468,6 @@ pub(crate) fn network_in(
     run(cwd, args, &env, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
 }
 
-/// As `network_output` in the C locale, which also reaches the hooks, credential helpers and ssh it runs.
 pub(crate) fn network_output_in_c(
     cwd: &Path,
     args: &[&str],
@@ -548,8 +484,6 @@ pub(crate) fn network_output_in_c(
         .map(|(status, output, errors)| (status, output, said(&errors)))
 }
 
-/// One network Git command: no credential prompt, SSH in batch mode unless
-/// the owner chose their own command.
 fn network_run(
     cwd: &Path,
     args: &[&str],
@@ -570,11 +504,6 @@ fn network_env(
     Ok(env)
 }
 
-/// Git's refusal text in a form fit for a log line and an error message: its
-/// last six non-empty lines joined with ` | `, control characters removed,
-/// likely secrets (a URL's `user:pass`, token shapes) replaced by the same
-/// redaction every recorded text gets, and at most `SAID_LIMIT` bytes from
-/// the end.
 pub fn said(errors: &[u8]) -> String {
     const LINES: usize = 6;
     let text = String::from_utf8_lossy(errors);
@@ -609,7 +538,6 @@ pub(crate) fn forget_owner_ssh() {
     }
 }
 
-/// Whether the owner chose the SSH command Git uses in this repository.
 fn owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     let place = own_checkout::identity(cwd, deadline).map(|found| found.common_dir);
     let place = place.unwrap_or_else(|| cwd.to_owned());
@@ -640,13 +568,6 @@ fn ask_owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     Ok(status.success() && !value.trim_ascii().is_empty())
 }
 
-/// Where each of `paths` in the worktree at `changed` stands against the
-/// checkout at `base` (issue #217): `Uncommitted` while the file differs from
-/// its `HEAD`, else `Unmerged` while `base`'s `HEAD` has another version and
-/// lacks a commit that touches the path. `--no-filters`: no program that the
-/// repository configures runs. At most five processes, one for each file whose
-/// CRLF line endings are compared (`crlf_committed`), and one for each file when
-/// Git cannot hash them together. A file that fails costs only its own answer.
 pub fn standings(
     changed: &Path,
     paths: &[&str],
@@ -743,8 +664,6 @@ pub fn standings(
         .collect())
 }
 
-/// `hash-object` would follow a symbolic link, and a device or FIFO has no
-/// content to compare.
 fn hashable(root: &Path, path: &str) -> Result<bool, GitError> {
     if path.is_empty() || path.starts_with(['-', '/']) || path.contains(['\n', '\0']) {
         return Err(GitError::Invalid("not a worktree-relative path".into()));
@@ -802,16 +721,8 @@ fn blobs(
         .collect()
 }
 
-/// The most bytes `crlf_committed` reads from the working file and the blob.
 const CRLF_COMPARE_LIMIT: usize = 1 << 20;
 
-/// Whether the working file at `path` equals the `HEAD` blob `blob` once its
-/// CRLF line endings become LF: Git's built-in normalization under
-/// `core.autocrlf` or a `text`/`eol=crlf` attribute stores LF while the clean
-/// file on disk keeps CRLF. Done here rather than by Git, so no
-/// repository-configured filter program runs. A file without CRLF, or either
-/// side over `CRLF_COMPARE_LIMIT`, is not equal. At most one Git process
-/// (`cat-file blob`), within `deadline`.
 fn crlf_committed(
     changed: &Path,
     path: &str,
@@ -821,7 +732,6 @@ fn crlf_committed(
     let mut working = Vec::new();
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    // `standings` saw a regular file; do not follow a link swapped in since.
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NOFOLLOW.bits() as i32,
@@ -856,15 +766,8 @@ fn crlf_committed(
     }
 }
 
-/// Exit status, standard output and standard error of one Git process.
 pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
 
-/// Git settings every combination uses, whatever the owner's configuration:
-/// the result, and so the evidence for it, does not depend on them. Renames
-/// are followed, bounded: inexact renames are looked for among at most 1000
-/// files on each side (exact renames are always found). Conflicts are
-/// marked in the plain two-sided style that
-/// `checks::integrate::hunks` reads.
 pub(crate) const MERGE_SETTINGS: [&str; 8] = [
     "-c",
     "merge.renames=true",
@@ -876,9 +779,6 @@ pub(crate) const MERGE_SETTINGS: [&str; 8] = [
     "diff.renameLimit=1000",
 ];
 
-/// One Git process. Standard error keeps only its last 8 KiB, so a chatty
-/// command cannot fill the pipe or memory; the end is where Git says why it
-/// failed. The caller decides what a non-empty one means.
 fn run(
     cwd: &Path,
     args: &[&str],
@@ -889,7 +789,6 @@ fn run(
     run_locking(cwd, args, env, deadline, limit, Locks::None)
 }
 
-/// Whether Git may write back what it learned, to the index it was given.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Locks {
     None,
@@ -954,7 +853,6 @@ fn start(
     }
 }
 
-/// Hand each NUL-ended record of Git's answer, however long that is, to `each`.
 pub(crate) fn records(
     cwd: &Path,
     args: &[&str],
@@ -981,8 +879,6 @@ pub(crate) fn records(
 #[path = "../tests/support/git.rs"]
 pub mod test_support;
 
-/// Process tests: what they check is how a real Git child's
-/// pipes and deadline are handled, which only the operating system shows.
 #[cfg(test)]
 mod run_tests {
     use super::{GitError, run};
@@ -1000,8 +896,6 @@ mod run_tests {
         assert!(started.elapsed() < Duration::from_secs(30));
     }
 
-    /// Both pipes fill at once: neither blocks the other, and standard
-    /// error keeps only its last 8 KiB.
     #[test]
     fn a_full_error_pipe_does_not_hold_up_the_output() {
         let alias = "alias.noisy=!yes error | head -c 200000 >&2; echo done";
@@ -1013,8 +907,6 @@ mod run_tests {
         assert_eq!(errors.len(), 8192);
     }
 
-    /// The wrong outcome waits 30 seconds for the child; the limit stays far
-    /// from it.
     #[test]
     fn a_child_that_outlives_its_deadline_is_stopped() {
         let started = Instant::now();
@@ -1061,8 +953,6 @@ mod tests {
         );
     }
 
-    /// A repository on `main` with `a.rs` and `b.rs` committed, and a linked
-    /// worktree of it on `feature`. Removed when dropped.
     struct Repo {
         base: PathBuf,
     }
@@ -1259,7 +1149,6 @@ mod tests {
         assert!(standing(&repo.tree(), "a.rs", &repo.main(), Instant::now()).is_err());
     }
 
-    /// A process test: what it checks is the deadline of the Git child.
     #[test]
     fn a_past_deadline_is_timed_out_with_the_same_words() {
         let error = super::output(Path::new("."), &["version"], Instant::now(), 64).unwrap_err();

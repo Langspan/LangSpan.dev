@@ -49,7 +49,6 @@ impl Mode {
         matches!(self, Self::Apply | Self::ApplyInSetup { .. })
     }
 
-    /// Only `setup` asks for landing, and only a person's typed answer agrees to it.
     pub(super) fn lands(self) -> bool {
         matches!(
             self,
@@ -252,9 +251,6 @@ impl FileOutput {
         changed
     }
 
-    /// The task skills, beside the general skill: one line each (path
-    /// and size) in a dry run, and each one's text in `setup --verbose`. Returns
-    /// how many files change.
     pub(super) fn task_skills(
         &self,
         plans: &[crate::cli::task_skills::Plan],

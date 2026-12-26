@@ -1,21 +1,3 @@
-//! Taking over an ended session's uncommitted work (issue #161,
-//! [ADR 0028](../../docs/adr/0028-line-ownership.md)).
-//!
-//! A session that ends before it commits (its process crashed, the disk
-//! filled) leaves its edits in the checkout, credited in the line journal to
-//! the ended session. A session that carries on the same task runs
-//! `langspan adopt SESSION`: the coordinator checks that the named session
-//! has ended and worked in the same workspace, and records the transfer as a
-//! `session_adopted` event; then the journal entries of the ended session
-//! are credited to the adopter, so that `status --mine` and `commit --mine`
-//! treat those lines as its own. Lines another session also wrote stay
-//! shared, as before.
-//!
-//! At a session's start, the hook names the ended sessions whose journaled
-//! lines are still uncommitted in its checkout (`left_sessions`); the
-//! coordinator keeps those nobody adopted, and the briefing suggests
-//! `langspan adopt` once.
-
 use crate::{
     ownership::{uncommitted, worktree::left_sessions},
     protocol::Request,
@@ -24,21 +6,14 @@ use langspan_core::{AdoptReason, Command, Outcome};
 use serde::Serialize;
 use std::{path::Path, time::Instant};
 
-/// What `langspan adopt` did.
 #[derive(Debug, Clone, Serialize)]
 pub struct AdoptReport {
-    /// `adopted`, or `already_adopted` when this session had adopted the
-    /// same session before (any entries left were credited now).
     pub result: &'static str,
     pub session_id: String,
     pub from: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<AdoptReason>,
-    /// Files whose journal entries were credited to this session by this
-    /// call, in path order.
     pub paths: Vec<String>,
-    /// Subagents of the ended session that have not ended: their lines
-    /// stay their own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub live: Vec<String>,
 }
@@ -84,9 +59,6 @@ impl AdoptReport {
     }
 }
 
-/// `session_id` adopts `from`'s uncommitted work: the coordinator records
-/// the transfer, then the line journal credits `from`'s entries to
-/// `session_id`. Running it again after a failure part way finishes it.
 pub fn adopt(
     state_dir: &Path,
     request_id: &str,
@@ -99,9 +71,6 @@ pub fn adopt(
         .map_err(|(code, message)| format!("{code}: {message}").into())
 }
 
-/// Refusals that leave an ended session's lines where they are when
-/// `commit --mine --same-task` asks: not the same task, not ended, adopted
-/// by another session, or no longer known to the coordinator.
 const NOT_TAKEN: [&str; 5] = [
     "different_task",
     "session_live",
@@ -110,11 +79,6 @@ const NOT_TAKEN: [&str; 5] = [
     "session_not_found",
 ];
 
-/// `commit --mine --same-task` (issue #729): `session_id` adopts every
-/// ended session whose journaled lines are still uncommitted at `root` and
-/// whose task line is its own. The coordinator decides each one, so a
-/// session that has not ended keeps its lines. Returns the adoptions made
-/// or repeated, in session order.
 pub fn adopt_same_task(
     state_dir: &Path,
     root: &Path,
@@ -134,8 +98,6 @@ pub fn adopt_same_task(
     Ok(adopted)
 }
 
-/// One adoption; the coordinator's refusal, as its code and message, is
-/// the inner error.
 fn adopt_if(
     state_dir: &Path,
     request_id: &str,

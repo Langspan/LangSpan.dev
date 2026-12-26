@@ -1,5 +1,3 @@
-//! Briefing text: the core's `Briefing` and source-index answers rendered
-//! as the words a hook places in the model's context, within byte budgets.
 mod messages;
 mod placement;
 use crate::shell::sender::unnamed;
@@ -11,8 +9,6 @@ use placement::{keep_placed, none_placed};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-/// One checkout change in words: the branch, the commit and how many files
-/// changed with them. Who made the change is not known and not said.
 pub(crate) fn checkout_text(
     from_branch: Option<&str>,
     to_branch: Option<&str>,
@@ -55,27 +51,16 @@ pub(crate) fn checkout_text(
     parts.join(", ")
 }
 
-/// The opening words of a briefing line about files that changed with no
-/// session reporting the edit (issue #129). The skill quotes them.
 pub const UNCOORDINATED: &str = "LangSpan: edits not coordinated.";
 
 pub(crate) const PEER_LINE_LIMIT: usize = 700;
 
-/// Peer text is data from other sessions. Every value taken from a peer or
-/// the repository is cleaned and quoted, each peer is one line of at most
-/// `PEER_LINE_LIMIT` bytes, and the whole text stays within
-/// `BRIEFING_LIMIT`: a peer that does not fit is counted, not cut.
 pub fn render_briefing(briefing: &langspan_core::Briefing) -> String {
     render_briefing_within(briefing, BRIEFING_LIMIT)
 }
 
-/// Bytes of an ended session's task line quoted in its left-work line.
 const LEFT_TASK_LIMIT: usize = 160;
 
-/// The line naming an ended session that left uncommitted work in this
-/// checkout, with its task line (data from that session) and the command
-/// that takes the work over. The session ID is a validated identifier;
-/// `--` ends option parsing, since a valid ID can begin with a hyphen.
 fn left_work_line(work: &langspan_core::LeftWork) -> String {
     let session = clean(&work.session_id, 128);
     let task = match &work.summary {
@@ -90,15 +75,10 @@ fn left_work_line(work: &langspan_core::LeftWork) -> String {
     )
 }
 
-/// One interface change that touches the session's own files, as a
-/// briefing and a between-step delivery (issue #214) both show it: one
-/// line of at most `PEER_LINE_LIMIT` bytes, every repository value cleaned
-/// and quoted.
 pub(crate) fn interface_impact_line(impact: &langspan_core::InterfaceImpact) -> String {
     interface_impact_within(impact, PEER_LINE_LIMIT).0
 }
 
-/// The line, and how many of the changes it shows.
 pub(crate) fn interface_impact_within(
     impact: &langspan_core::InterfaceImpact,
     limit: usize,
@@ -138,8 +118,6 @@ pub(crate) fn interface_impact_within(
     }
 }
 
-/// The names that the lines of a placed briefing's interface changes tell: a
-/// line too long for all of them counts the others only (issue #214).
 pub(crate) fn names_shown(placed: &langspan_core::Briefing) -> BTreeSet<String> {
     let shown = |impact: &langspan_core::InterfaceImpact| {
         let (_, shown) = interface_impact_within(impact, PEER_LINE_LIMIT);
@@ -149,10 +127,6 @@ pub(crate) fn names_shown(placed: &langspan_core::Briefing) -> BTreeSet<String> 
     placed.interface_changes.iter().flat_map(shown).collect()
 }
 
-/// A change in how many definitions share a name and kind, said as an
-/// addition or a removal with the counts, never as a signature changed to
-/// itself. `change` has both counts (`definition_added` or
-/// `definition_removed`).
 pub(crate) fn definitions_text(change: &langspan_core::InterfaceChange) -> String {
     let (before, after) = (
         change.before_count.unwrap_or_default(),
@@ -196,7 +170,6 @@ use super::inflight::inflight_group_lines;
 #[cfg(test)]
 pub(crate) use super::inflight::inflight_line;
 
-/// One interface change in words, its names and signatures quoted.
 pub(crate) fn interface_change_text(change: &langspan_core::InterfaceChange) -> String {
     match (&change.before, &change.after) {
         _ if change.before_count.is_some() => definitions_text(change),
@@ -234,9 +207,6 @@ fn render_briefing_within(briefing: &langspan_core::Briefing, limit: usize) -> S
     render_briefing_placed(briefing, limit, None).0
 }
 
-/// `render_briefing_within`, with the briefing cut to what the text shows
-/// in full (`render_peers_placed`). `own_root` is the reader's worktree
-/// root, from which a peer's worktree is named when that is shorter.
 pub(crate) fn render_briefing_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
@@ -248,8 +218,6 @@ pub(crate) fn render_briefing_placed(
     render_peers_placed(briefing, limit, own_root)
 }
 
-/// The opening words of each message the hooks give an agent. The LangSpan
-/// skill quotes them (`skill::MESSAGES`), so changing one changes it too.
 pub const BRIEFING: &str = "LangSpan: other agent sessions are working in this repository.";
 pub(crate) const BRIEFING_CHANGES: &str = "LangSpan changes";
 pub(crate) const ALSO_CHANGED: &str = "Also changed in the last 4 hours:";
@@ -257,11 +225,6 @@ pub(crate) const STALE_SOURCE: &str = "LangSpan stale source.";
 pub(crate) const UNREAD_LINES: &str = "LangSpan unread lines.";
 pub(crate) const CONFLICT: &str = "LangSpan coordination conflict.";
 
-/// One message's rendered line, within `MESSAGE_LINE_LIMIT`. A line that
-/// quoting took past it ends with the command that shows the message in
-/// full, inside the limit. Both IDs are validated identifiers; cleaning
-/// them only bounds what an older record could hold. `--` ends option
-/// parsing, since a valid ID can begin with a hyphen.
 fn cut_message_line(line: String, message: &langspan_core::Message) -> String {
     let limit = langspan_core::MESSAGE_LINE_LIMIT;
     if line.len() <= limit {
@@ -277,8 +240,6 @@ fn cut_message_line(line: String, message: &langspan_core::Message) -> String {
     cut
 }
 
-/// One message as a briefing line: who sent it, to whom, its quoted text
-/// and files, within `MESSAGE_LINE_LIMIT`.
 pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     let mut line = match &message.from {
         Some(session) if message.sender_source.as_deref() == Some("given") => format!(
@@ -311,8 +272,6 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     cut_message_line(line, message)
 }
 
-/// What sessions no longer shown changed: this session's files by name, the
-/// rest as a count.
 fn recent_line(recent: &langspan_core::RecentChanges) -> String {
     let mut parts: Vec<String> = (recent.paths.iter())
         .map(|path| {
@@ -347,7 +306,6 @@ fn sharing_line(sharing: &langspan_core::Sharing) -> String {
     truncate(&line, PEER_LINE_LIMIT) + "\n"
 }
 
-/// The one line for all that a briefing leaves out, or nothing.
 fn rest_line(sessions: usize, changes: usize) -> String {
     let rest: Vec<String> = [(sessions, "session(s)"), (changes, "change(s)")]
         .into_iter()
@@ -360,8 +318,6 @@ fn rest_line(sessions: usize, changes: usize) -> String {
     format!("({}: `langspan brief`)\n", rest.join(", "))
 }
 
-/// Adds `full` as one line of at most `PEER_LINE_LIMIT` bytes if it fits
-/// `room`, and says how many bytes of it are shown.
 fn place(text: &mut String, skipped: &mut usize, room: usize, full: &str) -> usize {
     let line = truncate(full, PEER_LINE_LIMIT);
     if text.len() + line.len() >= room {
@@ -434,8 +390,6 @@ fn peer_header(peer: &langspan_core::PeerWork, own_root: Option<&str>) -> String
     line
 }
 
-/// The peer briefing's text within `limit`, and the briefing cut to the
-/// items that text shows in full, so the hook can have the others told again.
 pub(crate) fn render_peers_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
@@ -655,25 +609,17 @@ pub(crate) fn render_peers_placed(
     (text, placed)
 }
 
-/// Where a peer's line ended each part, to tell what a cut left out.
 #[derive(Clone, Default)]
 struct PeerPlacing {
-    /// The end of each path, in its shared, targeted, editing and edited
-    /// lists.
     ends: [Vec<usize>; 4],
-    /// The end of its task and declared intent.
     task_end: usize,
-    /// How much of the line was kept: everything up to it was shown.
     kept: usize,
 }
 
-/// The opening words of the code section, which the skill quotes.
 pub(crate) const SOURCE_INDEX: &str = "LangSpan source index:";
-/// The code section's share of the cap when a peer briefing is also sent.
 pub(crate) const CODE_SHARE: usize = 1000;
 const CODE_LINE_LIMIT: usize = 500;
 
-/// What an index that has not read every supported file in full says of it.
 pub(crate) fn partial_note(coverage: &langspan_core::GraphCoverage) -> String {
     match coverage.blind_in_scope {
         0 => String::new(),
@@ -681,11 +627,6 @@ pub(crate) fn partial_note(coverage: &langspan_core::GraphCoverage) -> String {
     }
 }
 
-/// Where names in the owner's prompt are defined, from the source index.
-/// Repository text, so every value is cleaned and quoted, each name is one
-/// line of at most `CODE_LINE_LIMIT` bytes, and the whole stays within
-/// `limit`: a name that does not fit is counted, not cut. `None` when the
-/// index has no complete scan, nothing matched, or not even one name fits.
 pub fn render_code_briefing(
     matches: &[langspan_core::NameContext],
     coverage: &langspan_core::GraphCoverage,
@@ -729,11 +670,8 @@ pub fn render_code_briefing(
     Some(text.trim_end().to_owned())
 }
 
-/// Bytes of a path or signature quoted in the code section.
 const CODE_TEXT_LIMIT: usize = 160;
-/// Room at the end of a name's line for the counts of what it left out.
 const CODE_COUNTS: usize = 80;
-/// Ends a ranked line whose list of files that mention the name is whole.
 const NO_OTHER_FILE: &str = "; no other indexed file mentions it";
 const UNCOUNTED_FILES: &str = "; any other files that mention it are not listed";
 
@@ -741,10 +679,6 @@ fn code_quoted(text: &str) -> String {
     format!("{:?}", clean(text, CODE_TEXT_LIMIT))
 }
 
-/// One name's line, at most `CODE_LINE_LIMIT` bytes, built from whole
-/// parts: a definition or a file that does not fit is counted, never cut.
-/// A ranked answer (roadmap C2) puts the top definition first with why, and
-/// the files that use its name. `None` when not even the first definition fits.
 pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
@@ -794,8 +728,6 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
     Some(line)
 }
 
-/// A definition: kind, place and line range (so an edit can read only those
-/// lines), whether exported, why it ranks where it does, and its signature.
 fn definition_text(symbol: &langspan_core::SymbolRef) -> String {
     use langspan_core::RankReason;
     let reasons: Vec<String> = symbol
@@ -832,7 +764,6 @@ fn definition_text(symbol: &langspan_core::SymbolRef) -> String {
     )
 }
 
-/// A dependent's count of mentions and why it ranks where it does.
 fn dependent_text(dependent: &langspan_core::Dependent) -> String {
     use langspan_core::RankReason;
     let mut parts = vec![dependent.mentions.to_string()];
@@ -853,11 +784,6 @@ fn dependent_text(dependent: &langspan_core::Dependent) -> String {
     parts.join(", ")
 }
 
-/// The prompt's whole `additionalContext`: the peer briefing, then the code
-/// section, together within `limit` bytes. The code section is sized first,
-/// up to `CODE_SHARE`, and the peer briefing gets the rest, so neither crowds
-/// the other out. Messages are shown in full even past
-/// it: a delivered one is acknowledged.
 pub(crate) fn compose_context_within(
     peers: Option<&langspan_core::Briefing>,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
@@ -867,8 +793,6 @@ pub(crate) fn compose_context_within(
     compose_context_placed(peers, code, limit, own_root).map(|(text, _)| text)
 }
 
-/// `compose_context_within`, with the peer briefing cut to what the text
-/// shows in full (`render_peers_placed`).
 pub(crate) fn compose_context_placed(
     peers: Option<&langspan_core::Briefing>,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
@@ -895,8 +819,6 @@ pub(crate) fn compose_context_placed(
     Some((text, Some(placed)))
 }
 
-/// Bytes of text a hook reply places in the model's context: its
-/// `hookSpecificOutput.additionalContext`, as every host adapter reads it.
 pub(crate) fn reply_context_bytes(stdout: &str) -> usize {
     serde_json::from_str::<Value>(stdout)
         .ok()
@@ -911,10 +833,6 @@ pub(crate) fn reply_context_bytes(stdout: &str) -> usize {
 pub(crate) const CODE_SKIPPED: &str =
     "(LangSpan source index context for this prompt was left out: no room after messages.)";
 
-/// What a note is about, as a briefing line shows it: its
-/// files, or its definition and whether that is still the code the note
-/// was written about (roadmap E1), then its tags. An anchored note never
-/// reads as current unless the index found its definition unchanged.
 pub(crate) fn note_about(note: &langspan_core::Note) -> String {
     about_note(
         &note.paths,
@@ -924,7 +842,6 @@ pub(crate) fn note_about(note: &langspan_core::Note) -> String {
     )
 }
 
-/// `note_about` for a note's parts, as a recall returns them.
 pub(crate) fn about_note(
     paths: &[String],
     anchor: Option<&langspan_core::NoteAnchor>,

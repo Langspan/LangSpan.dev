@@ -1,5 +1,3 @@
-//! Which interface notices a session was told, as its hooks report it
-//! (issue #214).
 use crate::records;
 
 use langspan_core::{
@@ -234,7 +232,6 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     );
 }
 
-/// Bob changes `save` in `src/store.rs`, which Alice's `src/api.rs` uses.
 fn notice(state: &mut State, id: &str, now: u64) {
     let path = "src/store.rs";
     edited(state, "bob", path, now - 1);
@@ -258,7 +255,6 @@ fn notice(state: &mut State, id: &str, now: u64) {
     );
 }
 
-/// A hook's briefing, delivered: it records no notice itself.
 fn brief(state: &mut State, id: &str, now: u64) -> Briefing {
     let (outcome, events) = run(
         state,
@@ -283,7 +279,6 @@ fn brief(state: &mut State, id: &str, now: u64) -> Briefing {
     }
 }
 
-/// The hook reports the notices its rendered briefing showed.
 fn shown(state: &mut State, id: &str, notice_ids: &[&str], now: u64) -> Vec<Event> {
     run(
         state,
@@ -424,8 +419,6 @@ fn a_briefing_asked_for_through_mcp_records_the_notices_it_told() {
     assert_eq!(told[0].1, NoticeVia::Briefing);
 }
 
-/// Issue #489: a session that claims a dependent file and then prompts is
-/// recorded as told once, however often the hook reports it.
 #[test]
 fn a_prompt_after_claiming_a_dependent_file_records_one_delivery() {
     let mut state = ready();

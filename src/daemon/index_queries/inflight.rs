@@ -1,18 +1,7 @@
-//! Matching in-flight symbols from other worktrees against a workspace's index
-//! (roadmap C7, issue #952).
-
 use super::{InflightAt, Registration};
 
-/// An in-flight name defined or mentioned in more files than this is too common
-/// for a briefing notice (issue #952, matching #945's prompt-target bound).
 const INFLIGHT_NAME_FILES: usize = 3;
 
-/// Which of `offered` the asking workspace's files mention: the files in
-/// `among`. Each found
-/// item comes with its place in `offered`. `keep` decides which count
-/// toward `limit`. The coverage is the
-/// asking workspace's, and an asking workspace without a complete scan
-/// finds nothing.
 #[allow(clippy::type_complexity)]
 pub(super) fn inflight_mentioned(
     graph: &crate::graph::Index,

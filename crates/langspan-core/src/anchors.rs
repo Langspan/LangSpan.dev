@@ -1,22 +1,14 @@
-//! Notes anchored to a definition, and their tags (roadmap E1).
-//!
-//! A note is `current` only while the index reads its file at its present content
-//! and finds the definition's bytes unchanged; anything else is `changed`, `gone`,
-//! or `unknown`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Concern, CoreError, Note, Session, State, SymbolRef, error, own_paths};
 
-/// Note tag and symbol limits, and candidate listing cap.
 pub(crate) const MAX_TAGS: usize = 4;
 pub(crate) const TAG_BYTES: usize = 32;
 pub const SYMBOL_BYTES: usize = 200;
 pub(crate) const ANCHOR_CANDIDATES: usize = 8;
 
-/// The definition a note was written about; before a full scan only `name` is set.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NoteAnchor {
@@ -37,7 +29,6 @@ impl NoteAnchor {
     }
 }
 
-/// Whether the code a note describes is still the code it was written about.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum AnchorState {
@@ -48,7 +39,6 @@ pub enum AnchorState {
 }
 
 impl AnchorState {
-    /// Wire name of the anchor state.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Current => "current",
@@ -58,7 +48,6 @@ impl AnchorState {
         }
     }
 
-    /// Briefing order: what still holds first.
     pub(crate) fn rank(state: Option<Self>) -> u8 {
         match state {
             None | Some(Self::Current) => 0,
@@ -68,7 +57,6 @@ impl AnchorState {
     }
 }
 
-/// What the index holds for anchored names, from one snapshot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AnchorIndex {
     pub definitions: Vec<SymbolRef>,
@@ -78,14 +66,12 @@ pub struct AnchorIndex {
     pub complete: bool,
 }
 
-/// Where the daemon looks one anchored name up.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AnchorLookup {
     pub paths: BTreeSet<String>,
     pub workspace: bool,
 }
 
-/// Unique paths one command names at most (64) plus one so oversized requests still fail.
 const LOOKUP_PATHS: usize = 64 + 1;
 
 fn add_lookup(lookups: &mut BTreeMap<String, AnchorLookup>, name: &str, scope: &[&str]) {
@@ -102,7 +88,6 @@ fn add_lookup(lookups: &mut BTreeMap<String, AnchorLookup>, name: &str, scope: &
     );
 }
 
-/// Lookups for `remember TEXT [PATHS] --symbol NAME`: named files and workspace.
 pub fn remember_lookups(name: &str, paths: &[&str]) -> BTreeMap<String, AnchorLookup> {
     let mut lookups = Default::default();
     add_lookup(&mut lookups, name, paths);
@@ -110,7 +95,6 @@ pub fn remember_lookups(name: &str, paths: &[&str]) -> BTreeMap<String, AnchorLo
     lookups
 }
 
-/// Deduplicated, sorted tags: at most `MAX_TAGS`, each valid per `validate_tag`.
 pub(crate) fn validate_tags(tags: &[String]) -> Result<Vec<String>, CoreError> {
     let mut held = BTreeSet::new();
     for tag in tags {
@@ -124,7 +108,6 @@ pub(crate) fn validate_tags(tags: &[String]) -> Result<Vec<String>, CoreError> {
     Ok(held.into_iter().collect())
 }
 
-/// One tag: 1..=`TAG_BYTES` bytes of ASCII lowercase, digits, and `-`.
 fn validate_tag(tag: &str) -> Result<(), CoreError> {
     if tag.is_empty()
         || tag.len() > TAG_BYTES
@@ -153,7 +136,6 @@ pub(crate) fn validate_symbol(name: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Whether a held note's anchor and tags are as recording leaves them.
 pub(crate) fn valid_note_anchor(note: &Note) -> bool {
     let anchor_ok = match (&note.anchor, note.anchor_state) {
         (None, None) => true,
@@ -180,7 +162,6 @@ fn listed(defs: &[&SymbolRef]) -> String {
     text
 }
 
-/// Resolve `name` within `scope` (whole workspace when empty), or keep it `unknown`.
 pub(crate) fn resolve(
     name: &str,
     scope: &[String],
@@ -253,7 +234,6 @@ pub(crate) fn resolve(
     }
 }
 
-/// Whether a briefing for a session working on `concerned` carries `note`.
 pub(crate) fn note_reaches(
     note: &Note,
     concerned: &Concern<'_>,
@@ -275,7 +255,6 @@ pub(crate) fn note_reaches(
     }
 }
 
-/// Up to four notes a briefing tells `me`, excluding its own, current first.
 pub(crate) fn notes_for(
     state: &State,
     me: &Session,
@@ -320,7 +299,6 @@ pub(crate) fn notes_for(
     notes.into_iter().take(4).cloned().collect()
 }
 
-/// Anchors of a workspace's held notes for the daemon to look up in the index.
 pub fn anchored(state: &State, workspace_id: &str) -> BTreeMap<String, AnchorLookup> {
     let mut lookups = Default::default();
     for note in state.notes.get(workspace_id).into_iter().flatten() {
@@ -335,7 +313,6 @@ pub fn anchored(state: &State, workspace_id: &str) -> BTreeMap<String, AnchorLoo
     lookups
 }
 
-/// Update a held anchor and its state from a complete index snapshot.
 pub(crate) fn observe(
     anchor: &NoteAnchor,
     scope: &[String],

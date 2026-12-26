@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Stale-source refusal through the real hook executable and a real daemon,
-//! with the files really changing on disk between a read and an edit.
 
 use crate::support;
 
@@ -15,7 +13,6 @@ fn world() -> World {
     World::files("ls-stale", &[("a.txt", "hello\n"), ("b.txt", "hello\n")]).started(&[])
 }
 
-/// As [`world`], committed before any session starts.
 fn committed() -> World {
     let files = [("a.txt", "hello\n"), ("b.txt", "hello\n")];
     let world = World::files("ls-stale", &files);
@@ -207,8 +204,6 @@ fn a_subagent_is_briefed_on_its_siblings_not_its_parent_which_sees_it_as_its_own
     has(&context, &[&line(sibling)]);
 }
 
-/// Whether `dir` treats two spellings of one name as one file, asked of the
-/// filesystem itself.
 fn same_file(dir: &std::path::Path, made: &str, asked: &str) -> bool {
     let probe = dir.join(made);
     fs::write(&probe, "").unwrap();
@@ -238,12 +233,6 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
     bob.asks_to_write("new.txt").admitted();
 }
 
-/// LangSpan's stale-source refusal: a file is refused once per change
-/// made since the session's version of it, and the next write goes through
-/// whatever it is; a new change refuses once again; each session is its own.
-/// A file another session is editing at that moment is different: it is a
-/// held admission, refused for as long as that edit is in progress (ADR 0002),
-/// which this case does not cover.
 #[test]
 fn a_file_is_refused_once_per_teammate_change_and_the_next_write_goes_through() {
     let w = world();

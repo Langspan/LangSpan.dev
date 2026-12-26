@@ -1,27 +1,19 @@
-//! The hook port: the configuration a host adapter hands the shared hook
-//! lifecycle, and the reply and call shapes that cross between them.
 use super::vendor::Vendor;
 use langspan_core::ToolResult;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
 pub(crate) const REASON_LIMIT: usize = 600;
-/// Grok Build shows the agent no more of a refusal than this many characters.
 pub(crate) const NEXT_LIMIT: usize = 256;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub state_dir: PathBuf,
-    /// This and `root` come from each event's cwd; empty before.
     pub workspace_id: String,
     pub root: PathBuf,
     pub ttl_ms: u64,
     pub budget: Duration,
-    /// Record the first line of the owner's prompt as this session's task,
-    /// so peers can be told what it is working on.
     pub share_prompt: bool,
-    /// The host whose hook this is.
     pub vendor: Vendor,
-    /// Grok runs this natively (`--caller grok`).
     pub native_grok: bool,
     pub registered: bool,
 }
@@ -34,9 +26,6 @@ impl Config {
         }
     }
 
-    /// A hook's configuration with the `langspan hook` command's defaults for every option. Callers that set an option
-    /// override it with `Config { field: value, ..Config::new(..) }`, so a
-    /// new option does not break them.
     pub fn new(state_dir: PathBuf, vendor: Vendor) -> Self {
         Self {
             state_dir,
@@ -57,12 +46,10 @@ pub struct Reply {
     pub stdout: String,
     pub coverage: &'static str,
     pub detail: String,
-    /// Commands after a successful host write, with message confirmations first.
     pub message_output: Vec<OutputConfirmation>,
     pub(crate) unfinished: Vec<std::sync::Arc<std::fs::File>>,
 }
 
-/// Output-related command and the lock that protects its briefing until confirmation.
 pub(crate) type OutputConfirmation = (langspan_core::Command, std::sync::Arc<std::fs::File>);
 
 impl PartialEq for Reply {
@@ -94,7 +81,6 @@ impl Reply {
         }
     }
 
-    /// A tool call turned away: `next` says what to do now, and comes first.
     pub(crate) fn deny(
         coverage: &'static str,
         (next, why): (&str, &str),
@@ -119,14 +105,12 @@ impl Reply {
             .to_string()
     }
 
-    /// This reply with the milliseconds since `started` after its detail.
     pub(crate) fn timed(self, started: std::time::Instant) -> Self {
         let detail = format!("{} ({} ms)", self.detail, started.elapsed().as_millis());
         Self { detail, ..self }
     }
 }
 
-/// The context a reply in the shape `hook::lifecycle_resolved` writes holds.
 pub(crate) fn context(reply: &Reply) -> Option<String> {
     serde_json::from_str::<Value>(&reply.stdout)
         .ok()?
@@ -136,11 +120,6 @@ pub(crate) fn context(reply: &Reply) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// One reply for a lifecycle event handled in several workspaces: their
-/// contexts in folder order, under the coverage of the first that briefed,
-/// else the first that did not fail. Each was briefed within what the ones
-/// before it left of the briefing limit, so the join is never cut: what was
-/// delivered is shown.
 pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
     if replies.len() == 1 {
         return replies
@@ -191,7 +170,6 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
     }
 }
 
-/// Logical identities for one host tool call, encoded for the request-ID grammar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identities {
     pub session_id: String,
@@ -204,32 +182,23 @@ pub struct Identities {
 pub enum Phase {
     Pre,
     Post(ToolResult),
-    /// The host reported that the session read these files. Nothing is
-    /// admitted; the versions become what the session is known to have seen.
     Read,
-    /// A shell command is about to run. `paths` are the files it will write
-    /// when the command parsed; `unknown` says why it did not.
     ShellPre {
         unknown: Option<&'static str>,
-        /// Started in the background: it may outlive its call.
         background: bool,
     },
-    /// A shell command has finished: what it changed is found by comparison.
     ShellPost {
         background: bool,
         ran: bool,
     },
 }
 
-/// The command of a shell call, as the host sent it.
 #[derive(Debug, Clone)]
 pub struct ShellCall {
     pub command: String,
     pub cwd: Option<String>,
 }
 
-/// Session lifecycle events shared by the hosts: the points where a session
-/// is discovered and where peer context can reach the model before it acts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LifecycleKind {
     Start,

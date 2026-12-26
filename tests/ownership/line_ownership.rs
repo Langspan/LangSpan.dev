@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Lines another session wrote recently, protected from a session that has
-//! not read the file (ADR 0028), through the real hook executables and a real
-//! daemon, with the file really changing on disk between each pre-tool and
-//! post-tool event.
 
 use crate::support;
 use support::git;
@@ -37,8 +33,6 @@ struct Run {
 }
 
 impl Fixture {
-    /// The checkout as a Git repository with `a.txt` committed, so a shell
-    /// command's snapshot is complete.
     fn new() -> Self {
         let base = support::scratch_dir("ls-lines");
         fs::create_dir(base.join("work")).unwrap();
@@ -99,9 +93,6 @@ impl Fixture {
             context: said("additionalContext"),
         }
     }
-    /// A complete shell call on `vendor`'s shell tool: the pre-tool
-    /// decision, and unless it is denied, `command` really run in the
-    /// checkout and the post-tool report.
     fn shell(&self, vendor: &str, session: &str, command: &str) -> Run {
         let work = self.base.join("work");
         let call = self.call();
@@ -145,8 +136,6 @@ impl Fixture {
         );
         pre
     }
-    /// Every line journal entry under the state directory made `ms` older,
-    /// in the time it records.
     fn age_journal(&self, ms: u64) {
         fn walk(dir: &std::path::Path, ms: u64) -> usize {
             let mut aged = 0;
@@ -175,7 +164,6 @@ impl Fixture {
             "no entry aged"
         );
     }
-    /// The one journal entry again for `count` sessions nobody knows.
     fn forge_newer_writers(&self, count: u64) {
         let below = |dir: PathBuf, name: &str| {
             let mut paths = fs::read_dir(&dir).unwrap().map(|item| item.unwrap().path());
@@ -197,8 +185,6 @@ impl Fixture {
             fs::write(&copy, serde_json::to_vec(&newer).unwrap()).unwrap();
         }
     }
-    /// A complete Claude Code tool call: its pre-tool decision, and when it
-    /// is admitted, the host's write and the post-tool report.
     fn claude(
         &self,
         session: &str,
@@ -249,8 +235,6 @@ impl Fixture {
             }),
         )
     }
-    /// A complete Codex `apply_patch` of one hunk: `old` lines replaced by
-    /// `new` lines, with the context the host would send.
     fn patch(&self, session: &str, hunk: &str, old: &str, new: &str) -> Run {
         let mut event = json!({
             "session_id": session, "turn_id": "turn", "cwd": self.base.join("work"),
@@ -284,8 +268,6 @@ fn claude_session(id: &str) -> String {
     format!("claude-code.{id}")
 }
 
-/// Benchmark row 2c: Alice (Claude Code) wrote line 3 seconds ago; Bob
-/// (Codex, no reported read) patches that line.
 #[test]
 fn a_codex_patch_over_a_line_another_session_just_wrote_is_refused_once_naming_the_writer() {
     let f = Fixture::new();
@@ -306,8 +288,6 @@ fn a_codex_patch_over_a_line_another_session_just_wrote_is_refused_once_naming_t
     assert!(f.content().contains("bob 3"));
 }
 
-/// The same case from Claude Code: after the refusal the agent reads the
-/// file, and the edit goes through.
 #[test]
 fn after_a_refusal_for_unread_lines_a_read_lets_the_edit_through() {
     let f = Fixture::new();
@@ -386,9 +366,6 @@ fn a_whole_file_write_over_fresh_lines_is_refused_once_and_one_keeping_them_is_n
     assert_eq!(f.content(), "carol's file\n");
 }
 
-/// A Claude Code subagent is a session of its own: its fresh lines are
-/// protected from its parent, which has not read the file, and its own
-/// next edit of them is not refused.
 #[test]
 fn a_subagents_lines_are_its_own_sessions() {
     let f = Fixture::new();
@@ -410,11 +387,6 @@ fn a_subagents_lines_are_its_own_sessions() {
     );
 }
 
-/// A host that delivers one PreToolUse twice (same tool-call ID, same
-/// input) gets the same answer both times: the retry rule is same request
-/// ID and same input, same outcome. The refusal itself records what the
-/// session was told, which must not make the second delivery a different
-/// request under the same ID.
 #[test]
 fn a_redelivered_pre_tool_event_after_a_refusal_for_unread_lines_is_refused_again() {
     let f = Fixture::new();
@@ -446,9 +418,6 @@ fn a_redelivered_pre_tool_event_after_a_refusal_for_unread_lines_is_refused_agai
     assert_eq!(again.reason, first.reason);
 }
 
-/// Issue #23: a shell `> path` from a session with no recorded version of
-/// the file, over a line another live session wrote seconds ago, is refused
-/// once, naming that session; the same command run again is admitted.
 #[test]
 fn a_shell_overwrite_of_a_peers_fresh_line_is_refused_once_naming_the_writer() {
     let f = Fixture::new();
@@ -467,9 +436,6 @@ fn a_shell_overwrite_of_a_peers_fresh_line_is_refused_once_naming_the_writer() {
     assert_eq!(f.content(), "bob\n");
 }
 
-/// The other shell forms on each host: `tee` (Claude Code `Bash`) and
-/// `sed -i` (Codex `Bash`) may change any line, so every recent line of the
-/// peer is named; a Claude Code `Bash` session is refused for `>` too.
 #[test]
 fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
     let f = Fixture::new();
@@ -493,9 +459,6 @@ fn tee_and_sed_on_every_host_shell_are_refused_once_over_a_peers_fresh_lines() {
     }
 }
 
-/// Issue #24: a `cat` heredoc names its target, so it is refused for
-/// another session's recent lines like any `> path`. One the parser cannot
-/// be sure of still gets no decision and is compared after it runs.
 #[test]
 fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision() {
     let f = Fixture::new();
@@ -525,8 +488,6 @@ fn a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decis
     assert!(run.detail.contains("write set unknown"), "{run:?}");
 }
 
-/// `Write` states the whole new content: one that keeps another
-/// session's lines and only appends changes none of them.
 #[test]
 fn a_write_that_keeps_a_peers_lines_and_appends_is_admitted() {
     let f = Fixture::new();
@@ -608,8 +569,6 @@ fn fail_questions_by_name(state: &Path) {
     });
 }
 
-/// A shell write whose snapshot is incomplete gives no decision, never a
-/// denial, and says why.
 #[test]
 fn a_shell_write_with_an_incomplete_snapshot_gives_no_decision_and_says_why() {
     let f = Fixture::new();

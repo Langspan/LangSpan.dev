@@ -1,10 +1,3 @@
-//! The protocol 1 scenario vectors (`docs/protocol/vectors/`, issue #631)
-//! sent over the owner-only socket (issue #628), each vector's requests to a
-//! coordinator of their own. Every reply must meet the response
-//! schema and be the vector's reply, and the log must gain the vector's
-//! events. A live coordinator reads the clock, so times are compared for
-//! presence, not value.
-//! Real sockets and real processes: the transport is what is verified.
 #![cfg(unix)]
 
 use crate::json_schema;
@@ -18,9 +11,6 @@ fn protocol_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/protocol")
 }
 
-/// `value` with each time, root and observed liveness replaced by a marker.
-/// A live coordinator has a wall clock and the vectors have none, so the wall
-/// time of a session's last contact is left out.
 fn timeless(mut value: Value) -> Value {
     fn mask(value: &mut Value, within: &str) {
         match value {
@@ -46,7 +36,6 @@ fn timeless(mut value: Value) -> Value {
     value
 }
 
-/// The log's events after `after`, and the seq of the last.
 fn events_after(coordinator: &Coordinator, after: u64) -> (Vec<Value>, u64) {
     let page = coordinator.call(&request(
         &format!("events-{after}"),
@@ -59,8 +48,6 @@ fn events_after(coordinator: &Coordinator, after: u64) -> (Vec<Value>, u64) {
     (recorded.iter().map(|r| r["event"].clone()).collect(), last)
 }
 
-/// Sends `vector`'s requests, and compares each reply and
-/// the events the log gained with the vector's.
 fn replay(name: &str, vector: &Value) {
     let coordinator = Coordinator::start(json!({}));
     let (boot, booted) = events_after(&coordinator, 0);

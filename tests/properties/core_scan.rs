@@ -1,7 +1,3 @@
-//! A busy workspace's scan request is served within a bound, however many
-//! workspaces there are (issue #146). Compiled into the library's tests from
-//! `src/daemon.rs`, as the coordinator's owner loop is private to it.
-
 use super::owner::{Flow, Owner, Parts};
 use super::*;
 use crate::fs::core_scratch;
@@ -11,17 +7,11 @@ use langspan_core::{LivenessStatus, ProcessIdentity};
 use proptest::prelude::*;
 use std::cell::Cell;
 
-/// The owner's step in this schedule, and the longest a scan takes.
 const STEP_MS: u64 = 50;
 const SCAN_MS: u64 = 300;
-/// How long after a workspace's last scan a request for it may wait.
 const URGENT_MS: u64 = 5_000;
-/// How long workspaces are worked in without a pause, and how: the
-/// milliseconds a scan takes, and those between prompts.
 const BUSY_FOR_MS: u64 = 60_000;
 const BUSY: [(u64, u64); 4] = [(10, 500), (50, 1_500), (100, 1_000), (300, 200)];
-/// The most of the time that scans may take while workspaces are busy, in
-/// percent: half for the busy ones, and the turns of all the others.
 const BUSY_SHARE: u64 = 75;
 
 struct ManualClock {

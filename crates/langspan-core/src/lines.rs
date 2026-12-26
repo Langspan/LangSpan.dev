@@ -1,17 +1,8 @@
-//! The admission rule that protects lines other sessions wrote recently from
-//! a session that has not read the file
-//! ([ADR 0028](../../../docs/adr/0028-line-ownership.md)). The hook finds
-//! the lines in its line journal (ADR 0026); the core decides with what it
-//! alone knows: which versions the session has seen and which writers are
-//! still live.
-
 use crate::{
     CoreError, FileState, LINE_HORIZON_MS, MAX_REGION_LINE, MAX_WRITTEN, MAX_WRITTEN_RANGES,
     ObservedFile, Session, State, WrittenLines, error, finished, known_version, validate_id,
 };
 
-/// At most `MAX_WRITTEN` entries, each for a requested path, with at most
-/// `MAX_WRITTEN_RANGES` ordered, disjoint, one-based ranges.
 pub(crate) fn validate_overwrites(
     overwrites: &[WrittenLines],
     paths: &[String],
@@ -44,17 +35,10 @@ pub(crate) fn validate_overwrites(
     Ok(())
 }
 
-/// A writer whose lines still count: registered, not ended, not known to
-/// have exited.
 fn live_writer(state: &State, session_id: &str) -> bool {
     state.sessions.contains_key(session_id) && !finished(state, session_id)
 }
 
-/// The supplied entries that refuse this edit: for an existing file of which
-/// the session has no recorded version, written by another live session
-/// within `LINE_HORIZON_MS`. A session that read or wrote the file is
-/// governed by the stale-source rule instead, so a change is never refused
-/// twice.
 pub(crate) fn unread_lines(
     state: &State,
     session: &Session,

@@ -19,8 +19,6 @@ mod unadmitted;
 #[path = "retry/unanswered.rs"]
 mod unanswered;
 
-// The hook on `event` when an answer must come: only the answer ends it,
-// not a budget that a busy machine uses up first.
 pub(crate) fn answered(event: &Value, state: &std::path::Path) -> langspan::hook::Reply {
     let vendor = langspan::install::Vendor::ClaudeCode;
     let config = langspan::hook::Config::new(state.into(), vendor);

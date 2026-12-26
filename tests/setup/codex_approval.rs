@@ -1,4 +1,3 @@
-//! The yes to LangSpan's Codex hooks: asked on its own, tied to the set shown.
 use super::{
     Base, Duration, Instant, Path, PathBuf, Process, Stdio, Write, fs, json, support, text,
 };

@@ -4,9 +4,6 @@ use std::io::{self, Write};
 
 static STAMP: std::sync::OnceLock<fn() -> String> = std::sync::OnceLock::new();
 
-/// From now on, each JSON record this process logs starts with `at`, the
-/// time `now` gives. The coordinator asks, since its standard error is its
-/// log file.
 pub(crate) fn stamp_records(now: fn() -> String) {
     let _ = STAMP.set(now);
 }
@@ -33,11 +30,6 @@ pub(crate) fn log_json(value: &Value) {
     let _ = write_json_line(&mut io::stderr().lock(), value);
 }
 
-/// Writes `line`'s text and its newline to `out` in one write per line. A
-/// reader gets the line whole when `out` is a file opened in append mode, or a
-/// pipe and the line is no longer than its atomic-write size (512 bytes on
-/// macOS, 4096 on Linux). The binary's one way to log: a `serde_json::Value`
-/// record, which displays as compact JSON, or a person's plain text.
 pub fn write_log_line(out: &mut impl Write, line: &dyn Display) -> io::Result<()> {
     let mut text = line.to_string();
     text.push('\n');

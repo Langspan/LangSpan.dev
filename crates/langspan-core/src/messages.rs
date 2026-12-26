@@ -1,6 +1,3 @@
-//! Messages, handoff, notes and anchors: their records, rules,
-//! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
-
 use crate::*;
 pub(crate) mod mail;
 mod output;
@@ -9,8 +6,6 @@ pub use mail::HELD_MESSAGES;
 pub use output::messages_read;
 pub(crate) use output::{apply_message_output, briefing_message_events};
 
-/// When an event that has no time of its own was decided: the daemon's
-/// clock and the generation it belongs to.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Stamp {
@@ -18,46 +13,31 @@ pub struct Stamp {
     pub generation: u64,
 }
 
-/// How a message reached a session's context (roadmap E12).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Delivery {
-    /// A briefing a hook placed at session start or at a prompt.
     Briefing,
-    /// A briefing a hook placed after a completed tool call, mid-turn.
     MidTurn,
-    /// The session's own call to the MCP tool `langspan_brief`.
     McpBrief,
-    /// Marked as seen without a briefing, by a build that could.
     Ack,
 }
 
-/// Something a person or an agent asked LangSpan to remember about a
-/// repository. It outlives sessions and daemon restarts until forgotten.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Note {
     pub note_id: String,
     pub workspace_id: String,
-    /// The session that recorded it, when one did.
     pub author: Option<String>,
     pub text: String,
-    /// Files it is about. Empty means the whole workspace.
     pub paths: Vec<String>,
-    /// The definition it is about (roadmap E1). Absent for a note about
-    /// files or the workspace, and for every note recorded before anchors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<NoteAnchor>,
-    /// Whether that definition is still as it was; present exactly when
-    /// `anchor` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor_state: Option<AnchorState>,
-    /// Up to `MAX_TAGS`, each once, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
 }
 
-/// Who a message is for.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Recipient {
@@ -66,17 +46,10 @@ pub enum Recipient {
     /// Every session at work in the repository when it was sent, except the
     /// sender, each once.
     Everyone {},
-    /// A handoff: the first other session of the workspace that starts or
-    /// is prompted after it was sent.
     NextSession {
-        /// The chosen session while this handoff waits for its hook's output confirmation.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reserved_for: Option<String>,
     },
-    /// Every other session concerned with one of `paths` (held, declared,
-    /// edited or read), decided at each briefing until the sender ends, or for
-    /// `BRIEF_HORIZON_MS` when the owner sent it (roadmap E4). `at_ms` and
-    /// `generation` are the daemon's clock when it was sent.
     Paths {
         paths: Vec<String>,
         at_ms: u64,
@@ -84,10 +57,8 @@ pub enum Recipient {
     },
 }
 
-/// The `sender_source` of the owner's own terminal. Nothing else is the owner.
 pub const OWN_TERMINAL: &str = "terminal";
 
-/// Refuses what neither a session nor the owner's terminal asks for.
 pub(crate) fn someone_asks(
     session: &Option<String>,
     source: &Option<String>,
@@ -101,34 +72,21 @@ pub(crate) fn someone_asks(
     ))
 }
 
-/// A short line from one session, or from the owner, to other sessions of
-/// the same repository. Held until each recipient has acknowledged it; the
-/// event log keeps the history. Its text is data, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
     pub message_id: String,
     pub workspace_id: String,
-    /// The sending session, when one sent it.
     pub from: Option<String>,
     pub to: Recipient,
     pub text: String,
-    /// Files it is about. May be empty.
     pub paths: Vec<String>,
-    /// The sessions already given a held message to files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acknowledged: Vec<String>,
-    /// Where `from` came from: `shell_hook` (the session whose shell tool
-    /// ran the command), `given` (typed by hand) or `mcp` (the caller's
-    /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
-    /// Not authentication (ADR 0009).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_source: Option<String>,
 }
 
-/// One message in full, as it was sent: what `messages show` returns for a
-/// line a briefing cut. The text and paths are data from the sender, never
-/// instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShownMessage {
     pub message_id: String,
@@ -153,7 +111,6 @@ impl From<Message> for ShownMessage {
     }
 }
 
-/// A message's sent record as the event log holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentRecord {
     pub message: Message,
@@ -164,20 +121,11 @@ pub struct SentRecord {
 pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
 
-/// Unacknowledged messages held per workspace; the oldest go first.
 pub const MESSAGE_BYTES: usize = 400;
-/// Messages one briefing carries at most.
 pub const BRIEF_MESSAGES: usize = 4;
-/// The longest line an adapter renders for one message, before its
-/// ellipsis. Selection below assumes adapters cut there.
 pub const MESSAGE_LINE_LIMIT: usize = 700;
-/// Rendered bytes the messages of one briefing may take together, so that
-/// every message selected for a briefing fits its text and none is
-/// acknowledged without being shown.
 pub const MESSAGE_BRIEF_BYTES: usize = 1500;
 
-/// Someone else's words, to stand in quotation marks in a sentence of
-/// LangSpan's own: without any character that could close them.
 pub fn inside_quotes(words: &str) -> String {
     let safe = |c: &char| match c {
         '\'' | '"' | '`' | '\u{2b0}'..='\u{2ff}' => false,
@@ -265,16 +213,10 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The held messages `me` is still owed, as a briefing at a turn's start
-/// delivers them: a handoff only to a session that takes one.
 pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
     mail::owed(state, me).filter(move |message| takes_handoff(state, me, message))
 }
 
-/// An upper bound on the bytes an adapter renders for one message: a label
-/// of under 192 bytes (a session ID is at most 128), then text and paths
-/// that quoting can grow at most fourfold, cut within `MESSAGE_LINE_LIMIT`
-/// (ellipsis and `messages show` pointer included) plus its newline.
 pub(crate) fn message_cost(message: &Message) -> usize {
     let raw = message.text.len()
         + message
@@ -373,7 +315,6 @@ pub(crate) fn decide_send(
     )
 }
 
-// The body clones the matched `String`s, as the arm did.
 #[allow(clippy::ptr_arg)]
 pub(crate) fn decide_handoff(
     state: &State,
@@ -440,7 +381,6 @@ pub(crate) fn decide_note_anchors_prepared(
     })
 }
 
-// The body clones the matched `String`s, as the arm did.
 #[allow(clippy::too_many_arguments, clippy::ptr_arg)]
 pub(crate) fn decide_remember_prepared(
     state: &State,

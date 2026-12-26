@@ -1,23 +1,11 @@
-//! The task skills: short Claude Code skills for work that has an order,
-//! such as landing branches, recovering after a restart and committing in a
-//! shared checkout ([ADR 0034](../../docs/adr/0034-langspan-skill.md), issue
-//! #87 part 2).
-//!
-//! Each is a whole file, `skills/NAME/SKILL.md` under Claude Code's
-//! configuration directory, that `install` writes and marks and `uninstall`
-//! removes. A file of the same name without the mark is left alone.
-
 use crate::install;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// One task skill.
 pub struct TaskSkill {
     pub name: &'static str,
-    /// When the host should load it. No double quote or backslash: it is
-    /// written as a YAML double-quoted string.
     pub description: &'static str,
     pub body: &'static str,
 }
@@ -45,14 +33,10 @@ pub const SKILLS: [TaskSkill; 4] = [
     },
 ];
 
-/// The folder in the home directory whose `skills` Codex, Grok Build and
-/// Antigravity read.
 pub(crate) const SHARED: &str = ".agents";
 
 const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
 
-/// The whole file this version writes. It calls `program` by its path: an
-/// older `langspan` can be first on `PATH`.
 pub fn render(skill: &TaskSkill, program: &Path) -> String {
     let program = crate::hosts::vendor::quote(&program.to_string_lossy());
     template(skill).replace("`langspan ", &format!("`{program} "))
@@ -65,7 +49,6 @@ fn template(skill: &TaskSkill) -> String {
     )
 }
 
-/// One file's planned change, made from the bytes it held when planned.
 pub(crate) struct Plan {
     pub(crate) path: PathBuf,
     pub(crate) original: Option<Vec<u8>>,
@@ -77,8 +60,6 @@ impl Plan {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
-    /// What a dry run prints: the file's path and size, and with `full` its
-    /// text, as `setup --verbose` shows every file.
     pub(crate) fn shown(&self, full: bool) -> String {
         match &self.planned {
             Some(text) if full => format!(
@@ -96,8 +77,6 @@ impl Plan {
         }
     }
 
-    /// Write or remove the file, unless it changed since it was planned.
-    /// Returns false when it already matched.
     pub(crate) fn apply(&self) -> Result<bool, crate::Error> {
         let path = &self.path;
         if let Some(text) = &self.planned {
@@ -144,9 +123,6 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
     }
 }
 
-/// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
-/// written to call `program`, or removed without one. A file that is not
-/// LangSpan's is left alone; an install says so in `notes`.
 pub(crate) fn plan_all(dir: &Path, program: Option<&Path>, notes: &mut Vec<String>) -> Vec<Plan> {
     use install::user_install::{left_alone, not_ours};
     let mut plans = Vec::new();
@@ -183,12 +159,10 @@ fn spans() -> impl Iterator<Item = &'static str> {
         .flat_map(|skill| skill.body.split('`').skip(1).step_by(2))
 }
 
-/// The `langspan` command lines the task skills name.
 pub fn commands() -> Vec<&'static str> {
     spans().filter(|s| s.starts_with("langspan ")).collect()
 }
 
-/// The MCP tools the task skills name.
 pub fn tools() -> Vec<&'static str> {
     spans().filter(|s| s.starts_with("langspan_")).collect()
 }
@@ -197,10 +171,8 @@ pub fn tools() -> Vec<&'static str> {
 mod tests {
     use super::*;
 
-    /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
 
-    /// The messages the task skills quote, in double quotes.
     fn quotes() -> Vec<String> {
         SKILLS
             .iter()
@@ -240,7 +212,6 @@ mod tests {
         }
     }
 
-    /// One-line YAML text: double-quoted, or plain without what ends plain text.
     fn is_yaml_text(value: &str) -> bool {
         if value.starts_with('"') {
             return serde_json::from_str::<String>(value).is_ok_and(|text| !text.trim().is_empty());

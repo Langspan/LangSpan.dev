@@ -1,11 +1,3 @@
-//! Structural extraction from source text: the symbols a file defines and
-//! the names it refers to. No I/O. A result describes exactly
-//! the bytes it was given; the caller records which bytes those were.
-//!
-//! Matching is by name. A reference to `open` is a reference to every symbol
-//! named `open`; nothing here resolves scopes, types or modules. Callers must
-//! present results as name matches, never as proven uses.
-
 use std::collections::BTreeMap;
 use tree_sitter::Node;
 
@@ -19,13 +11,9 @@ mod rust_scope;
 mod swift;
 pub use calls::{Arity, Call, arity, calls};
 
-/// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
-/// Each symbol's bytes are hashed, so nested ones are as often as they nest.
 const MAX_NESTING: usize = 64;
-/// Signatures longer than this are cut and end with `…`.
 pub const SIGNATURE_BYTES: usize = 240;
-/// Longer names are not recorded.
 pub const NAME_BYTES: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,26 +26,16 @@ pub enum Language {
     Java,
     CSharp,
     C,
-    /// A C header (`.h`): parsed as C, with its own export rule (see
-    /// `c::visit`). A C++ header named `.h` parses as C as far as it can
-    /// and is marked partial.
     CHeader,
     Ruby,
     Php,
-    /// C++ source (`.cpp`, `.cc`, `.cxx`, `.c++`), indexed by `c::visit`
-    /// with the C++ grammar.
     Cpp,
-    /// A C++ header (`.hpp`, `.hh`, `.hxx`, `.h++`), with a header's export
-    /// rule.
     CppHeader,
-    /// Kotlin source and scripts (`.kt`, `.kts`), indexed by `kotlin::visit`.
     Kotlin,
-    /// Swift source (`.swift`), indexed by `swift::visit`.
     Swift,
 }
 
 impl Language {
-    /// Every indexed language, in the order `langspan doctor` lists them.
     pub const ALL: [Self; 15] = [
         Self::Rust,
         Self::Python,
@@ -76,7 +54,6 @@ impl Language {
         Self::Swift,
     ];
 
-    /// Chosen by file extension only. Content is never sniffed.
     pub fn for_path(path: &str) -> Option<Self> {
         let extension = path.rsplit_once('.')?.1;
         Some(match extension {
@@ -181,32 +158,15 @@ impl SymbolKind {
 pub struct Symbol {
     pub name: String,
     pub kind: SymbolKind,
-    /// One-based, inclusive.
     pub line: u32,
     pub end_line: u32,
-    /// The declaration up to its body, on one line. Two versions of a symbol
-    /// with the same signature text may still differ in behavior.
     pub signature: String,
-    /// Visible outside its file by the language's own rule: `pub` in Rust,
-    /// `export` in TypeScript, a capital in Go, no leading underscore in
-    /// Python, `public` or `protected` in Java (see `java_exported`) and in
-    /// C# (see `csharp::exported`); in C, not `static` in a `.c` file and
-    /// anything in a header (see `c::visit`), and in C++ likewise, but for a
-    /// class's `private` and `protected` members.
     pub exported: bool,
-    /// The definition's source bytes, without leading comments or attributes.
     pub bytes: std::ops::Range<usize>,
-    /// A function's or method's body: the bytes after its signature. `None`
-    /// for other kinds and for a declaration without a body.
     pub block: Option<std::ops::Range<usize>>,
-    /// A digest of `block`'s bytes, set by `digest_blocks`. `diff` links a
-    /// removal and an addition as a rename only through it.
     pub block_digest: Option<String>,
 }
 
-/// Set each symbol's `block_digest` from `source`, the bytes `graph` was
-/// extracted from. The caller chooses the digest, so this crate does no
-/// hashing of its own.
 pub fn digest_blocks(graph: &mut FileGraph, source: &[u8], digest: impl Fn(&[u8]) -> String) {
     for symbol in &mut graph.symbols {
         symbol.block_digest = symbol
@@ -228,13 +188,9 @@ pub struct FileGraph {
     pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
-    /// The parser reported a syntax error, or a bound was reached. What was
-    /// extracted is still reported.
     pub partial: bool,
 }
 
-/// Extract the structure of `source`. Fails only when nothing can be said:
-/// the input is too large or the parser cannot be prepared.
 pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
     let (_, tree) = calls::parsed(language, source)?;
     Ok(structure(language, &tree, source))
@@ -245,7 +201,6 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
         partial: tree.root_node().has_error(),
         ..FileGraph::default()
     };
-    // An explicit stack: source nesting depth is attacker-controlled.
     let mut stack = vec![(tree.root_node(), false, false)];
     let mut names = std::collections::HashSet::new();
     let mut hashed = 0;
@@ -353,8 +308,6 @@ fn one_line(text: &str, limit: usize) -> String {
     out
 }
 
-/// The source from `start` to `end` on one line, without what ends a
-/// declaration before its body or value.
 fn between(source: &[u8], start: usize, end: usize) -> String {
     let text = String::from_utf8_lossy(source.get(start..end.max(start)).unwrap_or(&[]));
     one_line(
@@ -363,7 +316,6 @@ fn between(source: &[u8], start: usize, end: usize) -> String {
     )
 }
 
-/// The declaration without its body: everything before the body node.
 fn signature(node: Node, source: &[u8]) -> String {
     let end = ["body", "value"]
         .into_iter()
@@ -423,13 +375,6 @@ fn exported(language: Language, node: Node, name: &str, in_python_function: bool
     }
 }
 
-/// Java's own rule: what another package can reach. `public` and
-/// `protected` are exported; package-private and `private` are not. An
-/// interface's or annotation type's members are public unless declared
-/// `private`, and so is an enum constant and a module. A method of an
-/// anonymous class or of an enum constant's body is no one's interface.
-/// Each declaration is judged alone, as in Rust: a `public` method of a
-/// package-private class is exported.
 fn java_exported(node: Node) -> bool {
     if matches!(node.kind(), "enum_constant" | "module_declaration") {
         return true;
@@ -464,8 +409,6 @@ fn java_exported(node: Node) -> bool {
     modifier("public") || modifier("protected")
 }
 
-/// A Java field declares constants when it is both `static` and `final`;
-/// an interface's fields always are.
 fn java_constant(declarator: Node) -> bool {
     let Some(field) = declarator.parent() else {
         return false;
@@ -489,8 +432,6 @@ fn is_annotation(node: Node) -> bool {
     matches!(node.kind(), "annotation" | "marker_annotation") || node.kind().contains("comment")
 }
 
-/// The first node of a Java declaration's own text: after the annotations
-/// and comments that lead its modifiers.
 fn java_start(node: Node) -> Node {
     let mut cursor = node.walk();
     let children: Vec<Node> = node.children(&mut cursor).collect();
@@ -508,9 +449,6 @@ fn java_start(node: Node) -> Node {
     node
 }
 
-/// The source between `start` and `end` without the annotations among a
-/// declaration's modifiers, on one line. An annotation is metadata: adding
-/// `@Deprecated` or `@Override` does not change what a caller writes.
 fn java_text(declaration: Node, start: usize, end: usize, source: &[u8]) -> String {
     let mut holes = Vec::new();
     let mut cursor = declaration.walk();
@@ -543,11 +481,6 @@ fn java_text(declaration: Node, start: usize, end: usize, source: &[u8]) -> Stri
     )
 }
 
-/// A Java definition's signature: the declaration up to its body, without
-/// annotations. A constant's is its modifiers, type, name and any array
-/// dimensions after the name, without the value; an enum constant's is its
-/// name. An annotation element's ends before its `default` value, which a
-/// caller does not write.
 fn java_signature(node: Node, source: &[u8]) -> String {
     match node.kind() {
         "enum_constant" => node
@@ -658,8 +591,6 @@ fn is_reference(language: Language, kind: &str) -> bool {
     }
 }
 
-/// Java's definitions. `None` when `node` is neither, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     let symbol_kind = match kind {
@@ -695,8 +626,6 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
     Some(Some(name.id()))
 }
 
-/// Record what `node` is. Returns the ID of the node naming a definition, so
-/// the walk does not also count it as a reference.
 fn visit(
     language: Language,
     node: Node,
@@ -827,24 +756,14 @@ fn visit(
     None
 }
 
-/// Whether two signatures are one interface by `comparable`'s rule: they
-/// differ at most in formatting.
 pub fn same_signature(one: &str, other: &str) -> bool {
     comparable(one) == comparable(other)
 }
 
-/// How one exported symbol differs between two versions of a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    /// No exported symbol of this name and kind remains.
     Removed,
     Added,
-    /// The only exported function or method of this name and kind went, and
-    /// the only one of a new name `to` came, with the same kind and the same
-    /// signature but for the name, and either the same block digest or the
-    /// same first and last line (`evidence` says which); each of the two
-    /// pairs with no other. Reported under the old name, which is the name
-    /// callers still use; `to` gets no `Added` of its own.
     Renamed {
         to: String,
         before: String,
@@ -855,17 +774,11 @@ pub enum Change {
         before: String,
         after: String,
     },
-    /// More definitions share this name and kind than before, and every
-    /// earlier signature is still among them. `signatures` are the added
-    /// ones, each shown once; `before` and `after` count the definitions.
     DefinitionsAdded {
         signatures: String,
         before: u32,
         after: u32,
     },
-    /// Fewer definitions share this name and kind, at least one remains,
-    /// and every remaining signature was there before. `signatures` are the
-    /// removed ones, each shown once.
     DefinitionsRemoved {
         signatures: String,
         before: u32,
@@ -873,12 +786,9 @@ pub enum Change {
     },
 }
 
-/// What links a removal and an addition as one rename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RenameEvidence {
-    /// The same block digest.
     SameBody,
-    /// A different block at the same first and last line.
     SameSignature,
 }
 
@@ -898,21 +808,6 @@ pub struct SymbolChange {
     pub change: Change,
 }
 
-/// A signature as compared, never as shown: whitespace next to punctuation
-/// removed, and an optional trailing comma dropped before a closing bracket
-/// or at the end. rustfmt, black, prettier and gofmt rewrap a long parameter
-/// list one per line with a trailing comma, and change spacing inside braces;
-/// none of that changes the interface. Whitespace between two words stays, so
-/// `u32` and `u 32` still differ. The same rule holds for all four languages:
-/// in each, a trailing comma in a parameter, type-parameter or `where` list is
-/// optional and spacing around punctuation carries no meaning. One trailing
-/// comma is not optional: the only comma of a parenthesized group that is not
-/// a parameter or argument list, as in Python's `(1,)` or Rust's `(u32,)`,
-/// makes it a one-element tuple, and `(1)` is something else. A parenthesis
-/// right after a name or a closing `>` opens a parameter or argument list;
-/// any other opens a group. Not covered: prettier adding parentheses around a
-/// single arrow-function parameter, or changing the quotes of a default
-/// string.
 fn comparable(signature: &str) -> String {
     let words: Vec<&str> = signature.split_whitespace().collect();
     let mut out = String::with_capacity(signature.len());
@@ -962,9 +857,6 @@ fn comparable(signature: &str) -> String {
     result
 }
 
-/// `signature` as compared, with the first whole-word `name` taken out, so
-/// that two signatures differing only in the name compare equal. `None` for
-/// a signature cut at its bound or not holding the name.
 fn unnamed(signature: &str, name: &str) -> Option<String> {
     if signature.ends_with('…') {
         return None;
@@ -995,9 +887,6 @@ fn exports(graph: &FileGraph) -> Exports<'_> {
     groups
 }
 
-/// Take the uniquely matched rename targets out of the new exports. Each
-/// rename is reported under its old name. Ambiguity in either direction
-/// leaves both sides unpaired. Line zero means no line was recorded.
 fn take_renames<'a>(
     old: &Exports<'a>,
     new: &mut Exports<'_>,
@@ -1064,7 +953,6 @@ fn take_renames<'a>(
     linked
 }
 
-/// Compare signatures as a multiset. Show each declaration as written.
 fn signature_change(before: &[&Symbol], after: &[&Symbol]) -> Option<Change> {
     type Signatures<'a> = Vec<(String, &'a str)>;
     fn sorted<'a>(symbols: &[&'a Symbol]) -> Signatures<'a> {
@@ -1123,13 +1011,6 @@ fn signature_change(before: &[&Symbol], after: &[&Symbol]) -> Option<Change> {
     })
 }
 
-/// Compare the exported symbols of two versions of one file, by name and
-/// kind. A change to a body alone, or a formatter's rewrap of a signature
-/// (see `comparable`), is not reported. A rename is reported as one only
-/// when the signature but for the name is unchanged and the body or the
-/// lines are too (see `Change::Renamed`); otherwise it is a removal and an
-/// addition, and nothing claims the two are the same thing. A notice shows
-/// each signature as written.
 pub fn diff(before: &FileGraph, after: &FileGraph) -> Vec<SymbolChange> {
     let old = exports(before);
     let mut new = exports(after);

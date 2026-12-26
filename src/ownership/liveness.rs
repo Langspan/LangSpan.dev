@@ -1,7 +1,3 @@
-//! Which of the sessions a guard found are still live, asked of the
-//! coordinator by name: every session asked about is answered for, however
-//! many others are live.
-
 use crate::ipc::client::{asking, records_of};
 use langspan_core::{LivenessStatus, State};
 use std::{
@@ -11,18 +7,11 @@ use std::{
     time::Instant,
 };
 
-/// The records that say whether a session is live, in page order.
 const KINDS: [&str; 3] = ["session", "session_liveness", "activity"];
 
-/// For each session asked about, and each session it is a subagent of,
-/// whether it is live. Only `live_in` makes one, so that a
-/// list made for display, which is cut, cannot decide what a guard protects.
 pub(crate) struct Live(BTreeMap<String, bool>);
 
 impl Live {
-    /// `session` itself if it is live, otherwise the nearest live session
-    /// it is a subagent of. One nobody asked about is a caller's mistake: it
-    /// fails a debug build, and in every build it is held for, not let go.
     pub(crate) fn nearest<'a>(&self, session: &'a str) -> Option<&'a str> {
         debug_assert!(
             self.0.contains_key(session),
@@ -45,7 +34,6 @@ impl Live {
     }
 }
 
-/// `session`, then each session it is a subagent of, nearest first.
 fn lineage(session: &str) -> impl Iterator<Item = &str> {
     successors(Some(session), |name| {
         let (parent, _) = name.rsplit_once('.')?;
@@ -53,8 +41,6 @@ fn lineage(session: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Which of the sessions `asked` are live in the workspace: registered in
-/// it, not ended and not known to have exited.
 pub(crate) fn live_in<'a>(
     state_dir: &Path,
     workspace_id: &str,
@@ -93,7 +79,6 @@ mod tests {
         format!("claude-code.s{n:04}")
     }
 
-    /// Add the three records of session `key` to `state`.
     fn add(state: &mut State, key: &str, workspace_id: &str, exited: bool, ended: bool) {
         let session_id = || key.to_owned();
         let session = Session {
@@ -144,8 +129,6 @@ mod tests {
         }
     }
 
-    /// 1,000 sessions of `HERE`: every third has ended, every fifth has
-    /// exited, and every seventh is another workspace's.
     fn thousand() -> State {
         let mut state = State::default();
         for n in 0..1000 {
@@ -155,8 +138,6 @@ mod tests {
         state
     }
 
-    /// Who of `asked` is live by pages of `size` records, and the number of
-    /// questions that took.
     fn live_of(state: &State, asked: &[String], size: usize) -> (Live, usize) {
         let names: BTreeSet<&str> = asked.iter().flat_map(|name| lineage(name)).collect();
         let mut questions = 0;
@@ -190,8 +171,6 @@ mod tests {
         }
     }
 
-    /// The cost follows the sessions asked about: three questions for one,
-    /// and no question for a record a page has already covered.
     #[test]
     fn a_page_is_not_asked_for_twice_and_no_session_costs_nothing() {
         let state = thousand();
@@ -226,8 +205,6 @@ mod tests {
         }
     }
 
-    /// Every record comes in two parts, as one too large for a page does,
-    /// and the names hold the character that separates a cursor's fields.
     #[test]
     fn a_record_in_parts_is_joined_and_a_colon_in_a_name_is_part_of_it() {
         let mut state = State::default();
@@ -265,8 +242,6 @@ mod tests {
         assert_eq!(answers, [false, true, false]);
     }
 
-    /// A question that fails, whichever it is, gives no answer at all: a
-    /// guard must not read it as nobody being live.
     #[test]
     fn a_question_that_fails_is_an_error_and_not_an_empty_answer() {
         let empty = || Outcome::StatusRecords {

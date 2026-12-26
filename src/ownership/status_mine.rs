@@ -1,5 +1,3 @@
-//! `status --mine`: this session's uncommitted changes, attributed as `commit --mine` would, read-only.
-
 use super::attribution::{FileOwners, Owner, Reading, file_owners, span};
 use super::commit::{diff, untracked};
 use super::commit_diff::FileDiff;
@@ -12,59 +10,39 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The most files `status --mine` lists.
 pub const MINE_LISTED: usize = 200;
 
-/// One hunk of a file `status --mine` lists.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct MineHunk {
-    /// Its first line in the working file; where it was in `HEAD`'s when it
-    /// only removes lines.
     pub start_line: u32,
     pub line_count: u32,
-    /// `mine`, `others`, `none` (no session wrote it) or `unknown`.
     pub owner: &'static str,
-    /// For `others`: the sessions that wrote it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<String>,
-    /// For `unknown`: why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
-/// A file that holds this session's uncommitted changes.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct MineFile {
     pub path: String,
-    /// `mine`: `commit --mine` would commit all of it; `mixed`: only its
-    /// hunks owned `mine`; `unknown`: `commit --mine` would refuse.
     pub owner: &'static str,
-    /// Some of its changes are staged in the shared index.
     pub staged: bool,
-    /// Attributed as one whole file (binary, too large, a mode change, or
-    /// changed by this session in lines that are not known): no hunks.
     pub whole: bool,
     pub hunks: Vec<MineHunk>,
-    /// For a whole file `unknown`: why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
-/// This session's uncommitted changes in a shared checkout: what
-/// `commit --mine` would commit and refuse, without committing.
 #[derive(Debug, Clone, Serialize)]
 pub struct MineStatus {
     pub session_id: String,
-    /// By path, at most `MINE_LISTED`.
     pub files: Vec<MineFile>,
-    /// Changed files that hold other sessions' lines, listed or not.
     pub others: usize,
-    /// More files hold this session's changes than are listed.
     pub truncated: bool,
 }
 
 impl MineStatus {
-    /// For a person: one line per file.
     pub fn text(&self) -> String {
         let mut out = Vec::new();
         if self.files.is_empty() {
@@ -138,8 +116,6 @@ impl MineStatus {
     }
 }
 
-/// How `status --mine` lists one file, and whether it holds other
-/// sessions' lines. `None` when nothing of it is this session's.
 pub(super) fn mine_file(
     file: &FileDiff,
     owners: &FileOwners,
@@ -207,7 +183,6 @@ pub(super) fn mine_file(
     (Some(listed), theirs)
 }
 
-/// The paths staged in the shared index, against `HEAD`.
 fn staged_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, String> {
     let listed = git_in(
         root,
@@ -234,10 +209,6 @@ fn staged_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, Stri
         .collect()
 }
 
-/// `session_id`'s uncommitted changes in the checkout at `root`, attributed
-/// as `commit --mine` attributes them. Read-only: it builds no index,
-/// commits nothing and leaves the shared index and working tree as they are
-/// (Git runs with `--no-optional-locks`).
 pub fn status_mine(
     state_dir: &Path,
     root: &Path,
@@ -286,7 +257,6 @@ pub fn status_mine(
 }
 
 impl MineStatus {
-    /// One file attributed: listed while fewer than `MINE_LISTED` are.
     pub(super) fn add(&mut self, listed: Option<MineFile>, theirs: bool) {
         self.others += usize::from(theirs);
         if let Some(listed) = listed {
@@ -309,8 +279,6 @@ pub(super) fn current_head(root: &Path, deadline: Instant) -> Result<String, Str
     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
 }
 
-/// A name for this run's private index and patch, unique within the
-/// machine's processes and within this one.
 pub(crate) fn private_name() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     format!(

@@ -4,9 +4,6 @@ use crate::hook_workspace::{GIT_FAILED, GIT_SLOW, resolve_workspace};
 use crate::ids::derived_from;
 use crate::ownership::worktree::refusal_in_an_old_folder;
 
-/// Resolves the session identity in `config`'s workspace.
-/// The host session keeps its plain LangSpan session where it began; in another workspace
-/// it derives `<host>.w<8 hex>` with the plain session as its parent (roadmap A14).
 pub(crate) fn enter_session(
     config: &Config,
     source: &str,
@@ -49,7 +46,6 @@ pub(crate) fn enter_session(
     }
 }
 
-/// Returns the plain session and every derived session for a host session.
 pub(crate) fn sessions_of_host(
     state: &langspan_core::State,
     source: &str,
@@ -66,7 +62,6 @@ pub(crate) fn sessions_of_host(
         .collect()
 }
 
-/// Resolves the workspace (taking `target`'s Git toplevel when available, roadmap A14) and enters the session for that workspace.
 pub(crate) fn resolve_and_enter(
     config: &Config,
     source: &str,
@@ -174,7 +169,6 @@ pub(super) fn leading_cd(command: &str) -> Option<&str> {
     (!rest.trim().is_empty() && !moves).then_some(dir)
 }
 
-/// Prepends the first-work heading when a derived session enters another repository (roadmap A14).
 pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: String) -> String {
     let Some(name) = config.root.file_name().and_then(|n| n.to_str()) else {
         return context;
@@ -193,7 +187,6 @@ pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: Str
     }
 }
 
-/// Returns the host session's plain LangSpan ID when `host_session` is derived (roadmap A14).
 pub(crate) fn derived_parent(source: &str, host_session: &str) -> Option<String> {
     derived_from(host_session).map(|base| format!("{source}.{base}"))
 }
@@ -249,8 +242,6 @@ mod tests {
     use super::sessions_of_host;
     use langspan_core::{Command, Event, Outcome, State};
 
-    /// A subagent's own ID can start with `w`, so in another repository its
-    /// session's ID starts and ends as a derived session of its parent does.
     #[test]
     fn a_subagents_session_in_another_repository_is_not_its_parents() {
         let mut state = State::default();

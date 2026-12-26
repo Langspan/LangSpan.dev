@@ -1,5 +1,3 @@
-//! `langspan_graph::extract` over TypeScript source: the tree-sitter
-//! grammar's C code, run on repository text inside the coordinator.
 #![no_main]
 
 use langspan_graph::{Language, extract};

@@ -1,16 +1,3 @@
-//! Property tests of fixed bugs (issue #764): each module states the general
-//! property a closed bug violated and checks it over generated inputs.
-//! [The evidence table](../../docs/evidence/bug-properties/README.md) maps
-//! every closed bug to its property, or says why none applies.
-//!
-//! This binary holds the modules that test the crates' public API. A module
-//! that tests code private to the `langspan` crate is compiled into the
-//! library's tests instead, from a `#[cfg(test)] #[path]` module beside that
-//! code (`answers.rs`, `attribution.rs`, `mcp_frame.rs`,
-//! `reformat.rs`, `shell.rs` and the files in `terminal/`). Every module's failing cases are
-//! saved under `proptest-regressions/properties/` and replayed first on later
-//! runs.
-
 mod core_area;
 mod core_bugs;
 #[allow(dead_code)]

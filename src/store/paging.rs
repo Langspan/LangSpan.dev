@@ -1,10 +1,7 @@
-//! Read answers paged within a frame: state records, events, and workspaces.
-
 use super::{MIN_PAGE_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult};
 use langspan_core::{Outcome, RecordedEvent, StatusRecord, status_records};
 use rusqlite::params;
 
-/// Overhead a `StatusRecord::Part` adds around its escaped text.
 const PART_OVERHEAD_BYTES: usize = 96;
 
 fn escaped_char_len(c: char) -> usize {
@@ -15,8 +12,6 @@ fn escaped_char_len(c: char) -> usize {
     }
 }
 
-/// End byte offset (on a char boundary) and JSON-escaped byte length of the
-/// longest prefix of `text[start..]` fitting in `room` bytes.
 fn part_end(text: &str, start: usize, room: usize) -> (usize, usize) {
     let budget = room.saturating_sub(PART_OVERHEAD_BYTES);
     let (mut end, mut used) = (start, 0);
@@ -31,8 +26,6 @@ fn part_end(text: &str, start: usize, room: usize) -> (usize, usize) {
     (end, used)
 }
 
-/// Bounds a page to `PAGE_BUDGET_BYTES`, keeping at least one item; the
-/// cursor for the rest, or `next` when all fit.
 pub(super) fn bounded_page<T: serde::Serialize>(
     page: &mut Vec<T>,
     next: Option<String>,
@@ -55,7 +48,6 @@ pub(super) fn bounded_page<T: serde::Serialize>(
     page.last().map(cursor)
 }
 
-/// Byte cost of one event with `json_bytes` of shown JSON in an `event_page`.
 pub(super) fn event_page_cost(json_bytes: usize, chained: bool) -> usize {
     if chained {
         json_bytes.saturating_mul(2).saturating_add(256)
@@ -64,13 +56,10 @@ pub(super) fn event_page_cost(json_bytes: usize, chained: bool) -> usize {
     }
 }
 
-/// Returns whether a single event with `json_bytes` of shown JSON fits an
-/// event page, including `chained_events` links (stricter than unchained).
 pub fn event_fits_page(json_bytes: usize) -> bool {
     event_page_cost(json_bytes, true) <= PAGE_BUDGET_BYTES
 }
 
-/// Identifies a record's JSON across pages so resume restarts if it changed.
 fn digest(text: &str) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -79,9 +68,6 @@ fn digest(text: &str) -> u64 {
 }
 
 impl Store {
-    /// One page of state records after `after`, within `page_bytes` clamped to
-    /// `MIN_PAGE_BYTES..=PAGE_BUDGET_BYTES`. Oversized records are emitted as
-    /// `StatusRecord::Part` chunks cut from its JSON.
     pub(crate) fn status_page(&self, after: Option<&str>, page_bytes: Option<u32>) -> Outcome {
         let budget = page_bytes.map_or(PAGE_BUDGET_BYTES, |bytes| {
             usize::try_from(bytes)
@@ -164,7 +150,6 @@ impl Store {
         self.event_page(after, limit, false)
     }
 
-    /// Reads one page of events after `after` budgeted for `chained_events`.
     pub fn chained_events(&self, after: u64, limit: u32) -> StoreResult<Outcome> {
         self.event_page(after, limit, true)
     }

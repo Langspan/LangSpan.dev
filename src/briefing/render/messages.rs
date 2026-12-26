@@ -1,4 +1,3 @@
-//! Render the messages that can be confirmed after the output write.
 use super::*;
 
 pub(super) fn place(
@@ -46,8 +45,6 @@ pub(super) fn place(
     unshown
 }
 
-/// One uncoordinated change in words, the likely cause before the files, so
-/// that cutting the line at `PEER_LINE_LIMIT` loses paths, not the cause.
 fn uncoordinated_text(change: &langspan_core::UncoordinatedNotice) -> String {
     let sessions: Vec<String> = change
         .sessions

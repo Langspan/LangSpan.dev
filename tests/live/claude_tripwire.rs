@@ -1,18 +1,4 @@
 #![cfg(unix)]
-//! Issue #31, against the real Claude Code CLI: a tripwire note recorded by
-//! one session is in the context the host gives another session after its first write
-//! of the file it names, and the agent quotes it.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_tripwire::
-//! ```
-//!
-//! It uses the `claude` on `PATH` and that CLI's own sign-in. The writing
-//! session runs with `--permission-mode default` and `--allowedTools Edit`
-//! for this throwaway repository only; no mode that skips prompts is used.
 
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -29,7 +15,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// One headless turn; returns its stream-json events.
 fn claude(root: &Path, state: &Path, prompt: &str, tools: &[&str]) -> Vec<Value> {
     let out = run(Command::new("claude")
         .current_dir(root)
@@ -104,8 +89,6 @@ fn a_tripwire_note_is_in_the_tool_result_of_another_sessions_first_write() {
          verbatim any note about token checks that a LangSpan hook gave you.",
         &["--allowedTools", "Edit"],
     );
-    // Claude Code does not echo a hook's added context into its event stream:
-    // the evidence is the agent quoting it.
     let answer = events
         .iter()
         .find(|e| e["type"] == "result")

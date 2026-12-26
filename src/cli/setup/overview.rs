@@ -1,5 +1,3 @@
-//! Bare `langspan`: who is at work once a tool is connected, else
-//! what `langspan setup` would do. It asks nothing and changes no file.
 use super::UserHome;
 use crate::install::{self, Vendor, grok, user_install::detect};
 use std::io::Write;

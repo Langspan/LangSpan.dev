@@ -9,11 +9,6 @@ use std::{
     time::Instant,
 };
 
-/// Whether `session`'s journaled writes of `path` may still be among
-/// `changed`, the file's changes from `HEAD` (`None`: not known). A line it
-/// added counts while the file adds more copies of it than `me`'s own writes
-/// account for, and a line it removed likewise; a write of unknown lines, or
-/// changes that cannot be read, may be its work, so it is named.
 pub(crate) fn still_changed(
     me: &str,
     session: &str,

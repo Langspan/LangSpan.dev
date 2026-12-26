@@ -4,8 +4,6 @@ use std::{
     sync::OnceLock,
 };
 
-/// `/usr/bin/git` on a Mac only starts the Git of the chosen developer tools, which
-/// doubles the time of each call.
 fn behind_apples_git() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let first = std::env::split_paths(&path)

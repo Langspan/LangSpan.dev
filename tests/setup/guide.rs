@@ -158,7 +158,6 @@ pub(super) fn drive_inline(mut command: Process, rows: u16, steps: &[(&str, &str
     shown
 }
 
-/// Run `langspan ARGS --home HOME` on a sized pseudo-terminal, answering each step.
 fn inline_run(
     home: &std::path::Path,
     cwd: &std::path::Path,

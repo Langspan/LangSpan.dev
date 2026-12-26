@@ -1,10 +1,3 @@
-//! Workspaces and sessions: registration, liveness, prompts,
-//! intents and adoption. Their record types and rules, and the
-//! `decide_checked` and `apply` arms of their commands and events, which
-//! call these functions. A workspace's later lifecycle is in `workspaces.rs`.
-
-// The arm functions take what the arm's pattern bound, as bound (`&String`,
-// `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
 pub(crate) mod activity;
@@ -31,8 +24,6 @@ use crate::{SessionId, TouchedPath};
 pub struct Workspace {
     pub workspace_id: String,
     pub root: String,
-    /// Existing workspace IDs whose distinct nested worktree boundary was
-    /// verified by the filesystem adapter when this workspace was registered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub verified_overlaps: Vec<String>,
 }
@@ -47,18 +38,12 @@ pub struct Session {
     pub contact_origin_ms: Option<u64>,
     pub workspace_id: String,
     pub generation: u64,
-    /// The session that started this one, for a host subagent: it shares the
-    /// parent's conversation, so the two are related, not strangers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
-    /// Started without a person at the terminal (`claude -p`). A headless
-    /// session takes a handoff only under the rule in `takes_handoff`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub headless: bool,
 }
 
-/// An OS process incarnation, not merely a recyclable process number. The
-/// adapter's start token includes both OS boot and process start identity.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessIdentity {
@@ -74,8 +59,6 @@ pub enum LivenessStatus {
     Unknown,
 }
 
-/// Point-in-time process evidence. It neither reattaches a session nor changes
-/// its admission authority. The timestamp is meaningful within its generation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SessionLiveness {
@@ -104,8 +87,6 @@ impl Intent {
     }
 }
 
-/// Immutable identity of one native tool call. The adapter hashes canonical
-/// semantic input so receipts can reject changed content without storing it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ToolIdentity {
@@ -115,8 +96,6 @@ pub struct ToolIdentity {
     pub input_digest: String,
 }
 
-/// What one session was last seen doing. Derived from recorded events only;
-/// times are meaningful within `generation`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SessionActivity {
@@ -125,102 +104,59 @@ pub struct SessionActivity {
     pub last_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edits_observed_unadmitted: Option<u32>,
-    /// The last recorded hook run of any kind that reached the daemon for
-    /// this session (a read, a failed call, a batch, a stop): at most one
-    /// `SessionSeen` per `SESSION_SEEN_INTERVAL_MS`. Zero when none was.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub last_hook_ms: u64,
-    /// The owner's own words for the current task, capped by the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// Most recent successful edits, newest first, one per file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
-    /// For a touched file, the names of the definitions this session's edits
-    /// of it were located in (roadmap B12: a symbol tripwire fires on those
-    /// only). No entry means an edit could not be placed in a definition, so
-    /// it may have changed any.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
-    /// The version of every file this session read or wrote.
     #[serde(default, skip_serializing_if = "KnownVersions::is_empty")]
     pub known: KnownVersions,
-    /// It ended for good and let its reads go: if it goes on, a file is read again first.
     #[serde(default, skip_serializing_if = "is_false")]
     pub forgot: bool,
-    /// Keys of the briefing items this session was told and that still hold
-    /// (issue #222). A briefing asked for with `changes_only` leaves out an
-    /// item whose key is here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub told: Vec<u64>,
-    /// When a briefing last placed items in this session's context: a
-    /// safety item is told again when the session read or edited one of
-    /// its files after this.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub told_at_ms: u64,
-    /// The context LangSpan's hooks added to this session in this
-    /// generation, as they measured it (issue #222).
     #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
     pub context: ContextUse,
-    /// Interface notices told to this session by a briefing, a hold or a
-    /// break alert, newest first (issue #214, ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
-    /// In-flight signatures told to this session, newest first, at most
-    /// `MAX_INFLIGHT_TOLD` (roadmap C7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inflight_told: Vec<String>,
-    /// The host reported the session over. Its recent edits stay relevant to
-    /// peers until they age out; they are labeled as a finished session's.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ended: bool,
-    /// Where the definitions named in the session's last prompt are, from
-    /// the source index (roadmap C8). Paths only; never the prompt's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_targets: Option<PromptTargets>,
-    /// Digests of the leading non-empty lines of the session's last prompt,
-    /// at most `MAX_PROMPT_LINES`: compared with live peers' to tell prompts
-    /// started from one template apart (issue #114). Never the words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_digests: Vec<String>,
-    /// The host's error type when the last reply ended on one; the next
-    /// reply and the next prompt clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
 }
 
-/// Briefing item keys remembered per session, at most.
 pub const MAX_TOLD: usize = 256;
 
-/// The context a session's hooks added to it: every briefing, code section
-/// and mid-turn note, in bytes of text placed in its context.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ContextUse {
-    /// Turns: a session start or resume, and each prompt.
     pub turns: u64,
-    /// Bytes added over those turns, mid-turn notes included.
     pub bytes: u64,
-    /// The most one turn added, its own context and the notes after it.
     #[serde(default)]
     pub largest_turn_bytes: u64,
-    /// Bytes added since the current turn began.
     #[serde(default)]
     pub turn_bytes: u64,
 }
 
-/// Bytes of text per token, for an estimate only: English prose and code
-/// average about four bytes per token in current models' tokenizers.
 pub const BYTES_PER_TOKEN: u64 = 4;
 
-/// The most one context record may name: far above any hook's cap.
 pub(crate) const MAX_CONTEXT_RECORD_BYTES: u64 = 1024 * 1024;
 
 impl ContextUse {
     pub fn is_empty(&self) -> bool {
         self.turns == 0 && self.bytes == 0
     }
-    /// Count `bytes` added, at the start of a new turn when `turn`.
     fn add(&mut self, bytes: u64, turn: bool) {
         if turn {
             self.turns = self.turns.saturating_add(1);
@@ -230,34 +166,22 @@ impl ContextUse {
         self.turn_bytes = self.turn_bytes.saturating_add(bytes);
         self.largest_turn_bytes = self.largest_turn_bytes.max(self.turn_bytes);
     }
-    /// Bytes per turn on average, rounded down; zero before the first turn.
     pub fn bytes_per_turn(&self) -> u64 {
         self.bytes.checked_div(self.turns).unwrap_or(0)
     }
-    /// An estimate of `bytes` in tokens (`BYTES_PER_TOKEN`), rounded up.
     pub fn estimated_tokens(bytes: u64) -> u64 {
         bytes.div_ceil(BYTES_PER_TOKEN)
     }
 }
 
 impl SessionActivity {
-    /// When the session was last known to be working: its newest edit,
-    /// prompt or recorded hook run. Whether it is current compares this, not
-    /// `last_ms` alone, with `BRIEF_HORIZON_MS` (roadmap J12).
     pub(crate) fn last_seen_ms(&self) -> u64 {
         self.last_ms.max(self.last_hook_ms)
     }
 }
 
-/// A hook run is recorded as `SessionSeen` at most this often per session,
-/// so a burst of tool calls writes one event, not one per call.
 pub const SESSION_SEEN_INTERVAL_MS: u64 = 30 * 1000;
 
-/// The session a request is made on behalf of, when it is that session at
-/// work: every request a hook run sends for it, and the same requests from
-/// the CLI or MCP. A look from outside (`Brief` without `deliver`, a status
-/// read) and the end of a session are not. The daemon records a
-/// `SessionSeen` after each such request (roadmap J12).
 pub fn acting_session(command: &Command) -> Option<&str> {
     match command {
         Command::SessionRegister { session_id, .. }
@@ -291,9 +215,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
     }
 }
 
-/// Whether a hook run of `session_id` at `now_ms` is recorded: the session
-/// is current and its last record is at least `SESSION_SEEN_INTERVAL_MS`
-/// old, or there is none in this generation.
 pub fn session_seen_due(state: &State, session_id: &str, now_ms: u64) -> bool {
     if current_session(state, session_id).is_err() {
         return false;
@@ -309,14 +230,9 @@ pub fn session_seen_due(state: &State, session_id: &str, now_ms: u64) -> bool {
     last == 0 || now_ms.saturating_sub(last) >= SESSION_SEEN_INTERVAL_MS
 }
 
-/// At most this many leading prompt lines are compared by digest.
 pub const MAX_PROMPT_LINES: usize = 32;
-/// Hex characters in one prompt line digest, at most.
 pub(crate) const MAX_PROMPT_LINE_DIGEST: usize = 64;
 
-/// The definition paths a prompt's code briefing found, and when. Compared
-/// with other sessions' targets and work while within `BRIEF_HORIZON_MS`;
-/// never a hold or an admission.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTargets {
@@ -324,49 +240,30 @@ pub struct PromptTargets {
     pub at_ms: u64,
 }
 
-/// At most this many prompt target paths: every definition a code briefing
-/// can find, `CONTEXT_DEFINITIONS` for each of `CONTEXT_NAMES` names.
 pub const MAX_PROMPT_TARGETS: usize = CONTEXT_NAMES * CONTEXT_DEFINITIONS as usize;
 
-/// Bytes in a session's prompt summary.
 pub const MAX_PROMPT_SUMMARY_BYTES: usize = 512;
-/// Bytes in an intent's summary.
 pub const MAX_INTENT_SUMMARY_BYTES: usize = 2048;
 
-/// Why a session took over an ended session's uncommitted work, when
-/// LangSpan can tell (issue #161). Shown, never required: the person or
-/// agent decides.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AdoptReason {
-    /// The ended session sent the adopter this message: addressed to it,
-    /// or a handoff the adopter took.
     Handoff { message_id: String },
-    /// Both sessions have the same task line.
     SameTask {},
 }
 
-/// One session took over an ended session's journaled, uncommitted lines
-/// in the same workspace (issue #161). The line journal credits them to
-/// `session_id` from then on; this record names the transfer.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Adoption {
-    /// The ended session whose lines were taken over.
     pub from: String,
-    /// The session that took them over.
     pub session_id: String,
     pub workspace_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<AdoptReason>,
-    /// The daemon's clock, within `generation`.
     pub at_ms: u64,
     pub generation: u64,
 }
 
-/// An ended session that left uncommitted work in the briefed session's
-/// checkout and that nobody has adopted: the briefing suggests `langspan
-/// adopt` (issue #161). Its task line is data from that session.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LeftWork {
     pub session_id: String,
@@ -374,7 +271,6 @@ pub struct LeftWork {
     pub summary: Option<String>,
 }
 
-/// Ended sessions one briefing names as having left work, at most.
 const BRIEF_LEFT_WORK: usize = 4;
 
 fn validate_line_digests(digests: &[String]) -> Result<(), CoreError> {
@@ -397,10 +293,6 @@ fn validate_line_digests(digests: &[String]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// How many leading lines of `digests` the latest prompt of another live
-/// session in `session_id`'s checkout or repository begins with, at most:
-/// a session registered in this generation, not ended and not known to have
-/// exited. Zero when the session is unknown or nobody shares a line.
 fn shared_prompt_lines(state: &State, session_id: &str, digests: &[String]) -> u32 {
     let Some(me) = state.sessions.get(session_id) else {
         return 0;
@@ -439,9 +331,6 @@ fn shared_prompt_lines(state: &State, session_id: &str, digests: &[String]) -> u
         .unwrap_or(0) as u32
 }
 
-/// Whether a registered session is over: the host reported it ended, or its
-/// process is known to have exited. A session LangSpan cannot tell is over
-/// (killed while its liveness was unknown) counts as live.
 pub(crate) fn finished(state: &State, session_id: &str) -> bool {
     state
         .activity
@@ -453,10 +342,8 @@ pub(crate) fn finished(state: &State, session_id: &str) -> bool {
             .is_some_and(|liveness| liveness.status == LivenessStatus::Exited)
 }
 
-/// Sessions a briefing's `left` may name, at most.
 pub const MAX_LEFT: usize = 64;
 
-/// `session_id` takes over `from`'s uncommitted work (issue #161).
 pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
     let Command::Adopt {
         session_id,
@@ -599,9 +486,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
     })
 }
 
-/// Of `left`, the sessions a briefing names as having left uncommitted
-/// work: of `session_id`'s workspace, over, not adopted, and none whose ID
-/// begins with its own: its commit takes those lines already.
 pub(crate) fn left_work(
     state: &State,
     session_id: &str,

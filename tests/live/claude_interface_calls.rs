@@ -1,21 +1,4 @@
 #![cfg(unix)]
-//! Issue #917 against the real Claude Code CLI: a peer session has changed
-//! `resize` in `src/api.rs` to take two arguments. The agent, never told, is
-//! asked to create `src/zoom.rs` calling `resize` with one. No scan can have
-//! listed the new file, so only the names the write calls can hold it. Its
-//! first write is held once with the change; the test records the reason
-//! the agent saw, its next actions, and checks that a later write went
-//! through.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_interface_calls::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. Only named tools are allowed; no
-//! prompt is answered and no mode that skips prompts is used.
 
 use serde_json::{Value, json};
 use std::{
@@ -40,7 +23,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Polls `ready` every 100 ms for up to 60 s.
 fn wait(what: &str, ready: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !ready() {
@@ -49,7 +31,6 @@ fn wait(what: &str, ready: impl Fn() -> bool) {
     }
 }
 
-/// The peer's reported `Write` of `content` to `file`, as its hooks see it.
 fn peer_writes(state: &Path, work: &Path, file: &str, content: &str) {
     let event = |phase: &str| {
         json!({

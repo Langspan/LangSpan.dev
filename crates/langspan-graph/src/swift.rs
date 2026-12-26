@@ -1,6 +1,3 @@
-//! Swift (`.swift`, roadmap D6): definitions, the export rule, signatures,
-//! call sites and parameter counts.
-
 use crate::calls::{
     Arity, Call, child_of_kinds, enclosing_hidden, first_non_meta, has_child_text, is_field_child,
     make_call, make_symbol, named_child_of_kinds, valid_name,
@@ -11,8 +8,6 @@ use crate::{
 };
 use tree_sitter::Node;
 
-/// Swift's definitions. `None` when `node` is none, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     if matches!(kind, "simple_identifier" | "type_identifier") {
@@ -100,7 +95,6 @@ fn symbol(declaration: Node, name: &str, kind: SymbolKind, source: &[u8]) -> Sym
     )
 }
 
-/// `case red, green` and `case blue(Int)`: one constant per name up to the next comma.
 fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
     let mut cursor = entry.walk();
     let parts: Vec<Node> = entry.children(&mut cursor).collect();
@@ -183,8 +177,6 @@ fn exported(declaration: Node, source: &[u8]) -> bool {
     )
 }
 
-/// A Swift call (`f(x)`, `a.f(x)`, `a?.f(x)`, `T(x)`, trailing closures).
-/// Subscripts (`items[0]`) and computed callees are left out.
 pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     if node.kind() != "call_expression" {
         return None;
@@ -226,8 +218,6 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     make_call(name, node, node, Some(count), member, source)
 }
 
-/// The parameters of a function, `init` or `subscript`. Defaults make one
-/// optional and `T...` takes any number.
 pub(crate) fn arity(function: Node) -> Option<Arity> {
     let mut arity = Arity::zero();
     let (mut inside, mut required) = (false, false);

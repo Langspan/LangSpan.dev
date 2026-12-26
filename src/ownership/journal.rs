@@ -1,26 +1,3 @@
-//! The line journal: which session wrote which lines of an uncommitted file
-//! ([ADR 0026](../docs/adr/0026-commit-guard-and-commit-mine.md)).
-//!
-//! Several sessions in one checkout share one Git index, and a commit takes
-//! whole files. The hooks see each write a session makes and attribute it
-//! (ADR 0002, ADR 0011); at the same points each write is also kept here,
-//! on this machine only: the file, the session, and the keys (truncated
-//! SHA-256) of the lines it added and removed, compared with the file just
-//! before the write. The commit guard and `langspan commit --mine` match
-//! these keys against the lines a commit would take.
-//!
-//! The "before" of a write is exact or the write's lines are unknown: for an
-//! edit tool, the file as the pre-tool hook read it; for a shell command,
-//! the content of the version its snapshot recorded (kept here when it was
-//! written or seen) or, for a file Git did not list, its `HEAD` content.
-//!
-//! Layout under `STATE/journal/`: `blobs/<sha256>` (file versions of at most
-//! 512 KiB, the "before" of a later write) and `<workspace>/<path>/<entry>` (one
-//! entry per write and path, in a directory per path, so that a write hook
-//! reads only the entries of the files it writes). Everything is owner-only.
-//! Entries expire after a week; `commit --mine` removes the committing
-//! session's entries for the files it committed.
-
 use crate::fs::file_state::version_of;
 use crate::ids::sha256;
 #[cfg(test)]
@@ -36,62 +13,37 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-/// A larger file's lines are not journaled; it is attributed whole.
 pub(crate) const MAX_FILE_BYTES: u64 = 512 * 1024;
-/// Entries kept per workspace, and file versions kept in all.
 const MAX_ENTRIES: usize = 4096;
 const MAX_BLOBS: usize = 4096;
 const ENTRY_LIMIT_BYTES: u64 = 512 * 1024;
 const WEEK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
-/// A write of more files than this is not journaled.
 pub(crate) const MAX_PATHS_PER_WRITE: usize = 64;
-/// Pruning runs at most this often.
 const PRUNE_EVERY_MS: u64 = 60 * 1000;
-/// File versions a shell command's pre-tool hook keeps, at most, in bytes.
 const SHELL_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 
-/// One session's write of one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub session_id: String,
     pub path: String,
-    /// Wall-clock milliseconds, for expiry and for the latest write.
     pub(crate) at_ms: u64,
-    /// The file as the write left it.
     pub(crate) after: FileState,
-    /// `None` when the file before the write is not known exactly, or the
-    /// write changed more than the journal keeps: the session changed this
-    /// file, in lines that are not known.
     pub(crate) lines: Option<Lines>,
-    /// Only part of the write is this session's: the lines its shell
-    /// command reformatted while another session's command could also have
-    /// written the file (issue #124). Its lines count; the version it left
-    /// is not this session's alone, so it is not among the file's versions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) partial: bool,
-    /// Original writer session ID when this entry was credited to `session_id`
-    /// by `langspan adopt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) adopted_from: Option<String>,
 }
 
-/// Who wrote which lines of one file, from its journal entries: the public
-/// reading of the journal (the commit guard, `commit --mine`, and line-level
-/// admission build on it).
 #[derive(Debug, Default)]
 pub(crate) struct FileLines<'a> {
-    /// Line key -> sessions whose writes added that line.
     pub(crate) added: BTreeMap<&'a str, BTreeSet<&'a str>>,
-    /// Line key -> sessions whose writes removed that line.
     pub(crate) removed: BTreeMap<&'a str, BTreeSet<&'a str>>,
-    /// Sessions that changed the file in lines that are not known.
     pub(crate) unknown: BTreeSet<&'a str>,
-    /// Each write: when (wall-clock ms), by whom, and the version it left.
     pub(crate) versions: Vec<(u64, &'a str, &'a FileState)>,
 }
 
-/// The entries of a workspace, by file.
 pub(crate) fn by_file(entries: &[Entry]) -> BTreeMap<&str, FileLines<'_>> {
     let mut files: BTreeMap<&str, FileLines<'_>> = BTreeMap::new();
     for entry in entries {
@@ -117,19 +69,13 @@ pub(crate) fn by_file(entries: &[Entry]) -> BTreeMap<&str, FileLines<'_>> {
     files
 }
 
-/// One line of a file version and a session whose journaled write added it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct WrittenLine {
-    /// One-based line number in the version asked about.
     pub(crate) line: usize,
     pub(crate) session_id: String,
-    /// When that session last wrote it (wall-clock ms).
     pub(crate) at_ms: u64,
 }
 
-/// The lines of `content` (a version of `path`) that journaled writes added,
-/// with who wrote each and when, in line order. A line several sessions
-/// added appears once per session. Lines no write added are absent.
 pub(crate) fn written_lines(entries: &[Entry], path: &str, content: &[u8]) -> Vec<WrittenLine> {
     let mut writers: BTreeMap<&str, BTreeMap<&str, u64>> = BTreeMap::new();
     for entry in entries.iter().filter(|entry| entry.path == path) {
@@ -168,7 +114,6 @@ fn blobs(state_dir: &Path) -> PathBuf {
     root(state_dir).join("blobs")
 }
 
-/// The directory of one physical workspace's entries.
 fn workspace_dir(state_dir: &Path, root_dir: &Path) -> PathBuf {
     let workspace = crate::shell::workspace_identity(root_dir);
     root(state_dir).join(crate::ids::wire_id(
@@ -177,27 +122,20 @@ fn workspace_dir(state_dir: &Path, root_dir: &Path) -> PathBuf {
     ))
 }
 
-/// The directory of one file's entries within a workspace's.
 fn path_dir(directory: &Path, path: &str) -> PathBuf {
     directory.join(crate::ids::wire_id("journal-path", &[path]))
 }
 
-/// One entry file, read within its bound and parsed.
 fn read_entry(path: &Path) -> Option<Entry> {
     read_entry_or_unread(path).ok()
 }
 
-/// A journal entry a newer LangSpan wrote, skipped with a warning: the file
-/// it names and the session that wrote it, whose lines count as no
-/// session's.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub(crate) struct Unread {
     pub(crate) path: String,
     pub(crate) session_id: String,
 }
 
-/// One entry file; when it does not read, what a newer LangSpan's entry
-/// names, if it was one.
 fn read_entry_or_unread(path: &Path) -> Result<Entry, Option<Unread>> {
     #[cfg(test)]
     ENTRY_READS.with(|reads| reads.set(reads.get() + 1));
@@ -225,8 +163,6 @@ fn entry_of(session: &str, path: &str, at_ms: u64) -> Entry {
     }
 }
 
-/// Journal a write of `path` by `session` in the workspace at `root`, as
-/// the write hooks would: for the tests of the journal's readers.
 #[cfg(test)]
 pub(crate) fn write_for_test(
     state_dir: &Path,
@@ -243,7 +179,6 @@ pub(crate) fn write_for_test(
     .unwrap();
 }
 
-/// Entry files this thread has read since the last call.
 #[cfg(test)]
 pub(crate) fn entry_reads() -> usize {
     ENTRY_READS.with(|reads| reads.replace(0))
@@ -251,8 +186,6 @@ pub(crate) fn entry_reads() -> usize {
 
 #[cfg(test)]
 thread_local! {
-    /// Entry files this thread has read, for the tests that pin a write
-    /// hook's cost.
     static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -260,7 +193,6 @@ fn err(error: impl std::fmt::Display) -> String {
     format!("journal: {error}")
 }
 
-/// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
     crate::fs::local::private_directory_as_store(directory)?;
     crate::fs::local::replace_file_as_store(&directory.join(name), bytes).map_err(Into::into)
@@ -275,7 +207,6 @@ fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
     crate::fs::local::read_private(path, limit).ok().flatten()
 }
 
-/// Keep a file version, by its SHA-256, unless it is kept already.
 fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let digest = sha256::hex(&sha256::digest(content));
     let path = blobs(state_dir).join(&digest);
@@ -306,7 +237,6 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     })
 }
 
-/// The content of a kept version whose SHA-256 is `digest`, checked.
 fn blob(state_dir: &Path, digest: &str) -> Option<Vec<u8>> {
     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -315,8 +245,6 @@ fn blob(state_dir: &Path, digest: &str) -> Option<Vec<u8>> {
     (sha256::hex(&sha256::digest(&bytes)) == digest).then_some(bytes)
 }
 
-/// The content a journaled write left, empty for a removed file; `None`
-/// when its version is no longer kept.
 pub(crate) fn kept_version(state_dir: &Path, state: &FileState) -> Option<Vec<u8>> {
     match state {
         FileState::Missing => Some(Vec::new()),
@@ -328,8 +256,6 @@ pub(crate) fn kept_version(state_dir: &Path, state: &FileState) -> Option<Vec<u8
     }
 }
 
-/// A workspace file's content, `Some(None)` when it does not exist, `None`
-/// when it is not a regular file within the bound.
 pub(crate) fn read_file(root: &Path, path: &str) -> Option<Option<Vec<u8>>> {
     crate::fs::file_state::read_within(root, path, MAX_FILE_BYTES)
 }
@@ -348,7 +274,6 @@ pub(crate) fn last_edit(state_dir: &Path, root: &Path, path: &str) -> Option<Ent
         .filter(|entry| entry.path == path)
 }
 
-/// Before an edit tool runs: keep the files it names as they are now.
 pub fn before_edit(
     state_dir: &Path,
     operation_id: &str,
@@ -372,9 +297,6 @@ pub fn before_edit(
         .map_err(Into::into)
 }
 
-/// Before a shell command runs: keep the content of each changed file its
-/// snapshot lists that is not kept yet, within a byte bound and the deadline,
-/// so that the command's changes to it can be told line by line.
 pub(crate) fn before_shell(
     state_dir: &Path,
     root: &Path,
@@ -401,22 +323,17 @@ pub(crate) fn before_shell(
     }
 }
 
-/// Where the content before a write comes from.
 pub enum Origin<'a> {
     /// An edit tool call, whose pre-tool hook kept its files.
     Edit { operation_id: &'a str },
-    /// A shell command, with its snapshot from before it ran.
     Shell {
         snapshot: &'a crate::shell::Snapshot,
         committed: &'a BTreeMap<String, Option<Vec<u8>>>,
         deadline: Instant,
-        /// When the command started (wall-clock ms on this machine).
         started_ms: u64,
     },
 }
 
-/// After a write: record what `session_id` changed in each of `paths`, and
-/// return how many of them were not recorded.
 pub fn record(
     state_dir: &Path,
     root: &Path,
@@ -537,10 +454,6 @@ fn marked(
         .remove(path)
 }
 
-/// Of `entries`, those written at or after `started_ms`: where a credit of
-/// a shell command's change by another, overlapping run can be (it ended
-/// after this command started). An earlier entry with the same lines is an
-/// earlier write, which a revert may have undone since.
 fn since(entries: Vec<Entry>, started_ms: u64) -> Vec<Entry> {
     entries
         .into_iter()
@@ -548,10 +461,6 @@ fn since(entries: Vec<Entry>, started_ms: u64) -> Vec<Entry> {
         .collect()
 }
 
-/// Whether `entries` hold a write of `entry`'s session that left its file
-/// as `entry` does with the same lines: the same shell change, credited by
-/// each of two overlapping runs that both saw it (issue #141). Counted
-/// twice, its lines would look like two copies.
 fn already_credited(entries: &[Entry], entry: &Entry) -> bool {
     entries.iter().any(|kept| {
         kept.session_id == entry.session_id
@@ -561,9 +470,6 @@ fn already_credited(entries: &[Entry], entry: &Entry) -> bool {
     })
 }
 
-/// A file's content before a shell command, from its snapshot: the version
-/// kept for it, or, for a file the snapshot does not list, its `HEAD`
-/// content. `None` when that content is not known.
 pub(crate) fn shell_before(
     state_dir: &Path,
     root: &Path,
@@ -580,15 +486,6 @@ pub(crate) fn shell_before(
     }
 }
 
-/// Of `paths`, which `session_id`'s shell command changed, those in which it
-/// rewrote another session's uncommitted lines: it removed a line that the
-/// file gained since `HEAD` and that another session's journaled write
-/// added, or may have added (a write whose lines are not known). Such a line
-/// was changed by both sessions, so the file is credited to neither (issue
-/// #98, ADR 0026). A file where that cannot be told (its content before or
-/// now, or in `HEAD`, is not known) is among them when another session wrote
-/// it. A file no other session wrote, or one the command only added to, is
-/// not.
 pub(crate) fn rewrites_others(
     state_dir: &Path,
     root: &Path,
@@ -635,9 +532,6 @@ pub(crate) fn rewrites_others(
         .collect()
 }
 
-/// Record each credited part of a shell write of the command started at
-/// `started_ms`, as `reformat_authors` found it: a partial entry for that
-/// session with those lines, unless an overlapping run credited it already.
 pub(crate) fn record_partial(
     state_dir: &Path,
     root: &Path,
@@ -670,8 +564,6 @@ pub(crate) fn record_partial(
     Ok(recorded)
 }
 
-/// A file's content in `head` (any commit), empty when it does not have it,
-/// `None` when Git cannot say in time or the file is over the bound.
 pub(crate) fn head_content(
     root: &Path,
     path: &str,
@@ -681,10 +573,6 @@ pub(crate) fn head_content(
     head_blob(root, path, head, deadline).map(Option::unwrap_or_default)
 }
 
-/// The lines a workspace file on disk adds to and removes from its version
-/// in `head`: its uncommitted change. `None` when either version cannot be
-/// read in time and within the bound, or they differ by more than the
-/// journal keeps.
 pub(crate) fn uncommitted_lines(
     root: &Path,
     path: &str,
@@ -694,14 +582,11 @@ pub(crate) fn uncommitted_lines(
     lines_since(root, path, &head_content(root, path, head, deadline)?)
 }
 
-/// `uncommitted_lines` of a file whose committed content is `before`.
 pub(crate) fn lines_since(root: &Path, path: &str, before: &[u8]) -> Option<Lines> {
     let after = read_file(root, path)?.unwrap_or_default();
     diff_lines(before, &after)
 }
 
-/// A file's version in `HEAD` (missing when `HEAD` does not have it), `None`
-/// when Git cannot say in time or the file is over the journal's bound.
 pub(crate) fn head_state(
     root: &Path,
     path: &str,
@@ -711,7 +596,6 @@ pub(crate) fn head_state(
     head_blob(root, path, head, deadline).map(|content| version_of(content.as_deref()))
 }
 
-/// A file's content in `HEAD`, `Some(None)` when `HEAD` does not have it.
 fn head_blob(
     root: &Path,
     path: &str,
@@ -768,7 +652,6 @@ fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), c
     let name = entry_name(&entry.session_id, operation, &entry.path, &time);
     let bytes = serde_json::to_vec(entry)?;
     let directory = path_dir(directory, &entry.path);
-    // Once more if pruning removed the path's directory as the write began.
     write_private(&directory, &name, &bytes).or_else(|_| write_private(&directory, &name, &bytes))
 }
 
@@ -780,7 +663,6 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
         .map(|d| d.as_millis() as u64)
 }
 
-/// Every kept entry file of a directory with its modification time.
 fn listing(directory: &Path) -> Vec<(PathBuf, u64)> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
@@ -793,7 +675,6 @@ fn listing(directory: &Path) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
-/// Every kept entry file of a workspace, across its path directories.
 fn workspace_listing(directory: &Path) -> Vec<(PathBuf, u64)> {
     let Ok(paths) = fs::read_dir(directory) else {
         return Vec::new();
@@ -810,7 +691,6 @@ fn workspace_listing(directory: &Path) -> Vec<(PathBuf, u64)> {
     files
 }
 
-/// Drop what is older than a week, then the oldest past the count bounds.
 fn prune(state_dir: &Path, directory: &Path) {
     let now = now_ms();
     let recent = fs::metadata(root(state_dir).join(".pruned"))
@@ -861,13 +741,10 @@ fn clear_starts_of_0_71(folder: &Path, now: u64) {
     let _ = fs::remove_dir(folder);
 }
 
-/// Every entry kept for the physical workspace at `root`.
 pub fn entries(state_dir: &Path, root: &Path) -> Vec<Entry> {
     read_entries(workspace_listing(&workspace_dir(state_dir, root)))
 }
 
-/// Every entry kept for the physical workspace at `root`, and those a newer
-/// LangSpan wrote, which were skipped.
 pub(crate) fn entries_and_unread(state_dir: &Path, root: &Path) -> (Vec<Entry>, Vec<Unread>) {
     let now = now_ms();
     let mut entries = Vec::new();
@@ -885,8 +762,6 @@ pub(crate) fn entries_and_unread(state_dir: &Path, root: &Path) -> (Vec<Entry>, 
     (entries, unread)
 }
 
-/// The entries kept for the physical workspace at `root`, newest first, read
-/// until `deadline`. `false` with the entries read so far when it passed.
 pub(crate) fn entries_until(
     state_dir: &Path,
     root: &Path,
@@ -909,8 +784,6 @@ pub(crate) fn entries_until(
     (entries, true)
 }
 
-/// The entries kept for `paths` of the physical workspace at `root`: a write
-/// hook's lookup, which reads no other file's entries.
 pub(crate) fn entries_for(state_dir: &Path, root: &Path, paths: &[String]) -> Vec<Entry> {
     let directory = workspace_dir(state_dir, root);
     let unique: BTreeSet<&String> = paths.iter().collect();
@@ -933,7 +806,6 @@ fn read_entries(files: Vec<(PathBuf, u64)>) -> Vec<Entry> {
         .collect()
 }
 
-/// Remove the entries of `sessions` for `paths`: their lines are committed.
 pub(crate) fn forget(
     state_dir: &Path,
     root: &Path,
@@ -943,8 +815,6 @@ pub(crate) fn forget(
     forget_where(state_dir, root, sessions, paths, |_| true);
 }
 
-/// As `forget`, for entries written at or before `until_ms` only: a commit
-/// that read the journal at that point leaves later writes their claims.
 pub(crate) fn forget_until(
     state_dir: &Path,
     root: &Path,
@@ -976,12 +846,6 @@ fn forget_where(
     }
 }
 
-/// After a commit took part of `path`: drop `committed`'s lines, counted
-/// as multisets, from the entries of `sessions` for it, so they claim only
-/// the lines still uncommitted (review of #695). An entry left with no line
-/// goes, and so does one that cannot be rewritten: a stale claim could take
-/// another session's copy of a committed line. One with lines not known
-/// stays as it is.
 pub(crate) fn discount(
     state_dir: &Path,
     root: &Path,
@@ -1024,8 +888,6 @@ pub(crate) fn discount(
     }
 }
 
-/// Remove from `keys` each key of `taken`, once per copy, and those removed
-/// from `taken`.
 fn take_out(keys: &mut Vec<String>, taken: &mut Vec<String>) {
     keys.retain(|key| match taken.iter().position(|t| t == key) {
         Some(at) => {
@@ -1036,7 +898,6 @@ fn take_out(keys: &mut Vec<String>, taken: &mut Vec<String>) {
     });
 }
 
-/// The sessions that wrote `entries`, with the paths each wrote.
 pub(crate) fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut writers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for entry in entries {
@@ -1048,13 +909,6 @@ pub(crate) fn writers(entries: &[Entry]) -> BTreeMap<&str, BTreeSet<&str>> {
     writers
 }
 
-/// Credit `from`'s entries (and its subagents') in the physical workspace at
-/// `root` to `to`: an adoption (issue #161). The entries of a subagent in
-/// `live` (one that has not ended, or that another session adopted) and of
-/// its own subagents stay where they are. Each
-/// entry keeps its file name and modification time, so it expires when it
-/// would have, and a retry finds nothing left to move. Returns the paths of
-/// the entries moved.
 pub(crate) fn reassign(
     state_dir: &Path,
     root: &Path,
@@ -1092,8 +946,6 @@ fn written_at(modified_ms: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(modified_ms)
 }
 
-/// Whether `session_id` was already told about `fingerprint`; if not, it is
-/// remembered as told.
 pub(crate) fn told(state_dir: &Path, session_id: &str, fingerprint: &str) -> bool {
     let directory = root(state_dir).join("held");
     let name = crate::ids::wire_id("journal-held", &[session_id]);
@@ -1156,7 +1008,6 @@ mod tests {
         assert!(files["f"].added[line_key(b"B\n").as_str()].contains("b"));
     }
 
-    /// A state directory and a workspace root, removed when dropped.
     struct Dirs {
         base: PathBuf,
         state: PathBuf,

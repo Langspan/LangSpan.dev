@@ -1,24 +1,3 @@
-//! Antigravity hook adapter: `PreToolUse` admission, `PostToolUse`
-//! observation and reads, and briefings at `SessionStart` and
-//! `PreInvocation` ([ADR 0035](../../docs/adr/0035-antigravity-adapter.md)).
-//!
-//! Built from Antigravity's documentation
-//! (<https://antigravity.google/docs/hooks/>, read 25 November 2026) and
-//! corrected against the events of a real Antigravity 1.5.14 run, kept in
-//! `fixtures/antigravity-1.5.14` (issue #187). The fixtures in
-//! `fixtures/antigravity-constructed` follow the documented names.
-//!
-//! The installed command names its event (`--event NAME`) and the caller
-//! passes it in: the documentation lists no event name in the payload, though
-//! 1.5.14 sends `hookEventName`.
-//!
-//! It never answers `auto_approve` or `ask` and never exits 2. On
-//! `PreToolUse` it answers `{"decision":"deny",...}` for a known conflict or
-//! a stale source and `{"decision":"allow"}` otherwise, which delegates to
-//! Antigravity's own policy: 1.5.14 reads `{}` there as a refusal. Context
-//! goes out as a system message in `injectSteps`, on the two events that
-//! take it. Every other outcome is `{}`.
-
 use crate::fs::input::read_event;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
@@ -33,13 +12,7 @@ use std::{
 };
 
 use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
-/// What `install` and `doctor` say was verified, and its
-/// limits: the real-host run on issue #110 (ADR 0035, "Evidence").
 pub const VERIFIED: &str = "verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
-/// Tools admitted before they run. `edit_file` and `write_file` are what
-/// 1.5.14 sends; the documented `write_to_file` and replace names stay in
-/// case another version uses them. `write_file` and `write_to_file` state
-/// the whole file; `edit_file` and the replace tools state what they change.
 pub const EDIT_TOOLS: [&str; 5] = [
     "edit_file",
     "write_file",
@@ -48,18 +21,10 @@ pub const EDIT_TOOLS: [&str; 5] = [
     "multi_replace_file_content",
 ];
 pub const SHELL_TOOL: &str = "run_command";
-/// A completed read is recorded as the version the session saw: `read_file`
-/// in 1.5.14, `view_file` in the documentation.
 pub const READ_TOOLS: [&str; 2] = ["read_file", "view_file"];
-/// The answer on an event that takes no decision, or whose event is unknown.
 pub const NO_DECISION: &str = "{}";
-/// `PreToolUse`'s answer when LangSpan has no objection: proceed, delegating
-/// to the next hook or Antigravity's own policy. 1.5.14 reads `{}` there as a
-/// refusal with an empty reason.
 pub const ALLOW: &str = r#"{"decision":"allow"}"#;
 
-/// The answer for `event` when the hook has nothing to say, or cannot run:
-/// an explicit allow on `PreToolUse`, else `{}`.
 pub fn fallback(event: Option<&str>) -> &'static str {
     if event == Some("PreToolUse") {
         ALLOW
@@ -68,9 +33,6 @@ pub fn fallback(event: Option<&str>) -> &'static str {
     }
 }
 
-/// The argument holding a file tool's path. 1.5.14's `edit_file`,
-/// `write_file` and `read_file` take `Path`; the documented tools take
-/// `TargetFile` or `AbsolutePath`.
 fn path_key(tool: &str) -> &'static str {
     match tool {
         "edit_file" | "write_file" | "read_file" => "Path",
@@ -79,25 +41,17 @@ fn path_key(tool: &str) -> &'static str {
     }
 }
 
-/// The fields Antigravity documents, and `cwd`, which 1.5.14 sends, in its
-/// camelCase. Others are ignored.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HostEvent {
     conversation_id: Option<String>,
     root_conversation_id: Option<String>,
     workspace_paths: Option<Vec<String>>,
-    /// The workspace the conversation runs in. The hook process's own
-    /// working directory is `<workspace>/.agents` in 1.5.14 and never used.
     cwd: Option<String>,
     last_user_input: Option<String>,
     tool_call: Option<ToolCall>,
-    /// The index of the step in the conversation's trajectory: the only
-    /// field that can tell one tool call from another.
     step_idx: Option<u64>,
-    /// `PostToolUse`: the runtime error message, empty when the call worked.
     error: Option<Value>,
-    /// `PreInvocation`: which model call of the execution this is, from 0.
     invocation_num: Option<u64>,
 }
 
@@ -108,8 +62,6 @@ struct ToolCall {
 }
 
 impl HostEvent {
-    /// The conversation's workspace folders that are absolute, in order;
-    /// the event's `cwd` when it lists none.
     fn folders(&self) -> impl Iterator<Item = &str> + Clone {
         let absolute = |dir: &&str| Path::new(dir).is_absolute();
         let listed = self
@@ -134,11 +86,6 @@ impl HostEvent {
         folders
     }
 
-    /// The workspace folder the event is about: the most specific one
-    /// holding `target`, else the first. Each must be absolute. A linked
-    /// worktree listed inside its repository is its own folder, whatever
-    /// the order; `Path::starts_with` compares whole components, so
-    /// `/work/repo2` is not inside `/work/repo`.
     fn directory(&self, target: Option<&str>) -> Option<&str> {
         let folders = self.folders();
         let first = folders.clone().next();
@@ -173,7 +120,6 @@ pub fn run(input: impl Read, config: &Config, event: &str) -> Reply {
     run_until(input, config, event, deadline)
 }
 
-/// Handle one event, named by the installed command's `--event`.
 pub fn run_until(input: impl Read, config: &Config, event: &str, deadline: Instant) -> Reply {
     let started = Instant::now();
     answer(event, handle(input, config, event, deadline)).timed(started)
@@ -201,9 +147,6 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         |kind: LifecycleKind| lifecycle(&event, &conversation, kind, event_name, config, deadline);
     let pre = match event_name {
         "SessionStart" => return lifecycle(LifecycleKind::Start),
-        // Before every model call. The first of an execution starts from
-        // the user's input: that is the prompt. A later one gets peer news
-        // that changed meanwhile, and nothing about the prompt again.
         "PreInvocation" => {
             return lifecycle(LifecycleKind::Prompt {
                 prompt: event
@@ -225,17 +168,8 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
     }
 }
 
-/// At most this many workspace folders are registered and briefed at one
-/// lifecycle event. A folder past them gets its session at its first tool
-/// call, and no briefing.
 const LIFECYCLE_FOLDERS: usize = 8;
 
-/// The conversation's session in one workspace. A conversation can hold
-/// several workspace folders, each possibly a repository of its own, while a
-/// LangSpan session belongs to one workspace. So every event names the
-/// session of the workspace it resolved to: the conversation ID and a short
-/// digest of that workspace's ID. The same pair always gives the same ID; a
-/// conversation ID too long to take the suffix is replaced by its digest.
 fn scoped_session(conversation: &str, workspace_id: &str) -> String {
     let digest = |text: &str| crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
     let scope = &digest(workspace_id)[..12];
@@ -247,10 +181,6 @@ fn scoped_session(conversation: &str, workspace_id: &str) -> String {
     format!("{head}.w{scope}")
 }
 
-/// A lifecycle event in each of the conversation's workspace folders (the
-/// installed root when it names none), once per workspace: each workspace's
-/// session is registered and briefed there. The briefings are joined, within
-/// the one briefing limit.
 fn lifecycle(
     event: &HostEvent,
     conversation: &str,
@@ -345,10 +275,6 @@ fn tool_call(
     if reads && (pre || event.failed()) {
         return Err(unsupported("only a completed read is recorded"));
     }
-    // The step index is the call's place in the conversation, and 1.5.14
-    // gives both events of a call the step of the call in its own output; a
-    // call's two events were not both captured (ADR 0035). `toolCall.id`,
-    // which 1.5.14 also sends, is not documented.
     let step = event
         .step_idx
         .ok_or_else(|| unsupported("Antigravity tool event has no stepIdx; no ID generated"))?;
@@ -380,8 +306,6 @@ fn tool_call(
         {
             return Err(refused);
         }
-        // The workspace is the folder's, as for a file tool, not the one of
-        // the command's directory.
         let config = resolve(folder)?;
         let operation = hook::shell_operation(
             SOURCE,
@@ -423,29 +347,18 @@ fn tool_call(
                 .map(|edit| vec![(key, edit)])
                 .unwrap_or_default(),
             phase,
-            // `PostToolUse` takes no context; news reaches the model at the
-            // next `PreInvocation` instead.
             turn_news: hook::TurnNews::Nothing,
             parent: event.parent(&config.workspace_id),
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),
-            // `PreToolUse` takes no context either, so a break alert there
-            // would never reach the model (ADR 0029).
             pre_tool_context: false,
         },
         config,
     ))
 }
 
-/// The string replacement an `edit_file` (`Target`, `Replacement`) or a
-/// `replace_file_content` (`TargetContent`, `ReplacementContent`) call
-/// states. `Edit::Write` for `write_file` and `write_to_file`. `None` for the
-/// other tools whose file is held whole when their fields are not documented,
-/// including `multi_replace_file_content`.
 pub(super) fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Edit> {
-    // 1.5.14's `write_file` states `Content`; the documented `write_to_file`
-    // states `CodeContent`. Either replaces the whole file.
     if tool == "write_file" || tool == "write_to_file" {
         let key = if tool == "write_file" {
             "Content"
@@ -472,11 +385,6 @@ pub(super) fn replacement(tool: &str, args: &Value) -> Option<crate::regions::Ed
     ]))
 }
 
-/// The shared lifecycle's reply in the fields Antigravity documents for
-/// `event`: a denial as `decision` and `reason` on `PreToolUse`, context as
-/// one system message in `injectSteps` on `SessionStart` and
-/// `PreInvocation`. Anything else becomes the event's `fallback`, and what
-/// was dropped is noted in the detail.
 fn answer(event: &str, reply: Reply) -> Reply {
     let output = serde_json::from_str::<Value>(&reply.stdout)
         .ok()

@@ -1,10 +1,3 @@
-//! Call sites and parameter counts, for the write-time break alert (ADR 0029).
-//!
-//! Both are facts about text, not about what a call reaches: a call of `f`
-//! is a call of every definition named `f`. A count that cannot be stated
-//! exactly (a spread argument, a signature cut at its bound, two definitions
-//! of one name) is `None`, and callers say nothing about it.
-
 use crate::{
     Language, MAX_SOURCE_BYTES, NAME_BYTES, Symbol, SymbolKind, end_line, has_child_kind, line,
     text,
@@ -13,30 +6,17 @@ use tree_sitter::{Node, Parser};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
-    /// The called name as written, without any path or receiver.
     pub name: String,
-    /// One-based line of the name.
     pub line: u32,
-    /// One-based lines the whole call spans, from its callee to its closing
-    /// parenthesis: a write to any of them may change the call.
     pub lines: (u32, u32),
-    /// Arguments as written. `None` when a spread or splat makes the count
-    /// unknowable from the text.
     pub args: Option<u32>,
-    /// Written after a receiver or a module, as in `a.f(x)` (not `a::f`).
     pub member: bool,
 }
 
-/// How many arguments a function takes, from its signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Arity {
-    /// Parameters without a default, not variadic, not the receiver.
     pub min: u32,
-    /// All parameters but the receiver; `None` when one is variadic.
     pub max: Option<u32>,
-    /// The first parameter is an explicit receiver (Rust `self`, Python
-    /// `self` or `cls`), passed by `a.f(...)` and written out by `T::f(a, ...)`.
-    /// Whether a call fits is decided in `langspan_core::Arity::fits`.
     pub receiver: bool,
 }
 
@@ -92,7 +72,6 @@ pub(crate) fn is_field_child(parent: Node, field: &str, target: Node) -> bool {
         .any(|child| child.id() == target.id())
 }
 
-/// The declaration's first part after leading metadata (`skip`) and comments.
 pub(crate) fn first_non_meta<'a>(declaration: Node<'a>, skip: &str) -> Node<'a> {
     let mut cursor = declaration.walk();
     for child in declaration.children(&mut cursor) {
@@ -110,8 +89,6 @@ pub(crate) fn first_non_meta<'a>(declaration: Node<'a>, skip: &str) -> Node<'a> 
     declaration
 }
 
-/// Whether `declaration`, or one of its nearest 16 enclosing `containers`,
-/// satisfies `hidden`.
 pub(crate) fn enclosing_hidden(
     declaration: Node,
     containers: &[&str],
@@ -164,9 +141,6 @@ pub(crate) fn make_call(
     })
 }
 
-/// The call sites in `source`, in order of position. Fails only when
-/// nothing can be said: the input is too large or the parser cannot be
-/// prepared. A file with syntax errors yields the calls that parsed.
 pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
     let (mut parser, tree) = parsed(language, source)?;
     Ok(calls_in(language, &mut parser, &tree, source))
@@ -179,7 +153,6 @@ pub(crate) fn calls_in(
     source: &[u8],
 ) -> Vec<Call> {
     let mut found = Vec::new();
-    // An explicit stack: nesting depth is attacker-controlled.
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         if language == Language::Rust && node.kind() == "macro_invocation" {
@@ -274,7 +247,6 @@ pub(crate) fn parse(language: Language, source: &[u8]) -> Option<tree_sitter::Tr
     Some(parsed(language, source).ok()?.1)
 }
 
-/// Extract `(callee_name, member, arguments, span_end)` for non-Kotlin/Swift calls.
 fn call_parts(language: Language, node: Node) -> Option<(Node, bool, Node, Node)> {
     match language {
         Language::Java => {
@@ -445,10 +417,6 @@ fn count_arguments(language: Language, arguments: Node, source: &[u8]) -> Option
         })
 }
 
-/// The parameter count of a function signature as the index stores it (the
-/// declaration up to its body, on one line). `None` when the text is not
-/// exactly one function's declaration: a signature cut at its bound, two
-/// definitions joined, or a type, constant or module.
 pub fn arity(language: Language, signature: &str) -> Option<Arity> {
     if signature.is_empty() || signature.ends_with('…') || signature.len() > 4 * 1024 {
         return None;
@@ -519,8 +487,6 @@ fn is_function(language: Language, kind: &str) -> bool {
     }
 }
 
-/// A C# parameter list. `params T[] items` is not wrapped in a `parameter`
-/// node: every node after `params` belongs to that last parameter.
 fn csharp_parameters(list: Node, source: &[u8]) -> Option<Arity> {
     let mut arity = Arity::zero();
     let mut params = false;

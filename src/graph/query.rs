@@ -1,12 +1,8 @@
-//! Read queries over the index: definitions, mentions and what depends on them.
-
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The project of workspace `?1`: only its rows are read for a name, however
-/// many other projects have the name too.
 const OWN: &str = "project = (SELECT project FROM roots WHERE workspace_id = ?1)";
 
 const IN_FILES: &str = "files f CROSS JOIN symbols s ON s.name = ?2 AND s.content = f.content
@@ -18,11 +14,7 @@ type Mentions = Vec<(String, u32)>;
 const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported,
     (SELECT sha256 FROM contents WHERE id = s.content)";
 
-/// The index holds no planner statistics, so to avoid a sort SQLite will walk every
-/// row of a workspace in `ORDER BY`/`GROUP BY` order rather than seek the few rows of
-/// one path or name. Unary `+` (or `INDEXED BY`) below keeps those seeks.
 impl Index {
-    /// Which of the files `among` mention which of `names`.
     pub(crate) fn mentioned_among(
         &self,
         of: &crate::ids::registration::Registration,
@@ -40,8 +32,6 @@ impl Index {
             .collect())
     }
 
-    /// For each of `names`, the first `most` of the files `among` that mention it and how
-    /// often, asked by turns from the files and the names: the side with less ends it.
     fn uses_among(
         &self,
         workspace_id: &str,
@@ -140,8 +130,6 @@ impl Index {
         Ok((callers, all_read))
     }
 
-    /// Of the files `among`, those that mention `name`, each with its digest,
-    /// in path order.
     pub(crate) fn mentioning<'a>(
         &self,
         workspace_id: &str,
@@ -161,7 +149,6 @@ impl Index {
         )
     }
 
-    /// Whether `workspace_id`'s project mentions `name` in 256 contents.
     fn mentioned_widely(&self, workspace_id: &str, name: &str) -> Result<bool, Failure> {
         self.widely("mentions", workspace_id, name)
     }
@@ -194,8 +181,6 @@ impl Index {
         )
     }
 
-    /// Run `reads` and measure coverage from one WAL read snapshot for `of`.
-    /// Returns default values when the index has not started `of` yet.
     pub(crate) fn with_coverage<T: Default>(
         &self,
         of: &crate::ids::registration::Registration,
@@ -228,7 +213,6 @@ impl Index {
             [workspace_id],
             |r| r.get(0),
         )?;
-        // `Index::open` and `unlook` clear the summary, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,
@@ -240,9 +224,6 @@ impl Index {
         })
     }
 
-    /// Definitions named `name` with body digests, in `path` or across the
-    /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
-    /// the limit so other files never crowd out `path` (review comment 4713922965).
     pub(crate) fn anchor_definitions(
         &self,
         workspace_id: &str,
@@ -274,8 +255,6 @@ impl Index {
         })
     }
 
-    /// Where to read the first `limit` definitions of `name` by path: all and
-    /// sort, or file by file, about `limit * files / definitions` files.
     fn first_of(
         &self,
         workspace_id: &str,
@@ -318,7 +297,6 @@ impl Index {
         Ok(out)
     }
 
-    /// Of `paths`, those indexed cleanly at their last scanned content (roadmap E1).
     pub(crate) fn fresh(
         &self,
         workspace_id: &str,
@@ -334,7 +312,6 @@ impl Index {
         )
     }
 
-    /// Of `paths`, those the index holds no file row for (roadmap E1).
     pub(crate) fn absent(
         &self,
         workspace_id: &str,
@@ -348,7 +325,6 @@ impl Index {
         )
     }
 
-    /// Definitions named `name`, at most `limit + 1` so truncation shows.
     pub fn symbol(
         &self,
         workspace_id: &str,
@@ -363,8 +339,6 @@ impl Index {
         )
     }
 
-    /// What tells whether a change still stands, for each `(name, path)` of
-    /// `asked`: the definitions of the name there, and one wherever it is.
     pub(crate) fn definitions_left(
         &self,
         workspace_id: &str,
@@ -424,7 +398,6 @@ impl Index {
         )
     }
 
-    /// Distinct files mentioning `name`, in path order, at most `limit + 1`.
     pub(crate) fn mentioned_in(
         &self,
         workspace_id: &str,
@@ -439,9 +412,6 @@ impl Index {
         )
     }
 
-    /// Definitions named `name` to rank (roadmap C2): the first
-    /// `RANK_CANDIDATES` in path order plus the first `RANK_CANDIDATES` in the
-    /// caller's and peers' files, with total count (review comment 4709803063).
     pub(crate) fn rank_candidates(
         &self,
         workspace_id: &str,
@@ -497,8 +467,6 @@ impl Index {
         Ok((found, total))
     }
 
-    /// The top `RANK_CANDIDATES` files mentioning `name` and those of `among`, each with
-    /// how often, and their total; of a widely mentioned name only those of `among`.
     pub(crate) fn mention_counts(
         &self,
         workspace_id: &str,
@@ -548,8 +516,6 @@ mod tests {
     use crate::store::work::{Work, counted, take};
     use std::collections::BTreeSet;
 
-    /// Of the `asked` files, those that mention one of `names` that `using` files each
-    /// mention, and the work that took.
     fn asked_among(names: usize, using: usize, asked: &BTreeSet<String>) -> (Vec<String>, Work) {
         let name = format!("{}-{names}-{using}-{}", std::process::id(), asked.len());
         let dir = std::env::temp_dir().join(format!("ls-graph-among-{name}"));

@@ -1,21 +1,6 @@
-//! Properties of the shell-line readers in `src/shell/` (issues #126, #139,
-//! #610, #625 and #689). Compiled into the library's tests from
-//! `src/shell/push_text.rs`, as `push_text` is private to the crate.
-//!
-//! - No well-formed quoted word hides the command after it, and a reader
-//!   that pairs quotes as Bash does reads the commit that follows (#625).
-//! - A push placed anywhere the shell runs code first (a substitution, a
-//!   process substitution, `eval`, `sh -c`, `xargs`), at any depth, is
-//!   found: never read as no push at all (#610).
-//! - A formatter run or a golden update that may rewrite any file of the
-//!   workspace says so, whatever surrounds it in the line (#126, #689).
-//! - A Git command that moves the checkout is seen whatever surrounds it,
-//!   including inside a substitution (#139, #625).
-
 use crate::shell::{GitStep, Reach, formatters, git_steps, moves_checkout, push_text};
 use proptest::prelude::*;
 
-// Each property module of the library loads its own copy.
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "generators.rs"]
 mod generators;
@@ -32,10 +17,6 @@ fn config() -> ProptestConfig {
     )
 }
 
-/// Text in single quotes: anything but a single quote, including the
-/// characters that end or start something outside them. Without `closing`,
-/// no `}` or `"`: in a double-quoted `${…}` Bash and zsh read a quoted one
-/// differently, and the reader refuses it rather than guess.
 fn single_quoted(closing: bool) -> impl Strategy<Value = String> {
     let parts: &[&str] = if closing {
         &[
@@ -48,10 +29,6 @@ fn single_quoted(closing: bool) -> impl Strategy<Value = String> {
         .prop_map(|parts| format!("'{}'", parts.concat()))
 }
 
-/// A word as Bash reads it: plain text, single quotes, double quotes holding
-/// escapes and parameter expansions (patterns with single quotes that pair,
-/// defaults holding double quotes of their own), and substitutions. With
-/// `ambiguous`, a pattern's single quotes may hold `}` or `"`.
 fn word(ambiguous: bool) -> impl Strategy<Value = String> {
     let plain = "[a-z]{1,3}";
     let substitution =
@@ -80,8 +57,6 @@ fn word(ambiguous: bool) -> impl Strategy<Value = String> {
     prop::collection::vec(atom, 1..4).prop_map(|atoms| atoms.concat())
 }
 
-/// `inner` where the shell runs it as code before or instead of the line it
-/// appears in.
 fn wrapped(inner: &str, context: usize) -> String {
     let in_double = |text: &str| {
         let escaped = text

@@ -1,9 +1,5 @@
-//! The source graph.
-
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
 
-/// What follows a coverage line while the coordinator's first scan since it
-/// started has not checked the files, so the line claims none as current.
 fn scan_note(coverage: &GraphCoverage) -> &'static str {
     if coverage.scan_running {
         " The startup scan is still running; ask again once it has finished."

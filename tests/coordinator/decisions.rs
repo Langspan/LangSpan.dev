@@ -1,9 +1,4 @@
 #![cfg(unix)]
-//! Standing decisions held at the write hooks (roadmap B11, issues #30 and
-//! #863), through the real hook executables, a real daemon and a real Git
-//! checkout: what is verified is the hook's question to the daemon, the
-//! comparison with the file on disk and the once-only marks in the state
-//! directory, so it needs the processes and files themselves.
 
 use crate::support;
 use support::{Owned, coordinator, git, hook_call};
@@ -37,8 +32,6 @@ struct Run {
 }
 
 impl Fixture {
-    /// A Git checkout with `src/types.ts` and `src/other.ts` committed, a
-    /// daemon, and Alice's session known to it; Alice records the decision.
     fn new(decide: &[&str]) -> Self {
         let base = support::scratch_dir("ls-decisions");
         let work = base.join("work");
@@ -137,8 +130,6 @@ impl Fixture {
             }),
         )
     }
-    /// A complete Claude Code `Edit` of `key`: the pre-tool decision and,
-    /// when admitted, the host's write and the post-tool report.
     fn edit(&self, session: &str, key: &str, old: &str, new: &str) -> Run {
         let path = self.work().join(key);
         let mut event = json!({
@@ -156,7 +147,6 @@ impl Fixture {
         assert_eq!(self.run("claude-code", &event).coverage, "observed");
         pre
     }
-    /// A complete Codex `apply_patch` of one hunk of `key`.
     fn patch(&self, session: &str, key: &str, hunk: &str, old: &str, new: &str) -> Run {
         let mut event = json!({
             "session_id": session, "turn_id": "turn", "cwd": self.work(),
@@ -177,7 +167,6 @@ impl Fixture {
         assert_eq!(self.run("codex", &event).coverage, "observed");
         pre
     }
-    /// The pre-tool decision on a Claude Code `Bash` call.
     fn shell_pre(&self, session: &str, command: &str) -> Run {
         self.run(
             "claude-code",

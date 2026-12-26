@@ -1,10 +1,3 @@
-//! Properties of installing and removing user-level host hooks (issue #131).
-//!
-//! Installing LangSpan's hooks into a host's settings file and then removing
-//! them gives back the original JSON value. When the file did not exist before
-//! install, removing LangSpan's hooks leaves a file `json_left_empty` marks
-//! for deletion, so uninstall leaves no empty `{}` file behind.
-
 use crate::generators as g;
 use langspan::install::{UserRegistration, Vendor, json_bytes, json_left_empty, plan_user_for};
 use proptest::prelude::*;
@@ -59,8 +52,6 @@ fn registration() -> impl Strategy<Value = RegSpec> {
         })
 }
 
-/// A user-owned settings object for `vendor`, with optional unrelated keys and
-/// optional user-owned hook entries under the vendor's hook table.
 fn existing_settings(vendor: Vendor) -> impl Strategy<Value = Value> {
     let extra_keys = prop::collection::vec(
         (

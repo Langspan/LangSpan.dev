@@ -1,6 +1,3 @@
-//! Properties of the command line that fixed bugs violated: #288 and #941.
-//! Compiled into the library's tests from `src/cli/flags.rs`.
-
 use super::state_dir_from;
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -20,8 +17,6 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// Options the hook cannot run with: with a value or partner it does not
-/// take.
 fn unusable() -> impl Strategy<Value = Vec<String>> {
     prop_oneof![
         "[a-z]{1,6}".prop_map(|text| vec!["--ttl-ms".into(), text]),
@@ -34,7 +29,6 @@ fn unusable() -> impl Strategy<Value = Vec<String>> {
 proptest! {
     #![proptest_config(config())]
 
-    /// An option a hook cannot run with fails it.
     #[test]
     fn an_unusable_option_fails_the_hook(bad in unusable()) {
         let hook = ["hook", "claude-code"].map(str::to_owned);
@@ -42,8 +36,6 @@ proptest! {
         prop_assert_eq!(exit, format!("{:?}", ExitCode::FAILURE));
     }
 
-    /// Issue #941: a state directory from `LANGSPAN_STATE_DIR` alone is the
-    /// one `--state-dir` would give, whatever else the environment names.
     #[test]
     fn the_state_directory_variable_acts_as_the_flag(
         dir in "/[a-zA-Z0-9 ._-]{1,12}(/[a-z]{1,6}){0,2}",

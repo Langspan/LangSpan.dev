@@ -8,7 +8,6 @@ use rmcp::{
 };
 use serde_json::Value;
 
-/// `langspan mcp` run and asked as a host does it.
 pub struct Mcp {
     runtime: tokio::runtime::Runtime,
     client: Option<RunningService<RoleClient, ()>>,
@@ -48,7 +47,6 @@ impl Mcp {
         reply.expect(tool).unwrap()
     }
 
-    /// What a call that must succeed answers.
     pub fn answer(&self, tool: &str, arguments: Value) -> Value {
         let result = self.call(tool, arguments);
         assert_eq!(result.is_error, Some(false), "{result:?}");

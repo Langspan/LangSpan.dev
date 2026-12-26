@@ -1,6 +1,3 @@
-//! The store's slow upkeep, done beside the state owner so that no request
-//! waits for it: unreadable receipts, compactions, and free space.
-
 use crate::store::{
     Store, StoreResult,
     retention::{self, Plan},
@@ -12,8 +9,6 @@ use std::{
     thread::JoinHandle,
 };
 
-/// Count, once, the receipts this build cannot read, and warn when there are
-/// any. They stop nothing: a retry of one is settled when it comes.
 pub(super) fn count_unreadable_receipts(database: PathBuf) -> io::Result<()> {
     std::thread::Builder::new()
         .name("langspan-receipts".into())

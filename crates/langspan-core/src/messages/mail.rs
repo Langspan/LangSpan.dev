@@ -1,4 +1,3 @@
-//! The messages held until every session they are owed to has been given them.
 use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
@@ -6,23 +5,16 @@ use std::sync::Arc;
 use crate::messages::reach::{agent, ended, is_gone, owed_to, sessions_of_agent};
 use crate::*;
 
-/// The most messages one list holds: what a session that stays silent can
-/// make LangSpan keep. Past it the oldest is dropped, and each session that
-/// had not been given it is told so.
 pub const HELD_MESSAGES: usize = 10_000;
 
 type Listed = BTreeMap<String, Vec<Message>>;
 
-/// A snapshot writes a place in a room into `acknowledged`: none of these is
-/// a session ID. `#3:ROOM` is the message's place, and `?SESSION`
-/// a session whose oldest unread message it is.
 const PLACE: char = '#';
 const NEXT: char = '?';
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Listed", into = "Listed")]
 pub(crate) struct Mail {
-    /// Per workspace, oldest first: to one session, a handoff, or to files.
     direct: BTreeMap<String, Arc<Vec<Arc<Message>>>>,
     rooms: BTreeMap<String, Room>,
     read: Listed,
@@ -31,8 +23,6 @@ pub(crate) struct Mail {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Room {
     list: Arc<VecDeque<Arc<Message>>>,
-    /// The agents that are owed something. One that is not here has
-    /// everything, or started after the newest message.
     unread: BTreeMap<String, Unread>,
 }
 
@@ -296,9 +286,6 @@ fn place(message: &Message) -> Option<(String, usize)> {
     Some((room.to_owned(), at.parse().ok()?))
 }
 
-/// What `me` has not been given: first what was sent to it, in any folder it
-/// works in, then what was sent to everyone. A client's view tells only the
-/// first kind: it does not say who has read a message to everyone.
 pub(crate) fn owed<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
     let (id, mail) = (me.session_id.as_str(), &state.messages);
     let elsewhere: BTreeSet<_> = sessions_of_agent(state, id)
@@ -312,7 +299,6 @@ pub(crate) fn owed<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item 
         .chain(mail.rooms.values().flat_map(move |room| room.owed(id)))
 }
 
-/// Place the messages a snapshot held.
 pub(crate) fn settle(state: &mut State) {
     let mut placed = BTreeMap::new();
     for (workspace, list) in mem::take(&mut state.messages.read) {

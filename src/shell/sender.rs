@@ -1,12 +1,3 @@
-//! Who asks for something others see or that acts for a session: the
-//! session whose shell tool is running the command, found from the run record
-//! the pre-tool hook wrote (issues #64, #1013), the session given by name, or
-//! the owner in a terminal of their own.
-//!
-//! This names a sender; it does not authenticate one. Any local process that
-//! can reach the owner-only socket can still send under any registered
-//! session (ADR 0009).
-
 use crate::shell::{
     Record,
     git_commands::{Lexer, Word, command_words},
@@ -15,15 +6,12 @@ use langspan_core::{Command, LivenessStatus, OWN_TERMINAL, ProcessIdentity, Sess
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::IsTerminal, path::Path, sync::OnceLock, time::Instant};
 
-/// Where a message's sender came from, as recorded on the message.
 const SHELL_HOOK: &str = "shell_hook";
 const GIVEN: &str = "given";
 const OPERATOR: &str = "operator";
 const NEEDS_SESSION: &str =
     "Name your own session: `--session ID` on the command line, `session_id` in MCP.";
 
-/// Who asks. The fields are private, so a command that takes one has asked
-/// here: without a session it is the owner's or an unknown sender's.
 #[derive(Debug, Clone)]
 pub struct Sender {
     session: Option<String>,
@@ -31,8 +19,6 @@ pub struct Sender {
 }
 
 impl Sender {
-    /// Who runs this command in `root`. `given` is the value of `flag`, which
-    /// a process below a known session must give when no hook named it.
     pub fn of(
         state_dir: &Path,
         root: &Path,
@@ -98,8 +84,6 @@ impl Sender {
     }
 }
 
-/// Names who asks: every request from the command line, which runs in `root`,
-/// and from MCP, which has none, passes here.
 pub fn sign(
     state_dir: &Path,
     root: Option<&Path>,
@@ -204,7 +188,6 @@ pub(crate) fn unnamed(message_id: &str, source: &Option<String>) -> &'static str
     }
 }
 
-/// An agent can open a pane, look at it and type into it as a person does.
 const IN_TMUX: &str =
     "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
 
@@ -212,7 +195,6 @@ fn in_tmux(above: &[(ProcessIdentity, String)]) -> bool {
     above.iter().any(|(_, name)| name.starts_with("tmux"))
 }
 
-/// Whether the owner asks, at the terminal, for what only the owner may do.
 pub fn owner_asks(state_dir: &Path) -> Result<bool, crate::Error> {
     if above().is_some_and(in_tmux) {
         return Err(IN_TMUX.into());
@@ -220,7 +202,6 @@ pub fn owner_asks(state_dir: &Path) -> Result<bool, crate::Error> {
     Ok(Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner()))
 }
 
-/// The processes above this one and those of the known sessions.
 pub(crate) struct Around {
     above: &'static [(ProcessIdentity, String)],
     known: Vec<SessionLiveness>,
@@ -274,8 +255,6 @@ impl Around {
         Some(ids.into_iter().filter(live).map(str::to_owned).collect())
     }
 
-    /// The one rule for who is no person: a known session or an agent's
-    /// program above, an agent's marker in the environment, or nothing above.
     fn agent(&self) -> bool {
         self.above.is_empty()
             || crate::process::marker()
@@ -289,8 +268,6 @@ impl Around {
     }
 }
 
-/// Refuses `session` when it runs in a live process elsewhere and this one
-/// runs below another known session. What cannot be read is let be.
 pub(crate) fn not_another(state_dir: &Path, session: &str) -> Result<(), crate::Error> {
     let Some(around) = Around::read(state_dir) else {
         return Ok(());
@@ -309,7 +286,6 @@ pub(crate) fn not_another(state_dir: &Path, session: &str) -> Result<(), crate::
     }
 }
 
-/// A sender-taking `langspan` invocation parsed from a shell command line.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct SenderCall {
     pub(crate) subcommand: String,
@@ -317,16 +293,6 @@ pub(crate) struct SenderCall {
     pub(crate) request_digest: Option<String>,
 }
 
-/// The sender of a command run in `root`, and where that came from.
-///
-/// - One session is running this command through its shell tool: it is the
-///   sender (`shell_hook`); `--from` may repeat it, never name another.
-/// - Several are: `--from` must pick one of them.
-/// - None (a terminal, or open records belonging only to other independent
-///   host processes in the same checkout): `--from` as given, or nobody.
-/// - An open record in the checkout could neither be matched to this caller
-///   nor ruled out: `--from` as given, or refuse explaining that the caller
-///   cannot be determined rather than attributing it to another's session.
 fn resolve(
     state_dir: &Path,
     root: &Path,
@@ -433,7 +399,6 @@ fn decide(
     .into())
 }
 
-/// Parse sender-taking `langspan` invocations from a shell command string.
 pub(crate) fn sender_calls(command: &str) -> Vec<SenderCall> {
     if command.len() > crate::shell::MAX_COMMAND_BYTES {
         return Vec::new();

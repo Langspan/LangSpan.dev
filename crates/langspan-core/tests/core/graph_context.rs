@@ -1,4 +1,3 @@
-//! The read-only code-context query: its bounds and its wire form.
 use crate::records;
 
 use langspan_core::{
@@ -119,7 +118,6 @@ fn session(state: &mut State, id: &str) {
     .unwrap();
 }
 
-/// Changes session `id`'s activity by placing a changed copy.
 fn edit_activity(state: &mut State, id: &str, change: impl FnOnce(&mut SessionActivity)) {
     let mut activity = state.activity()[id].clone();
     change(&mut activity);

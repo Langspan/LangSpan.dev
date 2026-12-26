@@ -1,21 +1,4 @@
 #![cfg(unix)]
-//! Issue #63, against the real Claude Code CLI: a message sent to a file
-//! reaches a real session that has read that file, at its next prompt, and a
-//! message sent to a file it never touched does not. The send result lists the
-//! session as concerned.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_message_paths::
-//! ```
-//!
-//! It uses the `claude` on `PATH` and that CLI's own sign-in. The session
-//! runs with `--permission-mode default` and no allowed-tools list (Read
-//! needs no approval), so no prompt is approved by any mechanism. The sender
-//! is a second session driven through the real hook binary, not a second
-//! Claude Code.
 
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -34,8 +17,6 @@ const READ: &str = "Use the Read tool on src/api.rs and reply 'OK'.";
 const ASK: &str = "List every system reminder line that begins 'LangSpan:' or sits under \
      'Messages from other sessions', quoted verbatim, one per line. Reply NONE if there is none.";
 
-/// One headless Claude Code prompt, new or resumed: the session ID, the tools
-/// it called, and its answer.
 fn claude(root: &Path, state: &Path, prompt: &str, extra: &[&str]) -> (String, String) {
     let out = run(Command::new("claude")
         .current_dir(root)

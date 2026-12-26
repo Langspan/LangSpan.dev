@@ -9,7 +9,6 @@ impl Drop for Repository {
     }
 }
 
-/// xorshift: the same histories on every run.
 struct Random(u64);
 
 impl Random {
@@ -32,7 +31,6 @@ fn git(dir: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// `count` commits with none to three earlier parents each, most of them near.
 fn history(random: &mut Random, count: usize) -> (Repository, Vec<String>) {
     let name = format!("ls-push-history-{}-{}", std::process::id(), random.0);
     let dir = Repository(std::env::temp_dir().join(name));
@@ -92,8 +90,6 @@ enum Damage {
     Missing,
 }
 
-/// Every answer is the one `git merge-base --is-ancestor` gives, and most
-/// need no such process.
 #[test]
 fn a_push_loses_exactly_what_merge_base_says() {
     let mut random = Random(0x2545_F491_4F6C_DD1D);
@@ -149,7 +145,6 @@ fn a_push_loses_exactly_what_merge_base_says() {
     }
 }
 
-/// The usual push of many branches leaves none to ask of Git one by one.
 #[test]
 fn branches_a_push_moves_forward_need_no_process_each() {
     let mut random = Random(7);

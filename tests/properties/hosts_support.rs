@@ -1,14 +1,9 @@
-//! What the `hosts_*.rs` property modules share. The library's tests load it
-//! once, from `src/hook.rs`, and the `properties` test binary once.
-
 use proptest::prelude::ProptestConfig;
 use proptest::test_runner::FileFailurePersistence;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// `cases` generated inputs, with failing ones saved to `regressions` (an
-/// absolute path) and replayed first.
 pub(crate) fn config(regressions: &'static str, cases: u32) -> ProptestConfig {
     ProptestConfig {
         cases,
@@ -17,7 +12,6 @@ pub(crate) fn config(regressions: &'static str, cases: u32) -> ProptestConfig {
     }
 }
 
-/// A temporary directory in canonical form, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {

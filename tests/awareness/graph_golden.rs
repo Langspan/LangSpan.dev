@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! The source index's on-disk shape, pinned byte for byte in
-//! `tests/golden/graph/` (issue #328): the SQLite schema an index file
-//! holds, and the answers it gives about a fixed repository. To change one
-//! on purpose, see `tests/support/golden.rs`.
 
 #[path = "../support/golden.rs"]
 mod golden;
@@ -22,7 +18,6 @@ use std::{
 
 const WAIT: Duration = Duration::from_secs(60);
 
-/// A directory of the test's own, removed when it is dropped.
 struct Dir(PathBuf);
 
 impl Dir {
@@ -38,8 +33,6 @@ impl Drop for Dir {
     }
 }
 
-/// `user_version` and every table and index of the file at `path`, each
-/// with the SQL SQLite keeps for it, in type and name order.
 fn schema_of(path: &Path) -> String {
     let connection =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -86,9 +79,6 @@ fn a_new_index_file_has_the_golden_schema_and_opening_it_again_keeps_it() {
     assert_eq!(schema_of(&path), schema);
 }
 
-/// The fixed repository: Rust, Python and TypeScript files that define,
-/// call and import, one that does not parse cleanly, and one no grammar
-/// reads.
 const FILES: &[(&str, &str)] = &[
     (
         "src/upload.rs",
@@ -110,7 +100,6 @@ const FILES: &[(&str, &str)] = &[
     ("README.md", "upload gate\n"),
 ];
 
-/// One daemon on its own state directory, with workspace `app` at `root`.
 struct Daemon {
     state: PathBuf,
     child: Child,
@@ -165,7 +154,6 @@ impl Daemon {
         serde_json::from_str::<Value>(json).unwrap_or_else(|_| panic!("{text}"))["outcome"].clone()
     }
 
-    /// One answer to each kind of question, coverage included.
     fn answers(&self) -> Vec<Value> {
         ["upload", "gate", "main", "half", "report", "send"]
             .iter()

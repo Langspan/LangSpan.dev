@@ -1,6 +1,3 @@
-//! The write-time break check's rules (ADR 0029): when an argument count
-//! fits a parameter count, how a check is bounded, and that the core never
-//! records the calls themselves.
 use crate::records;
 
 use langspan_core::{
@@ -67,8 +64,6 @@ fn a_check_names_a_bounded_set_of_calls() {
     }
 }
 
-/// Issue #213: a check's renamed names are bounded, and asked only by a
-/// current session.
 #[test]
 fn a_check_names_a_bounded_set_of_renamed_names() {
     let mut state = State::default();

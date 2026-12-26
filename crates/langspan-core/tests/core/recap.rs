@@ -1,4 +1,3 @@
-//! Remembered notes, scan outcomes and the history of a definition.
 use crate::records;
 
 use langspan_core::{Command, Event, Outcome, State, ToolResult, apply, decide};

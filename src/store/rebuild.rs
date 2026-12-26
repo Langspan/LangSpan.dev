@@ -1,17 +1,7 @@
-//! The coordinator's state at a past event, rebuilt from the log alone
-//! (roadmap J9, issue #91; ADR 0043, "Determinism and replay"): the newest
-//! snapshot at or below that sequence, then each event after it up to that
-//! sequence, folded as the coordinator folds them when it starts. Nothing is
-//! written.
-
 use super::{StoreResult, chain, retention};
 use langspan_core::State;
 use std::path::Path;
 
-/// The state the coordinator held when its log ended at `at`, or at the
-/// log's head when `at` is `None`, and that sequence. The store is opened
-/// read-only and read in one transaction, so a running coordinator's later
-/// writes are not seen halfway.
 pub fn state_at(path: &Path, at: Option<u64>) -> StoreResult<(u64, State)> {
     chain::read_only(path, |connection| {
         let read = connection.unchecked_transaction()?;

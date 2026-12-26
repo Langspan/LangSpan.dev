@@ -1,31 +1,3 @@
-//! The replay guard for `apply` (issue #317): a synthetic event log that
-//! holds every `Event` variant, the `State` it folds to, and a match that
-//! names the log entry covering each variant.
-//!
-//! `fixtures/replay/commands.jsonl` is a script of commands, decided one at
-//! a time as the daemon's store decides them (the expiry events due at a
-//! command's time first). The events they write are the log,
-//! `fixtures/replay/events.jsonl`; `fixtures/replay/state.json` is the state
-//! the log folds to. The script's `{"event": ...}` lines are events no
-//! command writes: the store records `booted` and `clock_anchored` as it
-//! opens, and `inflight_delivered` and `note_anchor_changed` need the source
-//! index, which only the daemon prepares (`BriefPrepared`,
-//! `NoteAnchorsPrepared`). Every other event comes from `decide`.
-//!
-//! `covering_line` matches every `Event` variant with no wildcard, so a new
-//! variant does not compile until it names the log line that applies it.
-//!
-//! `fixtures/replay/refused.jsonl` changes one field of a log line so that
-//! `apply` must refuse it, which covers the refusals the log never takes;
-//! `fixtures/replay/refused.txt` is the error each one gets.
-//!
-//! A change to what a command writes or to what an event does to the state
-//! fails here with the lines that differ, as does a changed refusal. To
-//! accept one, run
-//! `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run -p langspan-core --test core replay::`,
-//! review `git diff`, and explain in the pull request why the log or the
-//! state changed.
-
 use crate::snapshot;
 
 use langspan_core::{Command, Event, Outcome, State, apply, decide, expiry_events};
@@ -40,26 +12,21 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// One line of the command script.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
-    /// The request ID, which names what the command creates.
     #[serde(default)]
     id: Option<String>,
     #[serde(default)]
     at_ms: u64,
     #[serde(default)]
     command: Option<Command>,
-    /// An event recorded without a command.
     #[serde(default)]
     event: Option<Event>,
-    /// How often it runs, with `{n}` counted up in its text.
     #[serde(default)]
     times: Option<usize>,
 }
 
-/// The events the command script writes, in order.
 fn run_script() -> Vec<Event> {
     let script = std::fs::read_to_string(fixture("commands.jsonl")).expect("read the script");
     let mut state = State::default();
@@ -245,8 +212,6 @@ fn the_event_log_folds_to_the_committed_state() {
     snapshot::check(&fixture("state.json"), &snapshot::state_json(&state));
 }
 
-/// Every event type's name, as the store writes it: serde lists them all
-/// when it is given one it does not know.
 fn every_type() -> Vec<String> {
     let error = serde_json::from_str::<Event>(r#"{"type":"-"}"#)
         .expect_err("`-` names no event type")
@@ -254,7 +219,6 @@ fn every_type() -> Vec<String> {
     let (_, names) = error
         .split_once("expected one of ")
         .unwrap_or_else(|| panic!("serde's message changed: {error}"));
-    // `booted`, `clock_anchored`, ... `host_cleared` at line 1 column 11
     let names: Vec<String> = names
         .split(", ")
         .filter_map(|name| name.split('`').nth(1))
@@ -298,17 +262,13 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     );
 }
 
-/// One line of `refused.jsonl`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Refusal {
-    /// The line of `events.jsonl` to change.
     line: usize,
-    /// The fields to change, by JSON pointer, and their new values.
     set: serde_json::Map<String, Value>,
 }
 
-/// `event` with the field at `pointer` set to `value`, added if absent.
 fn set_field(event: &mut Value, pointer: &str, value: Value) {
     let (parent, key) = pointer
         .rsplit_once('/')
@@ -355,8 +315,6 @@ fn each_changed_event_is_refused_with_the_committed_error() {
     snapshot::check(&fixture("refused.txt"), &errors);
 }
 
-/// The line of `events.jsonl` that applies an event of this type. A new
-/// variant does not compile until it has an arm, and so a line in the log.
 fn covering_line(event: &Event) -> Option<usize> {
     Some(match event {
         Event::Booted { .. } => 1,

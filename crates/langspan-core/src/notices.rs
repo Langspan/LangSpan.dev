@@ -1,7 +1,3 @@
-//! Source graph and interface notices. Their record types and rules, and the
-//! `decide_checked` and `apply` arms of their commands and events, which call
-//! these functions.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -9,10 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::*;
 pub(crate) mod delivery;
 
-/// A symbol definition found by structural indexing. `digest` is the content
-/// of the file it was read from; a match is by name and kind only.
-///
-/// The fields after `digest` are present only where a line below says so.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SymbolRef {
     pub path: String,
@@ -23,25 +15,16 @@ pub struct SymbolRef {
     pub signature: String,
     pub exported: bool,
     pub digest: String,
-    /// SHA-256 of the definition's own bytes as indexed: a change elsewhere
-    /// in the file leaves it unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_digest: Option<String>,
-    /// In a ranked answer, why this definition ranks where it does, in
-    /// rank order; empty for path order alone (roadmap C2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank_reasons: Option<Vec<RankReason>>,
-    /// In a ranked answer, the files other than its own that mention this
-    /// definition's name, ranked, at most `CONTEXT_FILES`. Found by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependents: Option<Vec<Dependent>>,
-    /// In a ranked answer, how many files other than its own mention the
-    /// name: `dependents` and those left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependent_count: Option<u32>,
 }
 
-/// A place a name is mentioned. Not a resolved use: any symbol of that name.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NameRef {
     pub path: String,
@@ -50,27 +33,14 @@ pub struct NameRef {
     pub digest: String,
 }
 
-/// How much of a workspace the index covers, so a short answer is not read
-/// as a complete one.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GraphCoverage {
-    /// Files in the last complete scan in a supported language.
     pub indexable_files: u32,
-    /// Of those, indexed at exactly their scanned content.
     pub current_files: u32,
-    /// Indexed with a syntax error or a bound reached.
     pub partial_files: u32,
-    /// False when no complete scan exists: nothing is known.
     pub scanned: bool,
-    /// Supported-language files the index cannot read in full at their
-    /// current content (partial, waiting, too large, left out of the scan).
-    /// Every query matches names across the whole workspace, so any of them
-    /// may hold a match the answer lacks; above zero, an empty or short
-    /// answer is weak. Absent when zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blind_in_scope: u32,
-    /// No scan since the coordinator started, so `current_files` is zero.
-    /// Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scan_running: bool,
 }
@@ -80,80 +50,42 @@ pub struct GraphCoverage {
 pub struct InterfaceChange {
     pub name: String,
     pub kind: String,
-    /// `added`, `removed`, `signature_changed`, `renamed`, `definition_added`
-    /// or `definition_removed`. `added` is in older logs only. `renamed` means the
-    /// only definition of `name` went and one with the same signature but
-    /// for the name came as `after_name`, with the evidence `evidence`
-    /// names; with `file_moved`, the definition kept its name and moved with
-    /// its whole file from `before_path` to the notice's path. The last two
-    /// mean only the number of definitions sharing the name and kind
-    /// changed: `after` (added) or `before` (removed) holds the signatures
-    /// that came or went, and the counts say how many there were and are.
     pub change: String,
     pub before: Option<String>,
     pub after: Option<String>,
-    /// The new name, for `renamed` only (roadmap B10). Absent from notices
-    /// recorded before renames were told apart from removals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_name: Option<String>,
-    /// The old name, for `renamed` only: always `name` (roadmap D7). Absent
-    /// from notices recorded before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_name: Option<String>,
-    /// What links the two, for `renamed` only (roadmap D7): `same_body`
-    /// (the same body digest), `same_signature` (a changed body at the same
-    /// first and last line) or `file_moved` (the whole file moved, with
-    /// exactly the same content). Absent from renames recorded before it
-    /// was kept, which were all `same_body`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
-    /// Where the file was before, for `file_moved` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_path: Option<String>,
-    /// A definition that is not exported, for `file_moved` only: what the
-    /// notice of a file with no exports lists, so that the file's notes
-    /// follow it (roadmap D7). Never
-    /// held for briefings or break alerts.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,
-    /// Parameter counts of `before` and `after`, when each is exactly one
-    /// function's signature (ADR 0029). Absent from notices recorded
-    /// before they were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_arity: Option<Arity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_arity: Option<Arity>,
-    /// Definitions with this name and kind before and after, for
-    /// `definition_added` and `definition_removed` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_count: Option<u32>,
 }
 
-/// Definitions sharing one name and kind that a notice counts at most.
 pub const MAX_DEFINITION_COUNT: u32 = 65_535;
 
-/// How many arguments a function takes, read from its signature text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Arity {
-    /// Parameters without a default, not variadic, not the receiver.
     pub min: u32,
-    /// All parameters but the receiver; `None` when one is variadic.
     pub max: Option<u32>,
-    /// The first parameter is an explicit receiver (Rust `self`, Python
-    /// `self` or `cls`): passed by `a.f(...)`, written out by `T::f(a, ...)`.
     pub receiver: bool,
 }
 
-/// The largest parameter count an arity may state.
 pub const MAX_ARITY: u32 = 255;
 
 impl Arity {
-    /// Whether a call with `args` arguments can be a call of this function.
-    /// A call through a receiver (`member`) does not pass it; any other call
-    /// may or may not, so both readings are accepted.
     pub fn fits(&self, args: u32, member: bool) -> bool {
         let within =
             |extra: u32| args >= self.min + extra && self.max.is_none_or(|max| args <= max + extra);
@@ -161,8 +93,6 @@ impl Arity {
     }
 }
 
-/// One call written by a tool call that has not landed yet: where, which
-/// name, and how many arguments, from the hook's parse of the new text.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallSite {
@@ -170,61 +100,39 @@ pub struct CallSite {
     pub line: u32,
     pub name: String,
     pub args: u32,
-    /// Written after a receiver or module (`a.f(x)`).
     pub member: bool,
 }
 
-/// A written call that another live session's recent change makes wrong: its
-/// argument count does not fit the new signature, or the function it names
-/// was renamed or removed. A name match, not a resolved call.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CallBreak {
     pub notice_id: String,
     pub call: CallSite,
-    /// The interface change: `signature_changed`, `renamed` or `removed`.
     pub change: String,
-    /// The file whose exported signature changed.
     pub defined_in: String,
-    /// The root of the other worktree of the repository whose index holds
-    /// the change, when it is not the asking session's own workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
     pub by_session: String,
     pub before: String,
-    /// Empty for `removed`.
     pub after: String,
-    /// The new name, for `renamed` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_name: Option<String>,
     pub before_arity: Option<Arity>,
-    /// Always present for `signature_changed`.
     pub after_arity: Option<Arity>,
     pub age_ms: u64,
 }
 
-/// Calls one write check names at most.
 pub const MAX_CALL_SITES: usize = 64;
-/// Breaks one answer carries at most.
 pub(crate) const MAX_CALL_BREAKS: usize = 8;
-/// Notices remembered as told or alerted per session beyond those still
-/// held (issue #214).
 const SPARE_TOLD: usize = 64;
-/// Interface notices one briefing tells.
 pub(crate) const BRIEF_INTERFACE_NOTICES: usize = 4;
-/// How an interface notice reached a session's context (issue #214).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum NoticeVia {
-    /// In a briefing at a session's start, a prompt, after a tool call or
-    /// from `langspan_brief`.
     Briefing,
-    /// In the refusal of a write to a file that mentions a changed name,
-    /// before the write (issue #881; capability `interface_held`).
     Admission,
     Alert,
 }
 
-/// An interface notice a session was told, and how.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ToldNotice {
@@ -234,8 +142,6 @@ pub struct ToldNotice {
     pub via: NoticeVia,
 }
 
-/// An exported symbol of a file changed between two indexed versions.
-/// A rename shows as a removal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InterfaceNotice {
@@ -243,14 +149,11 @@ pub struct InterfaceNotice {
     pub workspace_id: String,
     pub path: String,
     pub changes: Vec<InterfaceChange>,
-    /// The session that most recently reported editing `path`. A
-    /// correlation, not proof of who made the change.
     pub by_session: Option<String>,
     pub at_ms: u64,
     pub generation: u64,
 }
 
-/// An interface change that touches the asking session's own files.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InterfaceImpact {
     pub path: String,
@@ -258,71 +161,44 @@ pub struct InterfaceImpact {
     pub changes: Vec<InterfaceChange>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more: u32,
-    /// The asking session's files that mention a changed name.
     pub affected: Vec<String>,
     pub age_ms: u64,
 }
 
-/// In-flight lines one briefing carries at most (roadmap C7).
 pub const INFLIGHT_LINES: usize = 3;
-/// Rendered bytes the in-flight lines of one briefing take together, at
-/// most, by `inflight_cost`: their share of the briefing cap.
 pub const INFLIGHT_BYTES: usize = 600;
-/// In-flight symbols the daemon offers one briefing, at most.
 pub const INFLIGHT_CANDIDATES: usize = 32;
-/// The asking side's files named for one in-flight symbol, at most.
 pub const INFLIGHT_MENTIONS: usize = 4;
-/// In-flight signatures remembered as told per session. The daemon's
-/// briefing window reads every in-flight row in turn, so this bounds how
-/// many signatures still in flight a session hears once each; past it the
-/// oldest is forgotten and told again.
 pub const MAX_INFLIGHT_TOLD: usize = 1024;
 
-/// An exported symbol that another worktree of the repository added, or
-/// whose signature it changed, in a file that differs from that worktree's
-/// `HEAD`: work not yet committed there (roadmap C7). Found by the daemon
-/// in its source index by name, with the asking workspace's files that
-/// mention the name or import a path ending in it or in the file's module.
-/// The signature is repository data, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InflightSymbol {
-    /// The worktree's workspace, never the asking one.
     pub workspace_id: String,
     pub path: String,
     pub name: String,
     pub kind: String,
     pub signature: String,
     pub mentioned_in: Vec<String>,
-    /// The name `HEAD` gave this symbol, when the worktree renamed it
-    /// (roadmap D7): files that mention either name are told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
 }
 
-/// An in-flight symbol as a briefing tells it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InflightNotice {
-    /// A confirmed-output hook returns this key only when it wrote this signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_key: Option<String>,
     pub path: String,
-    /// The worktree's root.
     pub worktree: String,
-    /// The session in that worktree that most recently reported editing
-    /// `path`. A correlation, not proof of who made the change.
     pub session: Option<String>,
     pub name: String,
     pub kind: String,
     pub signature: String,
-    /// The asking side's files that mention it.
     pub mentioned_in: Vec<String>,
-    /// See [`InflightSymbol::renamed_from`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
 }
 
-/// Whether this signature of `item` was already told to `session_id`.
 pub fn inflight_told(state: &State, session_id: &str, item: &InflightSymbol) -> bool {
     state
         .activity
@@ -330,8 +206,6 @@ pub fn inflight_told(state: &State, session_id: &str, item: &InflightSymbol) -> 
         .is_some_and(|activity| activity.inflight_told.contains(&inflight_key(item)))
 }
 
-/// The worktree root and reporting session of an in-flight symbol, from
-/// projected state; `None` when its workspace is not registered.
 pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightNotice> {
     let workspace = state.workspaces.get(&item.workspace_id)?;
     let session = state
@@ -366,33 +240,21 @@ pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<In
     })
 }
 
-/// Interface notices kept per workspace once no briefing can name them.
 const SPARE_NOTICES: usize = 32;
 
-/// A code-context query names at most this many identifiers.
 pub const CONTEXT_NAMES: usize = 12;
-/// Definitions returned per name, at most.
 pub const CONTEXT_DEFINITIONS: u32 = 3;
-/// Distinct files that mention a name, returned per name, at most.
 pub const CONTEXT_FILES: u32 = 5;
 
-/// One name asked about in a code-context query, with where it is defined
-/// and which files mention it. A name match, not a resolved symbol.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NameContext {
     pub name: String,
     pub definitions: Vec<SymbolRef>,
-    /// Distinct paths, in path order.
     pub mentioned_in: Vec<String>,
-    /// True when more definitions or mentioning files exist than are listed.
     pub truncated: bool,
-    /// How many definitions the name has, listed or left out.
     pub definition_count: u32,
 }
 
-/// A file moved
-/// whole (roadmap D7) takes its notes along: each note about the old path is about the
-/// new one instead.
 fn follow_moves(state: &mut State, notice: &InterfaceNotice) {
     for change in &notice.changes {
         let moved = change.evidence.as_deref() == Some(FILE_MOVED);
@@ -414,14 +276,9 @@ fn follow_moves(state: &mut State, notice: &InterfaceNotice) {
     }
 }
 
-/// What links a rename's two names (roadmap D7).
 const RENAME_EVIDENCE: [&str; 3] = ["same_body", "same_signature", FILE_MOVED];
-/// The evidence of a definition that moved with its whole file.
 pub const FILE_MOVED: &str = "file_moved";
 
-/// A rename's evidence in words, as a notice ends its rename: ` (same
-/// body)`, ` (same signature)`, or nothing for a rename recorded before its
-/// evidence was kept and for a moved file, whose text says so itself.
 pub fn rename_evidence_words(evidence: Option<&str>) -> &'static str {
     match evidence {
         Some("same_body") => " (same body)",
@@ -430,10 +287,6 @@ pub fn rename_evidence_words(evidence: Option<&str>) -> &'static str {
     }
 }
 
-/// A rename's old name, evidence and old path (roadmap D7): each only on a
-/// rename, the old name always `name`, and an old path exactly when the
-/// file moved, other than the notice's path. A rename without them was
-/// recorded before they were kept and is read as it was.
 pub(crate) fn validate_rename_record(
     notice: &InterfaceNotice,
     change: &InterfaceChange,
@@ -465,8 +318,6 @@ pub(crate) fn validate_rename_record(
     Ok(())
 }
 
-/// The identifier grammar the index is asked about: an ASCII letter or
-/// underscore, then 2 to 63 ASCII letters, digits or underscores.
 pub fn is_graph_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     (3..=64).contains(&bytes.len())
@@ -476,8 +327,6 @@ pub fn is_graph_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
-/// Bounds of a code-context query: 1 to `CONTEXT_NAMES` distinct names in
-/// the identifier grammar, and 1 to `CONTEXT_DEFINITIONS` definitions each.
 pub fn validate_graph_context(names: &[String], limit: u32) -> Result<(), CoreError> {
     let distinct: BTreeSet<&String> = names.iter().collect();
     if names.is_empty()
@@ -529,8 +378,6 @@ pub(crate) fn validate_arity(arity: &Arity) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Whether `peer` is a session of this generation that has not exited or
-/// ended.
 pub(crate) fn live_session(state: &State, peer: &str) -> bool {
     state
         .sessions
@@ -546,9 +393,6 @@ pub(crate) fn live_session(state: &State, peer: &str) -> bool {
             .is_none_or(|activity| !activity.ended)
 }
 
-/// The calls of one write check: 1 to `MAX_CALL_SITES`, each in a relative
-/// path, on a line from 1 to 2,000,000, naming 1 to 128 bytes without
-/// control characters, with at most `MAX_ARITY` arguments.
 pub fn validate_calls(calls: &[CallSite]) -> Result<(), CoreError> {
     let invalid = || {
         error(
@@ -573,37 +417,22 @@ pub(crate) fn call_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
 }
 
-/// Where a notice of another worktree stands against the asking session's
-/// checkout, as Git answers it (issue #217).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Standing {
-    /// The notice's file differs from its worktree's `HEAD`: not committed.
     Uncommitted,
-    /// Committed on its worktree's branch, in a commit the asking
-    /// checkout's `HEAD` does not contain.
     Unmerged,
-    /// The asking checkout's `HEAD` contains the commit.
     Merged,
 }
 
-/// Standings by `(workspace ID, notice ID)`. A notice missing from it, such
-/// as one Git could not answer for in time, keeps the uncommitted rules.
 pub type Standings = BTreeMap<(String, String), Standing>;
 
-/// A notice of another worktree whose standing a write check asks Git for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandingQuestion {
     pub workspace_id: String,
     pub notice_id: String,
-    /// The notice's file, relative to that worktree's root.
     pub path: String,
 }
 
-/// The notices of other worktrees that `calls` could be alerted to if they
-/// were committed and not merged: those the uncommitted rules would also
-/// keep, and those they leave out only because the change is older than the
-/// briefing horizon or its session has ended. Usually none, and then Git is
-/// not asked.
 pub fn standing_questions(
     state: &State,
     session_id: &str,
@@ -632,20 +461,6 @@ pub fn standing_questions(
     Ok(questions)
 }
 
-/// Changes to functions that another session made in this session's
-/// workspace or in another worktree of its repository (issue #194), in this
-/// generation, that this session has not been alerted to: `(notice, change,
-/// the peer)`. A signature change counts only with the new parameter count;
-/// a rename and a removal always count. The session's own workspace first,
-/// each workspace's newest notice first.
-///
-/// An uncommitted change counts within the briefing horizon while its
-/// session is live. Another worktree's change that `standings` says is
-/// committed and not merged into this session's checkout counts whatever
-/// its age and whether or not its session has ended, and one it says is
-/// merged never counts (issue #217). With `standings` `None` (asking which
-/// notices Git should answer for), every other worktree's change counts
-/// as if committed and not merged.
 fn alertable<'a>(
     state: &'a State,
     session_id: &str,
@@ -710,11 +525,6 @@ fn alertable<'a>(
     Ok(found)
 }
 
-/// The names among `calls` that a write check must look up in the index,
-/// each with the file of the change, by the workspace whose index holds it:
-/// those of a change it could alert to, and a renamed function's new name.
-/// `standings` holds Git's answers for `standing_questions`. Usually none,
-/// and then nothing is looked up.
 pub fn call_candidates(
     state: &State,
     session_id: &str,
@@ -740,44 +550,12 @@ pub fn call_candidates(
     Ok(candidates)
 }
 
-/// What one workspace's index holds of a write check's candidate names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IndexedNames {
-    /// Every definition of a candidate name in the file of its change, and
-    /// one of each name that is defined anywhere.
     pub definitions: Vec<SymbolRef>,
-    /// The index reads every supported file of the workspace at its current
-    /// content (`GraphCoverage::blind_in_scope` is zero).
     pub complete: bool,
 }
 
-/// The calls a peer's recent change makes wrong, at most `MAX_CALL_BREAKS`,
-/// from notices this session was not alerted to. `current` holds, by
-/// workspace, the index's definitions of every candidate name
-/// (`call_candidates`), and a change counts only while it is still true in
-/// the index of the workspace it was made in, so a notice the index has
-/// moved past is never used, and a notice of a workspace missing from
-/// `current` is not used at all:
-///
-/// - a signature change, while its file holds the new signature; a call
-///   whose count does not fit it breaks;
-/// - a rename, while its file holds the new name's signature and no
-///   definition of the old name is left anywhere; every call of the old
-///   name breaks;
-/// - a removal, while no definition of the name is left anywhere; every
-///   call of it breaks.
-///
-/// "No definition left anywhere" is read from that workspace's index, so a
-/// rename or a removal counts only when it is `complete`. A name moved into
-/// a file not indexed yet, partial or too large is otherwise missing from
-/// `current` without being gone. A change made in another worktree is
-/// judged in that worktree: the session's own checkout still defines the
-/// old name until the branches meet, which is the break being told.
-///
-/// A same-count change is not alerted: calls are matched by name, and
-/// without the argument types at a call site nothing tells a right call
-/// from a wrong one (ADR 0029). `standings` is as for `call_candidates`.
-/// Pure; the caller records the alert.
 pub fn call_breaks(
     state: &State,
     session_id: &str,

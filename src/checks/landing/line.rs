@@ -235,7 +235,6 @@ impl Place {
         Ok(waits.join(", "))
     }
 
-    /// The line of the old target keeps a name, so that no piece that was taken off is lost.
     fn leaves_nothing_behind(&self) -> Result<(), Error> {
         let Some((remote, onto)) = saved(&self.own) else {
             return Ok(());
@@ -268,7 +267,6 @@ impl Place {
         Some(format!("langspan: Tell the person: {why}"))
     }
 
-    /// For each reason once in an hour at most, and once for each folder.
     pub(super) fn asks(&self, by: &str) -> Result<Option<String>, Error> {
         let Some(main) = self.remote_base() else {
             return Ok(None);

@@ -1,6 +1,3 @@
-//! The commands sent to the coordinator as one request, `request JSON`
-//! included: the request each builds, its reply printed, and the exit code.
-
 use crate::cli::flags::number;
 use crate::cli::render::print_human;
 use crate::shell::sender::sign;
@@ -224,8 +221,6 @@ fn made_id(command: &Command, words: &[&str]) -> String {
     }
 }
 
-/// One coordinator request from the command's words and options, sent, its
-/// reply printed, and the exit code it maps to.
 pub(crate) fn request(
     state_dir: PathBuf,
     words: Vec<&str>,
@@ -464,7 +459,6 @@ fn call(
     Ok(client::call(state_dir, request)?)
 }
 
-/// `message WORKSPACE TEXT [PATH...]` and its options.
 fn message_command(
     workspace: &str,
     text: &str,
@@ -489,7 +483,6 @@ fn message_command(
     })
 }
 
-/// A repeated option's values, which the parser joins with a line break.
 fn lines(options: &mut BTreeMap<String, String>, name: &str) -> Vec<String> {
     let joined = options.remove(name);
     joined.map_or_else(Vec::new, |joined| {

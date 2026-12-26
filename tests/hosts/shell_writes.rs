@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Shell commands through the real hook executable, a real daemon and a real
-//! Git repository, with each command really run between its two hook calls
-//! (ADR 0011).
 
 use crate::{hook::retry::answered, support};
 use support::{HookRun, World, git};
@@ -29,7 +26,6 @@ impl Fixture {
         )
     }
 
-    /// Another Git repository, at `BASE/name`, with one commit of `a.txt`.
     fn repository(&self, name: &str) {
         let work = self.base.join(name);
         fs::create_dir(&work).unwrap();
@@ -39,7 +35,6 @@ impl Fixture {
         git(&work, &["commit", "-q", "-m", "start"]);
     }
 
-    /// Send the coordinator a signal, such as `STOP` or `CONT`.
     fn signal_daemon(&self, signal: &str) {
         let pid = self.daemon_pid().to_string();
         let status = Process::new("kill")
@@ -49,9 +44,6 @@ impl Fixture {
         assert!(status.success());
     }
 
-    /// A hook call for the repository `BASE/name`, registered as workspace
-    /// `name`, whose host process is `host`, as the coordinator records it
-    /// for the session.
     fn run_as(&self, name: &str, event: &Value, host: u32) -> HookRun {
         let (state, root) = (self.state_dir(), self.base.join(name));
         let mut command = support::hook_command(&state, "claude-code", name, &root, &[]);
@@ -59,7 +51,6 @@ impl Fixture {
         HookRun::of(&mut command, event)
     }
 
-    /// A Claude Code `Bash` hook call in the repository `BASE/name`.
     fn bash_in(
         &self,
         name: &str,
@@ -77,7 +68,6 @@ impl Fixture {
         HookRun::of(&mut command, &event)
     }
 
-    /// Run `command` in the workspace, as the host would between its hooks.
     fn shell(&self, command: &str) {
         self.shell_in("work", command);
     }
@@ -93,8 +83,6 @@ impl Fixture {
         assert!(status.success(), "{command}");
     }
 
-    /// A whole Bash call: the pre hook, the command if it was not denied, and
-    /// the post hook.
     fn bash_call(&self, session: &str, call: &str, command: &str) -> (HookRun, Option<HookRun>) {
         let pre = self.claude_bash(session, "PreToolUse", call, command);
         if pre.coverage.starts_with("denied") {
@@ -105,9 +93,6 @@ impl Fixture {
         (pre, Some(post))
     }
 
-    /// A Claude Code `Write` of `file` that is admitted and not finished.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
     fn hold(&self, session: &str, call: &str, file: &str) -> HookRun {
         let path = self.work().join(file);
         if path.is_file() {
@@ -144,9 +129,6 @@ fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
     assert_eq!(admitted.coverage, "admitted", "{admitted:?}");
 }
 
-/// Issue #24: a variable given a literal path earlier in the command line
-/// is admitted as that path. Real daemon and hook: the hold is the daemon's
-/// state, and the command the hook passes is run by the real `/bin/sh`.
 #[test]
 fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
     let f = Fixture::new();
@@ -163,10 +145,6 @@ fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
     assert_eq!(fs::read_to_string(f.work().join("other.txt")).unwrap(), "x");
 }
 
-/// Issue #24: a `for` loop over literal words is admitted as each pass's
-/// literal form, so one held file denies the whole loop before it runs. Real
-/// daemon and hook: the hold is the daemon's state, and the loop is run by
-/// the real `/bin/sh`.
 #[test]
 fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
     let f = Fixture::new();
@@ -192,10 +170,6 @@ fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
     assert_eq!(fs::read_to_string(f.work().join("y.txt")).unwrap(), "x");
 }
 
-/// Issue #24: a heredoc rewrite from an old read is refused once as stale,
-/// naming the peer, and the same command again is admitted. Real
-/// daemon, Git and `/bin/sh`: the known version is the daemon's state, and
-/// the change the refusal names is the one Git saw on disk.
 #[test]
 fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
     let f = Fixture::new();
@@ -233,11 +207,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
     );
 }
 
-/// Issue #24: a script that removed another live session's recent line gets
-/// one notice in its tool result naming that session, the file and the
-/// line; a script that changed only its own lines gets none. A process, Git
-/// and daemon test: the line journal, the peer's liveness and the change on
-/// disk after a real `/bin/sh` run are what is verified.
 #[test]
 fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
     const NOTICE: &str = "LangSpan replaced lines.";
@@ -762,8 +731,6 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
     assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
 }
 
-/// A Claude Code subagent's `Bash` call is its own session, like its edits:
-/// a file its parent holds is held from it too, and the holder is named.
 #[test]
 fn a_subagents_shell_write_is_its_own_sessions_not_its_parents() {
     let f = Fixture::new();
@@ -783,7 +750,6 @@ fn a_subagents_shell_write_is_its_own_sessions_not_its_parents() {
     assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
 }
 
-/// The attributed paths of `session` recorded so far, from the event log.
 fn credited(f: &Fixture, session: &str) -> Vec<String> {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -811,9 +777,6 @@ fn credited(f: &Fixture, session: &str) -> Vec<String> {
     paths
 }
 
-/// Two sessions' commands run at once and a file changes: the one whose
-/// command names it as a literal write target wrote it, and the other is
-/// credited nothing. A command that names no target names nothing.
 #[test]
 fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
     let f = Fixture::new();
@@ -852,7 +815,6 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
     assert!(credited(&f, BOB).is_empty());
 }
 
-/// Two commands at once and a file neither names: nobody can say whose it is.
 #[test]
 fn a_change_no_concurrent_command_names_is_credited_to_no_session() {
     let f = Fixture::new();
@@ -868,10 +830,6 @@ fn a_change_no_concurrent_command_names_is_credited_to_no_session() {
     assert!(credited(&f, ALICE).is_empty() && credited(&f, BOB).is_empty());
 }
 
-/// A command started in the background (a dev server, a watcher) keeps
-/// running after its call returns. Until it can no longer be running, what
-/// changes and no command names is nobody's; what a command names is still
-/// its own.
 #[test]
 fn a_running_background_command_contests_changes_no_command_names() {
     let f = Fixture::new();
@@ -961,7 +919,6 @@ fn a_grok_command_that_was_denied_contests_no_change() {
     }
 }
 
-/// A background Bash call of `command` by `session`, started and returned.
 fn background(f: &Fixture, session: &str, call: &str, command: &str) {
     for phase in ["PreToolUse", "PostToolUse"] {
         f.hook(
@@ -977,8 +934,6 @@ fn background(f: &Fixture, session: &str, call: &str, command: &str) {
     }
 }
 
-/// `command` running as Claude Code runs a background command: a shell
-/// whose arguments hold it.
 fn spawn_shell(command: &str) -> Child {
     Process::new("/bin/sh")
         .args(["-c", command])
@@ -988,9 +943,6 @@ fn spawn_shell(command: &str) -> Child {
         .unwrap()
 }
 
-/// Issue #1903: a background command kept every unnamed change from every
-/// other session for two hours. Once its process is seen to have ended,
-/// runs that start after that are credited again.
 #[test]
 fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
     let f = Fixture::new();
@@ -1013,7 +965,6 @@ fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
     assert_eq!(credited(&f, CAROL), ["gen3.txt*"]);
 }
 
-/// Register `count` sessions beside `session`: more than one status view holds.
 fn crowd(f: &Fixture, session: &str, count: usize) {
     use langspan::{ipc::client, protocol::Request};
     use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
@@ -1049,10 +1000,6 @@ fn crowd(f: &Fixture, session: &str, count: usize) {
     }
 }
 
-/// Issue #1903: a lead's background launch of an agent lasts as long as
-/// the agent, and contested every file the agent's or a parallel agent's
-/// own commands wrote. A live launch with a registered session's process
-/// among its descendants contests only what it names.
 #[test]
 fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let f = Fixture::new();
@@ -1104,15 +1051,12 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let bob = run(BOB, "bob-1", &unnamed(1), "PostToolUse");
     assert_eq!(bob.coverage, "shell_observed", "{bob:?}");
     assert_eq!(credited(&f, BOB), ["agent1.txt*"]);
-    // A parallel worker the launch did not start is credited too.
     let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(2));
     assert_eq!(carol.unwrap().coverage, "shell_observed");
     assert_eq!(credited(&f, CAROL), ["agent2.txt*"]);
     crowd(&f, BOB, 400);
     let (_, carol) = f.bash_call(CAROL, "carol-crowd", &unnamed(4));
     assert_eq!(carol.unwrap().coverage, "shell_observed");
-    // With its agent gone and the launch still running, the launch may
-    // write anything again.
     Process::new("kill")
         .arg(agent.to_string())
         .status()
@@ -1130,9 +1074,6 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     assert_eq!(after.unwrap().coverage, "contested");
 }
 
-/// A command that parses whole, such as a long `langspan land` or `git
-/// fetch` line, writes only the files it names. While it still runs it
-/// contests another session's change to one of those, and nothing else.
 #[test]
 fn a_running_command_that_parses_contests_only_the_files_it_names() {
     let f = Fixture::new();

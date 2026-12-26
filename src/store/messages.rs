@@ -1,5 +1,3 @@
-//! Messages read back from the event log: a sent message, and who was given it.
-
 use super::sql::{GIVEN, SENT_MESSAGE, SENT_WHERE};
 use super::{Store, StoreResult};
 use langspan_core::{
@@ -29,8 +27,6 @@ pub(super) fn find_sent<T>(
 }
 
 impl Store {
-    /// Does the original offer still name a pending message for this reader?
-    /// Another confirmation can supersede a saved receipt.
     pub(super) fn pending_output(&self, session: &str, offered: &Message) -> bool {
         let me = self.state.sessions().get(session);
         me.is_some_and(|me| owed_messages(&self.state, me).any(|held| {
@@ -46,8 +42,6 @@ impl Store {
             .is_some_and(|activity| activity.inflight_told.iter().any(|held| held == key))
     }
 
-    /// The saved brief binds a confirmation to its original session, message
-    /// set and delivery method, including a wake's message from another workspace.
     pub(super) fn message_output_decision(
         &self,
         command: &Command,
@@ -177,12 +171,6 @@ impl Store {
         Ok(())
     }
 
-    /// One message as it was sent, read from its `message_sent` event, so
-    /// it is there after every recipient has acknowledged it. One
-    /// that someone is still owed outlives its event. Read-only and never recorded. Messages
-    /// are rare, so the scan reads few rows past the cheap prefix test; a
-    /// sent message is at most 400 bytes of text and 8 paths, so the answer
-    /// fits a frame.
     pub(super) fn show_message(
         &self,
         workspace_id: &str,
@@ -264,10 +252,6 @@ impl Store {
         Ok(statement.exists(params![after, message_id, session])?)
     }
 
-    /// `Some(N)` once events before sequence N have been deleted (by
-    /// retention): the first kept event is past 1, or every row is gone
-    /// while the sequence counter has advanced. `None` while the log is
-    /// whole.
     fn first_kept_event(&self) -> StoreResult<Option<i64>> {
         let first: Option<i64> =
             self.connection

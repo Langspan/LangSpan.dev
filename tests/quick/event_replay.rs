@@ -1,12 +1,5 @@
 #![cfg(unix)]
 
-//! Replaying the event log (issue #91, ADR 0043 "Determinism and replay"):
-//! the state rebuilt from the log alone at a sequence is the state the
-//! coordinator held when its log ended there, and rebuilding it writes
-//! nothing. These tests use a real SQLite file, because what they verify is
-//! the fold of what was persisted, and that a read-only open leaves the
-//! store's files as they were.
-
 use crate::support;
 
 use langspan::cli::replay::Told;
@@ -42,8 +35,6 @@ impl Drop for Directory {
     }
 }
 
-/// The store at `path`, created owner-only first as the daemon creates it,
-/// so SQLite gives its log and index the same mode.
 fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
     use std::os::unix::fs::OpenOptionsExt;
     fs::OpenOptions::new()
@@ -76,12 +67,10 @@ fn logged_after(path: &Path, seq: u64) -> Vec<Event> {
         .collect()
 }
 
-/// The live state after every event of a run, by sequence.
 #[derive(Default)]
 struct Run(BTreeMap<u64, State>);
 
 impl Run {
-    /// The state `store` holds now, at the log's head.
     fn opened(&mut self, path: &Path, store: &Store) {
         self.0.insert(head(path), store.state().clone());
     }
@@ -107,9 +96,6 @@ impl Run {
     }
 }
 
-/// Two sessions in one workspace, and the coordinator restarted halfway:
-/// registrations, an intent, an admission, a note, a message, then in the
-/// second generation both registered again, an intent ended and an admission.
 fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
     let mut run = Run::default();
     let mut store = open(path, wall);
@@ -200,10 +186,6 @@ fn two_sessions(path: &Path, wall: &Arc<AtomicU64>) -> Run {
     run
 }
 
-/// The store's database file and its write-ahead log, by name, with each
-/// one's size and the SHA-256 of its bytes: what holds the store's content.
-/// The `-shm` file is SQLite's index of the log, which any reader, even a
-/// read-only one, creates or updates to take its read lock.
 fn content(directory: &Path) -> BTreeMap<String, (usize, String)> {
     ["state.sqlite3", "state.sqlite3-wal"]
         .into_iter()
@@ -215,8 +197,6 @@ fn content(directory: &Path) -> BTreeMap<String, (usize, String)> {
         .collect()
 }
 
-/// Every file the store left in `directory` is owner-only, whichever
-/// process created it.
 fn owner_only(directory: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let modes: BTreeMap<String, String> = fs::read_dir(directory)
@@ -466,7 +446,6 @@ fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() 
     );
 }
 
-/// One run, shared by the property cases: building it is what costs.
 fn shared_run() -> &'static (Directory, Run) {
     static RUN: OnceLock<(Directory, Run)> = OnceLock::new();
     RUN.get_or_init(|| {
@@ -479,9 +458,6 @@ fn shared_run() -> &'static (Directory, Run) {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 24, failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// At a random sequence, replaying the whole log there, and replaying
-    /// a copy of the log truncated there to its end, both give the state
-    /// the coordinator held at that sequence.
     #[test]
     fn replay_at_a_random_sequence_is_the_truncated_log_replayed(pick in any::<prop::sample::Index>()) {
         let (directory, run) = shared_run();
@@ -499,8 +475,6 @@ proptest! {
     }
 }
 
-/// The command as a person runs it: the exit code and the line printed on
-/// a refusal are its interface, so this runs the binary.
 #[test]
 fn the_replay_command_prints_what_a_session_was_told_and_refuses_a_sequence_past_the_end() {
     let directory = Directory::new();

@@ -1,32 +1,17 @@
-//! Searching remembered notes (roadmap E2): the held notes of one workspace
-//! whose fields hold every word of a short query, compared without case.
-//! A read over core state: nothing is recorded, nothing counts as delivered,
-//! and no briefing changes because of it. Forgotten notes are no longer held,
-//! so they are never found.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{CoreError, Note, State, error, validate_known_workspace, validate_relative_path};
 
-/// The longest query, in bytes.
 pub(crate) const RECALL_QUERY_BYTES: usize = 200;
-/// The most words one query is split into.
 pub(crate) const RECALL_WORDS: usize = 8;
-/// The most notes one recall returns.
 pub(crate) const RECALL_LIMIT: u32 = 50;
 
-/// One note found by a recall. Its text is remembered repository text: data,
-/// never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecalledNote {
     pub note_id: String,
-    /// The session that recorded it, when one did.
     pub author: Option<String>,
     pub text: String,
-    /// Files it is about. Empty means the whole workspace.
     pub paths: Vec<String>,
-    /// The definition it is about and whether that is unchanged (roadmap
-    /// E1), as the held note has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<crate::NoteAnchor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,8 +20,6 @@ pub struct RecalledNote {
     pub tags: Vec<String>,
 }
 
-/// The notes a query found, best first. `truncated` is true when more notes
-/// matched than are returned.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Recall {
     pub workspace_id: String,
@@ -46,8 +29,6 @@ pub struct Recall {
 }
 
 impl Recall {
-    /// Drop the last notes until `fits` says the answer is small enough,
-    /// marking it truncated when any were dropped.
     pub fn shrink_until(&mut self, mut fits: impl FnMut(&Recall) -> bool) {
         while !fits(self) && self.notes.pop().is_some() {
             self.truncated = true;
@@ -55,7 +36,6 @@ impl Recall {
     }
 }
 
-/// The words of a query, lower-cased, or why it is refused.
 fn words(query: &str) -> Result<Vec<String>, CoreError> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if query.len() > RECALL_QUERY_BYTES || words.is_empty() || words.len() > RECALL_WORDS {
@@ -67,8 +47,6 @@ fn words(query: &str) -> Result<Vec<String>, CoreError> {
     Ok(words)
 }
 
-/// How many of the note's fields hold a query word, when each word is in at
-/// least one of them; `None` when a word is in none.
 fn fields_hit(note: &Note, words: &[String]) -> Option<usize> {
     let text = note.text.to_lowercase();
     let paths: Vec<String> = note.paths.iter().map(|path| path.to_lowercase()).collect();
@@ -80,9 +58,6 @@ fn fields_hit(note: &Note, words: &[String]) -> Option<usize> {
     Some(usize::from(words.iter().any(in_text)) + usize::from(words.iter().any(in_paths)))
 }
 
-/// The held notes of `workspace_id` that hold every word of `query`, about
-/// `path` or the whole workspace when a path is given: those hit in more
-/// fields first, then newest first, at most `limit`.
 pub fn recall(
     state: &State,
     workspace_id: &str,

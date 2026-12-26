@@ -1,6 +1,3 @@
-//! A refused session counts as waiting, on every screen, until the session
-//! that holds the file lets go of it.
-
 use super::*;
 use std::path::Path;
 

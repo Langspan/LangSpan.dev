@@ -1,5 +1,3 @@
-//! Bounded, read-only observations of physical Git workspaces.
-
 pub(crate) mod common;
 pub(crate) mod memo;
 mod status;
@@ -24,33 +22,20 @@ pub struct Snapshot<F = BTreeMap<String, FileVersion>> {
     pub branch: Option<String>,
     pub files: F,
     pub branches: Vec<BranchRecord>,
-    /// What this scan listed but did not version, counted by reason.
     pub coverage: langspan_core::ScanCoverage,
-    /// Every listed path this scan did not version, for the comparison with
-    /// the previous scan only: none of them is a deletion. Not persisted.
     #[serde(skip)]
     pub unobserved: BTreeSet<String>,
-    /// The working-tree files among `unobserved` that this scan did not
-    /// read, and why: for the index's coverage. Not persisted.
     #[serde(skip)]
     pub unread: BTreeMap<String, Unread>,
-    /// The blob at `head` of each dirty regular file that `head` holds, for
-    /// the index's in-flight comparison (roadmap C7). Not persisted.
     #[serde(skip)]
     pub head_objects: BTreeMap<String, String>,
-    /// When the scan began reading, on the clock the core is told: a session
-    /// that reported a file since then is newer than this scan's read of it.
-    /// Set by the daemon's reader; not persisted.
     #[serde(skip)]
     pub scanned_from_ms: Option<u64>,
 }
 
-/// Why a scan listed a working-tree file but did not read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unread {
-    /// Over the scan's per-file byte bound.
     TooLarge,
-    /// Not read yet.
     Omitted,
     Changed,
 }
@@ -68,14 +53,10 @@ pub struct FileVersion {
     pub digest: Option<String>,
     pub kind: FileKind,
     pub dirty: bool,
-    /// Unmerged in the index: a merge, rebase, cherry-pick or stash pop
-    /// stopped on this path.
     #[serde(default, skip_serializing_if = "is_false")]
     pub conflicted: bool,
 }
 
-/// A file as one scan tells it from the next: by its bytes' blob ID, or by
-/// their SHA-256 where one of the two has no ID.
 #[derive(Debug, Clone)]
 pub(crate) struct Version {
     pub(crate) digest: Option<String>,
@@ -147,18 +128,12 @@ pub struct Change<V = FileVersion> {
     pub path: String,
     pub before: Option<V>,
     pub after: Option<V>,
-    /// No earlier bytes are known: there is no previous scan, or the previous
-    /// scan was partial and did not version this path, or Git dropped them.
     pub before_unknown: bool,
 }
 
-/// A project may have any number of files and bytes: a scan is bounded in time
-/// alone, and the next one goes on where it stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
-    /// The most of an answer of Git that lists neither files nor branches.
     pub max_git_output_bytes: usize,
 }
 
@@ -171,20 +146,11 @@ impl Default for Limits {
     }
 }
 
-/// What groups the worktrees of one repository: a digest of their shared Git
-/// common directory, never the path itself.
 pub(crate) fn repository_id(common_dir: &str) -> String {
     let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(common_dir.as_bytes()));
     format!("local-{}", &digest[..32])
 }
 
-/// Whether two workspace roots name the same directory now: equal once
-/// symbolic links are resolved, and the same device and inode. A registered
-/// root is kept as given, so a checkout reached through a link (a moved
-/// folder with a link left at its old path, or a home directory reached
-/// through one) matches the canonical root Git reports. A root that does
-/// not resolve matches nothing. Every comparison of a registered root with
-/// a resolved one uses this.
 pub fn same_root(a: &Path, b: &Path) -> bool {
     let (Ok(resolved_a), Ok(resolved_b)) = (std::fs::canonicalize(a), std::fs::canonicalize(b))
     else {
@@ -201,9 +167,6 @@ pub fn same_root(a: &Path, b: &Path) -> bool {
     meta_a.is_dir() && meta_a.dev() == meta_b.dev() && meta_a.ino() == meta_b.ino()
 }
 
-/// Whether the object database of the checkout at `root` holds the commit
-/// `oid`, read as the observer runs Git (no fsmonitor program, no replace
-/// refs). An error is the reason Git could not be asked.
 pub fn holds_commit(root: &Path, oid: &str, deadline: Instant) -> Result<bool, String> {
     let object = format!("{oid}^{{commit}}");
     let arguments = [
@@ -245,7 +208,6 @@ struct Candidates {
 }
 
 impl Listing {
-    /// What the index holds at `path`, where Git looked and found the same.
     fn unchanged(&self, path: &str) -> Option<Entry> {
         let indexed = self.index.get(path)?;
         let differs = indexed.conflicted || self.status.reported.contains_key(path);
@@ -335,8 +297,6 @@ impl Listing {
         )
     }
 
-    /// Whether `content` is what the index holds, so that Git names the file
-    /// as soon as it is not.
     fn vouches(&self, path: &str, content: &Content) -> bool {
         let indexed = self.index.get(path);
         indexed.is_some_and(|indexed| {
@@ -354,8 +314,6 @@ impl Listing {
         self.unchanged(path).is_some() && self.vouches(path, content)
     }
 
-    /// What was read at `path` as a scan reports it, and the blob `HEAD` has
-    /// there when a regular file differs from it.
     fn version(&self, path: &str, content: Option<&Content>) -> (Version, Option<String>) {
         let indexed = self.index.get(path);
         let read = match content {
@@ -399,9 +357,6 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
 
 const LOOKS: u32 = 3;
 
-/// `scan_with_limits`, reading only what `memo` and `others` have not. Until
-/// every file has been read the answer names what is still unread. Unless
-/// `ask`, the files are those Git listed last.
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
@@ -426,7 +381,6 @@ pub(crate) fn scan_with_memo(
     }
 }
 
-/// None where `named` may not show all that changed: that takes a scan.
 pub(crate) fn look_at(
     named: &[String],
     deadline: Instant,
@@ -439,7 +393,6 @@ pub(crate) fn look_at(
     memo.may_look_at(named).then(|| memo.publish(read))
 }
 
-/// The files in `root` that Git neither tracks nor ignores.
 pub(crate) fn untracked(
     root: &Path,
     deadline: Instant,
@@ -483,9 +436,6 @@ pub(crate) fn worktree_changes(
     changed_paths(&identity.root, deadline).map(Some)
 }
 
-/// The paths `git status` reports as changed: staged, modified in the
-/// working tree, unmerged or untracked. Submodules are ignored and every
-/// configured filter is switched off, so no repository program runs.
 fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, crate::git::GitError> {
     let overrides = crate::git::filter_overrides(root, deadline)?;
     let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
@@ -510,8 +460,6 @@ fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, cra
     Ok(changed)
 }
 
-/// Content observations carry no author. A hook can be related evidence only;
-/// its presence must not change this diff into an authorship assertion.
 pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
     let look = |scan: &Snapshot| scan.clone().with(Files::from);
     let changes = diff_from(previous.as_ref().map(look).as_ref(), &look(current));
@@ -529,8 +477,6 @@ impl Change<Version> {
     }
 }
 
-/// The changes with the digests that events give. Bytes nobody read are asked
-/// of Git; those it dropped count as unknown.
 pub(crate) fn with_digests(
     root: &Path,
     mut changes: Vec<Change<Version>>,
@@ -667,8 +613,6 @@ pub(crate) fn diff_from(previous: Option<&Look>, current: &Look) -> Vec<Change<V
     changes
 }
 
-/// Whether `path`, or a folder it is in, was listed and not versioned: what is
-/// in a repository inside this one is not gone.
 pub(crate) fn left_out(unobserved: &BTreeSet<String>, path: &str) -> bool {
     unobserved.contains(path)
         || path
@@ -690,7 +634,6 @@ fn check_deadline(deadline: Instant) -> Result<(), String> {
     }
 }
 
-/// No setting of the repository runs a program or changes what is compared.
 const RAW: &str = "--no-replace-objects --literal-pathspecs \
     -c core.trustctime=true -c core.checkStat=default -c core.fileMode=true \
     -c core.symlinks=true -c core.autocrlf=false -c core.attributesFile=/dev/null \
@@ -714,8 +657,6 @@ struct Listing {
     status: status::Status,
 }
 
-/// The local branches. Git tells what each points to from its refs alone; only
-/// a commit that `known` has not is opened for its tree.
 fn branches(
     root: &Path,
     known: &[&[BranchRecord]],
@@ -796,7 +737,6 @@ fn validate_object(object: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A name that is not UTF-8 ends in a byte no file key has: it is left out.
 fn listed_name(bytes: &[u8]) -> Result<String, String> {
     match String::from_utf8_lossy(bytes) {
         std::borrow::Cow::Owned(lossy) => Ok(lossy + "\0"),
@@ -865,9 +805,7 @@ impl Entry {
 struct Indexed {
     entry: Entry,
     conflicted: bool,
-    /// Outside a sparse checkout (`S` in `ls-files -t`).
     skip_worktree: bool,
-    /// Git was told to take it as unchanged, and does not look at it.
     assumed: bool,
 }
 
@@ -961,12 +899,9 @@ struct ReadFile {
     size: u64,
     kind: FileKind,
     executable: bool,
-    /// The bytes as a Git blob ID, when the caller asked for one.
     blob: Option<Box<str>>,
 }
 
-/// The Git blob ID of `bytes` in a repository whose object IDs have
-/// `object_length` hexadecimal characters: SHA-1 (40) or SHA-256 (64).
 pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     let header = format!("blob {}\0", bytes.len());
     match object_length {
@@ -1128,8 +1063,6 @@ fn observe_file(
     }
 }
 
-/// `st_dev` is `u64` on Linux and `i32` on macOS; std's `MetadataExt::dev`
-/// widens it the same way on both.
 #[allow(clippy::unnecessary_cast)]
 fn stat_device(stat: &rustix::fs::Stat) -> u64 {
     stat.st_dev as u64

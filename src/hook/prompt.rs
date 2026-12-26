@@ -1,17 +1,11 @@
-//! Prompt analysis: what a hook takes from the owner's prompt (its summary,
-//! line digests, candidate identifiers and qualifiers). Pure text handling.
 use crate::ids::sha256;
 use crate::text::redact::redact;
 use crate::text::{SUMMARY_LIMIT, clean};
 
-/// The marker of a prompt's own task line, compared without regard to case.
 const TASK_MARKER: &str = "task:";
 
-/// Only this much of a prompt is searched for identifiers and qualifiers.
 pub(crate) const PROMPT_SCAN_BYTES: usize = 16 * 1024;
 
-/// Redacted, whitespace-collapsed, capped summaries of a prompt's leading non-empty lines.
-/// Empty when the prompt starts with a slash command or a background task's notification.
 pub struct PromptLines(pub Vec<String>);
 
 impl PromptLines {
@@ -47,7 +41,6 @@ impl PromptLines {
         Self(if names_no_task { Vec::new() } else { lines })
     }
 
-    /// Returns the text of the first line marked `Task:`, without the marker.
     pub(crate) fn task_line(&self) -> Option<String> {
         self.0.iter().find_map(|line| {
             let (head, tail) = line.split_at_checked(TASK_MARKER.len())?;
@@ -56,8 +49,6 @@ impl PromptLines {
         })
     }
 
-    /// The owner's prompt in one line: its `Task:` line if it has one among
-    /// these, otherwise the first; `None` for a slash command.
     pub fn summary(&self) -> Option<String> {
         self.task_line().or_else(|| self.0.first().cloned())
     }
@@ -79,7 +70,6 @@ fn scan_prefix(prompt: &str) -> &str {
     prompt.get(..end).unwrap_or(prompt)
 }
 
-/// Words that match the identifier grammar but are almost always prose or keywords.
 const STOP_WORDS: &str = "\
     about add after again all also and any are been before both bug but call can change check \
     class code const continue could create def delete did does done each else error false file \
@@ -90,9 +80,6 @@ const STOP_WORDS: &str = "\
     use using very want was way were what when where which while who why will with work would \
     write yes you your";
 
-/// Returns candidate identifiers in a prompt for a source-index lookup: ASCII words
-/// in the index's name grammar, common words skipped, distinct, at most `CONTEXT_NAMES`.
-/// Code-shaped words come first, then plain words, each in prompt order.
 pub(crate) fn prompt_identifiers(prompt: &str) -> Vec<String> {
     let word_char = |c: char| c.is_alphanumeric() || c == '_';
     let (mut code, mut plain) = (Vec::new(), Vec::new());
@@ -140,13 +127,10 @@ pub(crate) fn prompt_identifiers(prompt: &str) -> Vec<String> {
     code
 }
 
-/// Source file extensions a prompt's file name may end with.
 const SOURCE_EXTENSIONS: &[&str] = &[
     "rs", "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "java",
 ];
 
-/// Returns paths and qualifiers the prompt names to rank definitions (roadmap C2):
-/// relative paths, source file names, and leading parts of qualified names.
 pub(crate) fn prompt_qualifiers(prompt: &str) -> Vec<String> {
     let part = |c: char| c.is_ascii_alphanumeric() || "_./:-".contains(c);
     let mut found: Vec<String> = Vec::new();
@@ -179,12 +163,8 @@ pub(crate) fn prompt_qualifiers(prompt: &str) -> Vec<String> {
     found
 }
 
-/// A name defined or mentioned in more files than this is too common to identify
-/// a prompt's task (issue #945).
 const TARGET_FILES: usize = 3;
 
-/// Returns the distinct files where specific code-briefing names are defined,
-/// in order found, at most `MAX_PROMPT_TARGETS`.
 pub(crate) fn prompt_target_paths(matches: &[langspan_core::NameContext]) -> Vec<String> {
     let few_files = |context: &&langspan_core::NameContext| {
         let mut files: Vec<&String> = context.mentioned_in.iter().collect();

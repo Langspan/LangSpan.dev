@@ -1,7 +1,3 @@
-//! One client connection, on the owner-only Unix socket (`endpoint`; ADR 0043,
-//! "Transport"). A connection carries one request and its answer, as every
-//! hook sends.
-
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::unix::{Activity, Config, Job, error, is_question, too_busy};
 use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response};
@@ -22,7 +18,6 @@ use tokio::{
     time::timeout,
 };
 
-/// What every connection needs, cloned into each.
 #[derive(Clone)]
 pub(super) struct Context {
     pub(super) sender: mpsc::Sender<Job>,
@@ -31,7 +26,6 @@ pub(super) struct Context {
     pub(super) activity: Activity,
 }
 
-/// Accepts the owner's connections on the local endpoint for ever.
 pub(super) async fn accept_socket(
     mut listener: Listener,
     context: Context,
@@ -68,14 +62,11 @@ pub(super) async fn accept_socket(
     }
 }
 
-/// Why a request frame could not be read.
 enum ReadFailure {
     Frame(io::Error),
     Timeout,
 }
 
-/// One newline-terminated frame of at most `MAX_FRAME_BYTES`; `None` at the
-/// end of the stream.
 pub(super) async fn read_line(
     reader: &mut BufReader<EndpointReader>,
 ) -> io::Result<Option<Vec<u8>>> {
@@ -130,7 +121,6 @@ async fn caller_closed(reader: &mut BufReader<EndpointReader>, writer: &Endpoint
     }
 }
 
-/// Why a request that does not parse as a typed request is refused.
 fn invalid_request() -> String {
     format!(
         "This session started before LangSpan was updated. Restart the session. (The coordinator reads only requests of protocol version {PROTOCOL_VERSION} without unknown fields.)"
@@ -210,10 +200,6 @@ fn take_owner_confirmation(directory: &Path, request_id: &str, command: &Command
     confirmed && std::fs::remove_file(&path).is_ok()
 }
 
-/// Why `command` is refused: an owner grant neither confirmed at a terminal
-/// (issue #1267) nor allowed by `config.json` now (issue #335, ADR 0039).
-/// The file is read again for each one, so the owner turns the setting
-/// on and off without a restart; a file that can't be read refuses.
 pub(super) fn owner_grant_refusal(
     directory: &Path,
     request_id: &str,
@@ -264,7 +250,6 @@ pub(super) fn owner_grant_refusal(
     }
 }
 
-/// The answer frame to one request frame, from the state owner.
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
     let mut chained = false;
@@ -359,11 +344,6 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     bytes.unwrap_or_default()
 }
 
-/// The chain's link of each event of `outcome`'s page, for a
-/// request with `chained` (ADR 0043, "The audit log"), read beside the
-/// state owner: a row is never changed once
-/// chained, so a read after the page's sees the same links, but for the rows
-/// a compaction deleted in between, which have none.
 async fn chain_links(
     directory: &Path,
     chained: bool,

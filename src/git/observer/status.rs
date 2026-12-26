@@ -1,6 +1,3 @@
-//! What `git status` says of a checkout. Git compares the bytes on the disk
-//! as they are: no attribute, filter or line-ending setting is applied.
-
 use super::{Entry, Limits, git_output, listed_name, optional_line, raw, validate_object};
 use crate::git::{GitError, Identity};
 use std::{
@@ -24,10 +21,8 @@ pub(super) struct Place {
 pub(super) struct Status {
     pub(super) head: Option<String>,
     pub(super) branch: Option<String>,
-    /// What `HEAD` holds at each path where the index does not hold the same.
     pub(super) head_files: BTreeMap<String, Option<Entry>>,
     pub(super) untracked: BTreeSet<String>,
-    /// The files that differ from the index, and whether each is gone.
     pub(super) reported: BTreeMap<String, bool>,
 }
 
@@ -118,7 +113,6 @@ impl Status {
     }
 }
 
-/// Whether this Git is older than 2.41 and refuses `--attr-source`.
 static OLDER: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn ask(
@@ -168,8 +162,6 @@ fn ask_with(
     Ok(status)
 }
 
-/// The paths whose bytes in the checkout need not be the blob's, other than by
-/// their line endings.
 pub(super) fn rewritten_paths<'a>(
     root: &Path,
     paths: impl Iterator<Item = &'a str>,

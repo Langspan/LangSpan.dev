@@ -1,14 +1,4 @@
 #![cfg(unix)]
-//! The end of a reply (Stop, StopFailure, SubagentStop), the end of a tool
-//! batch (PostToolBatch), Codex's Stop and SessionEnd, and the version a
-//! Codex session is given of a file it first patches, through the real hook
-//! executable and a real daemon. Claude Code events are the ones captured
-//! from Claude Code 2.1.330 (`fixtures/claude-code-2.1.330`), with paths and
-//! session IDs rewritten for each test. Codex events are the ones a real
-//! Codex sent in the capture of `scripts/capture-codex.sh`
-//! (`fixtures/codex-2026-11-26`), replayed in their order with this
-//! fixture's checkout put in; the coordinator record of that run is
-//! `docs/evidence/codex-turn-events/langspan-events.txt`.
 
 use crate::support;
 use support::{HookRun, World};
@@ -35,16 +25,12 @@ const CART: &str = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices
 crate::fixture!(Fixture);
 
 impl Fixture {
-    /// These files in a plain directory: no Git here.
     fn in_a_plain_directory() -> Self {
         Fixture(World::files("ls-turn", FILES).started(&[]))
     }
-    /// Every record: these tests read closed admissions, which `status`
-    /// only counts.
     fn state(&self) -> State {
         client::full_state(&self.state_dir()).unwrap()
     }
-    /// Lease statuses of one LangSpan session, by path.
     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
         self.state()
             .leases()
@@ -53,8 +39,6 @@ impl Fixture {
             .map(|lease| (lease.paths.clone(), lease.status.clone()))
             .collect()
     }
-    /// A captured Claude Code event, moved into this fixture's checkout and
-    /// given `session` as its session ID.
     fn captured(&self, name: &str, session: &str) -> Value {
         let path = format!(
             "{}/fixtures/claude-code-2.1.330/{name}.json",
@@ -67,9 +51,6 @@ impl Fixture {
         event["session_id"] = json!(session);
         event
     }
-    /// A Claude Code `Write` hook. A present file is read first on
-    /// `PreToolUse` so this is the write itself, not the one-time refusal
-    /// of a file the session has never seen.
     fn claude_tool(
         &self,
         session: &str,
@@ -95,8 +76,6 @@ impl Fixture {
         let input = json!({"file_path": path, "content": "x\n"});
         hook(name, call, "Write", input)
     }
-    /// Event `number` (from 1) of the real Codex capture, in this fixture's
-    /// checkout.
     fn codex_captured(&self, number: usize) -> Value {
         let line = include_str!("../../fixtures/codex-2026-11-26/events.jsonl")
             .lines()
@@ -105,7 +84,6 @@ impl Fixture {
             .replace("/work/repo", self.work().to_str().unwrap());
         serde_json::from_str(&line).unwrap()
     }
-    /// Send captured Codex events `numbers` in order; the last one's run.
     fn codex_replay(&self, numbers: std::ops::RangeInclusive<usize>) -> HookRun {
         let mut last = None;
         for number in numbers {
@@ -135,14 +113,10 @@ impl Fixture {
         )
         .unwrap();
     }
-    /// The capture's peer: the Claude Code `Write` of `notes.txt` that
-    /// `scripts/capture-codex.sh` sends between the two Codex turns, with the
-    /// file written between its two events as the script writes it.
     fn capture_peer(&self) {
         let text = "alpha\nbeta\npeer\n";
         self.claude_writes(CAPTURE_PEER, "capture-peer-write", "notes.txt", text);
     }
-    /// The capture's CLI holder of `notes.txt`, as the script starts it.
     fn capture_holder(&self) {
         for args in [
             &[
@@ -169,20 +143,13 @@ impl Fixture {
     }
 }
 
-/// The capture's two Codex sessions, as LangSpan names them, and the peer
-/// and holder sessions the capture script adds.
 const CODEX_A: &str = "codex.00000000-0000-7000-8000-00000000000a";
 const CODEX_B: &str = "codex.00000000-0000-7000-8000-00000000000b";
 const CAPTURE_PEER: &str = "capture-peer-repo-XXXXXX";
 const CAPTURE_HOLDER: &str = "work.holder";
-/// The real run's digest of `notes.txt` as `alpha\nbeta\n`, and of the
-/// identical patch input refused and then admitted in turn 2.
 const REAL_FIRST_VERSION: &str = "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee";
 const REAL_RETRIED_INPUT: &str = "14104956626e1f6dc00a8f26c87bff39503f8042eb39a5b2b719d38256d88004";
 
-/// The coordinating events of a log, in order, with session names reduced
-/// to the part a replay shares with the real run: what each admission,
-/// version, refusal, stop and end was, not its IDs or times.
 fn coordination(events: impl IntoIterator<Item = Value>) -> Vec<String> {
     let who = |session: &Value| {
         let session = session.as_str().unwrap();
@@ -1078,8 +1045,6 @@ fn a_new_codex_session_is_refused_a_held_file_and_its_stop_releases_nothing() {
     assert_eq!(f.codex_replay(27..=27).coverage, "session_ended");
 }
 
-/// The whole capture, replayed in order with the script's peer and holder
-/// where the script ran them, coordinates exactly as the real run did.
 #[test]
 fn the_real_codex_capture_replays_to_the_real_runs_coordination() {
     let f = Fixture::in_a_plain_directory();

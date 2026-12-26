@@ -1,8 +1,3 @@
-//! What a new intent overlaps (issue #715, ADR 0047): the live work of other
-//! sessions that shares a path with the paths a session has just declared,
-//! in the same repository across its linked worktrees (the scope briefings
-//! use). Advisory: the intent is recorded whatever it overlaps.
-
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -14,10 +9,8 @@ use crate::{
     BRIEF_HORIZON_MS, Command, CoreError, Decision, Event, Intent, Outcome, Session, State,
 };
 
-/// Entries an answer lists; the rest are counted.
 pub const MAX_INTENT_OVERLAPS: usize = 8;
 
-/// What kind of live work shares a path with the new intent.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum OverlapKind {
@@ -26,27 +19,20 @@ pub enum OverlapKind {
     PromptTarget,
 }
 
-/// One other session's live work that shares paths with a new intent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IntentOverlap {
     pub session_id: String,
     pub kind: OverlapKind,
-    /// The paths both name, sorted.
     pub paths: Vec<String>,
-    /// The other session's checkout root, when it is not the caller's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
 }
 
-/// The overlaps of a new intent: newest first, at most `MAX_INTENT_OVERLAPS`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IntentOverlaps {
     pub entries: Vec<IntentOverlap>,
-    /// Entries past the limit.
     #[serde(default, skip_serializing_if = "crate::is_zero")]
     pub omitted: u32,
-    /// True when LangSpan has not scanned the caller's checkout yet: only
-    /// this checkout's work is listed, not that of its other worktrees.
     #[serde(default, skip_serializing_if = "crate::is_false")]
     pub worktrees_unavailable: bool,
 }
@@ -66,8 +52,6 @@ fn shared<'a>(mine: &BTreeSet<&str>, theirs: impl IntoIterator<Item = &'a String
     common.into_iter().map(str::to_owned).collect()
 }
 
-/// Other running sessions' work sharing a path with `intent`, as session
-/// `me` declares them. Newest first by the other session's last activity.
 fn intent_overlaps(state: &State, me: &Session, intent: &Intent, now_ms: u64) -> IntentOverlaps {
     let mine: BTreeSet<&str> = intent.paths.iter().map(String::as_str).collect();
     let scope_unknown = !state.workspace_git.contains_key(&me.workspace_id)
@@ -140,8 +124,6 @@ fn intent_overlaps(state: &State, me: &Session, intent: &Intent, now_ms: u64) ->
     }
 }
 
-/// The decision for `IntentSet`: the intent, which replaces
-/// the session's earlier one, and the live work it overlaps.
 pub(crate) fn decide_intent(
     state: &State,
     command: &Command,

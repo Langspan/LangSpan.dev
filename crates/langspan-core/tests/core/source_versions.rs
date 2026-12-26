@@ -1,6 +1,3 @@
-//! A session's edit is refused when the file is no longer the version that
-//! session last read or wrote. A file it has no recorded version of is
-//! admitted and reported as an unknown base, never as verified.
 use crate::records;
 
 use langspan_core::{
@@ -77,7 +74,6 @@ fn admit(state: &mut State, session: &str, id: &str, base: Vec<ObservedFile>, no
     )
 }
 
-/// Bob's reported, successful edit: releases his admission and records it.
 fn bob_edits(state: &mut State, id: &str, now: u64) {
     let outcome = admit(state, "bob", id, vec![], now);
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
@@ -605,9 +601,6 @@ fn invalid_source_observations_and_bases_are_rejected_without_events() {
     }
 }
 
-/// A peer edited the file, then the
-/// checkout changed it again (`git checkout`, `reset --hard`, `stash`). The
-/// refusal names nobody, and comes once.
 #[test]
 fn a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer() {
     let mut state = ready();

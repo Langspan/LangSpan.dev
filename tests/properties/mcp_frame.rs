@@ -1,22 +1,9 @@
-//! Properties of `mcp::frame::bounded_result` (issue #143). Compiled into the
-//! library's tests from `src/mcp/frame.rs`, as `bounded_result` is private to
-//! the crate.
-//!
-//! - Every tool result `bounded_result` produces fits one MCP frame with room
-//!   left for the JSON-RPC envelope (`fits_one_frame`), even when heavy JSON
-//!   escaping (`"` and `\`) expands a daemon response that fits 48 KiB past
-//!   the 64 KiB frame limit once duplicated as JSON text.
-//! - A response that already fits is returned unchanged.
-//! - An oversized response that cannot be cut becomes a fitting
-//!   `reply_too_large` error that preserves `request_id` and `outcome`.
-
 use super::*;
 use crate::protocol::PROTOCOL_VERSION;
 use langspan_core::{Command, State, apply, decide};
 use proptest::prelude::*;
 use serde_json::Value;
 
-// Each property module of the library loads its own copy.
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "generators.rs"]
 mod generators;
@@ -48,8 +35,6 @@ fn text_kind() -> impl Strategy<Value = TextKind> {
     ]
 }
 
-/// Build a single-line string (no control chars) of at most `max_bytes` using
-/// characters of `kind`. `Escaping` stresses double-escaping (`"` and `\`).
 fn make_text(tag: usize, kind: TextKind, target_bytes: usize) -> String {
     let prefix = format!("t{tag:03} ");
     let mut out = prefix;
@@ -75,8 +60,6 @@ fn make_response(request_id: String, outcome: Outcome) -> Response {
     }
 }
 
-/// Build a real core `State` with `sessions` intent-holding sessions and
-/// `notes` remembered notes, using `kind` text payloads.
 fn build_state(
     sessions: usize,
     intent_bytes: usize,
@@ -251,10 +234,6 @@ fn text_blocks(result: &CallToolResult) -> Vec<&str> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #143: `bounded_result` always fits one MCP frame across every
-    /// outcome shape, preserves fitting replies verbatim, cuts a status view
-    /// with a `CUT_NOTE`, and turns un-cuttable overflows into a
-    /// fitting `reply_too_large` error.
     #[test]
     fn bounded_result_always_fits_one_mcp_frame(
         case in case_strategy(),

@@ -1,4 +1,3 @@
-//! Which peers a briefing names, and when it is delivered again.
 use crate::records;
 
 use langspan_core::{
@@ -7,7 +6,6 @@ use langspan_core::{
 };
 use records::{Brief, Change, ok, run};
 
-/// Two worktrees of one repository, a third workspace in another repository.
 fn ready() -> State {
     let mut state = records::booted();
     for (id, root, repository, branch) in [
@@ -146,10 +144,6 @@ fn an_unchanged_situation_is_not_delivered_twice_and_a_change_is() {
     assert!(brief(&mut state, "bob", "b4", 8_000).changed);
 }
 
-/// The Git observer scans a workspace after its first session registers, on
-/// its own thread. A peer in this session's own checkout shares its branch,
-/// so learning that branch after a briefing is not news; a peer in another
-/// worktree switching branch still is.
 #[test]
 fn a_branch_learned_after_delivery_is_news_only_from_another_worktree() {
     let mut state = ready();
@@ -504,8 +498,6 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
     assert!(state.activity()["carol"].ended);
 }
 
-/// Eight hours: a night with the lid closed. The daemon's clock counts it
-/// (see `daemon::clock`), so the core sees it as a gap in `now_ms`.
 const NIGHT_MS: u64 = 8 * 60 * 60 * 1000;
 
 #[test]
@@ -678,12 +670,6 @@ fn a_subagents_edit_of_a_file_its_parent_read_is_still_a_stale_read() {
     assert_eq!(parent.stale_reads[0].session_id, "alice.a1");
 }
 
-/// The coordinator log of a real Claude Code 2.1.330 run (recorded for
-/// PR #37, `docs/evidence/turn-events/langspan-events.json`), replayed up to
-/// the subagent's first completed tool call, where the recording delivered
-/// it a briefing (seq 23) naming its parent and the parent's task line.
-/// Event kinds this build does not know are skipped; none of them changes
-/// what a briefing contains.
 #[test]
 fn a_recorded_subagents_first_briefing_names_no_parent() {
     let log: serde_json::Value = serde_json::from_str(include_str!(
@@ -1041,7 +1027,6 @@ fn a_targets_event_holds_paths_only_and_from_an_older_generation_is_refused() {
 
 const MINUTE: u64 = 60_000;
 
-/// A prompt's line digests, for prompts that differ only after `shared`.
 fn template(shared: usize, own: &str) -> Vec<String> {
     let mut lines: Vec<String> = (0..shared).map(|line| format!("{line:032x}")).collect();
     lines.push(format!("{:0>32}", own));
@@ -1199,9 +1184,6 @@ fn brief_with(
     }
 }
 
-/// Roadmap C7, as the core decides it: what the daemon found in flight in
-/// another worktree is told to a session whose own files mention it, once
-/// per signature, beside any message.
 #[test]
 fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_worktree() {
     let mut state = ready();
@@ -1331,7 +1313,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
     assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
 }
 
-/// `count` in-flight signatures of one worktree, each a name of its own.
 fn many_inflight(count: usize) -> Vec<langspan_core::InflightSymbol> {
     (0..count)
         .map(|n| langspan_core::InflightSymbol {
@@ -1341,9 +1322,6 @@ fn many_inflight(count: usize) -> Vec<langspan_core::InflightSymbol> {
         .collect()
 }
 
-/// Brief `session` as the daemon does, offering at most
-/// `INFLIGHT_CANDIDATES` of `all` it was not told, until it was told every
-/// one. Returns the names told, in order, and the clock after.
 fn tell_every(
     state: &mut State,
     session: &str,
@@ -1369,8 +1347,6 @@ fn tell_every(
     (told, now)
 }
 
-/// Offer every one of `all` again, unfiltered, as a briefing window that
-/// came round to them would, and return the names told again.
 fn told_again(
     state: &mut State,
     session: &str,
@@ -1386,12 +1362,6 @@ fn told_again(
     again
 }
 
-/// What a session was told is remembered for as many signatures as it can
-/// be offered in turn (review comment 4704678374): the daemon's briefing
-/// window now rotates over every in-flight row, so a memory smaller than
-/// the rows would tell the oldest again. At the limit nothing is told
-/// twice; one past it, every signature is still told once, and only one of
-/// the oldest is forgotten.
 #[test]
 fn a_session_is_told_each_in_flight_signature_once_up_to_its_memory() {
     let limit = langspan_core::MAX_INFLIGHT_TOLD;
@@ -1517,7 +1487,6 @@ fn start_brief(state: &mut State, session: &str, deliver: bool, now: u64) -> Bri
     }
 }
 
-/// The files a starting briefing names, and how many it counts.
 fn recent(state: &mut State, session: &str, deliver: bool, now: u64) -> (Vec<(String, u64)>, u32) {
     let recent = start_brief(state, session, deliver, now).recent;
     let named = recent.iter().flat_map(|recent| &recent.paths);

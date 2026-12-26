@@ -2,12 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::*;
 
-/// Names the index was asked about, each with the first asked files that mention it.
 pub type Mentioned = BTreeMap<String, BTreeSet<String>>;
 pub const MENTIONED_FILES: usize = BRIEF_PATHS + 1;
 
-/// One in-flight signature, as remembered once told to a session: a change
-/// of signature is a new key, so it is told again.
 pub(crate) fn inflight_key(item: &InflightSymbol) -> String {
     fingerprint(&format!(
         "{}\n{}\n{}\n{}\n{}",
@@ -15,12 +12,6 @@ pub(crate) fn inflight_key(item: &InflightSymbol) -> String {
     ))
 }
 
-/// The events of a briefing delivering the in-flight lines `keys` to
-/// `session_id`, none when there is none: their delivery, and the telling of
-/// the interface notices of this generation whose every change those lines
-/// show by its new name and signature. Such a line tells what the notice
-/// tells, so the hold does not tell it again (issue #917). Notices told
-/// before are left out; at most `BRIEF_INTERFACE_NOTICES`.
 pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<String>) -> Vec<Event> {
     if keys.is_empty() {
         return Vec::new();
@@ -148,9 +139,6 @@ pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError>
     Ok(())
 }
 
-/// The session to correlate an observed interface change on `path` with:
-/// a unique live admission holder when the scan beats the post-tool hook,
-/// otherwise the last session that reported editing `path`.
 pub(crate) fn interface_change_author(
     state: &State,
     workspace_id: &WorkspaceId,
@@ -171,9 +159,6 @@ pub(crate) fn interface_change_author(
         .map(|(session, _)| session.to_owned())
 }
 
-/// The interface notices other sessions caused in `me`'s workspace and in
-/// the other worktrees of its repository, within the briefing horizon, in the
-/// order they are held.
 fn notices_for<'a>(
     state: &'a State,
     me: &'a Session,
@@ -197,8 +182,6 @@ fn notices_for<'a>(
         })
 }
 
-/// The names other sessions changed that may be used in `files`, for the
-/// index to look up there: not one changed only in the one file asked about.
 pub fn names_changed_for(
     state: &State,
     session_id: &str,
@@ -215,7 +198,6 @@ pub fn names_changed_for(
         .collect()
 }
 
-/// Bytes, more than a text shows.
 const SHOWN_BYTES: usize = 2048;
 
 fn names_function(task: &str, name: &str) -> bool {
@@ -253,11 +235,6 @@ fn task_rename(
             .is_some_and(|task| names_function(task, &change.name))
 }
 
-/// The interface notices that touch `concerned` (the files `me` works on or
-/// has read), by what the index finds each name `mentioned` in, or by the
-/// `called` names (issue #917): each notice's ID, the names it touches them
-/// by, and what is shown of it. One rule for the briefing and for the hold
-/// (issue #214). Only a briefing can also tell an unheard task rename.
 pub(crate) fn interface_impacts<'a>(
     state: &'a State,
     me: &'a Session,
@@ -342,8 +319,6 @@ pub(crate) fn untold(
     (notice_ids.iter().filter(|id| !known(id)).cloned()).collect()
 }
 
-/// The interface notices told to `session_id` in this generation (issue
-/// #214), newest first.
 pub(crate) fn told_notices<'a>(
     state: &'a State,
     session_id: &str,
@@ -356,11 +331,6 @@ pub(crate) fn told_notices<'a>(
         .flat_map(|activity| &activity.notices_told)
 }
 
-/// The interface hold (issue #881): a host's write to a file that mentions a
-/// name another session changed, or whose text calls that name (both in
-/// `called`, issue #917), from a session not yet told of that change, is refused, and
-/// the refusal tells it. So no such write is admitted before its session was
-/// told; the retry is admitted.
 pub(crate) fn interface_hold(
     state: &State,
     me: &Session,

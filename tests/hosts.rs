@@ -37,7 +37,6 @@ mod turn_events;
 #[path = "hosts/user_install.rs"]
 mod user_install;
 
-/// Process 1, which belongs to the superuser, as LangSpan identifies it.
 fn the_first_process() -> langspan_core::ProcessIdentity {
     use sha2::{Digest, Sha256};
     #[cfg(target_os = "macos")]

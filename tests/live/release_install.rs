@@ -1,20 +1,4 @@
 #![cfg(unix)]
-//! Issue #85, against a real published release: the release carries every
-//! asset and each archive's attestation verifies, the release's own
-//! `install.sh` installs it and writes nothing else, and the npm launcher
-//! staged from its `SHA256SUMS` runs the verified binary unchanged.
-//!
-//! The owner runs it; it downloads from GitHub and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! LANGSPAN_LIVE_RELEASE=1 cargo nextest run --test live --run-ignored only release_install::
-//! ```
-//!
-//! `LANGSPAN_RELEASE=vX.Y.Z` picks a release; the default is the latest.
-//! It needs `gh` signed in to github.com, `node` and `npm`. Each test runs
-//! in a temporary `HOME`, except `gh`, which a wrapper runs with the real
-//! `HOME` so that its own sign-in applies; the test never reads it.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -50,7 +34,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The release under test, as `vX.Y.Z`.
 fn tag() -> String {
     std::env::var("LANGSPAN_RELEASE").unwrap_or_else(|_| {
         let out = run(Command::new("gh").args([
@@ -60,7 +43,6 @@ fn tag() -> String {
     })
 }
 
-/// A fresh folder with an empty `home` and a `gh` that keeps its sign-in.
 struct Scratch {
     base: PathBuf,
 }
@@ -77,9 +59,6 @@ impl Scratch {
         for dir in ["home", "work", "bin"] {
             fs::create_dir_all(base.join(dir)).unwrap();
         }
-        // The real gh, run with the real HOME: on macOS its sign-in is in
-        // the login keychain, which gh finds through HOME. The test never
-        // reads the sign-in; everything else runs in the temporary home.
         let found = run(Command::new("sh").args(["-c", "command -v gh"]));
         let gh = text(&found.stdout).trim().to_owned();
         let real_home = std::env::var("HOME").unwrap();
@@ -103,7 +82,6 @@ impl Scratch {
         self.base.join("work")
     }
 
-    /// A command in the temporary home, with the `gh` wrapper first on PATH.
     fn command(&self, program: &str) -> Command {
         let bin = self.base.join("bin");
         let mut command = if program == "gh" {
@@ -132,7 +110,6 @@ impl Scratch {
         run(&mut gh);
     }
 
-    /// Every file under `home`, relative to it.
     fn home_files(&self) -> BTreeSet<String> {
         let mut found = BTreeSet::new();
         let mut pending = vec![self.home()];

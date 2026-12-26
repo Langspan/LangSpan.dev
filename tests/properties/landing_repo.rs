@@ -1,4 +1,3 @@
-//! A disposable Git graph. Each test chooses the parents of its commits.
 use std::{
     path::PathBuf,
     time::{Duration, Instant},

@@ -1,4 +1,3 @@
-//! Process observations and verified resumes of hooked sessions.
 use crate::{
     Command, CoreError, Decision, ErrorCode, Event, LivenessStatus, Outcome, SessionLiveness,
     State, error, validate_session_liveness,
@@ -10,9 +9,6 @@ impl State {
     }
 }
 
-/// Whether `next` says nothing `prior` did not: the same process, status
-/// and generation. Only the time differs, and a durable event for that
-/// alone grew one store to 9.9 million liveness events.
 fn same_reading(prior: &SessionLiveness, next: &SessionLiveness) -> bool {
     prior.session_id == next.session_id
         && prior.process == next.process

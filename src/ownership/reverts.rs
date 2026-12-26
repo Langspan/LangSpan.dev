@@ -1,8 +1,3 @@
-//! A commit that removes lines a live peer added recently (issue #737).
-//!
-//! `commit --mine` holds such a commit once per peer; repeated, it goes
-//! through. Short lines (braces, blanks) are ignored.
-
 use super::attribution::lines_of;
 use super::commit::made_by;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
@@ -17,12 +12,9 @@ use std::{
     time::Instant,
 };
 
-/// Moves of `HEAD` read for commits peers made.
 const MAX_MOVES: usize = 64;
-/// Minimum trimmed byte length for a removed line to count as a revert.
 pub(crate) const MIN_TEXT: usize = 4;
 
-/// Lines a commit would remove that a live peer added.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub(crate) struct Revert {
     pub(crate) path: String,
@@ -39,7 +31,6 @@ impl Revert {
     }
 }
 
-/// Per path, per line key: the live peers that added that line.
 #[derive(Debug, Default)]
 struct PeerLines(BTreeMap<String, BTreeMap<String, BTreeSet<String>>>);
 
@@ -53,8 +44,6 @@ impl PeerLines {
             .insert(session.to_owned());
     }
 
-    /// Lines of `paths` added by live peers in journal entries or recent `commit --mine`
-    /// commits, excluding lines `me` also added.
     fn read(
         me: &str,
         root: &Path,
@@ -96,8 +85,6 @@ impl PeerLines {
     }
 }
 
-/// The latest `commit --mine` commits `HEAD` moved to, newest first, each
-/// with the session that made it.
 pub(crate) fn mine_commits(
     root: &Path,
     deadline: Instant,
@@ -119,7 +106,6 @@ pub(crate) fn mine_commits(
     Ok(listed.lines().filter_map(made).collect())
 }
 
-/// Hunks of `path` that remove a non-trivial line added by a peer: one `Revert` per hunk and peer.
 fn reverted<'a>(
     path: &str,
     hunks: impl IntoIterator<Item = &'a Hunk>,
@@ -153,7 +139,6 @@ fn reverted<'a>(
     found
 }
 
-/// Live-peer lines that `staged` would remove, if `me` was not already held for them.
 pub(super) fn held(
     state_dir: &Path,
     root: &Path,
@@ -207,7 +192,6 @@ mod tests {
     const ALICE: &str = "claude-code.alice";
     const BOB: &str = "claude-code.bob";
 
-    /// Alice added `lines` to `path`.
     fn alices(path: &str, lines: &[&str]) -> PeerLines {
         let mut peers = PeerLines::default();
         for line in lines {

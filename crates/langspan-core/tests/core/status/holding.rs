@@ -1,4 +1,3 @@
-//! Default status must show every holder when the live records fit the budget.
 use super::{NOW, base, lease, records, session, size};
 use langspan_core::{LeaseStatus, shrink_status, status_view};
 use proptest::prelude::*;

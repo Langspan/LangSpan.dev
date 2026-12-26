@@ -1,5 +1,3 @@
-//! Runs a process group to a deadline, draining both pipes concurrently.
-
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
@@ -77,7 +75,6 @@ fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, 
         .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
 }
 
-/// Keeps the bytes read so far available to the caller at its deadline.
 fn read_pipe(
     pipe: Option<impl Read + Send + 'static>,
     limit: Capture,
@@ -158,7 +155,6 @@ pub(crate) fn run_to_stderr(
     result
 }
 
-/// Maximum time `stop` waits for a killed child to exit before returning.
 const STOP_WAIT: Duration = Duration::from_secs(1);
 
 fn stop(child: Child, group: &super::group::ProcessGroup) -> io::Result<()> {
@@ -297,7 +293,6 @@ pub(crate) fn run_configured(
     run(&mut command, deadline, stdout, stderr)
 }
 
-/// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
 pub(crate) fn run(
     command: &mut Command,
     deadline: Instant,
@@ -307,7 +302,6 @@ pub(crate) fn run(
     run_with_input(command, Stdio::null(), deadline, stdout, stderr)
 }
 
-/// As `run`, with `input` as the program's standard input.
 pub(crate) fn run_with_input(
     command: &mut Command,
     input: Stdio,
@@ -320,7 +314,6 @@ pub(crate) fn run_with_input(
 }
 
 const LOOK: Duration = Duration::from_millis(100);
-/// How long a helper may keep the pipes open after its program. Then errors may miss their end, output may not.
 const LEFT_OPEN: Duration = Duration::from_secs(1);
 
 fn execute(
@@ -384,7 +377,6 @@ fn execute(
         })
     })();
 
-    // Successful helpers (a Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
         stop(child, &group).map_err(RunError::Wait)?;
     }

@@ -39,7 +39,6 @@ pub(super) fn after(operation: &Operation, config: &Config) -> Option<&'static s
     after_a_commit(&config.state_dir, own.as_ref().unwrap_or(&config.root))
 }
 
-/// The commit in `langspan line back COMMIT`, when the command is nothing else.
 fn goes_back(command: &str) -> Option<&str> {
     let alone = match leading_cd(command) {
         Some(_) => command.split_once("&&")?.1,

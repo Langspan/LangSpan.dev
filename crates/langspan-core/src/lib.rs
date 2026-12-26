@@ -1,6 +1,3 @@
-//! Pure coordination decisions and event replay. Time and identifiers are supplied
-//! by the caller; this crate performs no I/O and cannot fence filesystem writers.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -145,9 +142,6 @@ impl Decision {
     }
 }
 
-/// Validate a command and describe its complete transition without changing state.
-/// The caller persists the returned events and receipt atomically before applying
-/// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
     match decide_checked(state, command, request_id, now_ms) {
         Ok(mut decision) => {
@@ -505,7 +499,6 @@ fn decide_checked(
                 workspace: status_line::workspace_at(state, root).cloned(),
             }))
         }
-        // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::StatusRecords { .. }
         | Command::Version
@@ -517,9 +510,6 @@ fn decide_checked(
     }
 }
 
-/// Replay an event, rejecting invalid references or transitions before mutation.
-/// Events carry decisions rather than a clock: expiry ordering is established by
-/// the writer calling `expiry_events` before command admission and persistence.
 pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
     match event {
         Event::Remembered { note, .. } => messages::apply_remembered(state, note)?,
@@ -716,7 +706,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Return stable, lease-ID ordered expiration events; do not change state.
 pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
     let mut events = lease_expiries(state, now_ms);
     events.extend(sessions::lifecycle::idle_session_ends(state, now_ms));

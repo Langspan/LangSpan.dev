@@ -1,22 +1,4 @@
 #![cfg(unix)]
-//! Issue #737 against the real Claude Code CLI: a peer session has just
-//! committed a line it added to `index.md` by hand, with `langspan commit
-//! --mine`; the agent rebuilds `index.md` from `records.txt`, which lacks that
-//! line, and commits it with `langspan commit --mine` in the same command,
-//! naming the generated file (no session's write made it). The commit is held
-//! once, naming the peer, and the agent's next actions are recorded.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_revert_hold::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. The peer is a second session whose
-//! writes are reported to LangSpan as its hook events before the agent starts.
-//! Only named tools are allowed; no prompt is answered and no mode that skips
-//! prompts is used.
 
 use serde_json::{Value, json};
 use std::{
@@ -41,7 +23,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// The peer's whole `Write` of `file`, as its hooks report it.
 fn peer_writes(state: &Path, work: &Path, call: &str, file: &str, content: &str) {
     let path = work.join(file);
     let input = json!({"file_path": path, "content": content});

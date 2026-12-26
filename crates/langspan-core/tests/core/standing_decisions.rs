@@ -1,6 +1,3 @@
-//! Standing decisions (issue #30): what a decision may hold, and which of
-//! its lines a write reverses. Pure rules over constructed text.
-
 use langspan_core::{
     DECISION_LINE_BYTES, ReversalKind, StandingDecision, reversals, validate_standing_decision,
 };

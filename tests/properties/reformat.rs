@@ -1,22 +1,8 @@
-//! Properties of `reformat::authors` and the tokens it compares (issues
-//! #98, #124, #141 and #158). Compiled into the library's tests from
-//! `src/ownership/reformat.rs`, as the module is private to the crate.
-//!
-//! - A rewrite that keeps every token in order (a formatter's) is credited to
-//!   the authors of the lines it replaces, never to the session whose command
-//!   ran the formatter for lines it didn't write, whether or not another
-//!   session's command ran meanwhile (#98, #124, #141). Lines in `HEAD` are
-//!   the command's session's only when no other command overlapped.
-//! - In Python a logical line's indentation is a token: re-indenting it is
-//!   not a reformat, while re-wrapping a call inside its parentheses is
-//!   (#158).
-
 use super::*;
 use crate::text::source_tokens::tokens;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 
-// Each property module of the library loads its own copy.
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "generators.rs"]
 mod generators;
@@ -35,9 +21,6 @@ fn config() -> ProptestConfig {
     )
 }
 
-/// A file of lines built from distinct words, each line with its author
-/// (`None`: in `HEAD`), and the same words laid out again: other line breaks
-/// and indentation, every word kept in order.
 #[derive(Debug, Clone)]
 struct Relayout {
     before: Vec<(Option<&'static str>, String)>,

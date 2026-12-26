@@ -34,8 +34,6 @@ impl Log {
         .unwrap()
     }
 
-    /// Twenty days of registrations, enough for several slices, with a start
-    /// every fifth day, whose marker a compaction may keep.
     fn fill(&self, name: &str) {
         for day in 0..20u64 {
             let mut store = self.open(name);
@@ -66,8 +64,6 @@ fn rows(path: &Path, sql: &str) -> Vec<String> {
     rows.collect::<Result<_, _>>().unwrap()
 }
 
-/// What is stored, with the events up to `through`: each start after a copy
-/// stamps its own clock on the events it adds.
 fn kept(path: &Path, through: i64) -> [Vec<String>; 4] {
     let events = format!(
         "SELECT seq || digest || event_json FROM events WHERE seq <= {through} ORDER BY seq"
@@ -136,9 +132,6 @@ fn a_compaction_in_slices_leaves_what_one_transaction_leaves() {
     assert!(super::super::chain::verify(&log.path("sliced")).unwrap().ok);
 }
 
-/// Requests answered between slices, and a coordinator stopped part way,
-/// lose nothing: the log checks at every slice, a start gives the same
-/// state, and the next compaction deletes the rest.
 #[test]
 fn a_compaction_stopped_part_way_is_whole_and_the_next_one_finishes_it() {
     let log = Log::new("stopped");
@@ -280,8 +273,6 @@ fn a_compaction_by_hand_commits_slice_after_slice() {
     assert!(super::super::chain::verify(&path).unwrap().ok);
 }
 
-/// A plan worked out before another compaction ran describes a log that is
-/// no longer there.
 #[test]
 fn a_plan_older_than_another_compaction_is_refused() {
     let log = Log::new("stale");

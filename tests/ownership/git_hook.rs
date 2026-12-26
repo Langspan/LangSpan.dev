@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! The Git `pre-commit` hook that guards commits made outside agent shells
-//! (roadmap B8), through the real executable, a real daemon, a real Git
-//! repository and journal entries made by constructed Claude Code events.
-//! Processes, Git and the daemon are what is verified here.
 
 use crate::support;
 
@@ -57,7 +53,6 @@ impl Fixture {
             .unwrap()
     }
 
-    /// An agent's Bash call running `command`, as its pre and post hooks see it.
     fn bash(&self, session: &str, call: &str, command: &str) -> Output {
         self.claude_bash(session, "PreToolUse", call, command);
         let output = Process::new("/bin/sh")
@@ -85,7 +80,6 @@ impl Fixture {
     }
 }
 
-/// The owner's terminal: `git add -A && git commit`.
 fn terminal_commit(f: &Fixture) -> Output {
     git(&f.work(), &["add", "-A"]);
     git_command(&f.work())

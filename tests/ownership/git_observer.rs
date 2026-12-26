@@ -437,7 +437,6 @@ fn metadata_bounds_reject_the_whole_scan() {
     assert!(error.contains("bound"), "{error}");
 }
 
-/// No number of branches is too many, nor are the 5 MB Git needs to list these.
 #[test]
 fn every_branch_is_listed_however_many_there_are() {
     let repo = Repo::new();
@@ -453,7 +452,6 @@ fn every_branch_is_listed_however_many_there_are() {
     assert_eq!(Some(&last.tree), snapshot.head_tree.as_ref());
 }
 
-/// A submodule is opaque.
 #[test]
 fn a_submodule_is_recorded_as_present_and_never_read_into() {
     let repo = Repo::new();
@@ -506,8 +504,6 @@ fn a_submodule_is_recorded_as_present_and_never_read_into() {
     assert!(observer::diff(&Some(before), &after).is_empty());
 }
 
-/// Files outside a sparse checkout are
-/// neither present nor deleted.
 #[test]
 fn a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted() {
     let repo = Repo::new();
@@ -558,8 +554,6 @@ fn git_status(root: &Path, arguments: &[&str]) -> bool {
         .success()
 }
 
-/// A scan during a merge or a rebase that
-/// stopped on a conflict.
 #[test]
 fn a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts() {
     for operation in ["merge", "rebase"] {
@@ -642,7 +636,6 @@ fn stalled_git_child() {
     assert!(error.contains("deadline"), "{error}");
 }
 
-/// `--attr-source` came with Git 2.41. The stand-in refuses it as older ones do.
 #[test]
 fn a_git_older_than_attr_source_is_asked_without_it() {
     let repo = Repo::new();

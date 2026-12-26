@@ -98,7 +98,6 @@ impl Folder {
         }
     }
 
-    /// Git ends well here even when it could not write a file: only what it says tells.
     fn switches(&self, to: &str) -> Result<Option<String>, Error> {
         let how = ["checkout", "--quiet", "--no-overwrite-ignore", "--detach"];
         let (status, _, errors) = self.on_index(&[how.as_slice(), &[to]].concat())?;

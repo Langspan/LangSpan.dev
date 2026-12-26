@@ -57,12 +57,8 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-/// So often a file that a session read or edited is read again though no stamp
-/// moved, for what none shows: a write through a memory map that is still open.
 pub(super) const READ_AGAIN_EVERY: Duration = Duration::from_secs(30 * 60);
 
-/// How often each checkout with a live session is looked at, however long
-/// nothing stirs, and how long a look counts in one without.
 const LONGEST_REST: Duration = Duration::from_secs(30);
 
 pub(super) struct Owner {
@@ -74,14 +70,10 @@ pub(super) struct Owner {
     scan_every: Duration,
     urgent_after: Duration,
     next_scan: Instant,
-    /// When an urgent scan may start. All checkouts share one allowance: a
-    /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
     looked: BTreeMap<String, Instant>,
     read_again: BTreeMap<String, Instant>,
-    /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
-    /// When a scan last found something, or a session last asked for one.
     stirred: Instant,
     unindexed: BTreeMap<String, IndexJob>,
     pub(super) next_liveness: Instant,
@@ -91,7 +83,6 @@ pub(super) struct Owner {
     last_maintenance_error: Option<String>,
     urgent: VecDeque<String>,
     named: BTreeMap<String, BTreeSet<String>>,
-    /// Looked at whole since anything but a named edit was done there.
     settled: BTreeSet<String>,
     left_to_hooks: BTreeSet<String>,
     next_compaction: Instant,
@@ -122,11 +113,6 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
         || state.leases().any_live(now)
 }
 
-/// While something stirs in one of `checkouts`, each gets a fiftieth of a core
-/// and all of them a tenth, or a fifth where looks take long. The rest grows to
-/// a quarter of the `quiet` since, until each checkout has its `LONGEST_REST`
-/// or looks take a tenth of the time. A `most` shortened for a test stays the
-/// longest.
 pub(super) fn rest_of_turn(
     took: Duration,
     most: Duration,
@@ -369,7 +355,6 @@ impl Owner {
         }
     }
 
-    /// Folders in which one agent works, no person, and hooks tell what it does.
     fn agents_alone(&self) -> BTreeSet<String> {
         let state = self.parts.store.state();
         let folders = self.parts.directory.join("folders");
@@ -454,7 +439,6 @@ impl Owner {
         }
     }
 
-    /// Whether a first scan got further and has more to read.
     fn goes_on(&mut self, workspace_id: &str, unread: u64) -> bool {
         let before = self.unread.insert(workspace_id.to_owned(), unread);
         unread > 0 && before.is_none_or(|before| before == 0 || unread < before)
@@ -639,8 +623,6 @@ impl Owner {
         known.into_iter().collect()
     }
 
-    /// Puts each checkout without a live session, once its last look is old,
-    /// in the state it has in a new process: nothing is claimed as current.
     fn leave_unlooked(&mut self, now: Instant) {
         let live = langspan_core::live_workspaces(self.parts.store.state());
         let mut left = Vec::new();

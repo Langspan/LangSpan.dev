@@ -1,9 +1,3 @@
-//! The daemon's single SQLite owner. The caller holds the lifetime OS lock.
-//!
-//! Decisions are applied to a private candidate state, persisted with their
-//! receipts, and published only after commit. Receipts retain original outcomes;
-//! replay validity is calculated from the current recovered state.
-
 use faults::{FaultPoint, Faults, StoreEnv};
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
@@ -37,27 +31,17 @@ use std::time::Duration;
 
 const LOG_BYTES: i64 = 64 * 1024 * 1024;
 
-/// The scan failure recorded when a workspace's root or Git directory now
-/// names another checkout. Admission reads it back from the state.
 pub const IDENTITY_CHANGED: &str =
     "Git identity changed since the previous scan; register the replacement as a new workspace";
 
-/// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
 pub fn wall_now_ms() -> u64 {
     UnixMs::now().as_millis()
 }
 
-/// A read answer's body stops before this many bytes, leaving the rest of
-/// the 64 KiB frame for the envelope and JSON escaping of the envelope.
 pub const PAGE_BUDGET_BYTES: usize = 48 * 1024;
 
-/// The smallest status-records page a reader can ask for. It leaves room for
-/// at least one part of a record however its text escapes, so every page
-/// moves the cursor on.
 pub const MIN_PAGE_BYTES: usize = 1024;
 
-/// A history's answer stops before this many bytes: the MCP result carries
-/// it twice, once escaped again as text, inside one 64 KiB frame.
 pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
@@ -91,13 +75,9 @@ pub use paging::event_fits_page;
 pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
-/// The store format this build writes. No program before it opens this one.
 const SCHEMA_VERSION: i64 = 12;
 pub const OLDEST_FORMAT: i64 = 9;
 
-/// The newest build that has opened the store (ADR 0038): one row, raised by
-/// a later build and never lowered, so that an earlier build that cannot read
-/// the store names the build that can.
 const NEWEST_WRITER: &str = "CREATE TABLE newest_writer (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     version TEXT NOT NULL
@@ -118,7 +98,6 @@ pub(crate) fn is_to_be_carried_along(path: &Path) -> bool {
     format_of(path).is_some_and(|format| (OLDEST_FORMAT..SCHEMA_VERSION).contains(&format))
 }
 
-/// Why this build refuses the store at `path`, if it does.
 pub(crate) fn unsupported_store(path: &Path) -> StoreResult<Option<String>> {
     chain::read_only(path, |connection| {
         Ok(check_existing_store(connection, path)
@@ -138,8 +117,6 @@ fn move_aside(path: &Path) -> String {
     )
 }
 
-/// Whether the file holds a store: `false` for one not written yet. A store
-/// of any other format is refused as it is.
 fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<bool> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
@@ -225,8 +202,6 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
 
 const MAX_VERSION_BYTES: usize = 64;
 
-/// A release version's three numbers, at most `MAX_VERSION_BYTES` long;
-/// `None` for anything else. A pre-release or build suffix is ignored.
 fn release(version: &str) -> Option<[u64; 3]> {
     if version.len() > MAX_VERSION_BYTES {
         return None;
@@ -239,9 +214,6 @@ fn release(version: &str) -> Option<[u64; 3]> {
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-/// A response's `lease_valid`: for an outcome that names a lease, whether
-/// that lease is active, of the current generation and unexpired at
-/// `now_ms`; `None` for any other outcome.
 pub(crate) fn lease_valid(state: &State, outcome: &Outcome, now_ms: u64) -> Option<bool> {
     let lease_id = match outcome {
         Outcome::Admitted { lease } => Some(&lease.lease_id),
@@ -268,44 +240,26 @@ pub struct Execution {
 pub struct Store {
     connection: Connection,
     state: Arc<State>,
-    /// The sequence through which a compaction removed events
-    /// (`retention::compacted_seq`). Zero when none did.
     compacted_seq: u64,
-    /// The events committed since the newest snapshot, counting those the
-    /// start replayed; at `snapshot_every` the next commit writes one.
     since_snapshot: u64,
-    /// `retention::SNAPSHOT_EVERY`, which a test lowers.
     snapshot_every: u64,
-    /// The events the start replayed after the newest snapshot.
     replayed_at_open: u64,
-    /// Wall-clock Unix milliseconds, stamped on every event and receipt so
-    /// that retention can tell their age. Not the daemon's monotonic clock,
-    /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     compaction_gate: Option<std::path::PathBuf>,
     scans: std::collections::HashMap<String, baseline::Previous>,
-    /// The files no scan got to since a switch of the checkout they are in.
     behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
-    /// The daily compaction, while it is applied.
     deleting: Option<retention::Deleting>,
-    /// The digest the next event chains from, or the rows still to chain
-    /// (`chain`).
     head: String,
     last_save_failed: bool,
     next_walk_for_idle_sessions_ms: u64,
 }
 
-/// Error text when an event's JSON exceeds the event-page budget (S11).
 const EVENT_TOO_LARGE_MESSAGE: &str =
     "the resulting event exceeds the event-page transport budget; send a smaller request";
 
-/// The files of a large scan are in rows named after the workspace, a slash
-/// and a number: no workspace has a slash in its name.
 const FORGET_PARTS: &str = "DELETE FROM git_snapshots
      WHERE workspace_id > ?1 || '/' AND workspace_id < ?1 || '0'";
 
-/// Returned by `Store::commit_with_snapshot` when any event's JSON
-/// exceeds `paging::event_fits_page` (S11).
 #[derive(Debug)]
 struct EventTooLargeError;
 
@@ -321,8 +275,6 @@ impl std::fmt::Display for EventTooLargeError {
 
 impl std::error::Error for EventTooLargeError {}
 
-/// Serializes `events` for storage and refuses any event whose JSON
-/// exceeds `paging::event_fits_page` (S11) before any write occurs.
 fn encode_events_for_commit(events: &[Event]) -> StoreResult<Vec<String>> {
     let mut encoded = Vec::with_capacity(events.len());
     for event in events {
@@ -340,7 +292,6 @@ impl Store {
         Self::open_with_clocks(path, None, Box::new(wall_now_ms))
     }
 
-    /// Open with the wall clock that stamps records' ages for retention.
     pub fn open_with_clocks(
         path: &Path,
         clock_ms: Option<u64>,
@@ -442,10 +393,6 @@ impl Store {
         Ok(store)
     }
 
-    /// Test hook for issue #1921: with `Some(events)`, write a snapshot that
-    /// deletes nothing every `events` events instead of every
-    /// `retention::SNAPSHOT_EVERY`, so a test can cross it. Returns how many
-    /// events this store's start replayed after its newest snapshot.
     #[doc(hidden)]
     pub fn snapshot_hook(&mut self, every: Option<u64>) -> u64 {
         if let Some(events) = every {
@@ -526,9 +473,6 @@ impl Store {
                         });
                         Outcome::Decisions { decisions, next }
                     }
-                    // Within the daemon's frame. The MCP result carries the
-                    // answer twice, once escaped again as text, so the MCP
-                    // adapter trims it once more against its encoded result.
                     Outcome::Recall { mut recall } => {
                         recall.shrink_until(|recall| fits(recall, RECALL_BUDGET_BYTES));
                         Outcome::Recall { recall }
@@ -569,7 +513,6 @@ impl Store {
         Ok(self.execution(outcome, false, now_ms))
     }
 
-    /// A command answered from the event log, not decided by the core.
     fn stored(
         &mut self,
         command: &Command,
@@ -753,9 +696,6 @@ impl Store {
         Ok(())
     }
 
-    /// `recover`, then record this build as the newest writer if it is. When
-    /// a newer build wrote the store and this one cannot read it, the error
-    /// is one line naming that build (ADR 0038).
     fn as_newest_writer(
         recovered: StoreResult<(State, u64)>,
         connection: &Connection,
@@ -794,10 +734,6 @@ impl Store {
         Ok(recovered)
     }
 
-    /// The state the newest snapshot and the events after it give, and how
-    /// many events were replayed. Receipts are not read: they only answer
-    /// retries, and a retry of one this build cannot read is settled then
-    /// (`replay`). The coordinator counts those once it answers.
     fn recover(connection: &Connection) -> StoreResult<(State, u64)> {
         let (mut state, snapshot_seq) = retention::snapshot(connection)?;
         let mut replayed = 0u64;
@@ -814,8 +750,6 @@ mod tests {
     use super::sql::*;
     use super::*;
 
-    /// The line journal is synced as this store is (ADR 0026): a stronger
-    /// setting here asks for one there.
     #[test]
     fn a_commit_is_synced_by_fsync_alone() {
         let path = std::env::temp_dir().join(format!(
@@ -1064,8 +998,6 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
     }
 
-    /// The lookups of one message, made in the daemon's request handler,
-    /// use their partial indexes.
     #[test]
     fn the_request_lookups_read_their_indexes() {
         let directory = std::env::temp_dir().join(format!(
@@ -1210,7 +1142,6 @@ mod tests {
         assert_eq!(release(&format!("{at_bound}a")), None);
     }
 
-    /// A refusal is kept as a receipt alone: there is no state to copy.
     #[test]
     fn a_commit_without_events_keeps_the_same_state() {
         let directory =

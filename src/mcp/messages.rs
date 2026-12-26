@@ -35,7 +35,6 @@ args_structs! {
 }
 
 impl SendMessageArgs {
-    /// The command it asks for.
     pub(super) fn command(self) -> langspan_core::Command {
         langspan_core::Command::SendMessage {
             workspace_id: self.workspace_id,

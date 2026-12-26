@@ -1,12 +1,3 @@
-//! Shell commands run by an agent: the files a few literal forms will write,
-//! and what a command really changed, found by comparing the workspace before
-//! and after it ([ADR 0011](../docs/adr/0011-shell-writes.md)).
-//!
-//! The parser is pure and conservative: anything outside its small grammar is
-//! "unknown", never a guess. The snapshot reads Git and file contents within
-//! bounds and a deadline; when a bound is hit it is incomplete, and nothing is
-//! inferred from it.
-
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 
@@ -38,12 +29,6 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-/// The longest a shell call is supported to run: two hours, the longest
-/// Claude Code lets a `run_in_background` command run (a foreground call
-/// stops at ten minutes). Until then an unfinished run counts as running,
-/// so the run records and edit marks it needs are kept; after it, a run
-/// whose result never arrived is taken as abandoned, and a run whose result
-/// does arrive is credited with nothing (`outlived`).
 pub const RUN_LIFETIME_MS: u64 = 2 * 60 * 60 * 1000;
 const RECORD_LIMIT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
@@ -52,84 +37,42 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
     pub session_id: String,
-    /// The physical workspace the command ran in: its canonical root. Only
-    /// runs of the same workspace can contest each other's changes, since
-    /// changed paths are relative to it.
     pub workspace: PathBuf,
     pub started_ms: u64,
     pub admitted: bool,
-    /// The workspace before the command, or why it could not be taken.
     pub before: Result<Snapshot, String>,
     pub finished_ms: Option<u64>,
-    /// What the run changed, once finished; `None` when that is unknown.
     pub changed: Option<Vec<String>>,
-    /// Once finished: why the change set is unknown, or may lack files.
     #[serde(default)]
     pub unobserved: Option<String>,
-    /// Once finished: of `changed`, the paths attributed to no session.
     #[serde(default)]
     pub contested: Vec<String>,
-    /// Finished and compared, but the daemon has not yet recorded the
-    /// outcome. A redelivered post-tool hook records it then.
     #[serde(default)]
     pub pending: bool,
-    /// The files the command names as literal write targets, when its whole
-    /// write set parsed. Another session's overlapping run does not contest
-    /// a change to one of these unless it names the file too.
     #[serde(default)]
     pub named: Vec<String>,
-    /// The whole command parsed, so `named` is every file it can write.
-    /// Another session's change to any other file is not this run's.
     #[serde(default)]
     pub writes_only_named: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub process_unseen: bool,
-    /// Started in the background (Claude Code's `run_in_background`): it
-    /// may still be running after its call returns, so until
-    /// `RUN_LIFETIME_MS` after it started it contests other sessions' changes
-    /// as a running command does.
     #[serde(default)]
     pub background: bool,
-    /// The command runs `langspan` as someone (`message`, `commit --mine`,
-    /// `land`): while it runs, that command takes its sender from this
-    /// record (issue #64, ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_sender: bool,
-    /// Host process that launched the pre-tool hook when `names_sender` is
-    /// set, so a CLI command in another independent host process in the same
-    /// checkout is not attributed to this session (issue #1013).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) caller: Option<langspan_core::ProcessIdentity>,
-    /// Sender-taking `langspan` invocations parsed from `command` (issue #1013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) sender_calls: Vec<sender::SenderCall>,
-    /// Once finished: of `changed`, the paths another session's hooked edit
-    /// tool made what they are now while this run was going. They are that
-    /// session's (its own hooks recorded them), not this run's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edited_elsewhere: Vec<String>,
-    /// Once finished: of `contested`, the paths part of whose change only
-    /// reformatted lines, journaled as the sessions' that wrote them
-    /// (issues #124 and #141).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reformatted: Vec<String>,
-    /// The command line, redacted and capped (`kept_command`), for a later
-    /// refusal to name. `None` in a record written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// The command runs a Git operation that changes the checkout
-    /// (`moves_checkout`), read from the whole command line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moves_checkout: bool,
-    /// Once finished: the checkout such a command left, when the checkout
-    /// changed while it ran (issue #139).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout: Option<CheckoutLeft>,
-    /// When the command started and finished on the daemon's clock
-    /// (`crate::time::clock`, time since boot, the same in every process on this
-    /// machine), unlike the wall-clock `started_ms` and `finished_ms`. A
-    /// checkout report can preserve this window across delayed delivery. The
-    /// finish is `None` until the run finishes.
     pub started_clock_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_clock_ms: Option<u64>,
@@ -141,13 +84,6 @@ impl Record {
         self.finished_clock_ms = Some(crate::time::clock::now_ms());
     }
 
-    /// A run's timing for its checkout run's report, as durations on the
-    /// daemon's clock read at `now_clock`: how long it ran and how long ago
-    /// it finished. A run not yet finished counts as finishing now, as does
-    /// a finish reading later than `now_clock` (taken before a reboot
-    /// restarted the clock). A reading from before a reboot that is earlier
-    /// than `now_clock` gives a wrong age; the daemon's run is then in a new
-    /// generation, so it explains no change from before the reboot.
     pub fn checkout_timing(&self, now_clock: u64) -> (u64, u64) {
         let finished = self.finished_clock_ms.unwrap_or(now_clock);
         (
@@ -156,15 +92,12 @@ impl Record {
         )
     }
 
-    /// A source finish usable by a coordinator sharing this boot clock.
     pub(crate) fn checkout_finish_clock(&self, now_clock: u64) -> Option<u64> {
         let started = self.started_clock_ms;
         let finished = self.finished_clock_ms?;
         (started <= finished && finished <= now_clock).then_some(finished)
     }
 
-    /// Of `changed`, the paths this run's session is credited with: neither
-    /// contested nor another session's edit.
     pub fn attributed(&self, changed: &[String]) -> Vec<String> {
         changed
             .iter()
@@ -173,8 +106,6 @@ impl Record {
             .collect()
     }
 
-    /// Whether the run took `RUN_LIFETIME_MS` or longer, by either clock: the
-    /// marks and records it needed may be gone.
     pub fn outlived(&self) -> bool {
         let took = |started: u64, finished: Option<u64>| {
             finished.unwrap_or_default().saturating_sub(started) >= RUN_LIFETIME_MS
@@ -183,8 +114,6 @@ impl Record {
             || took(self.started_clock_ms, self.finished_clock_ms)
     }
 
-    /// The time of day from which a finished edit overlapped this run: its
-    /// start, earlier by as much as the clock was set back since.
     fn overlaps_from(&self, now: Clocks) -> u64 {
         let since_boot = now.boot_ms.saturating_sub(self.started_clock_ms);
         let set_back = (self.started_ms + since_boot).saturating_sub(now.day_ms);
@@ -215,16 +144,12 @@ pub(crate) fn open_tools(state_dir: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// Open shell records for sender-taking commands running now in `workspace`.
 pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
     open_runs(state_dir)
         .filter(|record| record.names_sender && record.workspace == workspace)
         .collect()
 }
 
-/// Whether an agent's shell command that names `commit` is running now in
-/// the physical workspace `workspace`: a commit the Bash pre-tool guard
-/// has already decided, which the Git `pre-commit` hook lets through.
 pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
     open_runs(state_dir).any(|record| {
         record.workspace == workspace
@@ -235,13 +160,6 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
     })
 }
 
-/// Close the runs of `session_id` whose result never arrived, when the
-/// session's reply or the session itself ends: a call the host refused after
-/// the pre-tool hook (its permission check) sends no post event, and no call
-/// of a session's reply is still running once the reply has ended. Each is
-/// finished with its changes unknown, so until it is old it still contests
-/// overlapping runs as an unobserved run does, but it no longer counts as
-/// running (`sending_records`). Returns how many were closed.
 pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
@@ -268,8 +186,6 @@ pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
     closed
 }
 
-/// The identity of the physical workspace at `root`: its canonical path, or
-/// `root` itself when it cannot be resolved.
 pub fn workspace_identity(root: &Path) -> PathBuf {
     fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
 }
@@ -310,9 +226,6 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
     ))
 }
 
-/// Replace a file about commands in flight. It is not synced: no command
-/// outlives a power loss, the only thing that can leave the file torn, and a
-/// torn file is read as an incomplete observation (`is_torn`).
 fn replace_unsynced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::fs::local::replace_file(path, bytes, false)
 }
@@ -322,18 +235,12 @@ fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     replace_unsynced(path, &bytes).map_err(|e| format!("run record: {e}"))
 }
 
-/// Whether a record that could not be read is there all the same, written
-/// so shortly before a run started that what it told could be of a command
-/// going at the same time.
 fn is_torn(path: &Path, modified: u64, run: &Record) -> bool {
     modified.saturating_add(RUN_LIFETIME_MS) > run.started_ms
         && !ended_by_a_reboot(modified, run)
         && fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether a file was last written before this boot, taken as the earlier of
-/// what the clocks say now and said when `run` started: setting the wall clock
-/// must not make a file of this boot look older. Not known, it was not.
 fn ended_by_a_reboot(modified: u64, run: &Record) -> bool {
     let booted = |wall: u64, since_boot: u64| {
         (since_boot > 0)
@@ -358,8 +265,6 @@ fn since_boot_ms() -> u64 {
     SINCE_BOOT.get().unwrap_or_else(crate::time::clock::now_ms)
 }
 
-/// A run record or edit mark, when it is readable, within the bound and
-/// well-formed.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = crate::fs::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
     crate::text::read_or_skip(path, &bytes)
@@ -370,8 +275,6 @@ fn written_ms(path: &Path) -> Option<u64> {
     Some(written.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
-/// Every record file in the directory, with its kind and modification time,
-/// up to `MAX_RECORDS + 1` of them.
 fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
     let Ok(entries) = fs::read_dir(records(state_dir)) else {
         return Vec::new();
@@ -392,8 +295,6 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
         .collect()
 }
 
-/// Record the start of a run. Old records go first: a finished run no
-/// running one overlaps, and anything older than a day.
 pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     crate::fs::local::private_directory(&records(state_dir))
         .map_err(|e| format!("run records: {e}"))?;
@@ -426,15 +327,11 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
     write_record(&record_path(state_dir, operation_id, false), record)
 }
 
-/// The record of a run, running or finished.
 pub fn load(state_dir: &Path, operation_id: &str) -> Option<Record> {
     read_json::<Record>(&record_path(state_dir, operation_id, true))
         .or_else(|| read_json::<Record>(&record_path(state_dir, operation_id, false)))
 }
 
-/// Keep a finished run's outcome, compared but not yet recorded by the
-/// daemon, so that a retry records it instead of comparing again. Its
-/// snapshot is dropped; the change set it keeps is bounded by the snapshot's.
 pub fn computed(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     let mut pending = record.clone();
     pending.before = Err("finished".into());
@@ -442,7 +339,6 @@ pub fn computed(state_dir: &Path, operation_id: &str, record: &Record) -> Result
     write_record(&record_path(state_dir, operation_id, false), &pending)
 }
 
-/// Sync a run's kept outcome, for a synced retry entry that needs it.
 pub(crate) fn sync_computed(state_dir: &Path, operation_id: &str) -> Result<(), crate::Error> {
     let path = record_path(state_dir, operation_id, false);
     match crate::fs::local::read_private(&path, RECORD_LIMIT_BYTES)? {
@@ -451,7 +347,6 @@ pub(crate) fn sync_computed(state_dir: &Path, operation_id: &str) -> Result<(), 
     }
 }
 
-/// Mark a run finished and its outcome recorded. Its snapshot is dropped.
 pub fn finish(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     let mut done = record.clone();
     done.before = Err("finished".into());
@@ -461,11 +356,6 @@ pub fn finish(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(
     Ok(())
 }
 
-/// Of `changed`, the paths another session's shell run in the same physical
-/// workspace could also have written: one that overlapped this run in time
-/// and changed the same path, or whose changes are unknown (still running,
-/// or not observed). Runs in other workspaces sharing the state directory
-/// never contest: their paths name other files.
 pub(crate) fn contested(
     state_dir: &Path,
     operation_id: &str,
@@ -547,18 +437,12 @@ pub(crate) fn contested(
     contested.into_iter().collect()
 }
 
-/// The command text a run record and a change note keep, at most, in bytes,
-/// after redaction.
 pub const NOTE_COMMAND_BYTES: usize = 120;
-/// Change notes kept per workspace, and files noted per run, at most.
 const MAX_NOTES: usize = 4096;
 pub const MAX_NOTED_PER_RUN: usize = 256;
 const NOTE_LIMIT_BYTES: u64 = 4096;
 const NOTE_LIFETIME_MS: u64 = 7 * DAY_MS;
 
-/// The last shell command known to have changed one file: whose it was,
-/// its command line (redacted and capped), and the version it left. A
-/// refusal names it only while that version is still the one on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeNote {
     pub session_id: String,
@@ -568,9 +452,6 @@ pub struct ChangeNote {
     pub at_ms: u64,
 }
 
-/// A shell command line as a run record and change note keep it: likely
-/// secrets redacted, deceptive characters replaced, at most
-/// `NOTE_COMMAND_BYTES` bytes.
 pub fn kept_command(command: &str) -> String {
     crate::text::clean(&crate::text::redact::redact(command), NOTE_COMMAND_BYTES)
 }
@@ -587,10 +468,6 @@ fn note_path(directory: &Path, path: &str) -> PathBuf {
     directory.join(crate::ids::wire_id("shell-change", &[path]))
 }
 
-/// Note that `session_id`'s command changed each of `files` to the version
-/// given, replacing any earlier note of the file. At most
-/// `MAX_NOTED_PER_RUN` files are noted; the oldest notes beyond
-/// `MAX_NOTES`, and any older than a week, are removed.
 pub fn note_changes(
     state_dir: &Path,
     root: &Path,
@@ -643,8 +520,6 @@ fn prune_notes(directory: &Path, now: u64) {
     }
 }
 
-/// The last shell command noted as changing `path` in the workspace at
-/// `root`, when it is noted, readable and less than a week old.
 pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNote> {
     let file = note_path(&notes_dir(state_dir, root), path);
     let bytes = {
@@ -660,19 +535,12 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
     (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
 }
 
-/// One file of an edit tool call: its version just before the call and, once
-/// it finished, after it. `None` is a version that is not known.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarkedFile {
     pub before: Option<FileState>,
     pub after: Option<FileState>,
 }
 
-/// An edit tool call (Edit, Write, a patch) admitted in a workspace, kept so
-/// that a shell run going at the same time can tell that call's changes from
-/// its command's. Written by the call's pre-tool hook and finished by its
-/// post-tool hook; a call whose post never arrives is closed with its result
-/// unknown when its session's reply or the session ends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditMark {
     pub session_id: String,
@@ -772,8 +640,6 @@ fn starting_now(session_id: &str, root: &Path) -> EditMark {
     }
 }
 
-/// Before an edit tool call runs, once it is not refused: keep the versions
-/// its files had.
 pub fn edit_started(
     state_dir: &Path,
     operation_id: &str,
@@ -793,8 +659,6 @@ pub fn edit_started(
     write_mark(&open_mark(state_dir, operation_id), &mark)
 }
 
-/// After an edit tool call: its files as they are now. A call whose start was
-/// not kept is marked as starting now from versions that are not known.
 pub fn edit_finished(
     state_dir: &Path,
     operation_id: &str,
@@ -826,8 +690,6 @@ pub fn edit_finished(
     moved(now)
 }
 
-/// Close `session_id`'s edit calls whose result never arrived: finished now,
-/// with what they left unknown. Returns how many were closed.
 pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
@@ -849,21 +711,12 @@ pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
     closed
 }
 
-/// The edit marks a shell run is compared with, and whether they can be
-/// missing an edit that overlapped it.
 #[derive(Debug, Default)]
 pub struct OverlappingEdits {
     pub marks: Vec<EditMark>,
-    /// A mark was torn, or there was no time to read them all: a changed file
-    /// no mark names may still be another session's, so none of the run's
-    /// changes can be vouched for.
     pub incomplete: bool,
 }
 
-/// Every kept edit mark of another session than `run`'s, in its workspace,
-/// that overlapped it in time: finished after it started, or still going
-/// and not abandoned. The open ones are read first, so a mark that moves to
-/// its folder meanwhile is seen at least once; the finished one counts.
 pub fn overlapping_edits(state_dir: &Path, run: &Record, deadline: Instant) -> OverlappingEdits {
     let by = deadline - deadline.saturating_duration_since(Instant::now()) / 2;
     let now = Clocks::now();
@@ -897,15 +750,6 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record, deadline: Instant) -> O
     OverlappingEdits { marks, incomplete }
 }
 
-/// Of `changed`, the paths other sessions' edit calls (`marks`) touched while
-/// the run was going: `(theirs, unknown)`.
-///
-/// A path is theirs when its edits, in the order they started, form one
-/// chain of known versions from the file before the run (`before`) to the
-/// file now (`current`): no other change came between them, so the command
-/// did not change it. Otherwise both the command and an edit may have
-/// changed it, or an edit is still going and the order cannot be known: it
-/// is unknown, and the run's session is not credited with it.
 pub fn classify_edits(
     marks: &[EditMark],
     changed: &[String],
@@ -1095,8 +939,6 @@ mod parser {
         );
     }
 
-    /// Issue #24 (ADR 0011): `cat`, one literal `>` target and one heredoc
-    /// write that target, before the command runs.
     #[test]
     fn a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision() {
         for command in [
@@ -1141,8 +983,6 @@ mod parser {
         );
     }
 
-    /// Issue #24: a variable given a literal value earlier in the same
-    /// command line, on every path to its use, is read as that value.
     #[test]
     fn a_variable_assigned_a_literal_path_earlier_names_that_path() {
         for command in [
@@ -1188,8 +1028,6 @@ mod parser {
         unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
-    /// Issue #24: `for NAME in WORDS; do BODY; done` over literal words is
-    /// each pass's literal form; any doubt is unknown.
     #[test]
     fn a_for_loop_over_literal_words_names_each_passs_targets() {
         assert_eq!(
@@ -1301,9 +1139,6 @@ mod change_notes {
         base
     }
 
-    /// A note is kept per workspace and file, the latest replaces the
-    /// last, its command is redacted and capped, and a week-old note is
-    /// neither read nor kept.
     #[test]
     fn a_note_is_the_latest_per_file_and_workspace_redacted_and_expires() {
         let base = temporary();
@@ -1581,8 +1416,6 @@ mod diff {
         overlapping_edits(state, run, by)
     }
 
-    /// What a power loss can leave of files that are not synced: nothing,
-    /// zeros, or a part. None of it reads as "no other command ran".
     fn torn_files_are_incomplete(state: &Path, run: &Record) {
         let changed = ["a.txt".to_owned()];
         let contested = |run: &Record| {
@@ -1681,8 +1514,6 @@ mod diff {
         fs::remove_dir_all(&state).unwrap();
     }
 
-    /// The marks a shell run is compared with are incomplete when one is torn
-    /// or there was no time to read them all.
     #[test]
     fn torn_or_unread_edit_marks_make_a_runs_overlapping_edits_incomplete() {
         let state = std::env::temp_dir().join(format!(

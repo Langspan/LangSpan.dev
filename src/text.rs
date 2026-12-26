@@ -1,4 +1,3 @@
-//! Text for people: cleaned, quoted and cut peer text, and ages.
 pub(crate) mod log_line;
 pub mod redact;
 pub(crate) mod signature;
@@ -11,8 +10,6 @@ use std::path::Path;
 pub const CONTEXT_BYTES: usize = 2400;
 pub(crate) const SUMMARY_LIMIT: usize = 200;
 
-/// The field, variant or key `error` names when it failed on one this build
-/// lacks, as a newer LangSpan may write; `None` for any other error.
 pub(crate) fn unknown_name(error: &serde_json::Error) -> Option<String> {
     let message = error.to_string();
     let unknown = ["unknown field `", "unknown variant `"]
@@ -21,9 +18,6 @@ pub(crate) fn unknown_name(error: &serde_json::Error) -> Option<String> {
     Some(unknown.split('`').next().unwrap_or_default().to_owned())
 }
 
-/// `bytes` read from `path` as `T`, or `None`. When a newer LangSpan wrote
-/// a field or variant this build lacks, one warning line names the file and
-/// the unknown name: a hook skips such a record rather than stop.
 pub(crate) fn read_or_skip<T: serde::de::DeserializeOwned>(path: &Path, bytes: &[u8]) -> Option<T> {
     serde_json::from_slice(bytes)
         .map_err(|error| {
@@ -37,7 +31,6 @@ pub(crate) fn read_or_skip<T: serde::de::DeserializeOwned>(path: &Path, bytes: &
         .ok()
 }
 
-/// Characters that can forge a line break or reorder what a reader sees.
 fn deceptive(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}')
@@ -46,9 +39,6 @@ fn deceptive(c: char) -> bool {
         || ('\u{2066}'..='\u{2069}').contains(&c)
 }
 
-/// Text from another session or the repository, made safe to place on one
-/// line: deceptive characters become spaces and the result is at most
-/// `limit` bytes including its ellipsis.
 pub(crate) fn clean(text: &str, limit: usize) -> String {
     let text: String = text
         .chars()
@@ -65,7 +55,6 @@ pub(crate) fn clean(text: &str, limit: usize) -> String {
     format!("{}…", &text[..end])
 }
 
-/// External text on one line, with control and invisible characters shown.
 pub(crate) fn literal(value: impl std::fmt::Display) -> String {
     let mut shown = String::new();
     for ch in value.to_string().chars() {
@@ -77,7 +66,6 @@ pub(crate) fn literal(value: impl std::fmt::Display) -> String {
     shown
 }
 
-/// `session_id` as a reason names it: `claude-code session <id>`.
 pub(crate) fn session_label(session_id: &str) -> String {
     match session_id.split_once('.') {
         Some((host, id)) => format!("{} session {}", clean(host, 32), clean(id, 128)),
@@ -85,7 +73,6 @@ pub(crate) fn session_label(session_id: &str) -> String {
     }
 }
 
-/// An age for a person: seconds up to 89, then minutes.
 pub fn age(ms: u64) -> String {
     match ms / 1000 {
         seconds @ 0..=89 => format!("{seconds}s ago"),
@@ -97,7 +84,6 @@ pub(crate) fn quoted(text: &str) -> String {
     format!("{:?}", clean(text, SUMMARY_LIMIT))
 }
 
-/// `text` in at most `limit` bytes, the ellipsis that marks a cut included.
 pub(crate) fn truncate(text: &str, limit: usize) -> String {
     let end = kept_bytes(text, limit);
     if end == text.len() {
@@ -106,7 +92,6 @@ pub(crate) fn truncate(text: &str, limit: usize) -> String {
     format!("{}…", &text[..end])
 }
 
-/// How many leading bytes of `text` `truncate` keeps within `limit`.
 pub(crate) fn kept_bytes(text: &str, limit: usize) -> usize {
     if text.len() <= limit {
         return text.len();

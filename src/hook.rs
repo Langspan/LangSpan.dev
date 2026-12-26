@@ -1,4 +1,3 @@
-//! Shared native-hook lifecycle. Vendor adapters only parse host envelopes.
 use crate::{
     ids::sha256,
     ipc::client,
@@ -102,7 +101,6 @@ pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Id
     }
 }
 
-/// What a write states about each file: its edits, and whole contents.
 type Writes<'a> = (&'a [(String, crate::regions::Edit)], &'a [(String, String)]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,36 +117,19 @@ pub struct Operation {
     pub tool: String,
     pub paths: Vec<String>,
     pub input_fingerprint: String,
-    /// What the call changes in each file, where the host input says. A
-    /// file with no entry is held whole.
     pub edits: Vec<(String, crate::regions::Edit)>,
     pub phase: Phase,
     pub(crate) turn_news: TurnNews,
-    /// For a host subagent, the LangSpan session ID of the conversation that
-    /// started it. `host_session` is then the subagent's own identity.
     pub parent: Option<String>,
-    /// The host reports no reads (Codex): a file admitted with no recorded
-    /// version is recorded as seen, as it is on disk now, so the session's
-    /// later edits of it are compared ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)).
     pub snapshot_unknown: bool,
-    /// For a shell call, the command and the directory it runs in.
     pub shell: Option<ShellCall>,
-    /// The whole new content of a file the call creates or deletes outside
-    /// `edits` (a Codex `Add File`, or empty for a `Delete File`), for the
-    /// break check and the rename hold before the write
-    /// ([ADR 0029](../docs/adr/0029-break-alerts-at-write-time.md)).
     pub contents: Vec<(String, String)>,
-    /// The host gives the model `additionalContext` from a pre-tool reply
-    /// (Claude Code, Codex). The break check runs before the write only
-    /// then: an alert the model never reads would still use up its notice.
     pub pre_tool_context: bool,
 }
 
-/// What the pre-tool run of a write does about breaks (ADR 0029).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BreakCheck {
     Off,
-    /// Check now and tell in the pre-tool reply.
     Now,
 }
 
@@ -160,16 +141,10 @@ struct Session<'a> {
     source: &'a str,
     parent: Option<&'a str>,
     headless: bool,
-    /// A call did not reach the daemon, or its answer did not arrive in
-    /// time: what this run reported may not be recorded.
     unreachable: std::cell::Cell<bool>,
-    /// A call of this run was answered: the daemon has noted the session's
-    /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
-    /// A shell command ran, and no answered call asked for a look at its work.
     look_owed: std::cell::Cell<bool>,
     registered: std::cell::Cell<Option<Command>>,
-    /// Files a check of this write had no time for.
     unchecked: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
@@ -206,7 +181,6 @@ impl<'a> Session<'a> {
         self.call_by(request_id, command, self.deadline)
     }
 
-    /// `call`, answered `by` then: a step before the admission leaves it time.
     fn call_by(&self, id: String, command: Command, by: Instant) -> Result<Response, Failure> {
         let request = Request::new(id, command);
         let response = crate::hook_workspace::HookDeadline::new(by, self.pre_tool)
@@ -290,9 +264,6 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// `Some(true)`: the coordinator sees this session's process running and
-    /// probes it itself, so a hook has nothing to add. `None`: it never had
-    /// one. Asked for as a status page that starts at the session's record.
     fn host_is_watched(&self, ids: &Identities) -> Option<bool> {
         let page = Command::StatusRecords {
             after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
@@ -331,9 +302,6 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Bind the session to its host's process: at a resume, and whenever the
-    /// coordinator has no running process for it. The process table is read
-    /// only then, and once until its next start for one with no host.
     fn report_liveness(&self, ids: &Identities, start_source: Option<&str>) {
         if Instant::now() >= self.deadline {
             return;
@@ -403,7 +371,6 @@ impl<'a> Session<'a> {
     }
 }
 
-/// As `touched_workspaces` has it for a hook after a shell command.
 fn asks_for_a_look(command: &Command) -> bool {
     match command {
         Command::Brief { after_shell, .. } => *after_shell,
@@ -415,7 +382,6 @@ fn asks_for_a_look(command: &Command) -> bool {
     }
 }
 
-/// The coverage a hook reports for a call that did not reach the daemon.
 fn coverage(error: &client::ClientError) -> &'static str {
     match error {
         client::ClientError::TimedOut(_) => "timeout",
@@ -443,11 +409,6 @@ mod briefing_text;
 #[cfg(test)]
 mod code_briefing_text;
 
-/// Review comment 4711375989: the items a briefing's text placed in full,
-/// for each way the renderer leaves one out: a peer line that does not
-/// fit, a path past a line's cut, a task cut short, a notice without room,
-/// and a stale-read list cut short.
-/// Each placed item is in the text; the hook confirms no other one.
 #[cfg(test)]
 mod placed_briefing;
 

@@ -1,7 +1,3 @@
-//! Command preparation: resolving roots, file keys, regions and overlaps,
-//! then rewriting a command into its verified or prepared form before the
-//! core decides.
-
 use super::unix::now_ms;
 use crate::git::oid::Oid;
 use langspan_core::{Command, ErrorCode, ObservedFile, State};
@@ -12,10 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The other workspaces whose roots overlap `canonical` as distinct
-/// linked worktrees of one repository. Any other overlap is refused.
-/// A registered root is kept as given, so it is compared both as given
-/// and resolved: a root that is now a link to `canonical` overlaps it.
 fn verified_overlaps(
     state: &State,
     workspace_id: &str,
@@ -51,12 +43,6 @@ fn verified_overlaps(
     Ok(verified)
 }
 
-/// The checks `workspace move` makes before the core decides (roadmap
-/// G6), each refusing with what failed and changing nothing: NEW_ROOT is
-/// the top of a Git checkout; without `switch` the old root is gone;
-/// with it the old root is still there and its `HEAD` commit is in
-/// NEW_ROOT's object database, so both are checkouts of one repository.
-/// Read-only Git, bounded by one deadline.
 pub(super) fn prepare_move(
     state: &State,
     workspace_id: &str,
@@ -180,7 +166,6 @@ pub(super) fn prepare_move(
     })
 }
 
-/// `old`'s `HEAD` commit is in `new`'s object database.
 fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (ErrorCode, String)> {
     let refused = |detail: String| {
         (
@@ -224,13 +209,6 @@ fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (Err
     }
 }
 
-/// A registration under an ID that is already bound, when it is not
-/// refused. The registered root reached another way, such as through a link
-/// left where the checkout used to be, is the same registration, kept as
-/// given. A bound root that no longer exists is taken over by the top of a
-/// checkout of the same repository, one whose Git common directory is the
-/// one the workspace's scan recorded, as `workspace move` would rebind it
-/// (issue #726): otherwise every hook from the new checkout is refused.
 fn registered_binding(
     state: &State,
     workspace_id: &str,
@@ -295,13 +273,6 @@ pub(super) fn prepare_register(
     })
 }
 
-/// The names of a write's `called` that admission may hold it for (issue
-/// #917): those of a change its break check would alert to, by the same
-/// rule (`call_candidates`) and Git's standing of other worktrees' changes.
-/// So a change merged into the writer's checkout, or an ended session's
-/// uncommitted change, holds no write, as it alerts to none (issue #217).
-/// Only names are compared, so each call is a placeholder. Every name is
-/// kept when the rule cannot be applied, and the write is held as before.
 pub(super) fn called_sites(called: &[String]) -> Vec<langspan_core::CallSite> {
     called
         .iter()
@@ -467,8 +438,6 @@ fn prepare_path(state: &State, session_id: &str, path: &mut String) -> Result<()
     Ok(())
 }
 
-/// Each observed version is keyed by the same canonical file key an
-/// admission of that path would use.
 fn prepare_files(
     state: &State,
     session_id: &str,
@@ -622,9 +591,6 @@ fn file_key(root: &Path, key: &str, any_leaf: bool) -> Result<String, crate::Err
     Ok(relative)
 }
 
-/// The version on disk of each file the sender named, in the session's
-/// workspace. A file that cannot be read within bounds (a link, a special
-/// file, over 4 MiB) is left out, so its base stays unknown.
 fn disk_versions(state: &State, session_id: &str, files: &[ObservedFile]) -> Vec<ObservedFile> {
     let Some(root) = state
         .sessions()

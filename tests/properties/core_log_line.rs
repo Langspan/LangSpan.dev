@@ -1,12 +1,7 @@
-//! A JSON log record is never torn by another writer (issues #1381 and
-//! #1382). Compiled into the library's tests from `src/text/log_line.rs`, as
-//! the writer is private to the crate.
-
 use super::*;
 use crate::fs::core_scratch;
 use proptest::prelude::*;
 
-/// What each `write` call carried, as an unbuffered stderr would send it.
 #[derive(Default)]
 struct Calls(Vec<Vec<u8>>);
 
@@ -47,8 +42,6 @@ proptest! {
         128,
     ))]
 
-    /// Two writers' calls interleaved in any order still read back as whole
-    /// lines, each writer's in its own order.
     #[test]
     fn interleaved_writers_never_tear_a_record(
         left in prop::collection::vec(json(), 1..5),

@@ -1,4 +1,3 @@
-//! Two hook processes for the same recipient, with the first held at stdout.
 use super::*;
 use std::{
     io::{ErrorKind, Read},
@@ -135,8 +134,6 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    // Drop the processed reply without reading a byte. Closing before the
-    // receipt exists would also permit the server to abandon the request.
     drop(stream);
     assert!(f.held("restart-msg"));
     let rejected = wire(

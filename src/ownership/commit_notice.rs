@@ -107,9 +107,6 @@ fn queue_notice(
     }
 }
 
-/// `commit --mine --handoff LEAD`: tell `to` what this session's commit
-/// left uncommitted of its own work, and how to take it over once this
-/// session ends, in one message. Returns the line to print.
 pub fn hand_off(
     state_dir: &Path,
     root: &Path,

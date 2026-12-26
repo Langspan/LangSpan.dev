@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! The sender of `langspan message` comes from the session whose shell tool
-//! runs it (issue #64). A process, a socket and the real hook executable are
-//! what is verified: the pre-tool hook marks the call, and the CLI reads the
-//! mark.
 
 #[path = "sender/who.rs"]
 mod who;
@@ -26,7 +22,6 @@ fn id(session: &str) -> String {
 crate::fixture!(Fixture);
 
 impl Fixture {
-    /// A checkout, a coordinator, and both sessions started.
     fn new() -> Self {
         let world = Fixture(
             World::files("ls-sender", &[("a.txt", "alpha\n")])
@@ -53,13 +48,10 @@ impl Fixture {
             .unwrap()
     }
 
-    /// `langspan ARGS` run in the checkout from a terminal: no hook saw it.
     fn terminal(&self, args: &str) -> Output {
         self.shell(&self.command(args))
     }
 
-    /// `langspan ARGS` run through `session`'s shell tool: the pre hook, the
-    /// command, the post hook.
     fn through(&self, session: &str, call: &str, args: &str) -> Output {
         let command = self.command(args);
         self.claude_bash(session, "PreToolUse", call, &command);
@@ -276,8 +268,6 @@ fn remember_and_handoff_take_the_running_session_too() {
     assert_eq!(sent(&own)["from"], id(ALICE));
 }
 
-/// Codex shell events, constructed in its own shape, mark the call the same
-/// way: the sender is the session, with no `--from`.
 #[test]
 fn a_codex_shell_call_names_its_own_session() {
     let f = Fixture::new();
@@ -308,9 +298,6 @@ fn a_codex_shell_call_names_its_own_session() {
     assert_eq!(message["sender_source"], "shell_hook");
 }
 
-/// Issue #1013: an Antigravity command in the shared checkout that merely
-/// mentions `langspan` and `message` (such as `cargo test --test messages` or
-/// `langspan message-status`) must not mark a sender record or block Codex.
 #[test]
 fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_message() {
     let f = Fixture::new();
@@ -378,11 +365,6 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
     assert_eq!(status["outcome"]["message"]["from"], codex, "{status}");
 }
 
-/// Issue #1013: two independent host processes in one shared checkout keep
-/// their own sender identities, a shared parent process does not conflate
-/// unrelated sender calls, and spoofing another session inside a host's own
-/// shell call is still refused with `sender_differs` without recording a
-/// message.
 #[test]
 fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders() {
     let f = Fixture::new();
@@ -429,9 +411,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         } else {
             ""
         };
-        // Trailing `status=$?; exit $status` prevents `/bin/sh -c` from
-        // exec-replacing itself, so `caller_host()` skips the inner shell
-        // wrapper and records the outer host process PID.
         format!(
             "'{}' hook {vendor} {event_flag} --state-dir '{}' --budget-ms 4000 < {name} >/dev/null; status=$?; exit $status",
             env!("CARGO_BIN_EXE_langspan"),
@@ -580,11 +559,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     );
 }
 
-/// Issue #1013: an opaque legacy open shell record (no caller identity and no
-/// parsed command metadata) cannot be proven to own a caller's message, so
-/// LangSpan refuses with `sender_unclear` both with and without `--from`
-/// instead of falsely attributing the command to that other session, and
-/// records no message.
 #[test]
 fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending() {
     let f = Fixture::new();

@@ -1,7 +1,3 @@
-//! A scan with a memo against a scan without one, after every kind of change
-//! that can move a checkout. Real Git and real files: what is tested is
-//! whether their stamps show the change.
-
 use super::*;
 use crate::git::observer::{FileKind, Look, Snapshot, diff, scan, scan_with_memo};
 use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::PathBuf};
@@ -21,8 +17,6 @@ fn far() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
 
-/// What a scan says whose time ended once it had `files` files. Its clock is
-/// an hour ahead, so that it trusts a file however young.
 pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot {
     let mut memo = Memo {
         slice: Some(Duration::ZERO),
@@ -42,7 +36,6 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
     }
 }
 
-/// A memo that trusts a file after 5 ms.
 pub(crate) fn quick(aside: PathBuf, slice: Option<Duration>) -> Memo {
     Memo {
         aside: Some(aside),
@@ -127,7 +120,6 @@ impl Repo {
         self.try_remembering(memo).unwrap()
     }
 
-    /// A scan that asks Git only when a glance shows something new.
     fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
         memo.begin(crate::store::wall_now_ms());
         let ask = memo.glance() != before;
@@ -146,7 +138,6 @@ impl Repo {
         plain(&found)
     }
 
-    /// Scan until Git's listing and every file are remembered.
     fn warm(&self, memo: &mut Memo) {
         self.remembering(memo);
         self.settle(memo);
@@ -208,7 +199,6 @@ fn remembered(memo: &Memo) -> bool {
 
 type Step = (&'static str, bool, fn(&Repo));
 
-/// Each change, and whether it changes what a scan reports.
 const STEPS: &[Step] = &[
     ("edit a tracked file", true, |r| {
         r.write("src/a.rs", "pub fn a(x: u8) {}\n");
@@ -682,8 +672,6 @@ fn a_branch_made_moved_or_deleted_is_seen_in_every_store_of_refs() {
     }
 }
 
-/// Git compares times in whole seconds and says nothing of a link made in the
-/// second of the copy. `SETTLE` is longer, so such a file is still doubted.
 #[test]
 fn a_hard_link_to_a_file_as_young_as_the_copy_is_seen_at_once() {
     let repo = Repo::new("young-link");
@@ -1369,8 +1357,6 @@ fn tracked_files_that_return_to_a_repository_inside_are_seen() {
     assert_eq!(repo.remembering(&mut memo), fresh);
 }
 
-/// A file as young as the copy keeps the new copy from being used again, so
-/// the one before it stays, with the index it was made for.
 #[test]
 fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
     use std::os::unix::fs::PermissionsExt;
@@ -1549,7 +1535,6 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     format!("drop a scan {way}, meeting: {met}")
 }
 
-/// What a glance misses is a new file in a folder that held nothing Git lists.
 fn only_beside_ignored_files(last: &Snapshot, now: &Snapshot, step: &str) {
     assert_eq!(
         (&last.head, &last.branch),
@@ -1574,10 +1559,6 @@ fn only_beside_ignored_files(last: &Snapshot, now: &Snapshot, step: &str) {
     }
 }
 
-/// After each step of a random history, and whatever scans were cut short on
-/// the way, a remembering scan answers what a fresh one does. Errors count for
-/// nothing: what causes one is taken away and the scans are compared again.
-/// `LANGSPAN_SCAN_SEED` runs another history.
 fn random_history(seed: u64) {
     let given = std::env::var("LANGSPAN_SCAN_SEED").ok();
     let seed = given.map_or(seed, |seed| seed.parse().unwrap());
@@ -1977,7 +1958,6 @@ impl Repo {
         file.unwrap().set_modified(then).unwrap();
     }
 
-    /// A first scan, and the files whose bytes it has from Git alone.
     fn first_scan(&self) -> Taken {
         std::thread::sleep(Duration::from_millis(15));
         let mut memo = Memo {

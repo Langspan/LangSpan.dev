@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
-    // Cargo includes optional, renamed, build and target-specific declarations even
-    // on hosts where those dependencies are inactive. Read their package names.
     let cargo = std::process::Command::new(env!("CARGO"))
         .args(["metadata", "--format-version", "1", "--no-deps", "--frozen"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -139,10 +137,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
     }
 }
 
-/// The names at the crate root are its public interface: `pub` items of lib.rs
-/// and what its `pub use` lines re-export, through `*` from a module's own
-/// top-level `pub` items. A change shows as a diff of the golden list, which
-/// `LANGSPAN_UPDATE_GOLDEN=1` rewrites.
 #[test]
 fn the_root_names_of_the_core_match_their_golden_list() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -196,8 +190,6 @@ fn the_root_names_of_the_core_match_their_golden_list() {
     );
 }
 
-/// The file of the root module `module` under `src`: `module.rs`, or
-/// `module/mod.rs` for a directory module.
 fn module_file(src: &Path, module: &str) -> PathBuf {
     let file = src.join(format!("{module}.rs"));
     if file.is_file() {
@@ -207,8 +199,6 @@ fn module_file(src: &Path, module: &str) -> PathBuf {
     }
 }
 
-/// Touches the file system because a directory module is a layout on disk;
-/// the directory is this test's own and is removed after.
 #[test]
 fn a_glob_re_export_resolves_a_directory_module_too() {
     let src = std::env::temp_dir().join(format!("langspan-core-arch-{}", std::process::id()));
@@ -223,8 +213,6 @@ fn a_glob_re_export_resolves_a_directory_module_too() {
     assert_eq!(names, ["pub struct Flat;\n", "pub struct Nested;\n"]);
 }
 
-/// The top-level `pub` items of a rustfmt-formatted file, each joined onto one
-/// line: they start in the first column, and a `pub use` ends at its `;`.
 fn root_items(text: &str) -> Vec<String> {
     let mut items: Vec<String> = Vec::new();
     let mut open = false;
@@ -241,7 +229,6 @@ fn root_items(text: &str) -> Vec<String> {
     items
 }
 
-/// The name a `pub` item declares, such as `State` in `pub struct State {`.
 fn item_name(item: &str) -> Option<&str> {
     let mut words = item.split_whitespace().skip(1).peekable();
     loop {
@@ -271,7 +258,6 @@ fn item_name(item: &str) -> Option<&str> {
         .next()
 }
 
-/// Every `.rs` file under `dir`, sorted.
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in fs::read_dir(dir).expect("read a core source directory") {

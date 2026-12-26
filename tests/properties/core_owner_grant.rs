@@ -1,7 +1,3 @@
-//! An owner-grant refusal names a repair that works (issue #1309). Compiled
-//! into the library's tests from `src/daemon/connection.rs`, as the refusal
-//! is private to the coordinator.
-
 use super::*;
 use crate::fs::core_scratch;
 use proptest::prelude::*;
@@ -16,8 +12,6 @@ proptest! {
         64,
     ))]
 
-    /// Whatever state `config.json` is in, doing what the refusal's command
-    /// says once gets the owner-only command through.
     #[test]
     fn following_the_owner_grant_refusal_once_lets_the_command_through(
         opened_to_others in prop::option::of(1..=0o177_u32),

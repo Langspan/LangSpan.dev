@@ -1,20 +1,4 @@
 #![cfg(unix)]
-//! Issue #24 against the real Claude Code CLI: the agent reads `notes.md`; a
-//! peer session then adds a line to it; the agent rewrites the file whole
-//! with `cat > notes.md <<'EOF'`. The rewrite is refused once as stale before
-//! it runs, naming the peer, and after a reread the agent's next rewrite is
-//! admitted, keeping the peer's line.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_heredoc::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. The peer is a second session whose
-//! write is reported to LangSpan as its hook events. Only named tools are
-//! allowed; no prompt is answered and no mode that skips prompts is used.
 
 use serde_json::{Value, json};
 use std::{
@@ -31,7 +15,6 @@ const PEER: &str = "00000000-0000-4000-8000-0000000024bb";
 const NOTES: &str = "# Notes\n\n- old content\n";
 const PEER_LINE: &str = "- bob: retry uploads twice\n";
 
-/// The peer's whole `Write` of `file`, as its hooks report it.
 fn peer_writes(state: &Path, work: &Path, call: &str, file: &str, content: &str) {
     let path = work.join(file);
     let input = json!({"file_path": path, "content": content});
@@ -96,8 +79,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
             "Read",
             "Bash(cat *)",
             "Bash(git *)",
-            // Claude Code asks before a shell redirect writes a file unless
-            // an edit of that file is allowed.
             "Edit(notes.md)",
             "--output-format",
             "stream-json",
@@ -140,8 +121,6 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted_after_a_rere
                         origin: langspan_core::SourceOrigin::Read, session_id, ..
                     } if !session_id.ends_with(PEER))
                 });
-                // The read's post-tool hook has also finished: no hook for
-                // this state folder is still running.
                 let hooks = format!("hook claude-code.*{}", state.display());
                 support::wait_until(
                     "the read's hook to finish",

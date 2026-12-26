@@ -1,14 +1,3 @@
-//! A tool call admitted after a wait for a current holder (roadmap B28,
-//! [ADR 0036](../../docs/adr/0036-coordination-policies.md)) holds its
-//! admission under a second request ID: the first one's receipt is the
-//! conflict that started the wait. Its pre-tool hook run leaves a mark for
-//! the post-tool run, which then observes and completes that admission.
-//!
-//! One owner-only file per tool call under `STATE/waited/`, named by a
-//! digest of the operation ID. It is read, not removed, so a post-tool event
-//! the host delivers twice finds the same admission; marks a day old are
-//! removed at a later mark.
-
 use crate::ids::admission_id;
 use std::path::{Path, PathBuf};
 
@@ -20,8 +9,6 @@ fn path(state_dir: &Path, operation_id: &str) -> PathBuf {
     state_dir.join(DIR).join(&name[..32])
 }
 
-/// The admission the post-tool run of `operation_id` observes: the one
-/// asked for after a wait when the pre-tool run left a mark, else `first`.
 pub(crate) fn admission_of(state_dir: &Path, operation_id: &str, first: &str) -> String {
     prior(state_dir, operation_id, first).0
 }
@@ -40,7 +27,6 @@ pub(crate) fn prior(
     }
 }
 
-/// Mark `operation_id` as admitted after a wait.
 pub(crate) fn mark(
     state_dir: &Path,
     operation_id: &str,
@@ -65,10 +51,6 @@ fn refusal_path(state_dir: &Path, operation_id: &str) -> PathBuf {
         .join(name.chars().take(32).collect::<String>())
 }
 
-/// Keep `reply`, the refusal a wait for `operation_id` ended in, so the same
-/// call delivered again gets it back instead of the conflict that started the
-/// wait (review follow-up #244). Any other reply is not kept. A failure is
-/// logged; the refusal stands.
 pub(crate) fn keep_refusal(
     state_dir: &Path,
     operation_id: &str,
@@ -101,7 +83,6 @@ pub(crate) fn keep_refusal(
     }
 }
 
-/// The refusal a wait for `operation_id` ended in, if one was kept.
 pub(crate) fn kept_refusal(
     state_dir: &Path,
     operation_id: &str,

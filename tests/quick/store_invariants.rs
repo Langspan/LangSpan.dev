@@ -1,38 +1,3 @@
-//! Generated, bounded, and counterexample checks for the store, protocol, and
-//! coordinator invariants listed in `docs/invariants.md` (issue #765):
-//!
-//! - S1: a command's events and its request receipt commit in one transaction,
-//!   and the in-memory state changes only after commit.
-//! - S2: event sequence numbers strictly increase and are never reused; every
-//!   compaction gap is recorded in `chain_gaps`.
-//! - S3: each event's digest is `chain::link(previous, event_json)` from
-//!   `GENESIS`, and editing or deleting any surviving row breaks `verify`.
-//! - S4: a stored snapshot plus the events after it gives the same state as
-//!   the whole log across generated histories.
-//! - S5: compaction never cuts inside an open item (active lease, push turn,
-//!   or waiting landing).
-//! - S6: compaction is all or nothing: snapshot, gap records, and deletions
-//!   commit or roll back together in one transaction.
-//! - S7: a repeated request ID with the same command replays its receipt, and
-//!   a different command under the same ID is refused with `request_id_conflict`.
-//! - S8: a store opens only at a supported schema version in WAL mode with
-//!   synchronous FULL, and refuses a store from a newer build naming it.
-//! - S9: every open increments the generation by one and never revives a grant.
-//! - S10: wire frames are one newline-terminated line of at most 64 KiB,
-//!   checked before parsing, and `read_frame` reads back whatever `encode` writes.
-//! - S11: no command commits an event whose shown JSON exceeds the 48 KiB
-//!   event-page budget (`2 * json.len() + 256 <= 48 * 1024`), and both
-//!   `events` and `chained_events` cursors always advance cleanly.
-//! - S12: exhaustive check that versions 3 to 10 map to their capability sets.
-//! - S13: one coordinator holds `daemon.lock` for its lifetime, rejecting
-//!   concurrent/repeated writers without mutating the lock/socket/store, while
-//!   read-only readers write zero bytes or rows and enforce `SQLITE_OPEN_READ_ONLY`.
-//! - S14: coordinator-generated internal request IDs use a shared
-//!   monotonic sequence so same-millisecond calls never collide.
-//! - S15: owner-only `0700` state directory, `0600` state files, symbolic-link
-//!   refusal for directory and state files, and coordinator exit when opened to
-//!   others or replaced.
-
 use crate::support;
 
 #[cfg(unix)]
@@ -280,9 +245,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S1: injecting a receipt-insert failure on any generated command rolls
-    /// back both events and receipt and leaves `store.state()` unchanged; once
-    /// cleared, committing writes events and receipt together and matches replay.
     #[test]
     fn s1_command_events_and_receipt_commit_or_roll_back_atomically(
         ops in prop::collection::vec(s1_op(), 4..10),
@@ -670,9 +632,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S2 & S3: sequence numbers strictly increase without reuse, every gap
-    /// is recorded in `chain_gaps`, and every event digest matches `link(prev, json)`
-    /// across arbitrary commands, restarts, and compactions.
     #[test]
     fn s2_s3_sequences_and_chain_hold_across_compaction_and_restarts(
         steps in prop::collection::vec(history_step(), 8..18),
@@ -705,8 +664,6 @@ proptest! {
         }
     }
 
-    /// S3 tamper detection: mutating any surviving event's JSON or deleting
-    /// any surviving row is caught by `chain::verify` at the exact sequence.
     #[test]
     fn s3_tampering_or_deleting_any_event_breaks_verify(
         steps in prop::collection::vec(history_step(), 6..12),
@@ -757,9 +714,6 @@ proptest! {
         }
     }
 
-    /// S4 & S5: across generated histories with open leases, turns, turn
-    /// waiters, and unread messages (which live in the snapshot), compaction
-    /// produces a snapshot + tail equal to full replay (S4) and retains every open item's opening event (S5).
     #[test]
     fn s4_s5_compaction_preserves_state_and_never_cuts_open_items(
         steps in prop::collection::vec(history_step(), 12..24),
@@ -801,8 +755,6 @@ proptest! {
         assert_same_state_modulo_anchor(reopened_full.state(), reopened_compacted.state())?;
     }
 
-    /// S6: a failure in the receipts' slice rolls that slice back and leaves
-    /// the state and the hash chain; the next compaction deletes the rest.
     #[test]
     fn s6_a_compaction_that_fails_part_way_leaves_a_whole_log_and_the_next_finishes_it(
         steps in prop::collection::vec(history_step(), 8..18),
@@ -924,9 +876,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S7: retrying the same command under the same request ID replays its
-    /// receipt before and after restart; a different command under the same ID
-    /// is refused with `request_id_conflict` without mutating state or log.
     #[test]
     fn s7_retry_answers_from_receipt_and_different_command_conflicts(
         pairs in prop::collection::vec((gen_command(), gen_command()), 4..9),
@@ -1185,8 +1134,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S9: every `Store::open` starts generation `previous + 1`, and exactly
-    /// the holds not over yet go on, unchanged.
     #[test]
     fn s9_every_open_increments_generation_and_changes_no_hold_that_is_not_over(
         steps in prop::collection::vec(s9_step(), 6..14),
@@ -1297,9 +1244,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S10: whatever `encode` writes is at most 64 KiB, ends with one newline,
-    /// contains no interior newline, and `read_frame` reads back the exact bytes
-    /// even when trailing bytes follow on the stream.
     #[test]
     fn s10_encode_and_read_frame_round_trip(
         req_id in "[a-zA-Z0-9._-]{1,64}",
@@ -1402,8 +1346,6 @@ fn s10_frame_boundaries_around_64_kib() {
     assert!(encode(&oversized).is_err());
 }
 
-/// Reads of `count` files whose paths are near their 512-byte limit, the
-/// last one's `last` bytes long.
 fn s11_reads(count: usize, last: usize, fill: &str) -> Vec<ObservedFile> {
     let path = |i: usize| match i + 1 == count {
         true => format!("{i:02}{}", "z".repeat(last - 2)),
@@ -1482,10 +1424,6 @@ fn s11_drain_event_pages(store: &mut Store, after_seq: u64) -> Vec<u64> {
     chained_seqs
 }
 
-/// Verifies S11: an oversized `ObserveSource` is refused cleanly with `event_too_large`
-/// before committing any event or receipt; events up to the exact `chained_events`
-/// boundary (`2 * json.len() + 256 <= 48 * 1024`, i.e., 24,448 bytes) commit
-/// and advance both `events` and `chained_events` cursors cleanly.
 #[test]
 fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     let scratch = Scratch::new("s11");
@@ -1588,10 +1526,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S11 property: across sequences of valid commands straddling the event
-    /// page budget, every committed event fits `event_fits_page`, oversized
-    /// commands leave state/events/receipts untouched, and both unchained and
-    /// chained event-page cursors always advance to the end of the log.
     #[test]
     fn s11_events_within_page_budget_commit_and_oversized_refuse_cleanly(
         ops in prop::collection::vec(s11_op(), 4..10),
@@ -1647,14 +1581,6 @@ proptest! {
     }
 }
 
-/// Verifies S11 on `Store::record_scan` -> `Store::commit_with_snapshot`: a
-/// valid Git scan delta whose single derived `Event::UncoordinatedChanged`
-/// would exceed `event_fits_page` splits into page-fitting events committed
-/// atomically with `git_snapshots` (preserving every observed disk and
-/// uncoordinated fact), keeps both event-page cursors and `verify` clean,
-/// replays identically, and rescans cleanly without stalling or re-emitting
-/// already-recorded changes; oversized `ScanCoverage` sample paths are likewise
-/// bounded while preserving exact counts.
 #[test]
 fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     use langspan::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
@@ -1951,12 +1877,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     assert_eq!(replayed_paths, expected_paths);
 }
 
-/// Verifies legacy oversized rows (written by a pre-fix build) recovery path:
-/// `Store::open` replays them intact, `events` / `chained_events` report the
-/// transport page budget error at the oversized cursor without silently
-/// dropping rows or breaking the chain, and `compact` past the retention cutoff
-/// removes them into a verified snapshot with a legitimate `chain_gaps` entry
-/// so paging and `verify` recover cleanly.
 #[test]
 fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction() {
     let scratch = Scratch::new("s11-old");
@@ -2132,11 +2052,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     );
 }
 
-/// Verifies S14 using the production coordinator ID helpers
-/// (`internal_request_id`, `coordinator_wire_id`):
-/// same-millisecond multi-workspace scan outcomes, same-millisecond workspace register/remove/re-register
-/// (`register-git`), and same-millisecond liveness/seen/wire IDs all produce
-/// distinct, valid `request_id`s and commit without `request_id_conflict`.
 #[test]
 fn s14_coordinator_request_ids_never_collide_in_same_millisecond() {
     let scratch = Scratch::new("s14");
@@ -2335,9 +2250,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S14 property: every coordinator-generated request ID across all
-    /// internal kinds, even at repeated `(generation, now_ms)` pairs, is valid
-    /// under `validate_request_id` and pairwise distinct.
     #[test]
     fn s14_generated_coordinator_request_ids_are_unique_and_valid(
         steps in prop::collection::vec((s14_id_kind(), 1_u64..=3, 1_000_u64..=1_002), 1..64),
@@ -2528,10 +2440,6 @@ fn assert_read_only_connection_blocks_writes(path: &Path) -> Result<(), TestCase
     Ok(())
 }
 
-/// S13: while one coordinator holds `daemon.lock`, concurrent and repeated
-/// second-daemon starts fail cleanly without replacing `daemon.lock` or
-/// `daemon.sock` or mutating any store rows; stopping the owner lets the next
-/// coordinator acquire the lock and advance the generation by one.
 #[cfg(unix)]
 #[test]
 fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
@@ -2677,10 +2585,6 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
     assert_eq!(boot_count(&db_path), boots_before + 1);
 }
 
-/// S13: against a live coordinator, exercising `rebuild::state_at`, `chain::verify`,
-/// and `Command::Events` with `chained_events` (which reads
-/// through `EventReader`) records no receipt and, once quiescent, writes zero
-/// bytes or rows to the coordinator's SQLite store.
 #[cfg(unix)]
 #[test]
 fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
@@ -2794,10 +2698,6 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    /// S13 property: across generated histories (both while the writer holds
-    /// the store open and after it closes), read-only readers (`state_at`,
-    /// `verify`) write zero bytes or rows, leave `data_version`
-    /// and file contents unchanged, and enforce `SQLITE_OPEN_READ_ONLY`.
     #[test]
     fn s13_read_only_readers_write_zero_rows_across_generated_histories(
         steps in prop::collection::vec(history_step(), 6..14),
@@ -2892,11 +2792,6 @@ fn run_daemon_expect_refused(state_dir: &Path) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// S15: verifies exhaustive `0o700..=0o777` state-directory masks, exact `0700`
-/// / `0600` creation of every coordinator state file, refusal of widened and
-/// executable (`0o700`) modes and symbolic links for state directory, lock,
-/// store + WAL/SHM sidecars, graph + WAL/SHM sidecars, socket, config, tokens,
-/// log, and read-only store openers.
 #[cfg(unix)]
 #[test]
 fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
@@ -3081,9 +2976,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
     assert!(state_at(&sym_db, None).is_err());
 }
 
-/// S15: a running coordinator exits with status 1 and logs `daemon_stopping`
-/// when its state directory is opened to others (across distinct group/other
-/// bits) or replaced with a symbolic link to the same directory.
 #[cfg(unix)]
 #[test]
 fn s15_coordinator_exits_when_state_dir_opened_to_others_or_symlinked() {

@@ -1,5 +1,3 @@
-//! Owner-only filesystem primitives for the local transport.
-
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     ffi::OsStr,
@@ -46,8 +44,6 @@ fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Er
     Ok(())
 }
 
-/// An owner-only directory, created with any missing parents if missing.
-/// A symlink, another owner or a mode open to others is refused.
 pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => {}
@@ -57,9 +53,6 @@ pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     check_private_directory(path)
 }
 
-/// Whether `path`, read without following a link, is an owner-only
-/// directory of this user: the check `private_directory` makes, without
-/// creating it.
 pub(crate) fn check_private_directory(path: &Path) -> Result<(), crate::Error> {
     let opened = fs::symlink_metadata(path)?;
     check_owner(&opened, true)
@@ -72,10 +65,6 @@ pub(crate) fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
     Ok(path)
 }
 
-/// Refuses a state directory whose `daemon.sock` would not fit in a Unix
-/// socket address. `path` need not exist yet: its longest existing ancestor
-/// is resolved first, as the daemon resolves the whole path once it exists
-/// (on macOS `/var` becomes `/private/var`).
 pub(crate) fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
     let path = std::path::absolute(path)?;
     let mut existing = path.as_path();
@@ -120,8 +109,6 @@ pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Err
     Ok(file)
 }
 
-/// An owner-only file's bytes, at most `limit` of them; `None` when it does
-/// not exist.
 pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, crate::Error> {
     use std::io::Read;
     let file = match private_file(path, false) {
@@ -143,8 +130,6 @@ pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, c
     Ok(Some(bytes))
 }
 
-/// Replaces `directory/name` whole with `bytes`, owner-only, so a reader
-/// never sees half of it.
 pub(crate) fn replace_private(
     directory: &Path,
     name: &str,
@@ -154,28 +139,11 @@ pub(crate) fn replace_private(
     Ok(replace_file(&directory.join(name), bytes, true)?)
 }
 
-/// Replaces `path` whole with `bytes`, owner-only, through a new file beside
-/// it and a rename, so a reader never sees half of it.
-///
-/// The temporary file is named `.NAME.tmp-PID-SEQ`, so listings that match an
-/// extension or skip dot files ignore it and concurrent replacements in the
-/// same process do not share a temporary path. Symbolic-link or non-directory
-/// parents and symbolic-link or non-regular targets are refused. When `sync`
-/// is true, this calls `File::sync_all` on the temporary file before the
-/// rename and best-effort `File::sync_all` on the parent directory after the
-/// rename (ignoring only `EINVAL` and `EROFS` from filesystems that
-/// reject directory `fsync`). This relies on OS `sync_all`
-/// semantics and does not guarantee hardware write-cache flushing or
-/// parent-directory durability on filesystems that reject
-/// directory `fsync`.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
     let sync = if sync { Sync::Disk } else { Sync::No };
     replace_file_inner(path, bytes, sync)
 }
 
-/// As `replace_file` with `sync`, but as durable as `state.sqlite3` is:
-/// `fsync(2)`, without the flush of the disk's own cache that
-/// `File::sync_all` adds on macOS, several milliseconds a call.
 pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace_file_inner(path, bytes, Sync::Store)
 }
@@ -313,8 +281,6 @@ pub(crate) fn prepare_file(path: &Path, bytes: &[u8]) -> io::Result<PreparedFile
     })
 }
 
-/// Replaces each file whole, owner-only, with the given modification time. All
-/// of the new contents are on the disk before the first file changes.
 pub(crate) fn replace_all(files: &[(PathBuf, Vec<u8>, SystemTime)]) -> io::Result<()> {
     let mut written = Vec::new();
     for (path, bytes, modified) in files {
@@ -397,9 +363,6 @@ fn create_temp_file(path: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
     ))
 }
 
-/// Returns whether `error` indicates a Unix filesystem that rejects `fsync` on
-/// a directory descriptor (`InvalidInput` / `EINVAL` or `ReadOnlyFilesystem` /
-/// `EROFS`). Other I/O errors propagate to the caller.
 fn is_unsupported_dir_sync_error(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -410,17 +373,11 @@ fn is_unsupported_dir_sync_error(error: &io::Error) -> bool {
 fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
     match result {
         Ok(()) => Ok(()),
-        // POSIX fsync(2) returns EINVAL or EROFS when the filesystem does not
-        // support syncing a directory descriptor.
         Err(error) if is_unsupported_dir_sync_error(&error) => Ok(()),
         Err(error) => Err(error),
     }
 }
 
-/// Calls `File::sync_all` on `parent` without following a symbolic link.
-///
-/// Ignores only `EINVAL` and `EROFS` from filesystems that reject directory
-/// `fsync`; propagates all other open or sync errors.
 fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     let dir = OpenOptions::new()
         .read(true)
@@ -429,9 +386,6 @@ fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     classify_dir_sync_result(sync.apply(&dir))
 }
 
-/// Opens, or creates, an owner-only file in the state directory for
-/// writing. Refused for its permissions, it names the file and what to
-/// do (issue #339); other refusals, such as a wrong owner, keep their own.
 pub(crate) fn open_private(path: &Path) -> Result<fs::File, crate::Error> {
     private_file(path, true).map_err(|e| match e.downcast_ref::<io::Error>() {
         Some(io)
@@ -477,8 +431,6 @@ pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
     Ok(file)
 }
 
-/// A new owner-only file, opened to write without following a link; an
-/// existing path is an error of kind `AlreadyExists`.
 pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
@@ -488,8 +440,6 @@ pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// One new owner-only directory; the parent must exist, and an existing path
-/// is an error of kind `AlreadyExists`.
 pub(crate) fn new_private_directory(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
 }
@@ -505,8 +455,6 @@ pub(crate) fn programs_of(state_dir: &Path) -> Result<PathBuf, crate::Error> {
     Ok(programs)
 }
 
-/// `path` and any missing parents, each created owner-only. One that exists
-/// is accepted unchecked; `private_directory` checks its own path.
 pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -514,7 +462,6 @@ pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
         .create(path)
 }
 
-/// Whether `metadata` is a regular file with any executable bit.
 pub(crate) fn is_executable(metadata: &fs::Metadata) -> bool {
     metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
 }
@@ -531,7 +478,6 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Minimum interval between `ENOTCONN` `peer_refused` warnings.
 const PEER_NOT_CONNECTED_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 struct PeerClosedLog {
@@ -566,10 +512,6 @@ impl PeerClosedLog {
 static PEER_CLOSED_LOG: std::sync::Mutex<PeerClosedLog> =
     std::sync::Mutex::new(PeerClosedLog::new());
 
-/// Whether the peer of an accepted connection is this process's user, as the
-/// kernel reports it; a peer that is not, or whose user cannot be read, is
-/// logged as `peer_refused`. Another user cannot reach the owner-only socket;
-/// were the directory opened, this still holds (ADR 0039).
 pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
     let peer = stream
         .peer_cred()
@@ -601,8 +543,6 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
     peer.is_ok()
 }
 
-/// Refuses a socket peer whose effective user is not this process's: the
-/// coordinator answers only its owner.
 fn check_peer(uid: u32) -> Result<(), crate::Error> {
     let owner = rustix::process::geteuid().as_raw();
     if uid != owner {
@@ -614,8 +554,6 @@ fn check_peer(uid: u32) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// Real files and directories: owner-only is the operating system's
-/// property, so only the file system shows it.
 #[cfg(test)]
 mod owner_only {
     use super::*;
@@ -654,7 +592,6 @@ mod owner_only {
         }
     }
 
-    /// What std creates is open to others whatever the umask.
     fn open_to_others(path: &Path, mode: u32) {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }

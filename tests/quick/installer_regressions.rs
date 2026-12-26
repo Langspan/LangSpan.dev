@@ -123,7 +123,6 @@ fn codex_registration_covers_patch_shell_and_session_events_only() {
         }
         let hook = &groups[0]["hooks"][0];
         assert_eq!(hook["type"], "command");
-        // Codex allows SessionEnd at most 3 seconds.
         assert_eq!(hook["timeout"], if event == "SessionEnd" { 3 } else { 5 });
         assert!(hook.get("onFailure").is_none());
         assert_eq!(

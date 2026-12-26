@@ -1,10 +1,3 @@
-//! The CLI's help, its usage errors and its options, checked through the
-//! binary for what they must do rather than their wording (issue #323): the
-//! help reads the same however it is asked for and names every command, a
-//! usage error exits 1 with one structured error before the coordinator is
-//! asked anything, and each driver `main` dispatches to is reached. The
-//! binary's own unit tests in `src/cli/flags.rs` hold every option to the help.
-
 #[path = "cli_golden/docs.rs"]
 mod docs;
 use crate::support;
@@ -15,10 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A directory of the test's own, removed when it is dropped. Under `/tmp`,
-/// not the platform's temporary directory: macOS's is long enough that a
-/// state directory under it does not fit a Unix socket path, and the
-/// output would differ from Linux.
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
@@ -34,8 +23,6 @@ impl Drop for Scratch {
     }
 }
 
-/// Runs the binary in `dir` with `dir/owner` as its home, no coordinator autostart, `state` as its state
-/// directory and stdin closed; kills it after 30 seconds.
 fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
     let home = dir.join("owner");
     std::fs::create_dir_all(&home).unwrap();
@@ -117,7 +104,6 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
     }
 }
 
-/// Issue #1876: help on one command is that command's usage, not all 640 lines.
 #[test]
 fn help_on_one_command_prints_only_that_command() {
     let scratch = Scratch::new("help-one");
@@ -164,8 +150,6 @@ fn help_on_one_command_prints_only_that_command() {
     }
 }
 
-/// One command line per usage error the CLI reports before it asks the
-/// coordinator anything.
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
@@ -252,10 +236,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["request", "not json"],
 ];
 
-/// Each usage error exits 1 with nothing on stdout but a hook's reply to
-/// its host, and one structured error on stderr whose message names a word
-/// of the command line, an option it needs or a placeholder (`PID`), or
-/// points to the help. It is found before the coordinator is asked anything.
 #[test]
 fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let scratch = Scratch::new("usage");
@@ -311,7 +291,6 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     }
 }
 
-/// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
     "setup",
     "daemon",
@@ -330,9 +309,6 @@ const FAMILIES: &[&str] = &[
     "uninstall",
 ];
 
-/// `langspan FORM EXTRA...` in `dir`, made ready for it: the exit code,
-/// stdout and stderr. `daemon` and `setup` find a file where their state
-/// directory should be, so neither starts anything.
 fn result_of(form: &str, extra: &[&str], dir: &Path) -> (Option<i32>, String, String) {
     let (root, state) = (dir.join("root"), dir.join("state"));
     std::fs::create_dir_all(&root).unwrap();
@@ -365,10 +341,6 @@ fn result_of(form: &str, extra: &[&str], dir: &Path) -> (Option<i32>, String, St
     )
 }
 
-/// Alone, each command line reaches its driver and a failure says why;
-/// `--help` prints the help; an option no command takes is refused by name,
-/// except by a hook. Started as a process because `main`'s wiring, exit
-/// code and stderr are the subject.
 #[test]
 fn the_binary_reaches_each_driver() {
     const WORKERS: usize = 4;

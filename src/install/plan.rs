@@ -1,6 +1,3 @@
-//! Planning a host's settings with LangSpan's hook entries replaced or
-//! removed, and every other entry kept where it was.
-
 use serde_json::{Map, Value, json};
 
 use super::{UserRegistration, Vendor, is_user_managed_for};
@@ -50,9 +47,6 @@ fn remove_managed(
     }
 }
 
-/// Plan one host's settings with a registration, or without any. Only
-/// LangSpan's entries are replaced or removed; anything else in the file is
-/// left as it is.
 pub fn plan_user_for(
     vendor: Vendor,
     existing: Option<Value>,
@@ -74,7 +68,6 @@ pub(super) enum HookFile {
     Grok,
 }
 
-/// `command` gives the generated command for each event.
 pub(super) fn plan_hooks(
     vendor: Vendor,
     existing: Option<Value>,

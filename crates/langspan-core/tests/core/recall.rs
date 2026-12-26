@@ -1,5 +1,3 @@
-//! Searching remembered notes (roadmap E2): a read over the held notes of one
-//! workspace, matched word by word without case, never recorded.
 use crate::records;
 
 use langspan_core::{Command, Outcome, Recall, State, decide};

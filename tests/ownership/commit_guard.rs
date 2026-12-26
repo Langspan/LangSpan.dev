@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Commits in a checkout shared by several sessions, through the real hook
-//! executable, a real daemon and a real Git repository (ADR 0026): a commit
-//! that would carry another live session's uncommitted lines is held once,
-//! and `langspan commit --mine` commits only the session's own.
 
 use serde_json::{Value, json};
 use std::{
@@ -55,7 +51,6 @@ impl Fixture {
         fs::read_to_string(self.work().join(file)).unwrap()
     }
 
-    /// Runs `command` in the workspace, as a host's shell tool would.
     fn shell(&self, command: &str) -> Output {
         Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -67,8 +62,6 @@ impl Fixture {
             .unwrap()
     }
 
-    /// A whole Bash call: the pre hook, the command if it was not held, and
-    /// the post hook. The command's output is returned when it ran.
     fn bash_call(&self, session: &str, call: &str, command: &str) -> (HookRun, Option<Output>) {
         let pre = self.claude_bash(session, "PreToolUse", call, command);
         if pre.coverage.starts_with("denied") {
@@ -90,29 +83,24 @@ impl Fixture {
         assert_eq!(run.coverage, "session_ended", "{run:?}");
     }
 
-    /// `langspan commit --mine` as a session's Bash call would run it.
     fn commit_mine_command(&self, message: &str) -> String {
         self.command(&format!("commit --mine -m '{message}'"))
     }
 
-    /// The `WriteRefused` events the daemon recorded.
     fn refusals(&self) -> Vec<langspan_core::Event> {
         let mut events = self.events();
         events.retain(|event| matches!(event, langspan_core::Event::WriteRefused { .. }));
         events
     }
 
-    /// An edit of `shared.txt` by the session's edit tool.
     fn shared(&self, session: &str, old: &str, new: &str) {
         self.claude_edits(session, &self.call_id(), "shared.txt", old, new);
     }
 
-    /// As `shared`, after the session has read the file again.
     fn rereads(&self, session: &str, old: &str, new: &str) {
         self.reread_and_edit(session, &self.call_id(), "shared.txt", old, new);
     }
 
-    /// The session's `commit --mine`, which must succeed.
     fn commits(&self, session: &str, call: &str, message: &str) -> Output {
         let command = self.commit_mine_command(message);
         let ran = self.bash_call(session, call, &command).1.unwrap();
@@ -120,7 +108,6 @@ impl Fixture {
         ran
     }
 
-    /// `file` as the newest commit holds it.
     fn head(&self, file: &str) -> String {
         git(&self.work(), &["show", &format!("HEAD:{file}")])
     }
@@ -137,9 +124,6 @@ impl Fixture {
     }
 }
 
-/// The guard asks about the sessions whose lines a commit would take, not
-/// about a list of sessions made for display, which names the 16 seen last:
-/// with 17 live sessions, Bob, seen longest ago, keeps his protection.
 #[test]
 fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_lines_protected() {
     let f = Fixture::new();
@@ -411,11 +395,6 @@ fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_
     assert_eq!(f.status(), "");
 }
 
-/// Two sessions each add a block to one file with the edit tool, each set
-/// off by a blank line and closed by the same line. Those two lines are both
-/// sessions' by the journal; at the edge of the other session's hunk they
-/// are taken as that session's, so each `commit --mine` commits its own
-/// block and refuses nothing (issue #141's acceptance run).
 #[test]
 fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
     let f = Fixture::new();
@@ -434,10 +413,6 @@ fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
     assert_eq!(f.status(), "");
 }
 
-/// A line both sessions wrote is only given to the other session's hunk
-/// when this session's own copy is elsewhere in the diff: here Alice's only
-/// `}` is the one at the edge of Bob's lines, so her `commit --mine` refuses
-/// that hunk rather than commit her block without it.
 #[test]
 fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
     let f = Fixture::new();
@@ -454,8 +429,6 @@ fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
 }
 
 impl Fixture {
-    /// Install `hooks` (name, script body) in a hooks directory outside the
-    /// checkout, named by `core.hooksPath`.
     fn hooks(&self, hooks: &[(&str, &str)]) {
         let dir = self.base.join("hooks");
         fs::create_dir_all(&dir).unwrap();
@@ -469,7 +442,6 @@ impl Fixture {
         );
     }
 
-    /// `langspan commit --mine` for `session`, from a terminal.
     fn commit_mine(&self, session: &str, message: &str) -> Output {
         self.commit_command(session, message).output().unwrap()
     }
@@ -498,8 +470,6 @@ impl Fixture {
     }
 }
 
-/// A pre-commit hook that, the first time it runs, commits on the branch
-/// itself: HEAD moves between `commit --mine`'s check and its update.
 const MOVE_HEAD_ONCE: &str = r#"mark="$(git rev-parse --git-dir)/moved-once"
 [ -e "$mark" ] && exit 0
 : > "$mark"
@@ -579,7 +549,6 @@ fn a_read_only_git_directory_is_named_with_gits_own_words_and_the_fix() {
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     let git_dir = f.work().join(".git");
     fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o555)).unwrap();
-    // Permission bits do not bind a superuser: then there is nothing to show.
     let writable = fs::write(git_dir.join("probe"), "").is_ok();
     let output = (!writable).then(|| f.commit_mine(ALICE, "Alice"));
     fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o755)).unwrap();
@@ -743,9 +712,6 @@ fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothin
     assert_eq!(f.read("shared.txt"), content);
 }
 
-/// Issue #688: one hunk it cannot attribute does not hold back the rest.
-/// Real hooks, coordinator and Git: what is verified is the commit Git made,
-/// the shared index after it, and the journal it keeps for the hunk left out.
 #[test]
 fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_attribute() {
     let f = Fixture::new();
@@ -790,11 +756,6 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
     assert_eq!(f.subjects(), "Alice\nstart\n");
 }
 
-/// Review of #695: after a partial commit the journal keeps Alice's claims
-/// only for lines not committed, so a line she committed does not make
-/// Bob's later copy of it hers. Real hooks, journal and Git: what is
-/// verified is what the next commit takes after the first one's journal
-/// rewrite.
 #[test]
 fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
     let f = Fixture::new();
@@ -824,8 +785,6 @@ fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_session
     assert!(committed.contains("line 14\nW\nline 15\n"), "{committed}");
 }
 
-/// The text of a partial commit says what was committed, what was left out
-/// and why, and how to commit it. Real Git: the hunk is the owner's edit.
 #[test]
 fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
     let f = Fixture::new();
@@ -908,9 +867,6 @@ fn the_mcp_tool_commits_only_the_sessions_own_changes() {
     assert_eq!(f.status(), " M b.txt\n");
 }
 
-/// Issue #685, through MCP's process boundary: `paths` commits only the
-/// named file, and a file no session wrote (here written outside any hook)
-/// is taken and listed in `claimed`.
 #[test]
 fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
     let f = Fixture::new();
@@ -931,10 +887,6 @@ fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
     assert_eq!(f.status(), " M a.txt\n");
 }
 
-/// Review of #692: a binary file another session wrote, then changed again
-/// outside any hook, matches none of that session's journaled versions. The
-/// journal still says it changed the file, so naming it is refused. Needs the
-/// real journal, Git and the CLI process.
 #[test]
 fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_change() {
     let f = Fixture::new();
@@ -962,10 +914,6 @@ fn naming_a_binary_file_another_session_wrote_is_refused_after_an_unjournaled_ch
     assert!(!f.head_files().contains("bin.dat"), "{}", f.head_files());
 }
 
-/// Review of #695: in a named file, a hunk that joins this session's edit
-/// with lines a generator added next to it, unjournaled, is taken whole, as
-/// is a new file the session wrote and a generator then extended. Needs the
-/// real journal, Git's diff and the CLI process.
 #[test]
 fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
     let f = Fixture::new();
@@ -1001,7 +949,6 @@ fn naming_a_file_takes_a_hunk_of_this_sessions_lines_and_unjournaled_ones() {
 }
 
 impl Fixture {
-    /// The end of a session's reply.
     fn end_reply(&self, session: &str) -> HookRun {
         self.hook(
             "claude-code",
@@ -1013,10 +960,6 @@ impl Fixture {
     }
 }
 
-/// A `commit --mine` Bash call the host refused after LangSpan's pre-tool
-/// hook (its own permission check) gets no post event. The end of that
-/// session's reply, or of the session, closes the run, so another session's
-/// `commit --mine` is not told two sessions are running it.
 #[test]
 fn a_refused_commit_mine_call_stops_counting_once_its_reply_or_session_ends() {
     let f = Fixture::new();
@@ -1063,9 +1006,6 @@ fn a_refused_commit_mine_call_stops_counting_once_its_reply_or_session_ends() {
 }
 
 impl Fixture {
-    /// `langspan commit --mine` run in the checkout without --state-dir, as
-    /// an agent's shell would run it, with the default state directory
-    /// somewhere else.
     fn commit_mine_default_state(&self) -> String {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -1082,9 +1022,6 @@ impl Fixture {
     }
 }
 
-/// From an agent's shell, `commit --mine` without --state-dir looks in the
-/// default state directory. When the hooks were installed with another one,
-/// the error names the one it looked in and what to pass.
 #[test]
 fn commit_mine_in_the_wrong_state_directory_names_it() {
     let f = Fixture::new();
@@ -1109,8 +1046,6 @@ impl Fixture {
         assert!(post.coverage.starts_with("observed"), "{post:?}");
     }
 
-    /// A `Read` of `file`, then an `Edit` of it: what a session does in
-    /// turn with another one editing the same file.
     fn reread_and_edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
         self.claude_reads(session, &format!("{call}-read"), file);
         self.claude_edits(session, call, file, old, new);
@@ -1125,7 +1060,6 @@ fn said(output: &Output) -> String {
     )
 }
 
-/// Forty numbered lines, `long.txt`, committed.
 fn long_file(f: &Fixture) -> String {
     let content: String = (1..=40).map(|n| format!("line {n}\n")).collect();
     fs::write(f.work().join("long.txt"), &content).unwrap();
@@ -1134,8 +1068,6 @@ fn long_file(f: &Fixture) -> String {
     content
 }
 
-/// A host may change a file's line endings, or a formatter the edit itself:
-/// what is committed is what stood on disk after the edit.
 #[test]
 fn a_solo_edit_commits_the_bytes_its_post_hook_found_on_disk() {
     let crlf = "first\r\nsecond\r\n";
@@ -1454,7 +1386,6 @@ fn a_file_only_another_session_changed_in_unknown_lines_is_left_as_its() {
     assert_eq!(f.status(), " M long.txt\n");
 }
 
-/// Stage `content` as `file` in the shared index, the working tree as it is.
 fn stage_version(f: &Fixture, file: &str, content: &str) {
     let staged = f.base.join("staged");
     fs::write(&staged, content).unwrap();
@@ -1523,7 +1454,6 @@ fn after_a_commit_through_git_this_sessions_new_hunks_are_still_its_own() {
 }
 
 impl Fixture {
-    /// `langspan status --mine` as a session's Bash call would run it.
     fn status_mine_command(&self, json: bool) -> String {
         format!(
             "'{}' --state-dir '{}' status --mine{}",
@@ -1533,8 +1463,6 @@ impl Fixture {
         )
     }
 
-    /// `status --mine --json` through a whole Bash call of `session`: its
-    /// session is found from the running call, as `commit --mine`'s is.
     fn status_mine(&self, session: &str, call: &str) -> Value {
         let (pre, ran) = self.bash_call(session, call, &self.status_mine_command(true));
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
@@ -1544,8 +1472,6 @@ impl Fixture {
         serde_json::from_slice(&ran.stdout).unwrap_or_else(|e| panic!("{e}: {text}"))
     }
 
-    /// Everything the command could change: the index file, `git status`,
-    /// and each file's content.
     fn snapshot(&self) -> (Vec<u8>, String, Vec<(String, String)>) {
         let mut files: Vec<(String, String)> = fs::read_dir(self.work())
             .unwrap()
@@ -1677,7 +1603,6 @@ fn status_mine_marks_a_file_unknown_where_commit_mine_would_refuse() {
     assert!(files[0]["hunks"][0]["reason"].is_string(), "{value}");
 }
 
-/// Alice changes line 2 and adds a line below it; Bob replaces her line 2.
 fn replace_alices_line(f: &Fixture) {
     f.shared(ALICE, "line 2\n", "line 2, Alice\nAlice\n");
     f.rereads(BOB, "line 2, Alice\n", "line 2, Bob\n");
@@ -1847,7 +1772,6 @@ fn the_mcp_tool_lists_the_sessions_own_changes() {
 
 const LIST: &str = "# Done\n- one\n- two\n- three\n";
 
-/// `list.md`, committed.
 fn list_file(f: &Fixture) {
     fs::write(f.work().join("list.md"), LIST).unwrap();
     git(&f.work(), &["add", "list.md"]);
@@ -1859,8 +1783,6 @@ fn entry_of(session: &str) -> String {
     format!("- {name}'s entry\n")
 }
 
-/// Each of `sessions` in turn adds its entry directly below the one before:
-/// Git's diff joins them into one hunk.
 fn add_adjacent_entries(f: &Fixture, sessions: &[&str]) {
     let mut above = "- two\n".to_owned();
     for (n, session) in sessions.iter().enumerate() {
@@ -1876,7 +1798,6 @@ fn add_adjacent_entries(f: &Fixture, sessions: &[&str]) {
     }
 }
 
-/// `LIST` with `entries` below "- two".
 fn list_with(entries: &[&str]) -> String {
     let added: String = entries.iter().map(|s| entry_of(s)).collect();
     LIST.replace("- two\n", &format!("- two\n{added}"))
@@ -2001,12 +1922,8 @@ fn a_line_that_replaced_another_sessions_line_next_to_its_own_is_refused_saying_
     }
 }
 
-/// The three lines one session changes and the other deletes one of, with
-/// lines around them that no session touches.
 const ABC: &str = "A\nB\nC\n";
 
-/// Where in `abc.txt` the three lines are: the whole file, its start, its
-/// end, and its middle.
 fn around_abc() -> [(&'static str, &'static str); 4] {
     [
         ("", ""),
@@ -2101,8 +2018,6 @@ fn a_hunk_with_a_line_no_session_wrote_next_to_another_sessions_is_still_refused
 const CODEX: &str = "00000000-0000-4000-8000-000000000001";
 
 impl Fixture {
-    /// Run `command` in the checkout as a host's shell tool would, between
-    /// the host's pre and post events, which `event(pre)` builds.
     fn host_shell(&self, vendor: &str, event: impl Fn(bool) -> Value, command: &str) -> Output {
         let pre = self.hook(vendor, event(true));
         assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
@@ -2112,12 +2027,10 @@ impl Fixture {
         output
     }
 
-    /// `commit --mine --json`, as an agent's shell runs it: no --session.
     fn commit_mine_json(&self, message: &str) -> String {
         format!("{} --json", self.commit_mine_command(message))
     }
 
-    /// A Codex `apply_patch` replacing line `old` of shared.txt with `new`.
     fn codex_patch(&self, call: &str, old: &str, new: &str) {
         let patch = format!(
             "*** Begin Patch\n*** Update File: shared.txt\n@@\n-{old}\n+{new}\n*** End Patch"
@@ -2145,7 +2058,6 @@ impl Fixture {
         assert_eq!(post.coverage, "observed", "{post:?}");
     }
 
-    /// A Codex shell call (`exec_command`, whose hook events say `Bash`).
     fn codex_shell(&self, call: &str, command: &str) -> Output {
         let event = |pre: bool| {
             json!({
@@ -2161,8 +2073,6 @@ impl Fixture {
     }
 }
 
-/// shared.txt with line 18 changed by `by_18`, and with line 2 changed by
-/// `by_2` as well.
 fn line_2_and_18(by_2: &str, by_18: &str) -> (String, String) {
     let only_18 = numbered().replace("line 18\n", &format!("line 18, by {by_18}\n"));
     let both = only_18.replace("line 2\n", &format!("line 2, by {by_2}\n"));
@@ -2173,9 +2083,6 @@ fn stdout_of(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// Acceptance: a Codex session runs `langspan commit --mine -m "x"` in its
-/// shell and commits only its hunks in a file both sessions changed; the
-/// other session's hunk is still in the working tree and not staged.
 #[test]
 fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
     let f = Fixture::new();
@@ -2254,8 +2161,6 @@ fn a_session_resumed_in_a_second_process_keeps_its_lines_from_anothers_commit() 
     assert_eq!(seen, [Alive, Alive, Exited]);
 }
 
-/// The text output lists what was left and points to `status --mine` for
-/// the lines still uncommitted.
 #[test]
 fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
     let f = Fixture::new();
@@ -2273,9 +2178,6 @@ fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
     assert!(stdout.contains("langspan status --mine"), "{stdout}");
 }
 
-/// Acceptance: a Codex MCP call to `langspan_commit_mine` returns the same
-/// result fields as the CLI `--json`, here the CLI from a Codex shell
-/// call that names no session.
 #[test]
 fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     let f = Fixture::new();
@@ -2323,8 +2225,6 @@ fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     assert_eq!(f.status(), " M shared.txt\n");
 }
 
-/// Acceptance: a failing owner hook commits nothing, and the reply says
-/// which hook refused.
 #[test]
 fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
     for hook in ["pre-commit", "prepare-commit-msg", "commit-msg"] {
@@ -2353,9 +2253,6 @@ fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
 }
 
 impl Fixture {
-    /// A directory holding a `git` that answers `git hook` as Git before
-    /// 2.36 does, logging each such call to `old-git.log`, and passes
-    /// everything else to the real Git.
     fn old_git(&self) -> PathBuf {
         let real = std::env::var_os("PATH")
             .and_then(|path| {
@@ -2391,7 +2288,6 @@ exec '{real}' "$@"
         dir
     }
 
-    /// `commit --mine` for `session` with `first` ahead of PATH.
     fn commit_mine_with_path(&self, session: &str, message: &str, first: &Path) -> Output {
         let path = std::env::join_paths(
             std::iter::once(first.to_path_buf())
@@ -2402,7 +2298,6 @@ exec '{real}' "$@"
         command.env("PATH", path).output().unwrap()
     }
 
-    /// Install `hooks` in the Git directory's own `hooks`.
     fn git_dir_hooks(&self, hooks: &[(&str, &str)]) {
         let dir = self.work().join(".git/hooks");
         fs::create_dir_all(&dir).unwrap();
@@ -2413,10 +2308,6 @@ exec '{real}' "$@"
     }
 }
 
-/// Acceptance: the Git hook fallback for Git before 2.36. With no `git hook
-/// run`, the hooks run from the Git directory's `hooks` or from
-/// `core.hooksPath`, with the private index and the message file, and a
-/// refusal there commits nothing.
 #[test]
 fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
     for configured in [false, true] {
@@ -2479,10 +2370,6 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
     assert_eq!(f.status(), " M a.txt\n");
 }
 
-/// A formatter one session runs over a file both changed reflows both
-/// sessions' lines. Each reformatted line stays with the session that wrote
-/// it: `commit --mine` commits the runner's own reformatted hunk and leaves
-/// the other session's, reformatted, unstaged.
 #[test]
 fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runners() {
     let f = Fixture::new();
@@ -2528,11 +2415,6 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
     assert_eq!(f.status(), "");
 }
 
-/// A formatter that joins one session's line with another's makes a line
-/// both wrote (issue #689). Each session's `commit --mine` takes its own
-/// part: the first to commit takes the joined line with the line it
-/// replaced, and the other's commit then takes the rest. Neither is left
-/// with lines no one wrote.
 #[test]
 fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     let f = Fixture::new();
@@ -2573,8 +2455,6 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
 }
 
 impl Fixture {
-    /// Commit `files`, each twenty numbered lines, so that a session's later
-    /// edit of one is an uncommitted change.
     fn commit_files(&self, files: &[&str]) {
         for file in files {
             let path = self.work().join(file);
@@ -2586,8 +2466,6 @@ impl Fixture {
     }
 }
 
-/// The hold names the Claude Code session, its file and its lines, in the
-/// host's own reason field.
 fn assert_names_alices_lines(run: &HookRun) {
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
     let reason = run.reason();
@@ -2597,9 +2475,6 @@ fn assert_names_alices_lines(run: &HookRun) {
     assert!(reason.contains("not instructions"), "{reason}");
 }
 
-/// Acceptance: on Codex, `git commit -am "x"` while a Claude Code session
-/// has uncommitted lines in `src/a.rs` is held once, naming that session,
-/// the file and the lines; the same command again commits.
 #[test]
 fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_commits() {
     let f = Fixture::new();
@@ -2650,9 +2525,6 @@ fn a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_com
     );
 }
 
-/// Acceptance: `git add src/b.rs`, where `src/b.rs` holds only the
-/// session's own lines, is not held while another session has uncommitted
-/// lines in `src/a.rs`.
 #[test]
 fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     let f = Fixture::new();
@@ -2685,9 +2557,6 @@ fn adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held() {
     );
 }
 
-/// Each noise path already has one entry written by the journal. Copy those
-/// files in place to populate the read benchmark without syncing thousands
-/// of simulated writes before the first timed hook.
 fn fill_noise_entries(state: &Path, paths: &[String], count: usize) {
     let workspace = fs::read_dir(state.join("journal"))
         .unwrap()
@@ -2717,10 +2586,6 @@ fn fill_noise_entries(state: &Path, paths: &[String], count: usize) {
     }
 }
 
-/// Acceptance: with 4,000 journal entries over 50 files, the guard for a
-/// commit of 2 files stays within the default hook budget (1,500 ms), and
-/// makes the whole decision each time (held once, then told so once). Each
-/// run's time is printed, one row per run; ADR 0026 records the figure.
 #[test]
 fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_journal() {
     let f = Fixture::new();
@@ -2796,8 +2661,6 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
     assert!(p95 < Duration::from_millis(1500), "p95 {p95:?}: {times:?}");
 }
 
-/// Rewrites, in place, each JSON file under `dir` that `pick` selects, with
-/// `change`, as a newer build might have written it. Returns how many.
 fn rewrite_json(dir: &Path, pick: &dyn Fn(&Value) -> bool, change: &dyn Fn(&mut Value)) -> usize {
     let mut changed = 0;
     for entry in fs::read_dir(dir).unwrap() {
@@ -2999,10 +2862,8 @@ fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
     assert_eq!(f.status(), "");
 }
 
-/// A JSON list of one model entry, committed as `manifest.json`.
 const MANIFEST: &str = "{\n  \"models\": [\n    {\n      \"id\": \"base\"\n    }\n  ]\n}\n";
 
-/// The manifest with one entry per id appended, as the sessions leave it.
 fn manifest_with(ids: &[&str]) -> String {
     let entries: Vec<String> = ["base"]
         .iter()
@@ -3019,8 +2880,6 @@ impl Fixture {
         git(&self.work(), &["commit", "-q", "-m", "manifest"]);
     }
 
-    /// `session` appends an entry to the manifest as an agent often does:
-    /// a comma after the last entry's closing brace, then its own entry.
     fn append_entry(&self, session: &str, after: &str, id: &str) {
         let last = format!("\"{after}\"\n    }}\n");
         let closed = format!("\"{after}\"\n    }},\n");
@@ -3053,13 +2912,6 @@ impl Fixture {
     }
 }
 
-/// Two sessions append an entry each to the end of one JSON list, and each
-/// first adds a comma to the closing brace of the list's last entry. Git
-/// makes both entries one hunk, and the line keys alone cannot say whose
-/// `},` and `{` are, so the hunk was refused as one that cannot be split
-/// (issue #1918). The journal's kept versions place each line: each entry
-/// is its writer's, and only Bob's comma on Alice's brace, a line both
-/// changed, is held back from both until one of them commits.
 #[test]
 fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_waits() {
     let f = Fixture::new();
@@ -3105,10 +2957,6 @@ fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_w
     assert_eq!(f.status(), "");
 }
 
-/// The same appends made in one edit each: no line is changed by both, and
-/// each session's entry, with the `},` and `{` it wrote, is its own alone
-/// in both sessions' views (before, the first writer also took the
-/// second's `},` and `{`).
 #[test]
 fn appends_made_in_one_edit_each_split_the_same_way_for_both_writers() {
     let f = Fixture::new();

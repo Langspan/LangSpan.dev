@@ -2,9 +2,6 @@ use super::*;
 use crate::hook_workspace::resolve_workspace;
 use crate::ownership::worktree::{left_sessions, push_hook};
 
-/// The context the hooks may add to a typical session per turn, on average
-/// over its turns (issue #222): about 64 tokens. `langspan status` reports
-/// what a session actually received; a test holds a typical session to it.
 pub const CONTEXT_BUDGET_BYTES_PER_TURN: u64 = 256;
 const BRIEF_PEERS: u32 = 6;
 
@@ -16,30 +13,19 @@ pub(crate) struct LifecycleEvent {
     pub(crate) agent_id: Option<String>,
     cwd: Option<String>,
     prompt: Option<String>,
-    /// Claude Code numbers prompts; Codex numbers turns. Either makes a
-    /// redelivered prompt event the same request.
     prompt_id: Option<String>,
     turn_id: Option<String>,
-    /// StopFailure's error type. Other fields of that event, including the
-    /// rendered error text, are never read.
     pub(crate) error: Option<Value>,
-    /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
     pub(crate) tool_calls: Option<Value>,
 }
 
-/// The end of a reply or of a tool batch: bookkeeping, never a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TurnKind {
-    /// Stop, or StopFailure with the host's error type.
     Stop { failure: Option<String> },
-    /// The subagent finished: its reply ends, and so does its session.
     SubagentStop,
-    /// PostToolBatch, with the tool-call IDs it names, in order.
     Batch { calls: Vec<String>, total: usize },
 }
 
-/// Handle a session lifecycle event, or return `None` for any other event so
-/// the vendor adapter parses it as a tool call.
 pub(crate) fn lifecycle_event(
     body: &[u8],
     source: &str,
@@ -186,8 +172,6 @@ fn subagent_started(
     )
 }
 
-/// What a submitted prompt contributes: its summary, if shared, and the
-/// names to look up.
 fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, CodeAsk) {
     (
         prompt.filter(|_| config.share_prompt).map(PromptLines::new),
@@ -198,18 +182,12 @@ fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, 
     )
 }
 
-/// What a prompt asks the source index about: its candidate names and the
-/// paths and qualifiers that rank their definitions.
 #[derive(Default)]
 pub(super) struct CodeAsk {
     pub(super) names: Vec<String>,
     pub(super) qualifiers: Vec<String>,
 }
 
-/// Record a prompt's summary and line digests. A prompt without a task line
-/// whose leading lines a live peer's prompt in the repository begins with
-/// too, as when several sessions start from one template, is recorded again
-/// under its first line that differs, so that briefings tell them apart.
 fn record_prompt(
     step: &impl Fn(&str, Command) -> Result<Response, Failure>,
     session_id: &str,
@@ -241,16 +219,6 @@ fn record_prompt(
     }
 }
 
-/// A lifecycle event an adapter has already parsed, for a host whose
-/// envelope differs from the one `lifecycle_event` reads, in a workspace it
-/// has already resolved (`resolve_workspace`), and with the session's parent
-/// if it is a subagent. The reply's context is in the shape
-/// `lifecycle_event` writes; the adapter translates it.
-/// `room` is what is left of the briefing limit for this workspace's
-/// context when one reply joins several (at most `BRIEFING_LIMIT`). With
-/// less than the whole limit, the briefing is first looked at without
-/// delivery and delivered only if it fits `room`; otherwise nothing is
-/// delivered, and its messages wait for the next event.
 pub fn lifecycle_resolved(
     source: &str,
     (host_session, parent): (&str, Option<String>),
@@ -375,8 +343,6 @@ fn lifecycle(
     let (own_id, id_room) = own_id_line(starting, &ids.session_id, (room, &session));
     let room = room.saturating_sub(id_room);
     let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
-    // The code section is looked up before the briefing, so that the files
-    // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
     let mut targets_note = String::new();
     if prompt_recorded
@@ -430,9 +396,7 @@ fn lifecycle(
         )),
         Err(failure) => Err(failure_reply(failure)),
     };
-    // Delivery acknowledges messages and checks. Preview a reduced budget first.
-    // If the briefing grows after preview, show everything already delivered.
-    let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
+    let own = config.root.to_str();
     let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
         None
     } else {
@@ -540,8 +504,6 @@ impl PendingReply<'_> {
     }
 }
 
-/// A starting context's first line, its own session ID, which `--session`
-/// and a reply to a message name (issue #687); and the room it takes.
 fn own_id_line(
     starting: bool,
     session_id: &str,
@@ -565,7 +527,6 @@ fn own_id_line(
     (Some(line), room)
 }
 
-/// `first`, a blank line and `rest`, of those that are there.
 pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<String> {
     match (first, rest) {
         (Some(first), Some(rest)) => Some(format!("{first}\n\n{rest}")),
@@ -573,8 +534,6 @@ pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<Stri
     }
 }
 
-/// The reply when nothing was briefed: empty, or `context`, a starting
-/// context's own session ID alone.
 fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     let mut reply = Reply::none("no_briefing", format!("no new relevant peer work{note}"));
     if let Some(context) = context {
@@ -583,11 +542,6 @@ fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     reply
 }
 
-/// The LangSpan host identity an event belongs to, and the parent's
-/// LangSpan session ID for a subagent. A Claude Code subagent's events carry
-/// the parent's `session_id` and the subagent's own `agent_id`; each
-/// subagent is a session of its own. A Grok Build subagent already has its own
-/// `session_id`, which its stop repeats as `agent_id`. `None` when the agent ID cannot make one.
 pub fn own_session(
     source: &str,
     host_session: &str,
@@ -600,9 +554,6 @@ pub fn own_session(
     }
 }
 
-/// End every other session of the host session `own` belongs to: the plain
-/// one and those derived for other workspaces (roadmap A14). A failure leaves them to end with the daemon's own
-/// liveness checks, and says so.
 fn end_host_sessions(session: &Session<'_>, own: &str, closed: &str) -> Reply {
     crate::ownership::worktree::end_turns(&session.config.state_dir, own);
     let others = other_sessions_ended(session, own);
@@ -644,8 +595,6 @@ fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
     }
 }
 
-/// Close `session_id`'s shell runs that got no result, for a hook's detail:
-/// empty when there were none.
 fn closed_runs(state_dir: &Path, session_id: &str, why: &str) -> String {
     let edits = match crate::shell::close_edits(state_dir, session_id) {
         0 => String::new(),
@@ -657,10 +606,6 @@ fn closed_runs(state_dir: &Path, session_id: &str, why: &str) -> String {
     }
 }
 
-/// Stop, StopFailure, SubagentStop and PostToolBatch
-/// ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)). Nothing is ever
-/// printed for a stop: on Claude Code, output from a Stop or SubagentStop
-/// hook keeps the agent going, and StopFailure output is ignored.
 fn turn_event(
     event: LifecycleEvent,
     kind: TurnKind,
@@ -724,11 +669,6 @@ fn turn_event(
 }
 
 impl Session<'_> {
-    /// End the reply: complete the tool admissions still open, and for a
-    /// subagent end its session. A stop carries no identity of its own and
-    /// may come more than once for one prompt, so each is a new request;
-    /// repeating one releases nothing more. A session that began in another
-    /// repository is not registered in this one just to be stopped.
     fn stop(&self, own: &str, failure: Option<String>, end_session: bool) -> Reply {
         let nonce = format!(
             "stop-{}-{}",
@@ -798,9 +738,6 @@ impl Session<'_> {
         }
     }
 
-    /// Record the end of a tool batch, then deliver what changed around the
-    /// session since it was last told, if anything did. The request ID comes
-    /// from the batch's tool calls, so a redelivered batch is one record.
     fn batch(&self, own: &str, calls: &[String], total: usize) -> Reply {
         if calls.is_empty() {
             return Reply::none(
@@ -862,8 +799,6 @@ pub(super) fn what_was_told(session_id: &str, placed: &langspan_core::Briefing) 
 }
 
 impl Session<'_> {
-    /// The briefing, if it differs from the last one delivered to this
-    /// session. Any failure is no news.
     pub(super) fn news(
         &self,
         ids: &Identities,
@@ -918,9 +853,6 @@ impl Session<'_> {
         text.map(|text| (text, guard.placed(placed.as_ref())))
     }
 
-    /// Have the core record as told what `placed`, this hook's text, shows
-    /// (issue #531). Within the deadline; a failure, or a daemon of an
-    /// earlier build, leaves the items untold, so they are told again.
     fn confirm_placed(
         &self,
         request_id: String,
@@ -935,9 +867,6 @@ impl Session<'_> {
         }
     }
 
-    /// Record that `bytes` of text went into the session's context, at a
-    /// turn's start when `turn` (issue #222). A measurement only: within
-    /// the hook's deadline, and any failure is left unsaid.
     pub(super) fn record_context(
         &self,
         request_id: String,
@@ -958,11 +887,6 @@ impl Session<'_> {
         );
     }
 
-    /// Count a start or prompt as a turn (issue #222), one that adds nothing
-    /// too. Done before the hook's slow steps, so a hook that runs out of its
-    /// budget once its briefing is asked for has still counted the turn
-    /// (issue #753). The briefing call after it has the same deadline, so a
-    /// hook out of time before it counted the turn gets no briefing either.
     pub(super) fn count_turn(&self, ids: &Identities, turn: bool) {
         self.record_context(
             wire_id("context", &[self.source, &ids.operation_id]),
@@ -972,8 +896,6 @@ impl Session<'_> {
         );
     }
 
-    /// Add the CONTEXT a start or prompt placed in the session to the turn
-    /// `count_turn` counted.
     pub(super) fn count_placed(&self, ids: &Identities, context: Option<&str>) {
         self.record_context(
             wire_id("context-placed", &[self.source, &ids.operation_id]),
@@ -983,9 +905,6 @@ impl Session<'_> {
         );
     }
 
-    /// Definitions of names from the owner's prompt, from the source index.
-    /// A read-only query that the daemon never records. Any failure is
-    /// nothing to say.
     pub(super) fn code_context(
         &self,
         ids: &Identities,

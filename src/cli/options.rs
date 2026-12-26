@@ -1,8 +1,5 @@
-//! Option values shared by the drivers in main.rs and the library.
-
 use std::collections::BTreeMap;
 
-/// An `on`/`off` option that is on unless switched off.
 pub(crate) fn switch(
     options: &mut BTreeMap<String, String>,
     name: &str,

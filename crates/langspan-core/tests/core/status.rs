@@ -1,6 +1,3 @@
-//! The bounded status view and the paged record list, on states built in
-//! memory: no I/O is needed to decide what a status answer holds.
-
 use crate::records;
 
 use langspan_core::{
@@ -189,8 +186,6 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
     assert!(view.workspaces().contains_key("w"));
 }
 
-/// Sixteen sessions in one checkout, each holding an admission and told a
-/// thousand in-flight signatures, beside 300 old worktrees registered once.
 fn shared_checkout() -> State {
     let mut state = base();
     for index in 0..16u64 {
@@ -449,8 +444,6 @@ fn a_cursor_this_coordinator_did_not_give_is_refused() {
     }
 }
 
-/// Issue #888: on the dogfood store the live view alone was 64 KB of scan
-/// failures, which nothing left out, so `status` could not answer.
 #[test]
 fn scan_failures_past_a_frame_are_left_out_and_named() {
     let mut state = base();

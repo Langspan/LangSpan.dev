@@ -59,7 +59,6 @@ fn paths(prefix: &str, count: usize, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// Every item `placed` holds is in `text`.
 fn assert_placed_items_are_shown(text: &str, placed: &Briefing) {
     for peer in &placed.peers {
         let id = peer.session_id.trim_start_matches("codex.");

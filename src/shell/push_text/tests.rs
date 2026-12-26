@@ -1,6 +1,3 @@
-//! Each list is of commands as an agent writes them. `round` is why one gets
-//! round Git's hook, `pushes` whether a missing hook is worth saying.
-
 use super::*;
 
 #[track_caller]
@@ -286,7 +283,6 @@ fn the_directories_a_push_may_run_in_are_named() {
     }
 }
 
-/// jj runs `git push --no-verify` itself.
 #[test]
 fn a_push_by_jj_is_refused() {
     let commands = [

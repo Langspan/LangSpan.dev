@@ -1,12 +1,4 @@
 #![cfg(unix)]
-//! Owner-grant commands need the owner's own action (issue #335, ADR 0039).
-//! A plain client writes each command's golden request frame to a real
-//! coordinator's socket. This starts a daemon because what is verified is the
-//! socket path and the coordinator reading the owner's `config.json` again
-//! for each request. The commands come from the vectors every wire command
-//! has (`tests/quick/command_vectors.rs`) and the class table, so a new owner grant
-//! is tried here through its vector, and fails the list below until ADR
-//! 0039's table and the usage page name it.
 
 use crate::golden;
 use crate::support;
@@ -22,7 +14,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-/// A coordinator of the test's own, on a state directory of its own.
 struct Coordinator {
     base: PathBuf,
     _daemon: support::Owned,
@@ -52,8 +43,6 @@ impl Coordinator {
         self.base.join("state")
     }
 
-    /// Writes `frame` to a new connection, as any client of the socket can,
-    /// and reads the reply.
     fn send(&self, frame: &[u8]) -> Value {
         let mut stream = UnixStream::connect(self.state().join("daemon.sock")).unwrap();
         stream.write_all(frame).unwrap();
@@ -69,7 +58,6 @@ impl Drop for Coordinator {
     }
 }
 
-/// Every command vector whose command is an owner grant: its op and frame.
 fn owner_grant_vectors() -> Vec<(String, Vec<u8>)> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut vectors: Vec<(String, Vec<u8>)> = fs::read_dir(&fixtures)
@@ -176,7 +164,6 @@ fn a_config_json_that_cannot_be_read_refuses_and_says_why() {
     assert_eq!(reply["outcome"]["code"], "owner_grant_off", "{op}: {reply}");
 }
 
-/// The refusal's wire frame, pinned in `tests/golden/frames/`.
 #[test]
 fn the_refusal_frame_is_pinned() {
     let c = Coordinator::start("frame");

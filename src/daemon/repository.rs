@@ -1,9 +1,3 @@
-//! The repository a workspace's checkout belongs to, read as the workspace
-//! first registers (issue #614). Sessions in linked worktrees are told of
-//! each other only once both workspaces are grouped under one repository.
-//! The background scan records that too, but under load it can reach a new
-//! workspace only after the session there has taken its first turns.
-
 use crate::store::{Execution, Store};
 use langspan_core::{Command, Outcome};
 use std::{
@@ -53,7 +47,6 @@ pub(super) fn record(store: &mut Store, command: Command, now_ms: u64) {
     unrecorded(workspace_id, &failure);
 }
 
-/// Log why a new workspace's repository was not recorded as it registered.
 fn unrecorded(workspace_id: &str, failure: &str) {
     crate::text::log_line::log_json(
         &serde_json::json!({"level":"warn","event":"repository_unrecorded","workspace_id":workspace_id,

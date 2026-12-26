@@ -1,38 +1,3 @@
-//! Properties of `decide` and `apply` over generated command sequences
-//! (issue #336). Each case registers two workspaces and four sessions, one a subagent, then
-//! runs a generated sequence of admissions (manual and by a tool), completions,
-//! intents, re-registrations, daemon restarts, clock advances and retries,
-//! deciding each as the store does: the expiry events due at a command's time
-//! first, then the command's own events. Four invariants are checked:
-//!
-//! 1. `apply` accepts every event `decide` and `expiry_events` return.
-//! 2. Folding the event log, read back from JSON as the store reads it, gives
-//!    the same `State` as applying each event as it was decided.
-//! 3. A request whose first answer granted or completed a lease, decided
-//!    again under its ID, is not a second admission and does not change the
-//!    leases. Replaying the recorded answer is the store's job (its request
-//!    receipts); this is the core's half: a retry that reaches `decide`
-//!    cannot grant twice. Deciding is also a function of its inputs: the
-//!    same state, command, ID and time give the same decision.
-//! 4. A file in a workspace has live leases of at most one session, and a
-//!    file has at most one live manual lease. Its holder may also have tool leases.
-//! 5. A lease is never removed and only its status changes, once, from
-//!    active to completed, expired or invalidated; an active lease is of the
-//!    current generation.
-//! 6. A held write always ends: once a command is decided, no active lease
-//!    is past its deadline, the expiry events are then empty, and at the
-//!    latest deadline every lease has ended.
-//! 7. A snapshot, through JSON, gives back the state, and a snapshot taken at
-//!    any point of the log, followed by the rest of the log, gives the same
-//!    state as the whole log: what compaction relies on.
-//! 8. A refused event leaves the state unchanged (issue #775).
-//! 9. A boot must advance the generation.
-//! 10. Each kept list stays within its bound (C11).
-//!
-//! [docs/invariants.md](../../../docs/invariants.md) lists each invariant and
-//! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
-//! replayed first on every later run; commit that file with the fix.
-
 use crate::records::{AdmitTool, Brief, SessionRegister, missing, present, tool};
 use langspan_core::{
     Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus, MAX_HOSTS, MAX_NOTES,
@@ -44,7 +9,6 @@ use proptest::test_runner::{FileFailurePersistence, TestCaseError};
 use std::collections::BTreeMap;
 
 const WORKSPACES: [(&str, &str); 2] = [("w1", "/repos/w1"), ("w2", "/repos/w2")];
-/// Each session and its workspace: three share `w1`, so they contend.
 const SESSIONS: [(&str, &str); 4] = [("s0", "w1"), ("s1", "w1"), ("s2", "w1"), ("s3", "w2")];
 const SUBAGENT_OF_S0: usize = 2;
 const HOSTS: usize = 2 * MAX_HOSTS;
@@ -65,19 +29,15 @@ fn files(on_disk: OnDisk) -> Vec<ObservedFile> {
 
 #[derive(Debug, Clone)]
 enum Step {
-    /// A session registers again, as a host does after a restart.
     Register {
         session: usize,
     },
     Admit {
         session: usize,
-        /// A nonempty subset of `PATHS`, as a bit set.
         paths: u8,
         ttl_ms: u64,
         tool: bool,
     },
-    /// Complete the lease granted `lease`-th (modulo how many were granted),
-    /// as `session`, which may not hold it.
     Complete {
         session: usize,
         lease: usize,
@@ -113,10 +73,8 @@ enum Step {
     Advance {
         ms: u64,
     },
-    /// The daemon restarts: the store records the next generation.
     Boot,
     Restart,
-    /// The previous command again, under its request ID, at the same time.
     Retry,
 }
 
@@ -180,7 +138,6 @@ enum Check {
     RefusalNamesLiveHolder,
 }
 
-/// The store's loop: decide, then apply what was decided, keeping the log.
 struct Run {
     check: Check,
     state: State,
@@ -188,8 +145,6 @@ struct Run {
     now_ms: u64,
     next_id: u64,
     granted: Vec<String>,
-    /// The last command decided, its ID, the state and time it was decided
-    /// against and its decision, for `Step::Retry`.
     last: Option<(Command, String, State, u64, Decision)>,
 }
 
@@ -252,8 +207,6 @@ impl Run {
         Ok(())
     }
 
-    /// Lightweight variant of `decide` for checks that do not replay `log` or
-    /// issue `Step::Retry`: avoids cloning the whole `State` on every step.
     fn decide_fast(&mut self, command: Command) -> Result<(), TestCaseError> {
         self.next_id += 1;
         let id = format!("r{}", self.next_id);
@@ -297,9 +250,6 @@ impl Run {
         for event in retry.events.clone() {
             self.record(event)?;
         }
-        // A refusal leaves nothing to keep: decided again once the holder is
-        // gone, the request is admitted. The store answers that retry from
-        // its receipt and never decides it again.
         let kept = matches!(
             first.outcome,
             Outcome::Admitted { .. } | Outcome::Completed { .. }
@@ -452,7 +402,6 @@ impl Run {
         }
     }
 
-    /// Property 4, at the current time.
     fn start(&mut self, kept: Vec<String>) -> Result<(), TestCaseError> {
         let generation = self.state.generation() + 1;
         self.last = None;
@@ -544,7 +493,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 5, from the leases before a step to the leases after it.
     fn lifecycle(
         &self,
         before: &BTreeMap<String, Lease>,
@@ -576,7 +524,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 6, once the expiry events due now are applied.
     fn none_due(&self) -> Result<(), TestCaseError> {
         let due: Vec<&str> = self
             .state
@@ -595,7 +542,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 6 at the end: at the latest deadline, every lease has ended.
     fn all_end(&mut self) -> Result<(), TestCaseError> {
         let leases = self
             .state
@@ -617,8 +563,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 7: a snapshot after the first `at` events, read back from
-    /// JSON, then the rest of the log, folds to the state.
     fn snapshot_same(&self, at: prop::sample::Index) -> Result<(), TestCaseError> {
         let at = at.index(self.log.len() + 1);
         let mut state = State::default();
@@ -639,9 +583,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 8: each logged event applied again, to an empty state and to
-    /// the state after each step, is accepted or refused with the state
-    /// unchanged.
     fn refusal_unchanged(&self, states: &[State]) -> Result<(), TestCaseError> {
         for start in std::iter::once(&State::default()).chain(states) {
             for (index, event) in self.log.iter().enumerate() {
@@ -658,7 +599,6 @@ impl Run {
         Ok(())
     }
 
-    /// Property 2: the log, through JSON, folds to the state.
     fn replay_same(&self) -> Result<(), TestCaseError> {
         let mut replayed = State::default();
         for (index, event) in self.log.iter().enumerate() {
@@ -1221,8 +1161,6 @@ fn a_backward_jump_after_crossing_a_deadline_does_not_keep_the_lease_blocking() 
     );
 }
 
-/// Property 9, every case up to a bound: a boot is accepted exactly when it
-/// names a later generation, and a refused one leaves the state unchanged.
 #[test]
 fn a_boot_must_advance_the_generation() {
     for from in 0..4_u64 {
@@ -1473,8 +1411,6 @@ proptest! {
     }
 }
 
-/// Property 13 (C11) deterministic overflow check: every kept list is driven
-/// past its cap, reaches its exact bound, and never exceeds it.
 #[test]
 fn kept_lists_cap_at_exact_limits_when_overflowed() {
     let mut run = Run::new(Check::ApplyAccepts).expect("run starts");

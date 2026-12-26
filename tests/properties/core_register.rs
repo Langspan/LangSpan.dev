@@ -1,7 +1,3 @@
-//! Which registration takes over a bound workspace (issue #726). Compiled
-//! into the library's tests from `src/daemon/prepare.rs`, as the rule is
-//! private to the coordinator.
-
 use super::*;
 use crate::fs::core_scratch;
 use langspan_core::{Event, apply, decide};
@@ -23,8 +19,6 @@ proptest! {
         8,
     ))]
 
-    /// Every candidate checkout is tried in each case: a bound ID moves only
-    /// from a root that is gone to the top of a checkout of its repository.
     #[test]
     fn only_a_gone_roots_own_repository_takes_its_workspace_over(
         old in prop::sample::select(vec![Old::Gone, Old::Directory, Old::File]),

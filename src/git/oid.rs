@@ -1,7 +1,3 @@
-//! A validated Git object ID: 40 hex digits in a SHA-1 repository or 64 in a
-//! SHA-256 one. The text is kept as given, so uppercase hex stays uppercase,
-//! matching the inline checks this type replaced.
-
 use std::{fmt, str::FromStr};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

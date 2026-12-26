@@ -1,4 +1,3 @@
-//! The per-session lock covers selection, the host write and its acknowledgement.
 use super::*;
 
 pub(super) struct MessageOutput {

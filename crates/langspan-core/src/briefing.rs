@@ -1,7 +1,3 @@
-//! Briefing: what a session is told and what it has already been told.
-
-// The arm functions take what the arm's pattern bound, as bound (`&String`,
-// `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
 mod delivery;
@@ -29,14 +25,11 @@ use crate::{
     related_workspace, takes_handoff, told_by_briefing, uncoordinated_owed,
 };
 
-/// A briefing outcome stays well inside one 64 KiB transport frame.
 const BRIEF_BYTES: usize = 40 * 1024;
 
 const MAX_BRIEF_PEERS: u32 = 16;
-/// Moves of the checkout one briefing tells.
 const BRIEF_CHECKOUTS: usize = 2;
 pub const BRIEF_PATHS: usize = 8;
-/// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;
 pub const RECENT_WINDOW_MS: u64 = 4 * 60 * 60 * 1000;
 
@@ -48,15 +41,12 @@ pub struct RecentPath {
     pub elsewhere: bool,
 }
 
-/// Files other sessions changed that no peer's line names.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentChanges {
-    /// This session's own files first, then newest first.
     pub paths: Vec<RecentPath>,
     pub others: u32,
 }
 
-/// The sessions of a crowd that share files with this one and have no line.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Sharing {
     pub sessions: u32,
@@ -65,56 +55,37 @@ pub struct Sharing {
     pub keys: Vec<u64>,
 }
 
-/// One other session's relevant work, as shown to the asking session.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PeerWork {
     pub session_id: String,
     pub workspace_id: String,
     pub workspace_root: String,
-    /// False for a linked worktree of the same repository: overlap there is
-    /// logical, and no admission in one blocks the other.
     pub same_workspace: bool,
     pub branch_ref: Option<String>,
     pub liveness: Option<LivenessStatus>,
-    /// The host reported this session over; `recent` is what it left behind.
     pub ended: bool,
     pub summary: Option<String>,
     pub intent: Option<String>,
     pub editing: Vec<String>,
     pub recent: Vec<RecentPath>,
-    /// Paths this peer shares with the asking session's own work. The
-    /// asking session's prompt targets count as its work here.
     pub overlap: Vec<String>,
-    /// Paths this peer's last prompt points at (its prompt targets) that the
-    /// asking session works on or its own prompt points at, and that are not
-    /// already in `overlap`. Advisory: it never holds a write (roadmap C8).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_overlap: Vec<String>,
-    /// Shared paths with no room in this delivery: the next one lists them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more_shared: u32,
-    /// How this peer is related to the asking session through a host
-    /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation: Option<PeerRelation>,
-    /// The session was told this peer's worktree and branch in this context
-    /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
     pub place_told: bool,
 }
 
-/// A peer that belongs to the same host conversation as the asking session.
-/// A subagent's own parent is never a peer in its briefing (ADR 0004).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerRelation {
-    /// A subagent the asking session started.
     Subagent,
-    /// Another subagent of the asking subagent's parent.
     Sibling,
 }
 
-/// How `peer` is related to `me` through a host subagent, if at all.
 fn relation(me: &Session, peer: &Session) -> Option<PeerRelation> {
     if peer.parent.as_deref() == Some(me.session_id.as_str()) {
         Some(PeerRelation::Subagent)
@@ -125,9 +96,6 @@ fn relation(me: &Session, peer: &Session) -> Option<PeerRelation> {
     }
 }
 
-/// What a briefing of `session_id` compares in-flight work with: the
-/// session's workspace, and the files it works on or has read. `None` for
-/// a session that is not current.
 pub fn briefing_concern<'a>(
     state: &'a State,
     session_id: &str,
@@ -140,68 +108,37 @@ pub fn briefing_concern<'a>(
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Briefing {
     pub session_id: String,
-    /// False when the same peers and paths were already delivered.
     pub changed: bool,
     pub peers: Vec<PeerWork>,
     pub omitted_peers: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharing: Option<Sharing>,
-    /// Items left out because this session was already told them and they
-    /// are unchanged, in a briefing asked for with `changes_only` (#222).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchanged: u32,
-    /// Told something earlier in this host session: no fixed text (#871).
     #[serde(default, skip_serializing_if = "is_false")]
     pub delta: bool,
-    /// Files this session read that a peer in the same checkout has since
-    /// reported editing. Detection after the fact, from reported edits only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stale_reads: Vec<StaleRead>,
-    /// Exported symbols a peer changed that this session's files mention by
-    /// name. A name match, not a resolved dependency.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_changes: Vec<InterfaceImpact>,
-    /// The notice ID of each of `interface_changes`, in the same order. A
-    /// hook confirms the ones its rendered text showed (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_notice_ids: Vec<String>,
-    /// Exported symbols another worktree of the repository has added or
-    /// changed and not committed, that this session's files mention by name
-    /// (roadmap C7). Each signature is told once, at most `INFLIGHT_LINES`
-    /// within `INFLIGHT_BYTES`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inflight: Vec<InflightNotice>,
-    /// Changes owed to this session that a later briefing tells.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_changes: u32,
-    /// Remembered notes about the workspace or about files this session
-    /// works on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
-    /// Messages addressed to this session, a pending handoff, and messages
-    /// to everyone, that it has not yet acknowledged. Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Message>,
-    /// Messages owed to this session beyond those in `messages`.
     #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
     pub more_messages: u64,
-    /// The checkout this session works in changed under it since it last
-    /// read or edited a file there, other than by its own shell command.
-    /// Newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkout_changes: Vec<CheckoutNotice>,
-    /// Changes on disk in this checkout that no session reported, with the
-    /// Codex sessions that may have run without LangSpan's hooks. Each is
-    /// delivered once. Newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncoordinated: Vec<UncoordinatedNotice>,
-    /// Ended sessions that left uncommitted work in this checkout, from the
-    /// sessions the request named (`Brief::left`). At most
-    /// `BRIEF_LEFT_WORK`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_work: Vec<LeftWork>,
-    /// What sessions no longer shown changed in the last four hours, only
-    /// in a briefing asked for at session start. Never news by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
 }
@@ -244,7 +181,6 @@ struct BriefInputs<'a> {
     mentioned: &'a crate::Mentioned,
     defer_messages: bool,
     left: &'a [String],
-    /// Asked for at a start: whether every file is named or only this session's.
     recent: Option<bool>,
 }
 
@@ -267,11 +203,6 @@ impl FullBriefing {
     }
 }
 
-/// Select the other sessions whose current work is relevant to `session_id`:
-/// same physical workspace or a worktree of the same repository, registered in
-/// this generation, not known to have exited, and active within the horizon.
-/// Returns the briefing, not yet cut to one delivery (`fit`), and the keys
-/// of the in-flight signatures it carries, to be remembered once delivered.
 fn brief(
     state: &State,
     session_id: &str,
@@ -435,8 +366,6 @@ fn closest_first(
     });
 }
 
-/// The key of one briefing item: what it says, without ages, so that the
-/// same item told again has the same key (issue #222).
 pub(crate) fn item_key(parts: &[&str]) -> u64 {
     let mut text = String::new();
     for part in parts {
@@ -446,10 +375,6 @@ pub(crate) fn item_key(parts: &[&str]) -> u64 {
     fingerprint_u64(&text)
 }
 
-/// A peer's own line without its files or task (`task_key`): who it is,
-/// where, and whether it is still running. A peer in this checkout is on
-/// this session's own branch, which the Git observer may learn only after a
-/// briefing (as in `brief`'s signature): not part of its key.
 fn peer_key(peer: &PeerWork) -> u64 {
     let branch = (!peer.same_workspace)
         .then_some(peer.branch_ref.as_deref())
@@ -470,7 +395,6 @@ fn peer_key(peer: &PeerWork) -> u64 {
     ])
 }
 
-/// Where a peer works (issue #624): told with any line of it; not an item.
 fn place_key(peer: &PeerWork) -> u64 {
     let branch = (peer.branch_ref.as_deref()).filter(|_| !peer.same_workspace);
     let branch = branch.unwrap_or("");
@@ -517,8 +441,6 @@ fn interface_key(impact: &InterfaceImpact) -> u64 {
     ])
 }
 
-/// A note and its anchor's state: an anchored note whose state changes is
-/// news again (roadmap E1).
 fn note_key(note: &Note) -> u64 {
     item_key(&[
         "note",
@@ -539,7 +461,6 @@ fn checkout_key(change: &CheckoutNotice) -> u64 {
     ])
 }
 
-/// The kinds of a peer's listed paths, each with its own key.
 const PEER_LISTS: [&str; 4] = ["overlap", "target", "editing", "recent"];
 
 fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
@@ -555,10 +476,6 @@ fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
     }
 }
 
-/// Every item key of `briefing`, in the order a reader meets them. Messages,
-/// in-flight signatures, uncoordinated changes
-/// and left work are not keyed: each is delivered once already. A hook
-/// names the keys of the items it placed to `Command::ConfirmTold`.
 pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     let mut keys = Vec::new();
     keys.extend(briefing.stale_reads.iter().map(stale_key));
@@ -581,10 +498,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     keys
 }
 
-/// Keep in `briefing` what `told` does not hold; count the rest. A safety item stays in when
-/// `acted` says the session read or edited one of its files since it was
-/// last told: a peer's hold on a file this session works on, a file it read
-/// that a peer has since edited.
 fn keep_changes(
     briefing: &mut Briefing,
     told: &BTreeSet<u64>,
@@ -605,8 +518,6 @@ fn keep_changes(
         .checkout_changes
         .retain(|change| keep(checkout_key(change), false));
     briefing.notes.retain(|note| keep(note_key(note), false));
-    // Each notice's ID goes with its change, so the hook's report of what it
-    // showed names the right one (issue #269).
     let mut ids = briefing.interface_notice_ids.clone().into_iter();
     let mut kept_ids = Vec::new();
     briefing.interface_changes.retain(|impact| {
@@ -659,7 +570,6 @@ fn keep_changes(
     briefing.delta = !told.is_empty();
 }
 
-/// Encoded JSON string length of `value`, quotes and escapes included.
 fn json_len(value: &str) -> usize {
     2 + value
         .chars()
@@ -685,10 +595,6 @@ fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
     more as u32
 }
 
-/// Cut `briefing` to one delivery: `BRIEF_PATHS` shared files of each peer,
-/// and peers up to `BRIEF_BYTES`. Peers with something `told` does not hold
-/// come first, so that a repeated warning keeps none of them waiting. What
-/// is cut is counted, was not told, and so comes with the next delivery.
 fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>, crowd: Option<usize>) {
     (briefing.peers)
         .sort_by_key(|peer| !shared(peer).any(|(key, _)| crowd.is_some() || !told.contains(&key)));
@@ -742,7 +648,6 @@ fn shared(peer: &PeerWork) -> impl Iterator<Item = (u64, &str)> {
         .map(|(kind, path)| (peer_path_key(peer, kind, path), path.as_str()))
 }
 
-/// Whether a `changes_only` briefing still has an item to place in context.
 fn shown_anything(briefing: &Briefing) -> bool {
     !briefing.peers.is_empty()
         || briefing.sharing.is_some()
@@ -851,11 +756,6 @@ pub(crate) fn decide_brief(
     let news;
     let mut briefing = if *changes_only {
         let since = activity.map_or(0, |activity| activity.told_at_ms);
-        // The session read or edited `path` after it was last told:
-        // a safety item about the file is news again. A read in the
-        // same millisecond as that briefing counts as told with it:
-        // the clock cannot order the two, and usually the read is
-        // the hook run that carried the briefing.
         let acted = |path: &str| {
             activity.is_some_and(|activity| {
                 activity
@@ -865,9 +765,6 @@ pub(crate) fn decide_brief(
                     || (activity.known.get(path)).is_some_and(|known| known.at_ms > since)
             })
         };
-        // That read may still have come after the briefing, from a
-        // concurrent hook: a peer's edit after that millisecond makes
-        // the file stale again (issue #259).
         let stale_again = |stale: &StaleRead| {
             now_ms.saturating_sub(stale.age_ms) > since
                 && activity.is_some_and(|activity| {
@@ -891,7 +788,6 @@ pub(crate) fn decide_brief(
     };
     let mut events = Vec::new();
     if *deliver {
-        // What a hook shows again is told only once it confirms that it placed it.
         let again: BTreeSet<u64> = (briefing_keys(&briefing).into_iter())
             .filter(|key| *confirm && told.contains(key))
             .collect();

@@ -60,8 +60,6 @@ impl ExitSignals {
                 state.registered += 1;
                 continue;
             }
-            // Removing the last signal-hook action leaves its dispatcher installed.
-            // Reproduce the CLI's default disposition outside an interactive screen.
             flag::register_conditional_default(signal, Arc::clone(&state.outside_screen))?;
             flag::register(signal, Arc::clone(&state.requested))?;
             flag::register_usize(

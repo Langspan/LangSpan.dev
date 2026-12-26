@@ -1,6 +1,3 @@
-//! The install guide's table names each release target, and its hand install
-//! works as written and stops at the first failed step.
-
 use crate::support;
 use std::fs;
 use std::path::Path;
@@ -11,7 +8,6 @@ fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap()
 }
 
-/// The first fenced `sh` block after `heading` in `markdown`, without fences.
 fn sh_block_after(markdown: &str, heading: &str) -> String {
     let rest = &markdown[markdown
         .find(heading)
@@ -21,7 +17,6 @@ fn sh_block_after(markdown: &str, heading: &str) -> String {
     rest[start..start + len].to_owned()
 }
 
-/// The release targets named in the first table after `heading`.
 fn target_rows(markdown: &str, heading: &str) -> Vec<String> {
     let rest = &markdown[markdown.find(heading).unwrap()..];
     rest.lines()
@@ -51,16 +46,12 @@ fn the_quickstart_names_one_target_per_platform() {
     );
 }
 
-/// The hand install's block: the install guide owns it, and the README,
-/// a router (issue #766), links there instead of repeating it.
 fn hand_install() -> String {
     sh_block_after(&read("docs/install.md"), "## Install by hand")
 }
 
-/// The folder and archive stem of the stand-in release.
 #[cfg(unix)]
 const RELEASE: &str = "langspan-v9.9.9-aarch64-apple-darwin";
-/// The file in the home that the `langspan` stand-ins append their arguments to.
 #[cfg(unix)]
 const RAN: &str = "ran";
 
@@ -71,20 +62,15 @@ fn on_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// A `langspan` stand-in that records `label` and its arguments.
 #[cfg(unix)]
 fn write_stand_in(path: &Path, label: &str) {
     let script = format!("#!/bin/sh\necho \"{label} $*\" >> \"$HOME/{RAN}\"\n");
     support::write_new_executable(path, script);
 }
 
-/// A release served from a local folder, an empty folder to paste the
-/// quickstart in, a home with an earlier install, and a `PATH` holding only
-/// the tools the block names. Real `curl`, `awk`, `tar` and checksum tool.
 #[cfg(unix)]
 struct Quickstart {
     base: PathBuf,
-    /// The checksum command the block runs: its own, or the Linux variant.
     checker: &'static str,
 }
 
@@ -116,7 +102,6 @@ impl Quickstart {
         ] {
             match on_path(tool) {
                 Some(found) => symlink(found, quickstart.base.join("bin").join(tool)).unwrap(),
-                // GNU tar runs gzip; a tar with gzip built in needs none.
                 None if tool == "gzip" => {}
                 None => panic!("the quickstart test needs {tool} on PATH"),
             }
@@ -144,7 +129,6 @@ impl Quickstart {
         self.checker.split(' ').next().unwrap()
     }
 
-    /// The archive's SHA-256, from the same tool the block checks it with.
     fn digest(&self) -> String {
         let mut words = self.checker.split(' ').filter(|word| *word != "-c");
         let output = Command::new(words.next().unwrap())
@@ -157,8 +141,6 @@ impl Quickstart {
         line.split_whitespace().next().unwrap().to_owned()
     }
 
-    /// Publishes `SHA256SUMS` as the release workflow lays it out: the
-    /// archive under `digest`, and the target's SBOM.
     fn list(&self, digest: &str) {
         let sbom = "1".repeat(64);
         fs::write(
@@ -168,7 +150,6 @@ impl Quickstart {
         .unwrap();
     }
 
-    /// The hand install's block, pointed at the local release.
     fn block(&self) -> String {
         let block = hand_install();
         assert!(block.contains("shasum -a 256 -c"));
@@ -187,8 +168,6 @@ impl Quickstart {
             .join("\n")
     }
 
-    /// Runs `block` as a shell runs a pasted block: a failed line does not
-    /// end the shell. Returns the block's standard error if it failed.
     fn paste(&self, block: &str) -> Result<(), String> {
         let home = self.base.join("home");
         let path = std::env::join_paths([home.join(".local/bin"), self.base.join("bin")]).unwrap();
@@ -220,9 +199,6 @@ impl Drop for Quickstart {
     }
 }
 
-/// The checksum commands the docs name that this machine has. The docs give
-/// `sha256sum -c` for Linux only: macOS's `sha256sum -c` takes no list on
-/// standard input.
 #[cfg(unix)]
 fn checkers() -> Vec<&'static str> {
     let found: Vec<_> = ["shasum -a 256 -c", "sha256sum -c"]

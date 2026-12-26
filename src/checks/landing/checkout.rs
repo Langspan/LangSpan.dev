@@ -10,7 +10,6 @@ use std::{
     time::Instant,
 };
 
-/// The word of a gate command that names its script, if it names one.
 fn gate_script(argv: &mut [String]) -> Option<&mut String> {
     let (program, words) = argv.split_first_mut()?;
     match Path::new(program.as_str())
@@ -26,9 +25,6 @@ fn gate_script(argv: &mut [String]) -> Option<&mut String> {
     }
 }
 
-/// What the policy checkout of `base` holds: `.langspan/`, the gate
-/// script's own directory (the script alone when it is at the top), and
-/// the paths `base`'s `land.json` lists under `policy`.
 fn policy_paths(policy: &Policy, argv: &[String]) -> Result<Vec<String>, Error> {
     let mut paths = vec![".langspan".to_owned()];
     let mut argv = argv.to_vec();
@@ -94,15 +90,12 @@ pub(super) fn run_policy(
     })
 }
 
-/// The index stays with us and the check gets a copy: what a check tells Git to overlook is
-/// overlooked in its copy alone, and nothing has to be read again to know that.
 struct Checkout<'a> {
     root: &'a Path,
     dir: PathBuf,
     index: PathBuf,
 }
 
-/// A check may write settings too, and the repository's own reach every checkout.
 const LOOK_AT_ALL: [&str; 12] = [
     "-c",
     "core.fsmonitor=false",

@@ -1,6 +1,3 @@
-//! Issue #1294: the hook's wait for a busy coordinator. Compiled into the
-//! library's tests from `src/hook_workspace/deadline.rs`.
-
 use super::*;
 use crate::hook::hosts_support;
 use proptest::prelude::*;
@@ -49,7 +46,6 @@ fn answer() -> impl Strategy<Value = Answer> {
     ]
 }
 
-/// The longest pause between two tries.
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
 proptest! {
@@ -61,10 +57,6 @@ proptest! {
         256,
     ))]
 
-    /// A pre-tool call the coordinator is too busy to answer is asked again
-    /// while its budget lasts: it gives up only with no time left for
-    /// another try, never asks past the budget, and never asks again once
-    /// it has a decision. No other call is repeated.
     #[test]
     fn a_busy_coordinator_is_asked_again_until_it_answers_or_time_is_up(
         script in prop::collection::vec((answer(), 0_u64..80), 1..12),

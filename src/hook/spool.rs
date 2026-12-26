@@ -1,24 +1,3 @@
-//! Observations the coordinator never got, kept and sent again
-//! ([ADR 0014](../../docs/adr/0014-observation-spool.md)).
-//!
-//! When a completed tool call's report (an edit's PostToolUse, a read, a
-//! shell command's comparison) cannot reach the daemon, the hook keeps what
-//! it would have sent, here, and the next hook run that reaches the daemon
-//! sends it first. Each entry is one file named by its request ID, the
-//! deterministic `wire_id` of the report, so a resend that the daemon already
-//! recorded is answered from its receipt and recorded once.
-//!
-//! Bounded every way: at most 3 tries per entry, counted before sending; an
-//! hour old, it is dropped unsent; at most 200 entries and 512 KiB in all,
-//! the oldest dropped first; at most 20 resends per hook run, within half of
-//! what is left of the hook's budget, stopping at the first that does not
-//! reach the daemon. A newer report of the same session and files replaces
-//! an older one.
-//!
-//! Concurrent hook runs share the directory without a lock. Every write is a
-//! private temporary file renamed into place, and a try is counted only when
-//! the entry still reads as it did when this run chose it.
-
 use langspan_core::{ObservedFile, ToolResult};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,21 +7,16 @@ use std::{
 
 const MAX_ENTRIES: usize = 200;
 const MAX_TOTAL_BYTES: u64 = 512 * 1024;
-/// One entry: 64 paths and their digests fit with room to spare.
 const MAX_ENTRY_BYTES: u64 = 64 * 1024;
 const MAX_AGE_MS: u64 = 60 * 60 * 1000;
 const MAX_TRIES: u32 = 3;
 const MAX_RESENDS: usize = 20;
 
-/// What a kept report needs to be sent again as it would have been.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {
-    /// The report's request ID, and the entry's file name.
     pub request_id: String,
-    /// When it was kept, on `crate::time::clock` (sleep-inclusive, since boot).
     pub created_ms: u64,
-    /// The same moment on the wall clock: a reboot restarts the other one.
     pub created_wall_ms: u64,
     pub tries: u32,
     pub workspace_id: String,
@@ -59,8 +33,6 @@ pub(crate) struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Report {
-    /// An edit tool's PostToolUse or PostToolUseFailure. `files` are the
-    /// versions on disk when the report failed, not when it is resent.
     Post {
         result: ToolResult,
         paths: Vec<String>,
@@ -78,11 +50,6 @@ impl Entry {
         format!("{}.{}", self.source, self.host_session)
     }
 
-    /// Whether a newer report by `session` of `paths` makes this one owed no
-    /// longer. A newer edit report replaces an older edit or read of the
-    /// same files; a newer read replaces only an older read, since an edit
-    /// also tells peers who changed the file. A shell report is never
-    /// replaced: its changes are attributed by comparison.
     fn superseded_by(&self, session: &str, newer: Superseding<'_>) -> bool {
         if self.session_id() != session {
             return false;
@@ -99,7 +66,6 @@ impl Entry {
     }
 }
 
-/// A newer report: the files it names, and whether it is an edit's.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Superseding<'a> {
     pub paths: &'a [String],
@@ -110,13 +76,11 @@ pub(crate) fn directory(state_dir: &Path) -> PathBuf {
     state_dir.join("spool")
 }
 
-/// Both clocks now.
 pub(crate) fn clocks() -> (u64, u64) {
     use crate::time::clock::{UnixMs, now_ms};
     (now_ms(), UnixMs::now().as_millis())
 }
 
-/// Too old to send, by either clock, or from before a reboot.
 fn expired(entry: &Entry, (now, wall): (u64, u64)) -> bool {
     entry.created_ms > now
         || now - entry.created_ms > MAX_AGE_MS
@@ -132,7 +96,6 @@ fn valid_name(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A kept entry, as read: its file, its bytes on disk.
 struct Kept {
     path: PathBuf,
     bytes: u64,
@@ -164,10 +127,6 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), crate::Error> {
         .map_err(|e| format!("spool entry: {e}").into())
 }
 
-/// Every entry that reads back, oldest first. A file that does not (another
-/// format, over its bound, not owner-only, misnamed) is removed, and counted in
-/// the log: it can never be sent. Temporary files older than a minute are left-overs of a run that
-/// died between writing and renaming.
 fn entries(state_dir: &Path) -> Vec<Kept> {
     let Ok(listing) = fs::read_dir(directory(state_dir)) else {
         return Vec::new();
@@ -207,10 +166,6 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
     kept
 }
 
-/// Keep `entry` to send again. An entry already kept under the same request
-/// ID stays as it is, tries and all: a report is owed once however often it
-/// failed. Older reports it supersedes and expired ones are dropped, then the
-/// oldest until the bounds hold, which the answer says.
 pub(crate) fn keep(
     state_dir: &Path,
     entry: &Entry,
@@ -263,16 +218,11 @@ pub(crate) fn keep(
     })
 }
 
-/// How one resend went.
 pub(crate) enum Sent {
-    /// The daemon answered: recorded, answered from its receipt, or refused.
-    /// Either way nothing more is owed.
     Answered,
-    /// It did not reach the daemon, or no answer came in time.
     Unreachable,
 }
 
-/// What a resend pass did, for the hook's diagnostic.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pass {
     sent: usize,
@@ -310,22 +260,14 @@ impl Pass {
     }
 }
 
-/// The report a hook run makes after sending what is owed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Live<'a> {
     pub session: &'a str,
-    /// Its request ID: a redelivered hook makes the same report again.
     pub request_id: Option<&'a str>,
-    /// The files it names, when it is an edit's or a read's.
     pub newer: Option<Superseding<'a>>,
     pub tells: bool,
 }
 
-/// Send what is owed, least-tried and oldest first, through `send`, at most
-/// `MAX_RESENDS` and stopping at the first that does not reach the daemon.
-/// What `live`, the report this run makes right after, makes again or
-/// supersedes is dropped unsent. The caller checks that the daemon is
-/// reachable first, so a daemon that is plainly down spends no tries.
 pub(crate) fn resend(
     state_dir: &Path,
     live: &Live<'_>,
@@ -366,8 +308,6 @@ pub(crate) fn resend(
         if stopped || attempts >= MAX_RESENDS {
             continue;
         }
-        // Counted before sending, and only if no other run changed it since
-        // it was read: a run killed mid-send still spends a try.
         if !matches!(read_entry(&kept.path), Some((current, _)) if current == *entry) {
             continue;
         }

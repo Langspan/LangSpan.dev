@@ -140,7 +140,6 @@ fn an_unranked_answer_gives_no_line() {
     assert!(render_code_briefing(&[unranked], &coverage(), BRIEFING_LIMIT).is_none());
 }
 
-/// While a first map is being built, most files are not read yet.
 #[test]
 fn a_partial_index_is_called_partial_next_to_a_name() {
     let partial = GraphCoverage {
@@ -328,7 +327,6 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
     );
 }
 
-/// Peer lines of about 400 bytes pack the briefing close to the cap.
 fn long_peer_briefing() -> Briefing {
     let long = format!("src/{}", "x".repeat(150));
     let recent = vec![long.clone(), long];

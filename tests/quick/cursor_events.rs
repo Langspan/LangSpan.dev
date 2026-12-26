@@ -1,15 +1,9 @@
 #![cfg(unix)]
-//! Cursor reads Claude Code's settings and runs the hooks it finds there.
 
 use crate::support;
 
 use serde_json::{Value, json};
 
-/// Cursor also runs the hooks in Claude Code's settings, with its own
-/// payload. The adapter must not take those for a Claude Code session's, or
-/// a person with both open would have writes refused under a session that
-/// does not exist. The events are as cursor-agent 2026.12.01 sent them, and
-/// another session holds the file, so a decision would be a refusal.
 #[test]
 fn the_claude_code_adapter_ignores_an_event_cursor_sends_it() {
     const BOB: &str = "00000000-0000-4000-8000-00000000000b";

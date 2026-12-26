@@ -1,5 +1,3 @@
-//! `langspan doctor`: what would explain why nothing is being coordinated.
-
 use super::ask;
 use crate::cli::codex_hooks as codex_trust;
 use crate::fs::set_aside;
@@ -13,11 +11,8 @@ mod others;
 mod stale_copy;
 mod state_split;
 
-/// What doctor reads whole beside the short view of who is at work.
 const ALL_OF: [&str; 4] = ["workspace", "scan_failure", "scan_coverage", "adoption"];
 
-/// Each fault that keeps this checkout from being coordinated, with the
-/// command that fixes it. Exit 0 only when nothing needs attention.
 pub fn doctor(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
@@ -80,9 +75,6 @@ fn git_finding(at: &std::path::Path) -> Option<(bool, String)> {
 
 const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// What `doctor` found, each as whether it is only a note and what it says:
-/// the workspace of `root` or of the current folder first. Reads only (ADR
-/// 0025).
 pub fn findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
@@ -176,7 +168,6 @@ pub fn findings(
     Ok(first)
 }
 
-/// Why hooks or an MCP server found in a configuration do not coordinate.
 fn hook_problems(
     missing: &[&str],
     stale: &[&str],
@@ -224,9 +215,6 @@ fn version_of_the_running(state_dir: &std::path::Path) -> (Option<String>, Optio
     (Some(text), None)
 }
 
-/// The coordinator's version against this command's own: an older
-/// coordinator keeps running the old build after an upgrade until it is
-/// restarted, and nothing else says so.
 fn coordinator_version(version: &str, pid: u32, cli: &str) -> Option<String> {
     let order = crate::install::binary_version::order(version, cli);
     (order == Some(std::cmp::Ordering::Less)).then(|| format!(
@@ -314,7 +302,6 @@ fn index_findings(
     findings
 }
 
-/// `at_work`: a session has been there long enough for the index to be ready.
 fn index_fault(coverage: &langspan_core::GraphCoverage, at_work: bool) -> Option<String> {
     let (current, all) = (coverage.current_files, coverage.indexable_files);
     if coverage.scan_running || !coverage.scanned {
@@ -388,8 +375,6 @@ fn state_for_doctor(
     }
 }
 
-/// Print `doctor`'s findings, as text or `--json`, and its exit code: 1
-/// when any needs attention.
 fn report(findings: &[(bool, String)], json: bool) -> u8 {
     let problems = findings.iter().filter(|(ok, _)| !ok).count();
     if json {
@@ -410,8 +395,6 @@ fn report(findings: &[(bool, String)], json: bool) -> u8 {
     u8::from(problems > 0)
 }
 
-/// The source index above 2 GiB, the budget in ADR 0008. It is derived, so
-/// the hint is to delete it.
 fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     const BUDGET: u64 = 2 << 30;
     let path = state_dir.join("graph.sqlite3");
@@ -428,7 +411,6 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     ))
 }
 
-/// A store this build cannot write, read-only.
 fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
@@ -438,8 +420,6 @@ fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> 
     Some((false, format!("Store: {reason}")))
 }
 
-/// The first event of the log that no longer checks (roadmap J9), read from
-/// the store file, or a note when the whole log was not read in time.
 fn event_log_finding(
     state_dir: &std::path::Path,
     deadline: std::time::Instant,
@@ -507,11 +487,8 @@ fn an_event_log_check_past_its_deadline_stops_reading_and_is_informational() {
     assert!(text.contains("langspan events verify"), "{text}");
 }
 
-/// What `doctor` says of the tool events whose installed matcher is not the
-/// one this version writes (`install::stale_matchers`).
 const STALE_MATCHER: &str = "the matcher does not name the tools this version handles";
 
-/// Whether `state_dir`'s socket accepts a connection within a second.
 fn accepts_connections(state_dir: &std::path::Path) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     client::accepts(state_dir, deadline)
@@ -527,11 +504,6 @@ fn restart_hint(pid: Option<u32>) -> String {
     )
 }
 
-/// Each executable in `binaries` (what names it, and its path) of another
-/// version than the coordinator's. The version is read from the file
-/// (`binary_version::of_file`), never by running it: a project's
-/// configuration names it. One finding per executable, naming everything
-/// that runs it.
 fn version_findings(
     (coordinator, restart): (&str, &str),
     binaries: &[(String, PathBuf)],
@@ -660,8 +632,6 @@ fn user_level_findings(
                 false
             }
         };
-        // With shared Google settings, only LangSpan's own hook or MCP
-        // entry identifies Antigravity in the absence of native markers.
         if !native && vendor != Vendor::Antigravity {
             continue;
         }
@@ -803,9 +773,6 @@ fn user_level_findings(
     Ok(findings)
 }
 
-/// What `doctor` says when the host is told not to run LangSpan's hooks in
-/// the file at `path` at all, or when they have options no install of this
-/// version writes, which the hook ignores.
 fn settings_problems(
     vendor: crate::install::Vendor,
     path: &std::path::Path,
@@ -824,7 +791,6 @@ fn settings_problems(
     off.into_iter().chain(unwritten)
 }
 
-/// An outdated LangSpan skill in the file at `path`.
 fn skill_finding(
     vendor: crate::install::Vendor,
     path: &std::path::Path,

@@ -1,43 +1,8 @@
-//! Commits in a checkout shared by several sessions
-//! ([ADR 0026](../../docs/adr/0026-commit-guard-and-commit-mine.md)).
-//!
-//! The guard: before a shell command that stages or commits broadly runs,
-//! the lines it would take are matched against the line journal; when some
-//! are another live session's, the command is held once, naming that
-//! session and its files. `commit_mine`: stage only this session's lines in
-//! a private index and commit them with the owner's identity and hooks.
-//!
-//! A line belongs to the sessions whose journaled writes added it (or, for
-//! a removed line, removed it). A hunk Git joined from this session's lines
-//! and other sessions' lines is first split where they meet, unless one of
-//! its lines is no session's, one session's line replaced another's, or the
-//! sessions' lines could be in more than one order (issue #106); a partial
-//! patch must keep this session's lines in their one place among the other
-//! sessions' and apply exactly to the index it is staged in, or nothing is
-//! committed. A line both this session and another wrote (a blank line, a
-//! closing brace) goes with the lines on either side of it in the hunk when
-//! they are one side's, or with the only side next to it at the hunk's edge;
-//! it goes with another session's lines only while this session's writes
-//! still account for each copy of it elsewhere in the file's diff (issue
-//! #141). A hunk is this session's when each of its
-//! lines is, and not every line is also another's; another session's when
-//! none of its lines is this session's and some are that session's; nobody's
-//! when no session wrote any of it. Anything else is not known, and
-//! `commit_mine` refuses it rather than guess. Files Git cannot diff by line
-//! (binary, over 512 KiB, a mode change), or that this session changed in
-//! lines that are not known, belong to the session whose journaled write
-//! left them as they are now. Another session's write of unknown lines does
-//! not make a file whole: a hunk not wholly this session's may be that
-//! session's, and one that is wholly this session's stays so only while its
-//! writes not yet committed account for every copy of its lines in the
-//! file's whole diff from `HEAD`.
-
 pub use super::attribution::Owner;
 use super::attribution::{Reading, file_owners, lines_of};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
 use crate::ids::is_own;
 use crate::regions::line_keys::line_keys;
-/// The Git `pre-commit` hook (roadmap B8).
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
     pub(crate) use crate::ownership::git_hook::{
@@ -71,20 +36,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Diff output read for one decision, at most.
 pub(super) const MAX_DIFF_BYTES: usize = 16 * 1024 * 1024;
-/// Untracked files read for one decision, at most.
 const MAX_UNTRACKED: usize = 1024;
-/// Files and sessions named in one held command's reason, at most.
 const NAMED: usize = 8;
-/// The held commit's opening words, which the LangSpan skill quotes.
 pub const HELD: &str = "LangSpan held this commit:";
-/// The longest `git commit` this waits for (its hooks run inside it).
 pub(super) const COMMIT_TIMEOUT: Duration = Duration::from_secs(600);
 
-// `core.safecrlf=false` keeps Git's advisory LF/CRLF notice off stderr when
-// `core.autocrlf` is set (Git for Windows' default), so `git_bounded` does not
-// reject a read-only diff for printing a warning.
 const PLAIN: [&str; 4] = ["-c", "core.quotePath=false", "-c", "core.safecrlf=false"];
 const LINES: [&str; 9] = [
     "--no-color",
@@ -140,8 +97,6 @@ pub(super) fn made_by<'a>(
     shown.collect()
 }
 
-/// Untracked, unignored files under `pathspecs`, each as a new file whose
-/// every line is added.
 pub(super) fn untracked(
     root: &Path,
     dir: &Path,
@@ -202,7 +157,6 @@ pub(super) fn untracked(
     Ok(files)
 }
 
-/// What the Git steps of one command would put into the index or a commit.
 fn taken(
     root: &Path,
     start: &Path,
@@ -255,18 +209,12 @@ fn taken(
     Ok(files)
 }
 
-/// The guard's answer for one shell command.
 pub enum Guarded {
-    /// The command stages and commits nothing.
     NotACommit,
-    /// Held: the hook's deny reply.
     Held(Reply),
-    /// Not held, and why, for the hook's detail.
     Passed(String),
 }
 
-/// Which of `asked` are live in the workspace registered at checkout `top`;
-/// `None` when no workspace is registered there.
 pub(super) fn live_at<'a>(
     state_dir: &Path,
     top: &Path,
@@ -295,11 +243,8 @@ pub(super) fn workspace_at(
     }
 }
 
-/// Live sessions' lines a commit would take: session -> path -> where.
 pub(super) type Held = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
 
-/// The lines of live sessions other than `me` that `files` would take, and
-/// the evidence a held-once fingerprint names.
 pub(super) fn live_lines(
     me: &str,
     root: &Path,
@@ -382,7 +327,6 @@ fn peers_lines(
     Ok([(found, lines), (below, Vec::from_iter(writes))])
 }
 
-/// The commit guard, from the Bash pre-tool hook.
 pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant) -> Guarded {
     let steps = match crate::shell::git_steps(&call.command) {
         Ok(steps) if steps.is_empty() => return Guarded::NotACommit,
@@ -435,9 +379,6 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
     Guarded::Held(reply)
 }
 
-/// Record the held commit as a `WriteRefused` event, for the status line.
-/// The request ID is the hold's own fingerprint, so a repeat of the same
-/// report is answered from its receipt and counted once.
 fn record_held(
     config: &Config,
     me: &str,
@@ -582,9 +523,6 @@ mod tests {
         }
     }
 
-    /// Two hunks of adjacent lines: three inserted lines (this session's,
-    /// another's, this session's), then two changed lines (another's, then
-    /// this session's).
     const ADJACENT: &str = "diff --git a/f.txt b/f.txt\nindex 1111111..2222222 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -3,0 +4,3 @@\n+mine 1\n+theirs\n+mine 2\n@@ -10,2 +13,2 @@\n-ten\n-eleven\n+ten, theirs\n+eleven, mine\n";
 
     fn adjacent_entries() -> Vec<Entry> {
@@ -598,7 +536,6 @@ mod tests {
         ]
     }
 
-    /// Twelve lines, ten and eleven named.
     fn adjacent_base() -> String {
         (1..=12)
             .map(|n| match n {
@@ -732,7 +669,6 @@ mod tests {
         ));
     }
 
-    /// A Git repository of its own in a temporary directory, removed on drop.
     struct Repo(PathBuf);
 
     impl Repo {
@@ -810,8 +746,6 @@ mod tests {
         assert_eq!(fs::read(&shared).unwrap(), before);
     }
 
-    /// The review's case: "A B C" in `HEAD`, "X" now. This session removed
-    /// A and C and added X; another session removed B.
     const ABC: &str = "diff --git a/f.txt b/f.txt\nindex 1111111..2222222 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,1 @@\n-A\n-B\n-C\n+X\n";
 
     #[test]
@@ -1020,9 +954,6 @@ mod tests {
         assert!(text.contains("3 changed file(s)"), "{text}");
     }
 
-    /// The guard reads the journal entries of the paths the command would
-    /// take, not the whole workspace's (issue #25): its cost grows with the
-    /// changed files, not with the journal.
     #[test]
     fn the_guard_reads_only_the_journal_entries_of_the_paths_it_would_take() {
         let base = std::env::temp_dir().join(format!("ls-guard-reads-{}", std::process::id()));
@@ -1121,9 +1052,6 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
-    /// With `core.autocrlf=true` (Git for Windows' default), Git's `diff` and
-    /// `update-index` warn on stderr about LF files; neither warning may abort
-    /// the commit guard or staging of a whole file (issue #867).
     #[test]
     fn autocrlf_warnings_do_not_block_the_commit_guard_or_staging() {
         let deadline = Instant::now() + Duration::from_secs(30);

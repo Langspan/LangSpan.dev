@@ -1,11 +1,5 @@
 use super::*;
 
-/// Refuse an edit whose files changed since the session read them. Each
-/// file names what changed it: a shell command noted as leaving the version
-/// now on disk (`shell`, issue #107), else the last peer edit the daemon
-/// reported, else nothing any hook reported. A noted command of another
-/// session than the one the daemon names is not used: the daemon's is the
-/// later reported change.
 #[cfg(test)]
 pub(crate) fn deny_stale(
     stale: &[langspan_core::StaleFile],
@@ -31,8 +25,6 @@ pub(super) fn deny_stale_unread(
     )
 }
 
-/// A stale-source refusal; `lead` says when the files changed, and
-/// `unreadable` are files that can no longer be read at all (issue #244).
 pub(super) fn deny_stale_with(
     stale: &[langspan_core::StaleFile],
     unreadable: &[String],
@@ -127,8 +119,6 @@ fn deny_stale_whole(
     )
 }
 
-/// The edit would change lines other sessions wrote recently, and this
-/// session has not read the file ([ADR 0028](../docs/adr/0028-line-ownership.md)).
 pub(crate) fn deny_unread(unread: &[langspan_core::WrittenLines]) -> Reply {
     let next =
         format!("{UNREAD_LINES} Read the file, then make the edit against its current content.");
@@ -143,9 +133,6 @@ pub(crate) fn deny_unread(unread: &[langspan_core::WrittenLines]) -> Reply {
     )
 }
 
-/// The write is to a file that mentions a name another session changed, and
-/// this session had not been told (issue #881). This refusal tells it, so
-/// the retry is admitted.
 pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Reply {
     let room = 2 * REASON_LIMIT / changes.len().max(1);
     let lines: Vec<String> = (changes.iter())
@@ -168,8 +155,6 @@ pub(crate) fn deny_interface(changes: &[langspan_core::InterfaceImpact]) -> Repl
     )
 }
 
-/// One line of text: `"a.txt": lines 3-4, written by session S 2m ago; …`.
-/// What does not fit in `limit` bytes is counted.
 pub(super) fn written_text(unread: &[langspan_core::WrittenLines], limit: usize) -> String {
     let room = limit.saturating_sub("and at least 64 more".len());
     let mut written = String::new();
@@ -218,7 +203,6 @@ pub(crate) fn deny(holders: &[Conflict], ours: &[langspan_core::PathRegions]) ->
     deny_held(holders, ours, None)
 }
 
-/// A conflict refusal after this run waited `waited` for the holder.
 pub(super) fn deny_after_wait(
     holders: &[Conflict],
     ours: &[langspan_core::PathRegions],
@@ -276,7 +260,6 @@ fn deny_held(
     )
 }
 
-/// What the holder is editing in `path`, as far as it touches this edit.
 fn overlap(
     path: &str,
     ours: Option<&langspan_core::PathRegions>,
@@ -511,9 +494,6 @@ mod tests {
         }
     }
 
-    /// Issue #107: a refusal names a shell command only when it left the
-    /// version on disk now, and never instead of a later reported edit by
-    /// another session.
     #[test]
     fn a_stale_refusal_names_the_shell_command_that_left_the_current_version() {
         let peer = "claude-code.peer-id";

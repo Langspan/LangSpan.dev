@@ -1,5 +1,3 @@
-//! Bounded local transport; one dedicated owner applies and persists all state.
-
 pub use crate::ids::registration::Registration;
 
 mod connection;
@@ -20,7 +18,6 @@ mod seen;
 mod upkeep;
 mod workspace_reader;
 
-/// The state owner and its workers.
 mod unix {
     use super::Registration;
     use super::connection::{Context, accept_socket};
@@ -59,14 +56,8 @@ mod unix {
     pub(super) struct Config {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
-        /// The daemon compacts the event log when it starts and once a day,
-        /// keeping this many days (ADR 0025, J7).
         retention_days: u32,
-        /// How often the agent hosts on this machine are checked for a
-        /// LangSpan install (roadmap A7). The first check is at start.
         host_check_ms: u64,
-        /// Owner-grant commands are carried out only while this is on
-        /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
     }
     impl Default for Config {
@@ -144,15 +135,12 @@ mod unix {
     pub(super) struct Job {
         pub(super) request: Request,
         pub(super) reply: oneshot::Sender<Response>,
-        /// A worker's report about one registration of a workspace: refused,
-        /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
         pub(super) probed: Option<Probed>,
         pub(super) snapshot: Option<oneshot::Sender<Arc<State>>>,
     }
     impl Job {
-        /// A client's request, answered on `reply`.
         pub(super) fn new(request: Request, reply: oneshot::Sender<Response>) -> Self {
             let of = None;
             Self {
@@ -166,15 +154,10 @@ mod unix {
         }
     }
 
-    /// How often the daemon compacts.
     const COMPACTION_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
-    /// How often the state owner checks that its state directory is still
-    /// the one it started with, and whether it has been idle too long.
     const WATCH_EVERY: Duration = Duration::from_secs(1);
 
-    /// The state directory the daemon started with, by identity, so that a
-    /// folder made later at the same path is not taken for it (issue #239).
     struct StateAnchor {
         path: PathBuf,
         identity: (u64, u64),
@@ -187,9 +170,6 @@ mod unix {
             })
         }
 
-        /// Why the daemon must stop serving this directory, if it must: it
-        /// was removed, replaced by another folder, or is no longer
-        /// owner-only. The reason code and a detail for the log.
         fn lost(&self) -> Option<(&'static str, String)> {
             match crate::fs::identity::of_path(&self.path) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Some((
@@ -208,7 +188,6 @@ mod unix {
         }
     }
 
-    /// How long nobody needs a coordinator before it ends (ADR 0040).
     const IDLE_LIMIT: Duration = Duration::from_secs(300);
     fn idle_limit() -> Option<Duration> {
         let set = crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok();
@@ -223,13 +202,6 @@ mod unix {
         }
     }
 
-    /// The longest rest between two quick Git scans, and how long after a
-    /// workspace's last scan a hook's urgent rescan may run (#146): 2 s and
-    /// 5 s, or `LANGSPAN_TEST_SCAN_EVERY_MS` (50 to 2000 ms) with the urgent
-    /// wait kept at 5/2 of it, so a test need not sit through real scan
-    /// rounds (#455). It can only shorten the defaults; a value that is not
-    /// a number keeps them. Read in every build, since the integration tests
-    /// run the real binary.
     fn scan_timing_of(value: Option<&str>) -> (Duration, Duration) {
         let every = value
             .and_then(|text| text.trim().parse::<u64>().ok())
@@ -240,20 +212,14 @@ mod unix {
         )
     }
 
-    /// Whether the writer starts a Git scan at `now`: never while one is
-    /// running, and otherwise when an urgent rescan is due or the tick at
-    /// `next_scan` has come.
     fn scan_due(now: Instant, next_scan: Instant, scan_pending: bool, urgent_due: bool) -> bool {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
-    /// How long to rest after a scan that took `took`: `times` as long, and
-    /// never longer than `most`.
     fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
         (took * times).clamp(most / 40, most)
     }
 
-    /// When a client last connected or finished, for the idle limit.
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
     impl Activity {
@@ -271,8 +237,6 @@ mod unix {
         }
     }
 
-    /// Logs why the daemon is stopping and ends the process. Called by the
-    /// state owner between requests, so no transaction of its own is open.
     fn stop(level: &str, reason: &str, detail: &str, code: i32) -> ! {
         stopping(&mut std::io::stderr().lock(), level, reason, detail);
         std::process::exit(code)
@@ -285,14 +249,8 @@ mod unix {
         );
     }
 
-    /// The signal that asked the coordinator to stop, once one has.
     type AskedToStop = Arc<std::sync::OnceLock<&'static str>>;
 
-    /// Catches SIGTERM (`uninstall`, a service manager), SIGINT and SIGHUP
-    /// (a terminal) so the state owner stops through [`stop`] (issue #292).
-    /// Replaces an inherited ignored disposition too. Called before the
-    /// socket exists, so no client learns this process's id while a signal
-    /// would still end it at once.
     fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
         use tokio::signal::unix::{SignalKind, signal};
         let asked = AskedToStop::default();
@@ -313,7 +271,6 @@ mod unix {
         Ok(asked)
     }
 
-    /// Each connection is an open file, and launchd starts a process with 256.
     fn allow_open_files() {
         use rustix::process::{Resource, getrlimit, setrlimit};
         let mut files = getrlimit(Resource::Nofile);
@@ -324,12 +281,6 @@ mod unix {
         }
     }
 
-    /// Makes a panic on any of the coordinator's threads end the process
-    /// with status 1 (issue #329). Unwinding would end only that thread and
-    /// leave the socket accepting requests nobody answers; a removed
-    /// socket lets a hook start one. Writes one structured line in place of
-    /// the default message. Only `langspan daemon` installs it: the hooks
-    /// keep their own panic fallback (`main.rs`).
     fn stop_on_panic(directory: PathBuf) {
         std::panic::set_hook(Box::new(move |info| {
             super::endpoint::remove(&directory);
@@ -347,10 +298,6 @@ mod unix {
         }));
     }
 
-    /// For tests only, in a debug build: the state owner panics on the
-    /// request whose ID `LANGSPAN_TEST_PANIC_ON_REQUEST` names, so a test can
-    /// see what a panic in a coordinator thread does (issue #329). A release
-    /// build never reads the variable.
     #[cfg(debug_assertions)]
     #[allow(clippy::panic, reason = "the test-only switch exists to panic")]
     fn panic_for_test(request_id: &str) {
@@ -368,8 +315,6 @@ mod unix {
             .unwrap_or_else(|_| crate::install::binary_version::VERSION.into())
     }
 
-    /// Why a read or write of the store failed, for the client: which store,
-    /// SQLite's reason, and what to do (issue #339).
     pub(super) fn store_failed(state_dir: &Path, error: impl std::fmt::Display) -> String {
         format!(
             "the coordinator could not read or write its store in {}: {error}; free disk space or make the directory and its files writable, then retry (a write that failed was not recorded)",
@@ -506,7 +451,6 @@ mod unix {
         accept_socket(listener, context, connected).await
     }
 
-    /// Ask the single state owner, exactly as a socket client would.
     pub(super) fn ask(
         sender: &mpsc::Sender<Job>,
         request_id: String,
@@ -515,8 +459,6 @@ mod unix {
         ask_as(sender, None, request_id, command)
     }
 
-    /// Ask the state owner to record what a worker learned during the
-    /// registration `of`: refused if the workspace is no longer in it.
     pub(super) fn ask_as(
         sender: &mpsc::Sender<Job>,
         of: Option<Registration>,
@@ -540,10 +482,6 @@ mod unix {
             .map(|response| response.outcome)
     }
 
-    /// The refusal of a worker's report about a registration the workspace
-    /// has left: moved or switched to another root, or removed (and perhaps
-    /// registered again). Nothing is handled or recorded; the worker's next
-    /// pass, of the current registration, says what is true now.
     fn stale_report(state: &State, job: &Job) -> Option<Response> {
         let of = job.of.as_ref().filter(|of| !of.is_current(state))?;
         Some(error(
@@ -558,7 +496,6 @@ mod unix {
         ))
     }
 
-    /// Why a request of another protocol version is refused.
     pub(super) fn unsupported_version(asked: u16) -> String {
         let what = if asked < PROTOCOL_VERSION {
             "This session started before LangSpan was updated. Restart the session."
@@ -600,8 +537,6 @@ mod unix {
         relayed(id, generation, code.into(), message.into())
     }
 
-    /// A refusal whose code was written elsewhere: by the core, or in an
-    /// outcome the store returned.
     pub(super) fn relayed(id: String, generation: u64, code: String, message: String) -> Response {
         Response {
             version: PROTOCOL_VERSION,
@@ -622,7 +557,6 @@ mod unix {
             outcome: execution.outcome,
         }
     }
-    /// The time the core is told: see `crate::time::clock` for why it counts sleep.
     pub(super) fn now_ms() -> u64 {
         crate::time::clock::now_ms()
     }
@@ -643,7 +577,6 @@ mod unix {
         }
     }
 
-    /// What a hook tells of an edit after the edit itself asks for no look.
     fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, Want) {
         let of_session = |id: &str| {
             let session = state.sessions().get(id);
@@ -724,9 +657,6 @@ mod unix {
         }
     }
 
-    /// In ID order and wrapping around. One whose root is missing, such as a
-    /// removed worktree or one on an unmounted volume, is not scanned until
-    /// it is back.
     pub(super) fn next_workspace(
         state: &State,
         live: &BTreeMap<&str, Vec<&str>>,
@@ -746,15 +676,10 @@ mod unix {
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
 
-    /// Whether a workspace's root is gone for good: missing while the
-    /// directory that held it is there. A root under a missing directory,
-    /// such as an unmounted volume, is only unavailable, and keeps its index.
     pub(super) fn retired(root: &Path) -> bool {
         !root.exists() && root.parent().is_some_and(Path::is_dir)
     }
 
-    /// The workspaces whose source index is kept: every registered one
-    /// whose root is not retired.
     fn indexed_workspaces(state: &State) -> Vec<String> {
         state
             .workspaces()
@@ -763,8 +688,6 @@ mod unix {
             .map(|(id, _)| id.as_str().to_owned())
             .collect()
     }
-    /// An unchanged process observation younger than this is not recorded
-    /// again, nor re-probed when a hook reports it.
     pub(super) const LIVENESS_COALESCE_MS: u64 = 15_000;
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
         if let Outcome::Admitted { .. } = &execution.outcome {
@@ -774,8 +697,6 @@ mod unix {
         }
         response(id, execution)
     }
-    /// An event page read again so that the links it is sent with
-    /// `chained_events` fit the frame.
     fn chained_events(store: &Store, state_dir: &Path, command: &Command, outcome: &mut Outcome) {
         if let (Command::Events { after, limit }, Outcome::Events { .. }) = (command, &outcome) {
             let page = store.chained_events(*after, *limit);

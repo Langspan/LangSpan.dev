@@ -1,6 +1,4 @@
 use super::*;
-/// The state owner's check for every worker report: a report about a
-/// registration is handled only while the workspace still has it.
 #[test]
 fn a_report_about_a_registration_the_workspace_left_is_refused() {
     let directory =
@@ -112,11 +110,6 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-/// Issue #614: a linked worktree joins its repository as it
-/// registers, not only once the background scan reaches it, so a
-/// session's first briefing already shows the other worktree's
-/// sessions. Real Git, because what is read is Git's common
-/// directory; no scan runs here.
 #[test]
 fn a_worktree_joins_its_repository_as_it_registers() {
     let directory = fs::canonicalize(std::env::temp_dir())

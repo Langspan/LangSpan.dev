@@ -1,18 +1,9 @@
-//! The version a LangSpan binary was built as, read from the file without
-//! running it (roadmap I5, ADR 0025). Every build carries `MARKER` once; a
-//! hook's or MCP entry's executable named in a host's configuration, which
-//! a repository can supply, is only read, never executed.
-
 use std::{
     cmp::Ordering,
     io::{self, BufRead, Read},
     path::Path,
 };
 
-/// This build's version, between a fixed prefix and a NUL, kept in the
-/// binary even though nothing but `of_file` reads it. The search prefix is
-/// cut from this one string at run time, so no second copy of it is
-/// compiled in.
 #[used]
 pub(crate) static MARKER: &str = concat!(
     "\0langspan-binary-version=",
@@ -20,19 +11,13 @@ pub(crate) static MARKER: &str = concat!(
     "\0"
 );
 
-/// This build's version.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The longest version a marker may hold; a longer run is not a marker.
 const MAX_VERSION_BYTES: usize = 64;
-/// The most of a file `of_file` reads. A release binary is tens of MiB and a
-/// debug one a few hundred.
 const MAX_FILE_BYTES: u64 = 1 << 30;
 const CHUNK_BYTES: usize = 1 << 20;
 
 fn prefix() -> &'static [u8] {
-    // Opaque to the optimizer, so it cannot fold the slice below into a
-    // second, shorter literal that a scan would also find.
     let bytes = std::hint::black_box(MARKER).as_bytes();
     let end = bytes
         .iter()
@@ -41,13 +26,6 @@ fn prefix() -> &'static [u8] {
     &bytes[1..end]
 }
 
-/// The version recorded in the file at `path`: `None` when it records none,
-/// or more than one, as a build from before the marker, or a file that is
-/// not LangSpan, does. Reads at most 1 GiB, in 1 MiB pieces, and only from a
-/// regular file: the path comes from a configuration a repository can
-/// supply, so a FIFO, device or directory there is refused with
-/// `InvalidInput` before any read. The open does not block, so a FIFO with
-/// no writer cannot hold it either. A symlink is followed.
 pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
@@ -62,7 +40,6 @@ pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
             "not a regular file",
         ));
     }
-    // Nonblocking has no effect on a regular file's reads.
     scan(file.take(MAX_FILE_BYTES), CHUNK_BYTES)
 }
 
@@ -70,9 +47,6 @@ fn valid_version_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+')
 }
 
-/// The single version marked in `reader`, read `chunk` bytes at a time.
-/// Each piece keeps the tail of the one before it, long enough for a whole
-/// marker, so a marker split across two reads is still found.
 fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
     let prefix = prefix();
     let keep = prefix.len() + MAX_VERSION_BYTES + 1;
@@ -114,8 +88,6 @@ fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
     Ok(found)
 }
 
-/// How `a` orders against `b` as `MAJOR.MINOR.PATCH`; `None` when either is
-/// not of that form or both are but differ only after it (a pre-release).
 pub(crate) fn order(a: &str, b: &str) -> Option<Ordering> {
     fn parts(version: &str) -> Option<(u64, u64, u64, &str)> {
         let core_end = version.find(['-', '+']).unwrap_or(version.len());
@@ -137,8 +109,6 @@ pub(crate) fn order(a: &str, b: &str) -> Option<Ordering> {
 mod tests {
     use super::*;
 
-    /// Built from `prefix()`, as `of_file` is: a literal copy here would
-    /// put a second marker prefix in this test binary.
     fn marked(version: &str) -> Vec<u8> {
         let mut bytes = vec![0];
         bytes.extend_from_slice(prefix());
@@ -191,9 +161,6 @@ mod tests {
         assert_eq!(of_file(&exe).unwrap().as_deref(), Some(VERSION));
     }
 
-    /// `of_file(path)` on another thread, failing the test instead of hanging
-    /// it when the call blocks. Only the Unix tests below use it and the
-    /// next two helpers.
     fn of_file_within_a_bound(path: &Path) -> io::Result<Option<String>> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let owned = path.to_path_buf();

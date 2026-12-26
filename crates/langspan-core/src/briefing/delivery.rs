@@ -1,4 +1,3 @@
-//! Events for the items in a delivering briefing.
 use std::collections::BTreeSet;
 
 use crate::*;

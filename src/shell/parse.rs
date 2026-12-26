@@ -1,39 +1,24 @@
-//! The files a few literal shell forms will write, and the paths a command
-//! reads. Pure and conservative: anything outside the grammar is unknown.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// A longer command is not parsed.
 pub const MAX_COMMAND_BYTES: usize = 8 * 1024;
-/// At most this many write targets, the core's limit for one admission.
 pub const MAX_TARGETS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Word(String),
-    /// A word whose unquoted start is `NAME=`, which the shell takes as an
-    /// assignment when it comes before a command's name.
     Assign(String),
-    /// A whole word that is only `$NAME`, `${NAME}` or `"$NAME"`.
     Var(String),
-    /// `;`, `&&` or `|`: the parts all run, so their writes are a union.
     Separator(Join),
-    /// `>` or `>>`, with the file descriptor written before it, if any.
     Redirect(Option<u32>),
-    /// `N>&M`: a descriptor copied, no file named.
     Duplicate,
 }
 
-/// How a part of a command is joined to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Join {
-    /// `;`: the next part runs whatever this one did.
     Then,
-    /// `&&`: the next part runs only if this one succeeded.
     And,
-    /// `|`: both run, each in a subshell of its own.
     Pipe,
 }
 
@@ -48,9 +33,6 @@ fn is_plain_value(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-/+,:@%".contains(&b))
 }
 
-/// A shell variable name the shell gives no meaning of its own: in Bash or
-/// zsh these are read-only, change as they are read, or change how a later
-/// word is split.
 fn plain_name(name: &str) -> bool {
     const SPECIAL: &str = "IFS RANDOM SRANDOM SECONDS LINENO HISTCMD OPTIND OPTARG GROUPS \
         FUNCNAME UID EUID GID EGID PPID SHELLOPTS EPOCHSECONDS EPOCHREALTIME status pipestatus";
@@ -61,8 +43,6 @@ fn plain_name(name: &str) -> bool {
         && !name.starts_with("ZSH")
 }
 
-/// After a `$`: a variable `NAME` or `{NAME}`, then `close` if given, and
-/// then the end of the word. `chars` moves past it only if it is one.
 fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<String> {
     let mut probe = chars.clone();
     let braced = probe.next_if_eq(&'{').is_some();
@@ -82,10 +62,6 @@ fn variable(chars: &mut Peekable<Chars<'_>>, close: Option<char>) -> Option<Stri
     Some(name)
 }
 
-/// The files a command will write, when the whole command is a sequence of
-/// supported forms whose targets are literal paths. `Ok(empty)` means it
-/// writes no file (`echo`, `cat a`); `Err` means the write set is unknown.
-/// Paths are as written (`./` segments removed), not yet resolved.
 pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
     if let Some((target, body, quoted, after)) = cat_heredoc(command)
         && (quoted || !body.contains(['$', '`', '\\']))
@@ -149,13 +125,6 @@ pub fn write_targets(command: &str) -> Result<Vec<String>, &'static str> {
     Ok(targets.into_iter().collect())
 }
 
-/// `for NAME in W1 W2; do BODY; done` as the whole command, written out as
-/// `NAME=W1; BODY; NAME=W2; BODY`, so each pass is admitted as its literal
-/// form (issue #24). `Ok(None)` when the command is not such a loop. Each
-/// word must be a plain literal word (the rule of an assigned value, so a
-/// glob, a quote or an expansion is refused); the body runs in this shell
-/// like any other part, and anything in it the parser does not know is
-/// unknown, as `done` or a nested `for` would be.
 fn unroll_for(command: &str) -> Result<Option<String>, &'static str> {
     const BAD_LOOP: &str = "a loop that is not for NAME in WORDS; do COMMANDS; done";
     let Some(rest) = command.trim().strip_prefix("for ") else {
@@ -184,9 +153,6 @@ fn unroll_for(command: &str) -> Result<Option<String>, &'static str> {
     Ok(Some(parts.join("; ")))
 }
 
-/// Keeps each `NAME=value` of an assignment-only part. A value is kept only
-/// when the shell would neither split nor expand it where it is used, so
-/// `$NAME` there is exactly the value.
 fn assign(part: &[Token], values: &mut BTreeMap<String, String>) -> Result<(), &'static str> {
     for token in part {
         let Token::Assign(word) = token else {
@@ -203,15 +169,11 @@ fn assign(part: &[Token], values: &mut BTreeMap<String, String>) -> Result<(), &
     Ok(())
 }
 
-/// The word being read.
 #[derive(Default)]
 struct Partial {
     text: String,
-    /// A word exists once any of its characters or quotes has been read,
-    /// so `''` is an empty word rather than nothing.
     started: bool,
     quoted: bool,
-    /// The word began `NAME=` with no quote before the `=`.
     assign: bool,
 }
 
@@ -413,8 +375,6 @@ fn simple_command<'a>(
     }
 }
 
-/// Non-option arguments, after checking every option is one of `flags`
-/// (single letters, combinable) or `long`. `--` ends the options.
 fn operands<'a>(
     args: &[&'a str],
     flags: &str,
@@ -472,8 +432,6 @@ fn truncate_operands<'a>(args: &[&'a str]) -> Result<Vec<&'a str>, &'static str>
     nonempty(files)
 }
 
-/// `sed` writes files only with `-i`, and then only those it is given, when
-/// its script is made of commands that write nowhere else.
 fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
     const LONG: &[&str] = &[
         "--quiet",
@@ -494,8 +452,6 @@ fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
             options = false;
         } else if options && matches!(arg, "-i" | "--in-place") {
             in_place = true;
-            // BSD sed takes the backup suffix as the next argument; an
-            // empty one is the usual `sed -i '' …`.
             args.next_if(|next| next.is_empty());
         } else if options && arg == "-e" {
             sed_script(args.next().ok_or("sed -e without a script")?)?;
@@ -541,9 +497,6 @@ fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
     Ok(targets)
 }
 
-/// Accept a script of `s`, `y`, `d` and `p` commands with simple addresses.
-/// Anything that could write or run elsewhere (`w`, `W`, `r`, `e`, an `s`
-/// flag of `w` or `e`, a script file) is refused.
 fn sed_script(script: &str) -> Result<(), &'static str> {
     const UNSUPPORTED: &str = "a sed script with commands outside s, y, d and p";
     let mut chars = script.chars().peekable();
@@ -609,8 +562,6 @@ fn sed_script(script: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// A literal path with `.` segments removed. `..`, an empty path and one
-/// that names only `.` are refused.
 fn literal_path(path: &str) -> Result<String, &'static str> {
     if path.is_empty() || path.len() > 4096 {
         return Err("an empty or overlong path");
@@ -635,24 +586,11 @@ fn literal_path(path: &str) -> Result<String, &'static str> {
     })
 }
 
-/// The file a quoted heredoc writes whole, and what it writes: `cat > PATH
-/// <<'EOF'` or `cat <<'EOF' > PATH` (the delimiter in single or double
-/// quotes), the body, then a line that is exactly the delimiter, with
-/// nothing after it. A quoted delimiter means the shell expands nothing in
-/// the body, so the body is the file's new content. Used for the write-time
-/// break check ([ADR 0029](../docs/adr/0029-break-alerts-at-write-time.md));
-/// it admits nothing. Any other shape is `None`: `>>`, `<<-`, an unquoted
-/// delimiter, a second heredoc or command, or text after the closing line.
-/// The path is as written, not yet resolved.
 pub fn heredoc_write(command: &str) -> Option<(String, String)> {
     let (target, body, quoted, after) = cat_heredoc(command)?;
     (quoted && after.is_empty()).then_some((target, body))
 }
 
-/// `heredoc_write`'s form with the delimiter quoted or not, and with any text
-/// after the closing line: the target, the body as written, whether the
-/// delimiter was quoted, and that text. An unquoted delimiter is a bare word
-/// of letters, digits and `_`.
 fn cat_heredoc(command: &str) -> Option<(String, String, bool, &str)> {
     if command.len() > langspan_graph::MAX_SOURCE_BYTES + MAX_COMMAND_BYTES {
         return None;

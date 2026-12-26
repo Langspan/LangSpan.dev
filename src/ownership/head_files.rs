@@ -1,7 +1,3 @@
-//! The committed content of many files with two Git processes for every
-//! `PART` of them: one lists them, one gives every listed blob. A path that
-//! is not answered here is asked for alone (`journal::head_content`).
-
 use super::journal::MAX_FILE_BYTES;
 use crate::fs::local::private_directories;
 use langspan_core::FileState;
@@ -12,18 +8,13 @@ use std::{
     time::Instant,
 };
 
-/// As many paths of 512 bytes as one listing and one command line can hold.
 const PART: usize = 400;
 const PLAIN: &str = "--literal-pathspecs -c core.hooksPath=/dev/null -c core.fileMode=false \
     -c hook.post-index-change.enabled=false -c core.splitIndex=false -c core.fsmonitor=false \
     -c core.safecrlf=false -c core.sparseCheckout=false";
 
-/// Each file's content, `None` when it is over the journal's bound.
 type Contents = BTreeMap<String, Option<Vec<u8>>>;
 
-/// Each of `paths` answered, with its content in `head`, empty when `head`
-/// does not have it. A file over the bound is not read. A directory asked for
-/// along with a file in it is not listed itself, so it is not answered.
 pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Contents {
     let parts = paths.chunks(PART);
     parts
@@ -32,7 +23,6 @@ pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instan
         .collect()
 }
 
-/// Whether Git finds each of `files`, still as seen, unchanged from `head`.
 pub(crate) fn unchanged(
     (state_dir, root): (&Path, &Path),
     files: &[(&str, &FileState)],
@@ -269,8 +259,6 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
-    /// Only the start of the large file's object is left: its size can still
-    /// be listed, and reading it would fail the whole run.
     #[test]
     fn a_file_over_the_bound_is_never_read() {
         let base = std::env::temp_dir().join(format!("ls-head-large-{}", std::process::id()));

@@ -1,11 +1,6 @@
-//! Whether a briefing looked at without delivery fits the room a reply has.
 use super::inflight::inflight_group_lines;
 use super::render::compose_context_within;
 
-/// Whether `text` holds the line of every in-flight notice group in `briefing`.
-/// Delivering a briefing records its notices as told, so one whose line
-/// did not fit must wait for a later briefing instead (review comment
-/// 4704149464).
 pub(crate) fn shows_all_inflight(
     briefing: &langspan_core::Briefing,
     text: &str,
@@ -16,8 +11,6 @@ pub(crate) fn shows_all_inflight(
         .all(|(_, line)| text.contains(line))
 }
 
-/// Whether a preview of `peers`, composed with `code`, fits `room` with
-/// every in-flight line shown, so that delivering it loses nothing.
 pub(crate) fn fits_whole(
     peers: &langspan_core::Briefing,
     code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,

@@ -1,4 +1,3 @@
-//! Historical status frame regression from issue #888.
 use langspan_core::{
     Command, Event, Outcome, State, StatusSummary, apply, decide, shrink_status, status_view,
 };

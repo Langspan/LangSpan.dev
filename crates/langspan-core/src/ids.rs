@@ -1,8 +1,3 @@
-//! Typed identifiers for the `State` registries (issue #369). Each is a
-//! `String` on the wire and in the store, and orders, compares and hashes as
-//! that string does, so a map keyed by one iterates and serializes as before
-//! and can be read with a `&str`.
-
 use std::borrow::Borrow;
 use std::fmt;
 
@@ -41,7 +36,6 @@ macro_rules! id {
             }
         }
 
-        // Sound because `Eq`, `Ord` and `Hash` are the inner string's.
         impl Borrow<str> for $name {
             fn borrow(&self) -> &str {
                 &self.0
@@ -80,11 +74,5 @@ macro_rules! id {
     };
 }
 
-id!(
-    /// A registered workspace's ID, the key of `State::workspaces`.
-    WorkspaceId
-);
-id!(
-    /// A registered session's ID, the key of `State::sessions`.
-    SessionId
-);
+id!(WorkspaceId);
+id!(SessionId);

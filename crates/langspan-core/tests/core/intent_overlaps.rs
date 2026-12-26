@@ -1,13 +1,8 @@
-//! What `intent set` answers with (issue #715, ADR 0047): the other running
-//! sessions' work that shares a path with the new intent, across the linked
-//! worktrees of one repository. Pure decisions and replay, in process.
 use crate::records;
 
 use langspan_core::{Command, IntentOverlap, MAX_INTENT_OVERLAPS, Outcome, OverlapKind, State};
 use records::run;
 
-/// Registers `workspace` of `repository` (scanned unless `repository` is
-/// empty) and a session in it.
 fn join(state: &mut State, workspace: &str, repository: &str, session: &str) {
     run(
         state,

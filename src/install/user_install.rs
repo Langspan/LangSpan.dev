@@ -1,13 +1,3 @@
-//! User-level installation: where each host keeps its user configuration,
-//! and LangSpan's MCP server entry in it.
-//!
-//! Hooks reuse the planning in `install`. The MCP entry is recognized by its
-//! generated command and arguments in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, and Antigravity's MCP file)
-//! and by marker comments around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
-//! entry named `langspan` belongs to the user: install refuses rather than
-//! replace it, and uninstall leaves it alone.
-
 pub mod detect;
 pub(crate) mod own_folders;
 
@@ -23,18 +13,13 @@ const TOML_BEGIN: &str = "# langspan-managed:mcp:v1 begin";
 const TOML_END: &str = "# langspan-managed:mcp:v1 end";
 const TOML_NOTE: &str = "# Written by `langspan install`; `langspan uninstall` removes this table.";
 
-/// The files one host reads for its user-level hooks and MCP servers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostFiles {
-    /// The directory whose existence means the host is in use.
     pub config_dir: PathBuf,
     pub hooks: PathBuf,
     pub mcp: PathBuf,
 }
 
-/// Locate a host's user files under `home`. `override_dir` is the host's own
-/// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) when the caller
-/// honors it; each host documents that it moves every user file.
 pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) -> HostFiles {
     match vendor {
         Vendor::ClaudeCode => {
@@ -56,9 +41,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // <https://antigravity.google/docs/hooks/> and
-        // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
-        // documents no variable that relocates them.
         Vendor::Antigravity => {
             let config_dir = home.join(".gemini").join("config");
             HostFiles {
@@ -70,7 +52,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
     }
 }
 
-/// The `langspan mcp` server as a host launches it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
     pub executable: PathBuf,
@@ -93,7 +74,6 @@ impl McpServer {
         args
     }
 
-    /// The server `args` describe, if this or an earlier install wrote them.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
         let args = match args {
             [rest @ .., option, on] if option == "--accept-push" && on == "on" => rest,
@@ -130,7 +110,6 @@ impl McpServer {
         named && !super::names_state_dir(&self.state_dir)
     }
 
-    /// Claude Code's stdio entry, in the shape its documentation shows.
     pub fn claude_entry(&self) -> Value {
         json!({
             "type": "stdio",
@@ -139,8 +118,6 @@ impl McpServer {
         })
     }
 
-    /// Antigravity's stdio entry: `command` and `args`
-    /// (<https://antigravity.google/docs/mcp/>).
     pub fn antigravity_entry(&self) -> Value {
         json!({
             "command": self.executable.to_string_lossy(),
@@ -177,15 +154,11 @@ pub(crate) fn check_name(executable: &Path) -> Result<(), crate::Error> {
     .into())
 }
 
-/// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
     path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
-/// The server a Claude Code entry runs, if LangSpan writes it so: `type` stdio
-/// (or absent), an absolute `langspan` executable and the generated arguments.
-/// Other keys are the person's and change nothing about that.
 pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
     claude_entry_naming(entry).map(|(server, _)| server)
 }
@@ -208,17 +181,10 @@ pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     McpServer::from_args(command.into(), &args)
 }
 
-/// Return an `mcpServers` configuration with LangSpan's server set
-/// (install) or removed: Claude Code's `~/.claude.json`. Other servers and
-/// every other key keep their place.
 pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
     plan_json(Vendor::ClaudeCode, existing, server)
 }
 
-/// The same for Antigravity's `mcp_config.json`, which holds only MCP
-/// servers: a stdio entry is `command` and `args`
-/// (<https://antigravity.google/docs/mcp/>). A file LangSpan creates holds
-/// `{}` once its entry is removed.
 pub fn plan_antigravity(
     existing: Option<Value>,
     server: Option<&McpServer>,
@@ -329,8 +295,6 @@ fn toml_string(value: &str) -> String {
     out
 }
 
-/// Parse one basic string in the form `toml_string` writes, returning it and
-/// the rest of the line.
 fn parse_toml_string(text: &str) -> Option<(String, &str)> {
     let mut chars = text.strip_prefix('"')?.char_indices();
     let mut out = String::new();
@@ -354,7 +318,6 @@ fn parse_toml_string(text: &str) -> Option<(String, &str)> {
     None
 }
 
-/// Where LangSpan's block sits in a TOML file, by line index (end inclusive).
 struct Block {
     begin: usize,
     end: usize,
@@ -404,9 +367,6 @@ fn first_appended_line(lines: &[&str], block: &Block) -> Result<usize, String> {
     Ok(start)
 }
 
-/// Find LangSpan's marked block and refuse a `mcp_servers.langspan` defined
-/// anywhere else. The scan is line-oriented: a multi-line string that happens
-/// to contain such a header causes a refusal, never a silent edit.
 fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
     let mut block: Option<Block> = None;
     let mut open: Option<usize> = None;
@@ -465,7 +425,6 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
     Ok(block)
 }
 
-/// The server in LangSpan's block of a Codex `config.toml`, if there is one.
 pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
     let lines: Vec<&str> = text.lines().collect();
     let Some(block) = scan_toml(&lines)? else {
@@ -529,8 +488,6 @@ fn with_server(own: &[&str], server: &McpServer) -> String {
     out
 }
 
-/// Return Codex's `config.toml` text with LangSpan's block set (install) or
-/// removed. Every other line and key is kept byte for byte.
 pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<String, String> {
     let text = existing.unwrap_or("");
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -584,10 +541,7 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
     }
 }
 
-/// What a whole `uninstall` leaves (issue #292): the binary, and the state
-/// directory unless `--purge` removes it.
 pub(crate) struct Leftover {
-    /// The state directory, when it exists.
     state_dir: Option<PathBuf>,
     purge: bool,
     script_program: Option<PathBuf>,
@@ -604,10 +558,6 @@ fn listed(folders: &[PathBuf]) -> String {
 }
 
 impl Leftover {
-    /// Checked before anything is written. Only an uninstall of every host
-    /// (no `--hosts`) names what is left, since the other hosts' hooks
-    /// still use the binary and the state directory. `--purge` needs one,
-    /// and removes only an empty directory or one a coordinator used.
     pub(crate) fn check(
         home: &Path,
         state_dir: &Path,
@@ -658,10 +608,6 @@ impl Leftover {
         }))
     }
 
-    /// With `--purge`, removes the state directory and the install script's
-    /// program once `apply`; without it, only the worker-commit grants. Returns
-    /// how many removals there are and the lines to print: after `apply`,
-    /// what is left and the commands that remove it.
     pub(crate) fn finish(
         &self,
         executable: &Path,
@@ -715,29 +661,20 @@ impl Leftover {
     }
 }
 
-/// Marks the `statusLine` LangSpan writes in Claude Code's user settings. The
-/// host runs the command through a shell, which ignores the comment.
 const STATUS_LINE_MARKER: &str = " # langspan-managed:claude-code:statusline:v1";
 
-/// Left empty, one would still look like a tool in use.
 const FOLDERS: [&str; 3] = [".grok/hooks", ".gemini/config/rules", ".gemini/config"];
 
-/// What `install --statusline` asks for Claude Code's `statusLine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatusLineChoice {
-    /// The default: LangSpan's line, only where none is set.
     On {
         executable: PathBuf,
         state_dir: PathBuf,
-        /// Without it a repeated install leaves a missing line missing:
-        /// the person turned it off or removed it.
         asked: bool,
     },
-    /// `--statusline off`, and every `uninstall`: LangSpan's line removed.
     Off,
 }
 
-/// The command LangSpan's status line runs.
 pub(crate) fn status_line_command(executable: &Path, state_dir: &Path) -> String {
     status_line_naming(executable, state_dir, super::names_state_dir(state_dir))
 }
@@ -795,8 +732,6 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
     }
 }
 
-/// Names what an earlier version wrote for one project into the repository
-/// `at` is in. The one install does all of it.
 pub(crate) fn of_one_project(at: &Path) -> Option<String> {
     let top = at.ancestors().find(|dir| dir.join(".git").exists())?;
     let files = [
@@ -838,7 +773,6 @@ pub(crate) fn of_one_project(at: &Path) -> Option<String> {
     })
 }
 
-/// Whether a `statusLine` value is the one LangSpan writes.
 pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("command")
         && value
@@ -884,7 +818,6 @@ pub(crate) fn stays_off(host: &str) -> String {
     )
 }
 
-/// Plan Claude Code's user settings: LangSpan's hooks and its status line.
 pub(crate) fn plan_claude_settings(
     existing: Option<Value>,
     registration: Option<&super::UserRegistration>,
@@ -904,9 +837,6 @@ pub(crate) fn plan_claude_settings(
     )?)
 }
 
-/// Plan Claude Code's `statusLine` in its user settings, and what to tell
-/// the person. A status line that is not LangSpan's is never replaced or
-/// removed; every other key keeps its place.
 fn plan_status_line(
     existing: Value,
     choice: &StatusLineChoice,

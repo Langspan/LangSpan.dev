@@ -1,5 +1,3 @@
-//! What the checkouts of one repository share: each holds only what differs.
-
 use super::{Entry, FileKind, FileVersion, Indexed, Mode, ReadFile, Snapshot, Version};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeMap};
 use std::{
@@ -8,7 +6,6 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-/// A file as it is wherever the index holds `entry` and nobody changed it.
 pub(crate) struct Line {
     pub(super) path: Box<str>,
     pub(super) entry: Entry,
@@ -36,7 +33,6 @@ pub(crate) struct Common {
 }
 
 impl Common {
-    /// By checkout the files that do not hold the blob a scan took them for.
     pub(crate) fn misnamed(&self) -> MutexGuard<'_, BTreeMap<PathBuf, BTreeSet<String>>> {
         self.misnamed.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -183,7 +179,6 @@ impl<V: OnLine> Over<V> {
         own.unwrap_or_else(|| self.common.at(path).is_some())
     }
 
-    /// Those that are not as their line says, and that no line has.
     pub(crate) fn apart(&self) -> impl Iterator<Item = (&str, &V)> {
         let own = self.own.iter();
         own.filter_map(|(path, held)| Some((path.as_str(), held.as_ref()?)))

@@ -714,7 +714,6 @@ fn an_event_of_a_removed_feature_is_refused_by_its_name_and_never_skipped() {
     open_fails_without_appending(&database.path());
 }
 
-/// The newest build that wrote to the store, as `open` records it (ADR 0038).
 fn newest_writer(database: &Database) -> String {
     database
         .connection()
@@ -722,8 +721,6 @@ fn newest_writer(database: &Database) -> String {
         .unwrap()
 }
 
-/// An earlier build that can read every event opens the store, and the
-/// marker still names the newest build; an older marker is raised.
 #[test]
 fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
     for (marked, expected) in [("99.1.0", "99.1.0"), ("0.70.0", env!("CARGO_PKG_VERSION"))] {
@@ -993,9 +990,6 @@ fn a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_
     }
 }
 
-/// A liveness reading that changes nothing keeps no receipt, but one the
-/// coordinator refuses keeps its refusal, so a hook's advisory rejection
-/// can be read back by its request ID.
 #[test]
 fn a_refused_liveness_reading_keeps_its_receipt_and_an_unchanged_one_does_not() {
     let database = Database::new();
@@ -1152,9 +1146,6 @@ fn register_others(store: &mut Store, count: usize) {
     }
 }
 
-/// The coordinator writes a snapshot that deletes nothing every so many
-/// events, so a start replays only the events after the newest one, and
-/// rebuilds the state full replay gives (issue #1921).
 #[test]
 fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
     let database = Database::new();
@@ -1199,9 +1190,6 @@ fn a_reopened_store_replays_only_the_events_after_its_last_snapshot() {
     );
 }
 
-/// A snapshot that deleted nothing does not stop a retry from before it
-/// being answered: from its receipt, or, when the receipt cannot be read,
-/// from the events, which are all still there.
 #[test]
 fn a_retry_from_before_a_snapshot_that_deleted_nothing_is_answered_as_before() {
     let database = Database::new();
@@ -1235,9 +1223,6 @@ fn a_retry_from_before_a_snapshot_that_deleted_nothing_is_answered_as_before() {
     }
 }
 
-/// A receipt only answers a retry of its own request. One this build cannot
-/// read (written by another version, or damaged) leaves the store opening
-/// with its history, and only that request's retry is settled.
 #[test]
 fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled() {
     for (corrupt, settled) in [
@@ -1327,9 +1312,6 @@ fn set_format(connection: &Connection, format: u32) {
         .unwrap();
 }
 
-/// Whether the store writes a receipt for each command and answers a retry
-/// from it, as the routing in `Store::execute` and `Store::replay` decides
-/// (issue #371). Real SQLite: whether a receipt is stored is persistence.
 #[test]
 fn store_records_and_replays_each_command_by_its_route() {
     let database = Database::new();
@@ -1390,8 +1372,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         assert_eq!(receipts, i64::from(recorded), "{op}");
         let second = store.execute(&id, command, command, 2);
         if op == "version" {
-            // The daemon answers it before the store; the store records it
-            // but never looks the receipt up, so a retry here collides.
             assert!(second.is_err(), "{op}");
         } else {
             assert_eq!(second.unwrap().replayed, recorded, "{op}");
@@ -1436,8 +1416,6 @@ fn assert_format_refusal(error: &str, path: &Path, writer: &str) {
     }
 }
 
-/// An event of a type this build does not know, or with a field it does not
-/// know, stops the open: it is never left out of the state.
 #[test]
 fn a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it() {
     for event in [
@@ -1927,8 +1905,6 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
     let _ = fs::remove_dir_all(&base);
 }
 
-/// Issue #943: finding one workspace takes one question, however many others
-/// there are and however long their history is.
 #[test]
 fn one_workspace_is_found_with_one_question() {
     use langspan::ipc::client::{read_kinds, records_of};

@@ -1,20 +1,12 @@
-//! The other worktrees' uncommitted callers of the names a write renames
-//! or removes (issue #213), for the hook to hold that write once. Read
-//! from the index and answered, never recorded.
-
 use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-/// Bytes of JSON one answer's callers take at most, a quarter of a frame.
 const CALLER_BYTES: usize = 16 * 1024;
 const NAMED_CALLERS: usize = 32;
 
-/// A `CheckCalls` answer: the break check of its calls (`check_calls`)
-/// with the peers' callers of its `renamed` names. With renamed names
-/// alone no notice is read, and `ready` says only that there is an index.
 pub(in crate::daemon) fn checked_calls(
     store: &mut Store,
     graph: Option<&crate::graph::Index>,
@@ -87,13 +79,6 @@ impl RenameCallers {
     }
 }
 
-/// The files of each other worktree of `workspace_id`'s repository that
-/// differ from that worktree's `HEAD` and mention a name of `renamed`, at
-/// most `NAMED_CALLERS` per worktree and name, in workspace order. The
-/// index proposes files, and Git is asked only where it proposes one; each
-/// is read on disk before it is named. What Git and the disk have not
-/// answered by `deadline` is named as the index has it, `unconfirmed`. A
-/// worktree without a complete scan is counted as unchecked.
 pub(in crate::daemon) fn peer_callers(
     state: &State,
     graph: &crate::graph::Index,
@@ -228,9 +213,6 @@ fn still_mentions(
         })
 }
 
-/// `callers` cut to `CALLER_BYTES` of JSON in all, so that the answer
-/// fits one frame with its breaks: an entry's last paths go first, then
-/// the entries that no longer fit with any path.
 fn within_budget(callers: Vec<PeerCallers>) -> Vec<PeerCallers> {
     let mut kept = Vec::new();
     let mut used = 0;
@@ -273,8 +255,6 @@ mod tests {
         }
     }
 
-    /// `files` of one worktree as a complete scan sees them, each listed in
-    /// `dirty` as differing from `HEAD` (new there, so Git is not read).
     fn seen(root: &Path, files: &[(&str, &str)], dirty: &[&str]) -> crate::graph::ScanView {
         let mut scan = crate::graph::ScanView::default();
         for (path, text) in files {
@@ -410,7 +390,6 @@ mod tests {
         crate::git::observer::repository_id(git.common_dir.to_str().unwrap())
     }
 
-    /// Callers in 20 worktrees (8 names, 32 long paths each) are cut to the budget, keeping whole entries first.
     #[test]
     fn the_callers_of_one_answer_fit_their_byte_budget() {
         let entry = |worktree: usize, name: usize| PeerCallers {
@@ -792,8 +771,6 @@ mod tests {
         assert!(found(&index, &state).is_empty());
     }
 
-    /// The daemon's answer to a check of renamed names alone, from a real
-    /// store file: the callers, and a bounded request.
     #[test]
     fn a_check_of_renamed_names_alone_answers_the_peers_callers() {
         let scratch = Scratch::new("rename-check");

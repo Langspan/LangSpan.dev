@@ -1,6 +1,3 @@
-//! The end of a host's reply (Stop, StopFailure, SubagentStop) and the end
-//! of a batch of tool calls (PostToolBatch). A stop releases what the
-//! session's own tool calls still hold; a batch is recorded as a boundary.
 use crate::records;
 
 use langspan_core::{Command, Event, LeaseStatus, Outcome, State, expiry_events};
@@ -258,8 +255,6 @@ fn a_stop_on_an_error_keeps_the_sessions_intent() {
     assert!(state.intents().contains_key("alice"));
 }
 
-/// A stop names the prompt whose reply ended, when the host gave one: an
-/// older record without it still reads, and an unusable ID is refused.
 #[test]
 fn a_stop_records_the_prompt_it_ended_and_older_records_read_without_one() {
     let mut state = ready();

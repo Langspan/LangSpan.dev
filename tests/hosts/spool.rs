@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Observations the coordinator never got, kept and sent again at the next
-//! hook run that reaches it (ADR 0014). A real daemon that is really stopped
-//! or stopped answering, the real hook executable and a real Git repository.
 
 use crate::support;
 use support::git;
@@ -78,13 +75,11 @@ impl Fixture {
         self.child = Some(support::coordinator(&self.state()));
     }
 
-    /// The daemon really stops: the process has exited and its socket is gone.
     fn stop(&mut self) {
         self.child.take().unwrap().stop();
         let _ = fs::remove_file(self.state().join("daemon.sock"));
     }
 
-    /// Send the daemon a signal, such as `STOP` or `CONT`.
     fn signal(&self, signal: &str) {
         let pid = self.child.as_ref().unwrap().id().to_string();
         let status = Process::new("kill")
@@ -120,7 +115,6 @@ impl Fixture {
             .collect()
     }
 
-    /// The recorded observations of tool calls by `session` of `path`.
     fn observations(&self, session: &str, path: &str) -> Vec<Value> {
         self.events()
             .into_iter()
@@ -148,7 +142,6 @@ impl Fixture {
         self.run_with(&[], event, budget_ms)
     }
 
-    /// A hook run with the install's own options, such as `--presence off`.
     fn run_with(&self, extra: &[&str], event: Value, budget_ms: u64) -> Run {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", self.autostart)
@@ -186,11 +179,6 @@ impl Fixture {
         }
     }
 
-    /// A Claude Code `Write` hook event of `file`.
-    /// No automatic Read: these tests often run while the daemon is down, and
-    /// a Read kept to send again would inflate the superseded count. Callers
-    /// that need an admitted write of a present file record a Read themselves
-    /// (or accept the one-time unread refusal).
     fn write(&self, session: &str, phase: &str, call: &str, file: &str) -> Run {
         let path = self.work().join(file);
         self.run(
@@ -211,8 +199,6 @@ impl Fixture {
         )
     }
 
-    /// Alice's whole `Write` of `file`, whose PostToolUse finds the daemon
-    /// really stopped. The daemon is started again afterwards.
     fn write_while_stopped(&mut self, call: &str, file: &str) {
         assert_eq!(
             self.write(ALICE, "PreToolUse", call, file).coverage,

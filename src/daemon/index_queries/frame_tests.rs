@@ -34,8 +34,6 @@ fn a_long_answer_keeps_the_definitions_that_fit_one_frame() {
     protocol::encode(&response).expect("fits one frame");
 }
 
-/// Twelve names of `definitions` definitions, each with `dependents`
-/// dependents and five mentioning files, every path `long` bytes.
 fn context(definitions: usize, dependents: usize, long: usize) -> Vec<langspan_core::NameContext> {
     let path = |what: &str, n: usize| format!("{what}/{n:03}/{}.rs", "x".repeat(long));
     (0..12)

@@ -1,15 +1,10 @@
 use super::HunkLine;
 use langspan_core::{LineRange, MAX_WRITTEN_RANGES};
 
-/// Edit distance traced before a comparison calls the rest one change.
 const MAX_DISTANCE: usize = 256;
-/// Lines compared times distance traced, at most.
 const MAX_WORK: usize = 4_000_000;
-/// Bytes of compared lines times distance traced, at most.
 const MAX_BYTE_WORK: usize = 64 * 1024 * 1024;
 
-/// One run of changed lines: `removed` lines from 1-based `start` became
-/// `added` lines (`removed == 0` inserts before `start`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LineChange {
     pub start: u32,
@@ -17,8 +12,6 @@ pub(crate) struct LineChange {
     pub added: u32,
 }
 
-/// Sorted, touching ranges joined, capped at `MAX_WRITTEN_RANGES` (past that,
-/// one covering span).
 pub(crate) fn joined(mut ranges: Vec<LineRange>) -> Vec<LineRange> {
     ranges.sort();
     let mut out: Vec<LineRange> = Vec::with_capacity(ranges.len());
@@ -41,8 +34,6 @@ pub(crate) fn joined(mut ranges: Vec<LineRange>) -> Vec<LineRange> {
     out
 }
 
-/// Group context/removed/added steps starting at 0-based `base` into
-/// `LineChange` runs.
 pub(crate) fn push_runs(
     steps: impl IntoIterator<Item = HunkLine>,
     base: usize,
@@ -71,9 +62,6 @@ pub(crate) fn push_runs(
     out.extend(open.map(flush));
 }
 
-/// Runs of differing lines between two versions (with terminators). Common
-/// head and tail are stripped first; past `MAX_DISTANCE` or the work bound,
-/// the middle is one change.
 pub(crate) fn compared(before: &str, after: &str) -> Option<Vec<LineChange>> {
     let a: Vec<&str> = before.split_inclusive('\n').collect();
     let b: Vec<&str> = after.split_inclusive('\n').collect();
@@ -112,7 +100,6 @@ pub(crate) fn compared(before: &str, after: &str) -> Option<Vec<LineChange>> {
     Some(changes)
 }
 
-/// Myers' greedy shortest edit script from `a` to `b`, or `None` past `limit`.
 fn shortest_edit(a: &[&str], b: &[&str], limit: usize) -> Option<Vec<HunkLine>> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let offset = limit as isize + 1;

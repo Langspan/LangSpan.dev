@@ -1,6 +1,3 @@
-//! Retention for the event log (ADR 0025, J7): compaction into a snapshot,
-//! with real SQLite files, real daemons and the real CLI.
-
 use langspan::store::Store;
 use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity, SnapshotRecord, State};
 use rusqlite::Connection;
@@ -12,7 +9,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::support;
 
 const DAY_MS: u64 = 86_400_000;
-/// 1 January 2026, as the wall clock the generated history starts at.
 const START_MS: u64 = 1_767_225_600_000;
 
 struct Directory(PathBuf);
@@ -33,7 +29,6 @@ impl Drop for Directory {
     }
 }
 
-/// A wall clock a test moves by hand.
 #[derive(Clone)]
 struct Wall(Arc<AtomicU64>);
 
@@ -70,7 +65,6 @@ fn count(path: &Path, table: &str) -> i64 {
         .unwrap()
 }
 
-/// A byte-for-byte copy of the database, taken through SQLite.
 fn copy(from: &Path, to: &Path) {
     Connection::open(from)
         .unwrap()
@@ -78,7 +72,6 @@ fn copy(from: &Path, to: &Path) {
         .unwrap();
 }
 
-/// Compare two states field by field, naming the first field that differs.
 fn assert_same_state(left: &State, right: &State) {
     let generation = |state: &State| state.clock_anchor().map(|anchor| anchor.generation);
     assert_eq!(
@@ -114,7 +107,6 @@ fn assert_same_state(left: &State, right: &State) {
     );
 }
 
-/// A small deterministic generator, so a failing seed can be run again.
 struct Random(u64);
 
 impl Random {
@@ -129,9 +121,6 @@ impl Random {
     }
 }
 
-/// Generates coordination history: sessions admitting and completing
-/// files, intents, notes, messages and their acknowledgements, and
-/// branch changes, with the wall clock advancing between them.
 struct History {
     random: Random,
     step: u64,
@@ -178,7 +167,6 @@ impl History {
         }
     }
 
-    /// One more operation, at monotonic time `step` seconds.
     fn step(&mut self, store: &mut Store) {
         self.step += 1;
         let now = self.step * 1000;
@@ -285,7 +273,6 @@ impl History {
         store.refresh(now).unwrap();
     }
 
-    /// `days` days of history, `per_day` operations a day.
     fn days(&mut self, store: &mut Store, wall: &Wall, days: u64, per_day: u64) {
         for _ in 0..days {
             for _ in 0..per_day {
@@ -447,8 +434,6 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
     }
 }
 
-/// The property: for random histories and random retention windows,
-/// repeated compactions never change the state a start recovers.
 #[test]
 fn snapshot_plus_tail_replay_equals_full_replay_for_random_histories() {
     for seed in [1u64, 2, 3, 5, 8, 13, 21, 34] {
@@ -742,8 +727,6 @@ mod daemon {
     }
 
     impl Daemon {
-        /// A state directory holding `days` of generated history that ends
-        /// now on the real wall clock.
         fn with_history(days: u64, per_day: u64) -> Self {
             let directory = Directory::new();
             let state = directory.file("state");
@@ -786,8 +769,6 @@ mod daemon {
             self.spawn(&[], Stdio::null());
             self.ready();
         }
-        /// A coordinator that stops inside the first compaction it begins at
-        /// its start, before the commit.
         fn start_and_hold_the_compaction(&mut self, stderr: Stdio) {
             self.spawn(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], stderr);
             support::fixture_entered(&self.state(), "compacting");
@@ -880,7 +861,6 @@ mod daemon {
         assert_same_state(compacted.state(), replayed.state());
     }
 
-    /// Rows of `table` in `before` that `after` no longer holds.
     fn missing(before: &Path, after: &Path, table: &str, key: &str) -> i64 {
         let connection = Connection::open(after).unwrap();
         connection
@@ -1045,8 +1025,6 @@ mod daemon {
     }
 }
 
-/// The events of a session whose generation has no clock anchor left, which
-/// nothing can place on a day.
 fn undated(path: &std::path::Path) -> i64 {
     Connection::open(path)
         .unwrap()
@@ -1061,11 +1039,6 @@ fn undated(path: &std::path::Path) -> i64 {
         .unwrap()
 }
 
-/// A definition's history dates events by their generation's clock anchor, the
-/// `booted` and `clock_anchored` events of that daemon start. A compaction
-/// must keep the anchor of the oldest event it leaves, even when the start
-/// itself is older than the window, as it is for a daemon running for
-/// longer than the window or one whose last start was before it.
 #[test]
 fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
     let directory = Directory::new();
@@ -1147,10 +1120,6 @@ fn a_retried_admission_whose_receipt_was_removed_is_answered_not_a_store_error()
     }
 }
 
-/// A workspace's registration revision (how many times it was moved or
-/// removed) is derived outside the status reply. A compaction must keep it,
-/// so that what was derived during an earlier registration is still started
-/// again or refused after a restart from the snapshot.
 #[test]
 fn a_compaction_keeps_the_registration_revision_of_a_moved_workspace() {
     let directory = Directory::new();

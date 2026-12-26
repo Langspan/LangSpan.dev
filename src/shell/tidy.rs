@@ -1,6 +1,3 @@
-//! The coordinator removes the edit marks no shell run can still need
-//! (ADR 0011).
-
 use super::{
     Clocks, DAY_MS, EditMark, KEPT_MS, RUN_LIFETIME_MS, Record, finished_folders, listing,
     loose_marks, marks_in, read_json, written_ms,
@@ -13,7 +10,6 @@ use std::{
 
 const EVERY_MS: u64 = 10_000;
 
-/// A mark outside the finished folders, or a whole folder, as it was `written_ms`.
 struct Seen {
     finished_ms: Option<u64>,
     written_ms: Option<u64>,

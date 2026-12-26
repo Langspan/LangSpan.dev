@@ -23,8 +23,6 @@ impl HookDeadline {
         Self { by, pre_tool }
     }
 
-    /// The time for a first question. A finished call keeps half of what is
-    /// left, so that its report is still kept when no answer comes.
     pub(super) fn first(self) -> Self {
         if self.pre_tool {
             return self;

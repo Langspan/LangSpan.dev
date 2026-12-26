@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! `langspan recall` (roadmap E2) through the real CLI, hooks and daemon, in
-//! a real Git repository.
 
 use crate::support;
 use support::git;
@@ -70,7 +68,6 @@ impl World {
         let (code, out) = self.cli(&args);
         assert_eq!(code, 0, "{out}");
     }
-    /// A session starts through the real Claude Code hook.
     fn session_start(&self, session: &str) {
         let output = support::hook_call(
             &self.state(),
@@ -83,7 +80,6 @@ impl World {
         );
         assert!(output.status.success());
     }
-    /// The type of each event recorded after `after`, and the last sequence.
     fn events_after(&self, after: u64) -> (Vec<String>, u64) {
         let outcome = call(
             &self.state(),
@@ -208,9 +204,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
     assert_eq!(code, 1);
     assert!(err.contains("unknown or incomplete command"), "{err}");
 
-    // Nothing was recorded and bob's briefing is the same.
-    // The Git observer records what it sees on its own schedule; nothing
-    // else may have been recorded.
     let (recorded, _) = w.events_after(events_before);
     let recorded: Vec<_> = recorded
         .into_iter()

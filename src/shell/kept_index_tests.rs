@@ -126,7 +126,6 @@ fn second() -> u64 {
     SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs()
 }
 
-/// Linux dates files by a clock that is up to one tick (10 ms) behind.
 fn next_second() {
     const BEHIND: Duration = Duration::from_millis(20);
     let now = second();
@@ -325,7 +324,6 @@ fn found() -> Vec<Vec<Step>> {
     ]
 }
 
-/// How many answers came from a copy, if every answer was right.
 fn follow(checkout: &Checkout, steps: &[Step]) -> Result<usize, String> {
     let mut from_copies = 0;
     let same = |asked: &[u8], step: Option<&Step>| {
@@ -362,7 +360,6 @@ fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     })
 }
 
-/// All histories wait for the same second.
 fn follow_all(histories: &[Vec<Step>]) -> Result<usize, String> {
     let numbered: Vec<_> = histories.iter().enumerate().collect();
     let ready = each(&numbered, |(n, steps)| {
@@ -639,7 +636,6 @@ fn an_index_of_an_unknown_version_or_in_two_parts_is_not_judged() {
 
 const CHILD: &str = "LS_KEPT_INDEX_TEST_CHILD";
 
-/// Run by `an_inherited_refusal_of_optional_locks_hides_no_change`.
 #[test]
 fn copies_hold_the_cache_in_this_environment() {
     if std::env::var_os(CHILD).is_none() {
@@ -793,8 +789,6 @@ fn a_moved_worktree_is_listed_where_it_is() {
     agrees(&first, &again);
 }
 
-/// `change` in the second in which a first hook asked, once `before` was done
-/// in it too; what the next hook is told, and what Git says.
 fn in_one_second(name: &str, before: fn(&Path), change: fn(&Path)) -> (Vec<u8>, Vec<u8>) {
     loop {
         let checkout = Checkout::new(name);

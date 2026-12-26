@@ -1,7 +1,3 @@
-//! Reading and parsing the files of one pass, several at a time. Parsing is
-//! much of the work of indexing and touches no shared state; the caller
-//! writes what it gave, in order, on its own thread, while the rest is parsed.
-
 use super::write::read_exact_version;
 use langspan_graph::{FileGraph, Language, MAX_SOURCE_BYTES};
 use std::{
@@ -12,26 +8,19 @@ use std::{
     time::Instant,
 };
 
-/// Files begun and not yet written, at most: enough to keep the threads busy,
-/// few enough to bound memory and to stop a pass close to its deadline.
 const AHEAD: usize = 32;
-/// At most half of the machine's cores, and never more than this.
 const MAX_THREADS: usize = 8;
 
-/// One file's rows, as its exact scanned version gives them.
 pub(super) struct ParsedFile {
     pub(super) graph: FileGraph,
-    /// The digest of each symbol's body.
     pub(super) bodies: Vec<String>,
     pub(super) sha256: String,
 }
 
 pub(super) enum Parsed {
     File(Box<ParsedFile>),
-    /// The file is no longer the scanned version, or could not be read.
     Moved,
     TooLarge,
-    /// No grammar reads it, now or later.
     Never,
 }
 
@@ -67,8 +56,6 @@ fn parse(root: &Path, path: &str, digest: &str) -> Parsed {
     }))
 }
 
-/// Parse each of `files`, a path with its scanned digest, and `write` each in
-/// that order, up to the first one not begun by `deadline`.
 pub(super) fn parse_each<E>(
     root: &Path,
     files: &[(&str, &str)],

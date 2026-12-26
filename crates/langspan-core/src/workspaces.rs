@@ -1,6 +1,3 @@
-//! Workspace lifecycle after registration (roadmap G6): list, rebind to a moved
-//! checkout, and remove. The event log keeps history; only derived state changes.
-
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
@@ -11,26 +8,22 @@ use crate::{
     error, lease_relation, normalized_workspace_links, validate_id, validate_workspace,
 };
 
-/// One registered workspace as `workspace list` shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceSummary {
     pub workspace_id: String,
     pub root: String,
-    /// Filled in by the daemon; the pure core always sets `false`.
     pub root_exists: bool,
     pub sessions_current: u32,
     pub notes: u32,
     pub messages_pending: u32,
 }
 
-/// Counts of retained state across a workspace move.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceKept {
     pub notes: u32,
     pub messages_pending: u32,
 }
 
-/// What a workspace removal ends (at most `MAX_ENDING_SESSIONS` listed; rest in `more_sessions`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceEnding {
     pub sessions: Vec<String>,
@@ -44,7 +37,6 @@ pub struct WorkspaceEnding {
 }
 
 pub const MAX_ENDING_SESSIONS: usize = 32;
-/// Maximum workspaces returned per `workspace list` page.
 pub const MAX_WORKSPACE_PAGE: usize = 100;
 
 fn count(len: usize) -> u32 {
@@ -71,7 +63,6 @@ fn current_sessions<'a>(state: &'a State, id: &'a str) -> impl Iterator<Item = &
         .map(|s| s.session_id.as_str())
 }
 
-/// One page of workspaces in ID order after `after`, plus the next cursor if more remain.
 pub(crate) fn list(
     state: &State,
     after: Option<&str>,
@@ -116,7 +107,6 @@ fn registered<'a>(state: &'a State, id: &str) -> Result<&'a Workspace, CoreError
     })
 }
 
-/// Refuse move/remove while an admission is active.
 fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreError> {
     if let Some(lease) = state
         .leases
@@ -178,8 +168,6 @@ fn validate_rebinding(state: &State, workspace: &Workspace) -> Result<(), CoreEr
     validate_workspace(&without, workspace)
 }
 
-/// Clear checkout-derived state, drop other workspaces' verified-overlap links to `id`,
-/// and advance `id`'s registration revision.
 fn clear_checkout_state(state: &mut State, id: &str) {
     for other in state.workspaces.values_mut() {
         if other.workspace_id != id {
@@ -266,7 +254,6 @@ pub(crate) fn decide_remove(
     })
 }
 
-/// Remove derived workspace/session state.
 pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(), CoreError> {
     registered(state, workspace_id)?;
     let id = workspace_id;

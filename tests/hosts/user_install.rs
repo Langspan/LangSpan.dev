@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! `langspan install` / `uninstall` against a temporary home, and the hook
-//! command they write, run as the host would run it, against a real daemon.
 
 use crate::support;
 
@@ -171,7 +169,6 @@ impl Home {
     fn read(&self, file: &str) -> String {
         fs::read_to_string(self.home().join(file)).unwrap_or_default()
     }
-    /// An install names `file` as `said`, keeps it and does the rest.
     fn stops_only(&self, file: &str, said: &str) {
         let before = self.read(file);
         let output = self.langspan(&["install", "--apply"]);
@@ -228,7 +225,6 @@ impl Home {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    /// The installed command for one event, exactly as written to the file.
     fn installed_command(&self, relative: &str, event: &str) -> String {
         let settings: Value =
             serde_json::from_str(&fs::read_to_string(self.home().join(relative)).unwrap()).unwrap();
@@ -241,8 +237,6 @@ impl Home {
             .find(|command| command.contains(":user:v1"))
             .unwrap()
     }
-    /// Run a hook command through the shell, as the host does, with `cwd`
-    /// as its working directory. Returns stdout and the logged coverage.
     fn run_hook(&self, command: &str, cwd: &Path, event: &Value) -> (String, String) {
         let mut child = Process::new("/bin/sh")
             .env("LANGSPAN_AUTOSTART", "off")
@@ -930,7 +924,6 @@ fn a_mere_warning_of_git_leaves_the_folder_coordinated() {
     assert_eq!(coverage, "admitted");
 }
 
-/// An earlier version wrote hooks into one project too; both would run.
 #[test]
 fn hooks_left_in_one_project_do_nothing_and_the_install_names_them() {
     let mut home = Home::new();
@@ -1070,7 +1063,6 @@ fn a_hook_adopts_the_id_a_person_registered_for_the_repository() {
     );
 }
 
-/// A setup of another version wrote an option this version does not know.
 #[test]
 fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
     let mut home = Home::new();
@@ -1242,8 +1234,6 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
     );
 }
 
-/// A Homebrew-shaped prefix under the test's base: the binary in a versioned
-/// keg, with the `opt` and `bin` links Homebrew makes pointing at it.
 fn brew_keg(base: &Path, version: &str) -> PathBuf {
     let keg = base.join("brew/Cellar/langspan").join(version);
     fs::create_dir_all(keg.join("bin")).unwrap();
@@ -1427,8 +1417,6 @@ fn install_writes_the_skill_doctor_reports_it_and_uninstall_removes_it_exactly()
     assert!(!nothing.contains("SKILL.md"), "{nothing}");
 }
 
-/// Issue #87 part 2. The operating system's files and the real executable are
-/// what is verified, so this runs the installer against a temporary home.
 #[test]
 fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_others() {
     use langspan::cli::task_skills::{self, SKILLS};
@@ -1972,7 +1960,6 @@ const OWN_MCP: &str = r#"{
 }
 "#;
 
-/// An owner's hook definition in Antigravity's `hooks.json`.
 const ANTIGRAVITY_HOOKS: &str = r#"{
   "format-on-save": {
     "PostToolUse": [
@@ -2078,8 +2065,6 @@ fn uninstall_removes_files_an_earlier_uninstall_left_empty_and_skips_absent_ones
     }
 }
 
-/// Every file under `dir` with its content, so a check can show that
-/// nothing in a host's configuration changed.
 fn contents(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut found = std::collections::BTreeMap::new();
     let mut pending = vec![dir.to_path_buf()];
@@ -2226,7 +2211,6 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
             .unwrap();
         String::from_utf8(output.stdout).unwrap()
     };
-    // Codex has no global macOS application bundle, so only PATH is checked.
     support::write_executable(bin.join("codex"), &marks);
     let codex = "codex: not installed";
     assert!(doctor(&bin, &[]).contains(codex));
@@ -2269,7 +2253,6 @@ fn an_unreadable_host_directory_is_unknown_not_absent() {
     let locked = home.home().join("locked");
     fs::create_dir_all(locked.join(".codex")).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-    // Root reads it anyway: nothing to show then.
     let unreadable = fs::metadata(locked.join(".codex")).is_err();
     let report = hosts_of(&locked, &home.state_dir());
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2426,8 +2409,6 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
 }
 
 impl Home {
-    /// A daemon in this home checking its hosts every 200 ms, logging to
-    /// `daemon.log` in the base directory.
     fn start_host_check(&mut self) {
         support::private_dir(&self.state_dir());
         let config = self.state_dir().join("config.json");
@@ -2443,7 +2424,6 @@ impl Home {
             .stderr(log);
         self.daemon = Some(daemon.spawn().unwrap());
     }
-    /// Wait until `host` is held as not installed (or not); the state then.
     fn held(&self, host: &str, want: bool) -> langspan_core::State {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -2457,7 +2437,6 @@ impl Home {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    /// How many events of `kind` the coordinator has recorded.
     fn count(&self, kind: &str) -> usize {
         let Outcome::Events { events } = client::call(
             &self.state_dir(),
@@ -2582,9 +2561,6 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
     home.held("antigravity", false);
 }
 
-/// Issue #130: a user-level install whose state directory was named through
-/// a symbolic link is the same coordinator as `doctor` run with its real
-/// path; a genuinely different state directory still warns.
 #[test]
 fn doctor_takes_a_user_level_state_directory_named_through_a_link_for_the_same_one() {
     let home = Home::new();
@@ -2622,9 +2598,6 @@ fn doctor_takes_a_user_level_state_directory_named_through_a_link_for_the_same_o
     );
 }
 
-/// Issue #292: uninstall stops the coordinator, takes out the folders the
-/// skill needed, and names what it leaves with the commands to remove it;
-/// `--purge` removes the state directory too.
 #[test]
 fn uninstall_stops_the_coordinator_and_names_everything_it_leaves() {
     let mut home = Home::new();
@@ -2729,8 +2702,6 @@ fn purge_removes_the_program_the_install_script_put_in_place() {
     );
 }
 
-/// `--purge` removes only a LangSpan state directory, and only on a whole
-/// uninstall: other hosts' hooks still use it after `--hosts`.
 #[test]
 fn purge_refuses_a_folder_that_is_not_a_state_directory_and_a_partial_uninstall() {
     let home = Home::new();
@@ -2748,9 +2719,6 @@ fn purge_refuses_a_folder_that_is_not_a_state_directory_and_a_partial_uninstall(
     assert!(said.contains("--purge"), "{said}");
 }
 
-/// Uninstall signals the process id the coordinator reports only while a
-/// coordinator holds `daemon.lock`: without it the id may name another
-/// process, which is left running.
 #[test]
 fn uninstall_signals_no_process_when_no_coordinator_holds_the_lock() {
     use std::io::{BufRead, BufReader};
@@ -2793,8 +2761,6 @@ fn uninstall_signals_no_process_when_no_coordinator_holds_the_lock() {
     assert!(!said.contains("Stopped the coordinator."), "{said}");
 }
 
-/// A state directory holding `daemon.lock`, which the returned file locks,
-/// as a coordinator does from before it binds its socket.
 fn held_lock(home: &Home) -> (PathBuf, fs::File) {
     fs::create_dir(home.home().join(".claude")).unwrap();
     let state = home.state_dir();
@@ -2812,10 +2778,6 @@ fn held_lock(home: &Home) -> (PathBuf, fs::File) {
     (state, lock)
 }
 
-/// Review of #418: a coordinator that is starting holds `daemon.lock` before
-/// it binds its socket. Uninstall treats a held lock as a running coordinator
-/// whether or not it answers: one that never answers fails the uninstall with
-/// the state directory kept, and a dry run says it would be stopped.
 #[test]
 fn uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock() {
     let home = Home::new();
@@ -2832,15 +2794,10 @@ fn uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock() {
     assert!(state.join("daemon.lock").is_file(), "{said}");
 }
 
-/// A coordinator that frees `daemon.lock` while uninstall waits for it to
-/// answer has stopped: the purge goes ahead and signals no process.
 #[test]
 fn uninstall_purges_once_a_silent_coordinator_frees_the_lock() {
     let home = Home::new();
     let (state, lock) = held_lock(&home);
-    // Uninstall leaves no sign that it is waiting, so the lock is freed 1 s
-    // after it starts, later than one call may take. Freed before it looks,
-    // it waits for nothing, and the same assertions hold.
     let started = Instant::now();
     let release = std::thread::spawn(move || {
         support::wait_until("1 s into the uninstall", Duration::from_secs(10), || {
@@ -2880,8 +2837,6 @@ fn uninstall_purges_when_the_coordinator_ends_instead_of_answering() {
     assert!(!state.exists(), "{purged}");
 }
 
-/// A state directory without `daemon.lock`, or none at all, has no
-/// coordinator to stop.
 #[test]
 fn uninstall_stops_nothing_without_a_state_directory_or_its_lock() {
     let home = Home::new();

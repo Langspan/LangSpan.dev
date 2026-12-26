@@ -1,5 +1,3 @@
-//! Whose each line of a diff is, by the line journal: hunks split between sessions, and owners.
-
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
@@ -15,15 +13,11 @@ use std::{
     time::Instant,
 };
 
-/// Whose a hunk, or a whole file, is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {
     Own,
-    /// No line of it is this session's; these sessions wrote some of it.
     Others(BTreeSet<String>),
-    /// No session wrote any of it.
     Nobody,
-    /// Not known: why.
     Unknown(&'static str),
 }
 
@@ -81,19 +75,14 @@ pub(super) fn hunk_owner(me: &str, hunk: &Hunk, path: Option<&journal::FileLines
     Owner::Unknown("part of it was written by this session and part by another session or by none")
 }
 
-/// Why a hunk that holds this session's lines and another session's is not split between them.
 pub(super) const REPLACED: &str = "here a line of one session's replaced another session's, so this hunk cannot be split between them";
 
-/// Whose one line of a hunk is, for splitting it between sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Side {
-    /// This session's (another's too, perhaps).
     Mine,
-    /// Only other sessions'.
     Theirs,
 }
 
-/// `None` when no session wrote the line.
 fn side(me: &str, claimants: Option<&BTreeSet<&str>>) -> Option<Side> {
     let claimants = claimants.filter(|c| !c.is_empty())?;
     Some(if claimants.iter().any(|s| is_own(me, s)) {
@@ -103,7 +92,6 @@ fn side(me: &str, claimants: Option<&BTreeSet<&str>>) -> Option<Side> {
     })
 }
 
-/// Runs of one side, by length.
 fn runs(sides: &[Side]) -> Vec<(Side, usize)> {
     let mut out: Vec<(Side, usize)> = Vec::new();
     for &side in sides {
@@ -115,7 +103,6 @@ fn runs(sides: &[Side]) -> Vec<(Side, usize)> {
     out
 }
 
-/// Whether, by the journal, one session added a line another session removed in this file.
 fn replaced_across(me: &str, path: &journal::FileLines<'_>) -> bool {
     let mine = |set: &BTreeSet<&str>| set.iter().any(|s| is_own(me, s));
     let theirs = |set: &BTreeSet<&str>| set.iter().any(|s| !is_own(me, s));
@@ -126,21 +113,12 @@ fn replaced_across(me: &str, path: &journal::FileLines<'_>) -> bool {
     })
 }
 
-/// Why a hunk whose sessions' lines can be ordered more than one way is not split between them.
 pub(super) const ORDER: &str = "here this session's lines and another session's could be in more than one order, so this hunk cannot be split between them";
 
-/// Why a piece of a split hunk is left out: by the journal's kept versions,
-/// each of its lines is one this session and another both changed (#1918).
 pub(super) const SHARED: &str = "this session and another both changed these lines, so they are left out until the two decide which of them commits them";
 
-/// Bound on `runs(removed) * runs(added)` so the DP table stays a few megabytes.
 const MAX_RUN_PAIRS: usize = 1 << 16;
 
-/// A hunk's pieces in order: each piece's side and removed/added counts.
-///
-/// Pieces alternate sides, each taking one removed run, one added run of the
-/// same side, or both. Only when a single alternating order maximizes the
-/// number of paired (remove+add) pieces is the hunk split; otherwise `ORDER`.
 pub(super) fn pieces(
     removed: &[Side],
     added: &[Side],
@@ -255,7 +233,6 @@ pub(super) fn pieces(
     Ok(out)
 }
 
-/// Split hunks holding both this session's and others' lines at side boundaries (#106).
 #[cfg(test)]
 pub(super) fn split_between_sessions(
     me: &str,
@@ -265,7 +242,6 @@ pub(super) fn split_between_sessions(
     split_counted(me, file, path, None, None)
 }
 
-/// Per line key, net copies this session's journaled writes of `path` added minus removed.
 fn own_copies(me: &str, path: &str, entries: &[Entry]) -> BTreeMap<String, i64> {
     let mut net: BTreeMap<String, i64> = BTreeMap::new();
     for entry in entries
@@ -285,7 +261,6 @@ fn own_copies(me: &str, path: &str, entries: &[Entry]) -> BTreeMap<String, i64> 
     net
 }
 
-/// Remaining diff copies of each line key, guarding own copies when shared lines go to peers.
 struct Shared<'a> {
     own: &'a BTreeMap<String, i64>,
     added: BTreeMap<String, i64>,
@@ -308,7 +283,6 @@ impl<'a> Shared<'a> {
         }
     }
 
-    /// Give shared `added`/`removed` keys to peers if every own copy remains accounted for.
     fn give(&mut self, added: &[&String], removed: &[&String]) -> bool {
         let own = |key: &str| self.own.get(key).copied().unwrap_or_default();
         let take =
@@ -334,8 +308,6 @@ impl<'a> Shared<'a> {
     }
 }
 
-/// Resolve `None` (shared) lines to their surrounding side if both neighbors agree
-/// (or the single neighbor at an edge); otherwise keep them `Side::Mine`.
 fn sides_around(claimed: &[Option<Side>]) -> Vec<Side> {
     let mut last = None;
     let before: Vec<_> = claimed
@@ -365,8 +337,6 @@ fn sides_around(claimed: &[Option<Side>]) -> Vec<Side> {
     out
 }
 
-/// Split hunks between sessions, optionally reassigning shared lines using `own` counts (#141),
-/// and placing lines by the journal's kept versions when `placed` holds them (#1918).
 fn split_counted(
     me: &str,
     file: &mut FileDiff,
@@ -402,14 +372,12 @@ fn split_counted(
     why
 }
 
-/// A split hunk's pieces, each with why it is left out, if it is.
 type Split = Vec<(Hunk, Option<&'static str>)>;
 
 fn unmarked(pieces: Vec<Hunk>) -> Split {
     pieces.into_iter().map(|piece| (piece, None)).collect()
 }
 
-/// One hunk's pieces, or `None` when it is not split. `of` is its index in its file's diff.
 fn split_hunk<'a>(
     me: &str,
     of: usize,
@@ -492,10 +460,6 @@ fn split_hunk<'a>(
     Ok(Some(unmarked(cut(hunk, of, &pieces(&removed, &added)?))))
 }
 
-/// `hunk` split by where the journal's kept versions place its lines
-/// (#1918): each run of one session's lines is a piece of its own, and a
-/// line both changed is a piece left out for both. `None` when the places
-/// do not split it between this session and another in one order.
 fn by_place(
     me: &str,
     of: usize,
@@ -531,7 +495,6 @@ fn by_place(
     Some(cut(hunk, of, &layout).into_iter().zip(reasons).collect())
 }
 
-/// Cut `hunk` (the `of`th of its diff) into `layout`'s pieces (side, removed count, added count).
 pub(super) fn cut(hunk: &Hunk, of: usize, layout: &[(Side, usize, usize)]) -> Vec<Hunk> {
     let lines = body_lines(&hunk.body);
     let (minus, plus) = lines.split_at(hunk.removed.len().min(lines.len()));
@@ -561,7 +524,6 @@ pub(super) fn cut(hunk: &Hunk, of: usize, layout: &[(Side, usize, usize)]) -> Ve
     out
 }
 
-/// The owner of a file attributed whole: the session whose journaled write left it as it is now.
 fn whole_owner(
     me: &str,
     current: Option<&FileState>,
@@ -587,17 +549,12 @@ fn whole_owner(
     }
 }
 
-/// How one file splits between this session and the rest.
 pub(super) struct FileOwners {
-    /// Per hunk, or one entry for a file attributed whole.
     pub(super) owners: Vec<Owner>,
-    /// For each owner: other sessions that wrote some of it where this session did not.
     pub(super) foreign: Vec<BTreeSet<String>>,
-    /// Attributed as one whole file.
     pub(super) whole: bool,
 }
 
-/// Of a hunk's lines, those no own session wrote: the sessions that did.
 fn foreign_sessions(
     me: &str,
     hunk: &Hunk,
@@ -610,29 +567,21 @@ fn foreign_sessions(
         .collect()
 }
 
-/// Why a hunk of this session's lines is not committed when another session also made unknown edits.
 const UNSEEN_COPY: &str = "another session changed this file in lines that are not known, and some of this hunk's lines appear more often than this session wrote them";
 const COMMITTED_COPY: &str = "another session changed this file in lines that are not known, and this session's writes of some of this hunk's lines may already be committed";
 const UNCOUNTED_COPY: &str = "another session changed this file in lines that are not known, and the file's changes since HEAD, or the commits made since this session wrote it, could not be read";
 
-/// The most moves of `HEAD` read back to find what was committed since this session's writes.
 const MAX_MOVES: usize = 256;
 
-/// How one attribution reads Git: deadline, commit just made by `commit --mine`, and named paths.
 #[derive(Clone, Copy)]
 pub(super) struct Reading<'a> {
     pub(super) head: Option<&'a str>,
     pub(super) deadline: Instant,
     pub(super) made: Option<&'a str>,
-    /// Files named in `commit --mine PATH...`: unowned lines count as own when no peer edited (#685).
     pub(super) named: Option<&'a BTreeSet<String>>,
-    /// The state directory whose kept file versions place the lines of a
-    /// hunk two sessions share (#1918); `None` reads none.
     pub(super) versions: Option<&'a Path>,
 }
 
-/// Decides whether this session's uncommitted writes account for every copy of a hunk's lines
-/// when another session changed unknown lines in the file (#99).
 struct Copies<'a> {
     net: &'a BTreeMap<String, i64>,
     full: Option<FileDiff>,
@@ -691,7 +640,6 @@ impl<'a> Copies<'a> {
         }
     }
 
-    /// Whether uncommitted own writes account for every copy of `hunk`'s lines in `file` and `full`.
     fn accounted(&self, file: &FileDiff, hunk: &Hunk) -> Result<(), &'static str> {
         let (Some(full), Some(committed)) = (&self.full, &self.committed) else {
             return Err(UNCOUNTED_COPY);
@@ -730,8 +678,6 @@ impl<'a> Copies<'a> {
     }
 }
 
-/// Line keys from `added`/`removed` also added/removed by a `HEAD` reflog move at or after
-/// `since_ms` (excluding `reading.made`). `None` if the reflog cannot rule out a move.
 fn committed_since(
     root: &Path,
     path: &str,
@@ -798,7 +744,6 @@ fn committed_since(
     Some(found)
 }
 
-/// Whose each of `file`'s hunks is, after splitting hunks shared across sessions.
 pub(super) fn file_owners(
     me: &str,
     root: &Path,
@@ -934,9 +879,6 @@ pub(super) fn file_owners(
     }
 }
 
-/// `file`'s lines placed by the journal's kept versions, when this session
-/// and another both wrote lines of it and `reading` names where they are
-/// kept (#1918).
 fn placed_lines(
     me: &str,
     root: &Path,
@@ -988,7 +930,6 @@ fn committed_versions(root: &Path, path: &str, reading: Reading) -> Vec<FileStat
         .collect()
 }
 
-/// First line and line count of a hunk in the working file (or in `HEAD` for pure removals).
 pub(super) fn span(hunk: &Hunk) -> (u32, u32) {
     if hunk.new_len == 0 {
         (hunk.old_start, hunk.old_len)
@@ -997,7 +938,6 @@ pub(super) fn span(hunk: &Hunk) -> (u32, u32) {
     }
 }
 
-/// Lines `start`-`end` of a hunk, for people.
 pub(super) fn lines_of(hunk: &Hunk) -> String {
     let (start, len) = span(hunk);
     if len <= 1 {

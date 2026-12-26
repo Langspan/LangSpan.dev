@@ -37,8 +37,6 @@ fn ready() -> State {
     state
 }
 
-/// The state without its counted writes, which mark automatic-check reruns
-/// and grant nothing.
 fn authority(state: &State) -> Value {
     let mut record = serde_json::to_value(langspan_core::SnapshotRecord::of(state)).unwrap();
     record["state"].as_object_mut().unwrap().remove("writes");

@@ -1,15 +1,3 @@
-//! State-file replacement checks for invariant S16.
-//!
-//! Exercises concurrent multi-thread replacements, owner-only (`0600`)
-//! permissions, symbolic-link and non-regular-target refusal, and
-//! temporary-file cleanup through public shell state-file entry points.
-//!
-//! Scope: these tests check in-process replacement behavior and error cleanup
-//! on the host filesystem. They do not inject power-loss faults, verify
-//! hardware write-cache flushing beyond OS `File::sync_all`, or establish
-//! parent-directory durability on filesystems that reject
-//! directory `fsync`.
-
 use langspan::shell::{self, Record};
 use langspan_core::{FileKind, FileState};
 use std::{
@@ -81,8 +69,6 @@ fn sample_record(session_id: &str, workspace: &Path, started_ms: u64, command: &
     .unwrap()
 }
 
-/// Recursively lists every file under `dir`, asserting that no temporary file
-/// remains and that every regular file is owner-only (`0600`) on Unix.
 fn assert_clean_and_owner_only(dir: &Path) -> usize {
     let mut files = 0;
     let Ok(entries) = fs::read_dir(dir) else {

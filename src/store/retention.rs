@@ -1,21 +1,3 @@
-//! Retention for the event log (ADR 0025, J7).
-//!
-//! A compaction writes the derived state at sequence N into `snapshots` and
-//! then deletes the events at or below N, the receipts recorded before the
-//! window and the hooks' and scans' receipts a day old: in slices, between
-//! requests, whether a person asked for it or the day did. The store starts
-//! from the newest snapshot and replays only the events after it. The snapshot is
-//! checked first: the snapshot read back from its JSON, with the events
-//! after N applied, must equal the state the daemon holds, or nothing is
-//! deleted.
-//!
-//! The coordinator also writes a snapshot that deletes nothing every
-//! `SNAPSHOT_EVERY` events, so a start replays only the events after it.
-//! Its `cutoff_ms` is zero, so it never reads as a compaction: the store is
-//! compacted through the newest snapshot with a nonzero `cutoff_ms`, which
-//! only a compaction that deleted events writes, and every event after that
-//! one is still in the log.
-
 use super::{Store, StoreResult};
 use langspan_core::{
     Command, CompactionReport, Event, LeaseStatus, Outcome, SnapshotRecord, State, apply,
@@ -32,19 +14,12 @@ use std::{
 
 const DAY_MS: u64 = 86_400_000;
 
-/// How many events the coordinator commits between two snapshots that
-/// delete nothing: a start replays at most this many plus its own. Measured
-/// in issue #1921 on a 564,000-event store: a write of its 2.4 MB state
-/// took 13 ms, and replay 9 µs an event (13.5 µs in the field), so a start
-/// replays for under 0.7 s.
 pub(super) const SNAPSHOT_EVERY: u64 = 50_000;
 
-/// The newest snapshot and its sequence, or the empty state at zero.
 pub(super) fn snapshot(connection: &Connection) -> StoreResult<(State, u64)> {
     Ok(snapshot_row(connection, i64::MAX)?.unwrap_or_default())
 }
 
-/// The newest snapshot at or below `at`, if there is one.
 fn snapshot_row(connection: &Connection, at: i64) -> StoreResult<Option<(State, u64)>> {
     let newest: Option<(i64, String)> = connection
         .query_row(
@@ -62,8 +37,6 @@ fn snapshot_row(connection: &Connection, at: i64) -> StoreResult<Option<(State, 
     Ok(Some((record.into_state(), u64::try_from(sequence)?)))
 }
 
-/// The sequence through which a compaction removed events: the newest
-/// snapshot a compaction that deleted events wrote, or zero when none did.
 pub(super) fn compacted_seq(connection: &Connection) -> StoreResult<u64> {
     let seq: i64 = connection.query_row(
         "SELECT coalesce(max(seq), 0) FROM snapshots WHERE cutoff_ms > 0",
@@ -73,9 +46,6 @@ pub(super) fn compacted_seq(connection: &Connection) -> StoreResult<u64> {
     Ok(u64::try_from(seq)?)
 }
 
-/// The newest snapshot at or below `at`, or the empty state at zero when
-/// there is none; `None` when a compaction removed events after `at`, so
-/// the state at `at` cannot be rebuilt.
 pub(super) fn snapshot_at(connection: &Connection, at: u64) -> StoreResult<Option<(State, u64)>> {
     if compacted_seq(connection)? > at {
         return Ok(None);
@@ -85,9 +55,6 @@ pub(super) fn snapshot_at(connection: &Connection, at: u64) -> StoreResult<Optio
     ))
 }
 
-/// Apply the events after `from`, up to `to` when given, to `state` in
-/// order, calling `before` with each event's sequence and the state just
-/// before that event is applied.
 pub(super) fn replay_after(
     connection: &Connection,
     state: &mut State,
@@ -118,8 +85,6 @@ pub(super) fn apply_stored(state: &mut State, sequence: u64, json: &str) -> Stor
         .map_err(|error| format!("invalid persisted transition at sequence {sequence}: {error}"))?)
 }
 
-/// The wall-clock time from which every event is still listed, or
-/// `None` when no event was ever removed.
 fn since_ms(connection: &Connection) -> StoreResult<Option<u64>> {
     let since: Option<i64> =
         connection.query_row("SELECT max(cutoff_ms) FROM snapshots", [], |row| row.get(0))?;
@@ -128,8 +93,6 @@ fn since_ms(connection: &Connection) -> StoreResult<Option<u64>> {
         .filter(|ms| *ms > 0))
 }
 
-/// What is open now, keyed by the kind and ID its opening event carries,
-/// with how a person would name it. A snapshot never cuts inside one.
 fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
     let mut open = BTreeMap::new();
     for lease in state.leases().values() {
@@ -146,7 +109,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
     open
 }
 
-/// The kind and ID of what `event` opens, if it opens something.
 fn opening(event: &Event) -> Option<(&'static str, String)> {
     match event {
         Event::LeaseGranted { lease } => Some(("lease", lease.lease_id.clone())),
@@ -154,16 +116,12 @@ fn opening(event: &Event) -> Option<(&'static str, String)> {
     }
 }
 
-/// `state` written as a snapshot and read back, so that what is checked is
-/// what a later start would load.
 fn restored(state: &mut State) -> StoreResult<String> {
     let json = serde_json::to_string(&SnapshotRecord::of(state))?;
     *state = serde_json::from_str::<SnapshotRecord>(&json)?.into_state();
     Ok(json)
 }
 
-/// The top-level state fields in which `left` and `right` differ, as a
-/// snapshot records them; a field no snapshot records is named as such.
 fn differences(left: &State, right: &State) -> Vec<String> {
     let fields = |state: &State| {
         let Ok(serde_json::Value::Object(mut record)) =
@@ -193,29 +151,18 @@ fn differences(left: &State, right: &State) -> Vec<String> {
     }
 }
 
-/// Which events a compaction deletes: those at or below the snapshot
-/// sequence `?1` recorded before the cutoff `?2`, except the generation
-/// markers from `?3` on, which date the events left (see `anchor_from`).
 const REMOVED: &str = concat!(
     "seq <= ?1 AND recorded_at_ms < ?2 AND NOT (seq >= ?3 AND ",
     generation_marker!(),
     ")"
 );
 
-/// Which receipts a compaction deletes: those before the cutoff (`?2`), and
-/// a day old (`?1`) those of what hooks and scans repeat, which nothing
-/// sends again after an hour. A landing is recorded days later under its ID.
 const RECEIPTS_REMOVED: &str = "recorded_at_ms < ?2 OR (recorded_at_ms < ?1
     AND CASE WHEN json_valid(command_json) THEN json_extract(command_json, '$.op') END
         IN ('observe_scan', 'observe_session_liveness', 'workspace_register',
             'session_register', 'session_seen', 'brief',
             'confirm_message_output'))";
 
-/// The first generation marker a compaction keeps: the start of the
-/// generation of the oldest event it leaves, or of the newest generation
-/// when it leaves none. A definition's history dates an event by the clock
-/// anchor of its generation, so that start and every later one stay; older
-/// starts go. `i64::MAX` when there is no start to keep.
 fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult<i64> {
     let first_left: Option<i64> = connection.query_row(
         "SELECT min(seq) FROM events WHERE seq > ?1 OR recorded_at_ms >= ?2",
@@ -231,20 +178,15 @@ fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult
     Ok(start.unwrap_or(i64::MAX))
 }
 
-/// What a compaction is worked out from: the log up to `head`, which never
-/// changes, and the state it gave there. Holding no connection, it can be
-/// worked out beside the coordinator.
 pub(crate) struct Basis {
     state: Arc<State>,
     head: i64,
-    /// The sequence the log was compacted through before.
     previous: u64,
     keep_days: u32,
     cutoff: u64,
     receipts_before: u64,
 }
 
-/// A compaction worked out and checked, with nothing deleted yet.
 pub(crate) struct Plan {
     report: CompactionReport,
     previous: u64,
@@ -253,7 +195,6 @@ pub(crate) struct Plan {
     receipts_before: i64,
     anchor: i64,
     snapshot: Option<String>,
-    /// The rows of the receipts it deletes.
     receipts: Vec<i64>,
 }
 
@@ -266,7 +207,6 @@ impl Plan {
         self.report.clone()
     }
 
-    /// Write the snapshot, or what the one already there now covers.
     fn write(&self, transaction: &Transaction<'_>, created: u64) -> StoreResult<()> {
         let since = since_ms(transaction)?.unwrap_or(0);
         let since = if self.report.events > 0 {
@@ -292,8 +232,6 @@ impl Plan {
         Ok(())
     }
 
-    /// Delete the events after `after` and up to `through` that this
-    /// compaction removes. Those up to `after` are gone already.
     fn delete_events(
         &self,
         transaction: &Transaction<'_>,
@@ -310,26 +248,19 @@ impl Plan {
     }
 }
 
-/// A compaction being applied a slice at a time. Its snapshot is written, so
-/// the log already counts as compacted; one stopped part way leaves rows that
-/// the next compaction deletes.
 pub(super) struct Deleting {
     plan: Plan,
-    /// The sequence through which this compaction's events are gone.
     after: i64,
     events_done: bool,
 }
 
-/// How many events one slice deletes at most.
 const SLICE_EVENTS: i64 = 256;
-/// How long one slice deletes receipts before it commits.
 const SLICE_TIME: Duration = Duration::from_millis(2);
 const INCREMENTAL: i64 = 2;
 const ONE_FREE_PAGE_IN: i64 = 5;
 const STEP_PAGES: i64 = 16;
 
 impl Deleting {
-    /// Delete the next slice in `transaction`; whether nothing is left.
     fn slice(&mut self, transaction: &Transaction<'_>) -> StoreResult<bool> {
         if !self.events_done {
             let last: Option<i64> = transaction.query_row(
@@ -372,8 +303,6 @@ pub(crate) fn unreadable_receipts(path: &Path) -> StoreResult<u64> {
     unread(&read_only(path)?)
 }
 
-/// How many receipts this build cannot read. Each page is a read of its own, so
-/// none holds back the coordinator's checkpoints.
 pub(super) fn unread(connection: &Connection) -> StoreResult<u64> {
     let mut statement = connection.prepare(
         "SELECT rowid, command_json, outcome_json, prepared_json FROM receipts
@@ -413,15 +342,10 @@ fn read_only(path: &Path) -> StoreResult<Connection> {
 }
 
 impl Basis {
-    /// Work out the compaction on a connection of its own to the store at
-    /// `path`, while the coordinator goes on answering.
     pub(crate) fn plan_beside(&self, path: &Path) -> StoreResult<Plan> {
         self.plan(&read_only(path)?)
     }
 
-    /// What the compaction would delete, with its snapshot checked, or why it
-    /// is refused. Takes as long as replaying the events after the previous
-    /// snapshot.
     fn plan(&self, connection: &Connection) -> StoreResult<Plan> {
         let previous = self.previous;
         let cutoff_sql = i64::try_from(self.cutoff).unwrap_or(i64::MAX);
@@ -523,9 +447,6 @@ impl Basis {
         })
     }
 
-    /// The state at `target` as snapshot JSON, if that snapshot read back
-    /// with the events after it applied gives the state the daemon holds;
-    /// otherwise the fields that differ.
     fn verified_snapshot(
         &self,
         connection: &Connection,
@@ -559,8 +480,6 @@ impl Basis {
 }
 
 impl Store {
-    /// Compact the log to the last `keep_days` days, slice after slice. The
-    /// coordinator does the same a step at a time.
     pub fn compact(&mut self, keep_days: u32) -> StoreResult<CompactionReport> {
         let plan = self.compaction_basis(keep_days)?.plan(&self.connection)?;
         let report = plan.report();
@@ -571,7 +490,6 @@ impl Store {
         Ok(report)
     }
 
-    /// The log and state as they are now, to work out a compaction from.
     pub(crate) fn compaction_basis(&self, keep_days: u32) -> StoreResult<Basis> {
         let now = (self.wall_ms)();
         Ok(Basis {
@@ -588,8 +506,6 @@ impl Store {
         })
     }
 
-    /// Start applying `plan` a slice at a time, by [`Self::compaction_step`].
-    /// Refused when the log was compacted since the plan was worked out.
     pub(crate) fn begin_compaction(&mut self, plan: Plan) -> StoreResult<()> {
         if self.compacted_seq != plan.previous || self.deleting.is_some() {
             return Err("the log changed while its compaction was worked out".into());
@@ -616,8 +532,6 @@ impl Store {
         self.deleting.as_ref().map(|deleting| &deleting.plan.report)
     }
 
-    /// Delete the next slice of the compaction being applied, if one is, and
-    /// say what it deleted once nothing is left. A slice that fails ends it.
     pub(crate) fn compaction_step(&mut self) -> StoreResult<Option<CompactionReport>> {
         let Some(mut deleting) = self.deleting.take() else {
             return Ok(None);
@@ -634,7 +548,6 @@ impl Store {
         Ok(None)
     }
 
-    /// Whether more can be given back; never in a file of 0.70.0 or earlier.
     pub(crate) fn give_space_back(&self) -> StoreResult<bool> {
         let number = |pragma| {
             self.connection
@@ -653,12 +566,6 @@ impl Store {
         Ok(true)
     }
 
-    /// Write the state at the newest event as a snapshot that deletes
-    /// nothing, so that a start replays only the events after it. It is
-    /// checked as a compaction's is: read back from its JSON, it must equal
-    /// the state the daemon holds, or it is not written and the fields that
-    /// differ are logged. Snapshots older than it that no compaction wrote
-    /// are replaced; the one a compaction wrote stays.
     pub(super) fn write_snapshot(&mut self) -> StoreResult<()> {
         let (head, newest): (i64, i64) = self.connection.query_row(
             "SELECT coalesce((SELECT max(seq) FROM events), 0),

@@ -1,10 +1,3 @@
-//! Admission: leases, regions, stale source, conflicts and refusals. Their
-//! record types and rules, and the `decide_checked` and `apply` arms of
-//! their commands and events, which call these functions. Coordination
-//! policies are in `policy.rs`.
-
-// The arm functions take what the arm's pattern bound, as bound (`&String`,
-// `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,27 +26,15 @@ pub struct Lease {
     pub exclusive_files: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<ToolIdentity>,
-    /// Admitted paths whose source version could not be compared with what
-    /// the session last read, because no read of them was recorded. The
-    /// admission is not evidence that the session's view of them is current.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub base_unknown: Vec<String>,
-    /// Where in each file the edit was located. A path with no entry is held
-    /// whole, which is also how a lease recorded before regions replays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
 }
 
-/// Part of one file an edit was located in, by the hook, from the file as it
-/// was on disk. Lines are one-based and inclusive.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Region {
-    /// A definition found by the source parser. `key` is its name and the
-    /// names of the definitions enclosing it, outermost first. `digest` is
-    /// the SHA-256 of the definition's text with line endings and trailing
-    /// whitespace normalized: the symbol's own version. The lines say where it
-    /// was, for people; admission compares keys, not lines.
     Symbol {
         key: Vec<String>,
         digest: String,
@@ -65,8 +46,6 @@ pub enum Region {
     Lines { start_line: u32, end_line: u32 },
 }
 
-/// The regions of one admitted path and the version of the file (`digest`,
-/// SHA-256 of its bytes) they were located in.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PathRegions {
@@ -75,7 +54,6 @@ pub struct PathRegions {
     pub regions: Vec<Region>,
 }
 
-/// One-based, inclusive.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 pub struct LineRange {
@@ -83,10 +61,6 @@ pub struct LineRange {
     pub end_line: u32,
 }
 
-/// Lines of `path` that session `session_id` wrote `age_ms` ago and that an
-/// edit would change, numbered in the file as it is now; `lines` is empty
-/// when they could not be placed in it. The hook finds them in the line
-/// journal ([ADR 0028](../../../docs/adr/0028-line-ownership.md)).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct WrittenLines {
@@ -96,22 +70,15 @@ pub struct WrittenLines {
     pub age_ms: u64,
 }
 
-/// At most this many written-lines entries in one admission.
 pub const MAX_WRITTEN: usize = 64;
-/// Line ranges per entry, at most.
 pub const MAX_WRITTEN_RANGES: usize = 32;
-/// Another session's lines count this long after it wrote them.
 pub const LINE_HORIZON_MS: u64 = 30 * 60 * 1000;
 
-/// At most this many regions in one admission, over all its paths.
 pub const MAX_REGIONS: usize = 64;
-/// No region line beyond this: far past the line count of a 1 MiB file.
 pub(crate) const MAX_REGION_LINE: u32 = 2_000_000;
-/// A symbol key names at most this many nested definitions.
 pub const MAX_KEY_DEPTH: usize = 8;
 const MAX_KEY_NAME_BYTES: usize = 128;
 
-/// A file version as an adapter saw it on disk.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ObservedFile {
@@ -119,26 +86,15 @@ pub struct ObservedFile {
     pub state: FileState,
 }
 
-/// How a session came to know a file version.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceOrigin {
-    /// The host reported that the session read the file.
     Read,
-    /// The host reported that the session's own write succeeded.
     Write,
-    /// The session was refused an edit and told the file had changed. It has
-    /// been informed of this version; it has not necessarily read it.
     Refused,
-    /// The session was about to edit a file it had no recorded version of,
-    /// on a host that reports no reads (Codex). This is the file as it was on
-    /// disk at that moment, so later edits are compared with it. The session
-    /// has not necessarily read it ([ADR 0027](../../../docs/adr/0027-turn-and-batch-events.md)).
     Snapshot,
 }
 
-/// The version of a file a session last read or wrote. `at_ms` is zero for a
-/// version carried over from an earlier daemon generation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct KnownVersion {
@@ -147,18 +103,14 @@ pub struct KnownVersion {
     pub at_ms: u64,
 }
 
-/// A file whose version on disk differs from the one the session last read.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StaleFile {
     pub path: String,
     pub read: FileState,
     pub current: FileState,
-    /// The other session in this workspace that most recently reported
-    /// editing the path, when there is one. A correlation, not proof.
     pub changed_by: Option<String>,
 }
 
-/// A file the asking session read that a peer has since reported editing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StaleRead {
     pub path: String,
@@ -175,7 +127,6 @@ pub enum LeaseStatus {
     Invalidated,
 }
 
-/// What the host reported about a tool call after it ran.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolResult {
@@ -184,8 +135,6 @@ pub enum ToolResult {
     Interrupted,
 }
 
-/// How an observation relates to the admission it names, judged when the
-/// observation is recorded. `Expired` and `Invalidated` are late observations.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LeaseRelation {
@@ -194,16 +143,10 @@ pub enum LeaseRelation {
     Expired,
     Invalidated,
     NotAdmitted,
-    /// The reported paths include a resource that the named admission did not
-    /// cover. This classification takes precedence over the lease's age.
     ScopeMismatch,
-    /// The reported tool identity does not match the named admission. A legacy
-    /// observation cannot bypass the input check on a typed admission.
     InputMismatch,
 }
 
-/// Evidence of a reported tool result. It never grants, renews or reactivates an
-/// admission; only a report that says what the call wrote completes a current one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
@@ -236,8 +179,6 @@ impl FileKind {
     }
 }
 
-/// A successfully observed file state. Read failures are not `Missing`; adapters
-/// report them as incomplete scans without inventing a deletion observation.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FileState {
@@ -249,7 +190,6 @@ pub enum FileState {
     },
 }
 
-// As with Command::Status, use an empty struct for strict unit-variant decoding.
 #[derive(Deserialize)]
 #[serde(
     remote = "FileState",
@@ -280,20 +220,10 @@ pub struct Conflict {
     pub lease_id: String,
     pub session_id: String,
     pub paths: Vec<String>,
-    /// The holder's regions in the conflicting paths it holds by region. A
-    /// conflicting path missing here is held whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
 }
 
-/// Supplied files whose version differs from the one the session last read
-/// or wrote. A file the session has no recorded version of is not stale: it
-/// is unknown, and reported as such on the admission.
-///
-/// `expected` is what the agent says it read (a hookless host, issue #37);
-/// it stands in for the recorded version, unless the session was already
-/// told the version now on disk, as a stale refusal records, so the retry
-/// passes.
 fn stale_files(
     state: &State,
     session: &Session,
@@ -468,9 +398,6 @@ pub(crate) fn decide_tool_observation(
     Ok(decision)
 }
 
-/// The regions of `regions` that name the version `base` gives for their
-/// path. Regions are trusted only for the version the hook saw on disk when
-/// it asked; any other path is held whole.
 fn trusted_regions<'a>(
     regions: &[PathRegions],
     paths: &[String],
@@ -487,8 +414,6 @@ fn trusted_regions<'a>(
         .collect())
 }
 
-/// The current admissions an admission of `paths` by `session_id` would
-/// meet. A host's tool call can write under its session's existing leases.
 fn holders_of(
     state: &State,
     session_id: &SessionId,
@@ -560,11 +485,6 @@ pub fn disjoint_holders(holders: &[Conflict], regions: &[PathRegions]) -> bool {
     })
 }
 
-/// True only when two edits of one path cannot touch the same code: both were
-/// located, and either they name different symbols, neither inside the other,
-/// or they name disjoint line ranges of the same version of the file. Every
-/// other case, including a whole-file edit on either side and a mix of
-/// symbols and lines, is a conflict as before regions existed.
 fn separate(ours: Option<&PathRegions>, theirs: Option<&PathRegions>) -> bool {
     let (Some(ours), Some(theirs)) = (ours, theirs) else {
         return false;
@@ -589,8 +509,6 @@ fn separate(ours: Option<&PathRegions>, theirs: Option<&PathRegions>) -> bool {
     })
 }
 
-/// A symbol key: 1 to `MAX_KEY_DEPTH` names of 1 to 128 bytes without
-/// control characters (ADR 0012).
 pub(crate) fn valid_symbol_key(key: &[String]) -> bool {
     !key.is_empty()
         && key.len() <= MAX_KEY_DEPTH
@@ -601,8 +519,6 @@ pub(crate) fn valid_symbol_key(key: &[String]) -> bool {
         })
 }
 
-/// Validate regions against the admitted (normalized) paths and return them
-/// with each path's regions sorted and deduplicated.
 fn normalized_regions(
     regions: &[PathRegions],
     paths: &[String],
@@ -986,8 +902,6 @@ pub(crate) fn decide_admit(
     })
 }
 
-/// Paths on disk that `session` has no recorded version of, of those this call
-/// writes whole or, if it let its reads go, of all.
 fn unseen_files(
     state: &State,
     session: &Session,
@@ -1016,7 +930,6 @@ fn unseen_files(
         .collect()
 }
 
-/// A stale-base refusal tells `session` each file's version on disk: its next base.
 fn told_stale(state: &State, session: &Session, stale: &[StaleFile], now_ms: u64) -> Event {
     Event::SourceObserved {
         session_id: session.session_id.clone(),

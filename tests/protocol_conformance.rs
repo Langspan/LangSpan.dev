@@ -1,14 +1,3 @@
-//! The protocol 1 specification (`docs/protocol/`) against the reference
-//! coordinator (issue #631). Each scenario vector is replayed through the
-//! wire decoder and the pure core, in the order the store applies them: the
-//! leases expired at the request's time, then the decision. Every frame and
-//! event in it must meet its JSON Schema. In-process, with no daemon: the
-//! decisions are a pure function of the log, the command, the request ID and
-//! the time (ADR 0043, "Determinism and replay").
-//!
-//! To change a vector's expected replies and log on purpose, run this test
-//! with `LANGSPAN_UPDATE_GOLDEN=1` and review `git diff docs/protocol`.
-
 mod support;
 
 #[path = "support/json_schema.rs"]
@@ -69,8 +58,6 @@ fn intent_lease_schema_agrees_with_the_wire() {
     assert_eq!(wire["outcome"]["intent"]["expires_at_ms"], 1500);
 }
 
-/// Fold `events` into `state` as entries of the log after `log`, checking
-/// each against the event schema.
 fn record(state: &mut State, log: &mut Vec<RecordedEvent>, events: Vec<Event>, what: &str) {
     for event in events {
         meets(
@@ -85,7 +72,6 @@ fn record(state: &mut State, log: &mut Vec<RecordedEvent>, events: Vec<Event>, w
     }
 }
 
-/// Replays one vector; returns it with the replies and log the core gives.
 fn replay(name: &str, vector: &Value) -> Value {
     let mut state = State::default();
     let mut log = Vec::new();
@@ -125,7 +111,6 @@ fn replay(name: &str, vector: &Value) -> Value {
     actual
 }
 
-/// The response frame's `outcome`, as the client is sent it.
 fn frame(request: &Request, outcome: &langspan_core::Outcome, what: &str) -> Value {
     let response = Response {
         version: request.version,
@@ -191,8 +176,6 @@ fn every_scenario_vector_replays_against_the_reference_core() {
     }
 }
 
-/// The golden frames of the commands, outcomes and events protocol 1
-/// covers meet its schema: the same shapes the daemon's own tests pin.
 #[test]
 fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
@@ -225,10 +208,6 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
     }
 }
 
-/// The first event page a newly started reference coordinator gives a
-/// client meets the schema: it holds
-/// `booted` and `clock_anchored`. A real store file, because what opening
-/// one logs is what this verifies.
 #[test]
 fn a_new_coordinators_first_event_page_meets_the_schema() {
     let dir = support::scratch_dir("ls-first-page");
@@ -260,9 +239,6 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// An event page MAY carry a type outside protocol 1 (an extension event),
-/// which the schema admits by its `type` alone; a protocol 1 type still
-/// has to meet its own shape.
 #[test]
 fn an_event_page_admits_extension_events_and_checks_protocol_1_ones() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
@@ -333,8 +309,6 @@ const PROTOCOL_1_EVENTS: [&str; 11] = [
     "write-refused",
 ];
 
-/// The additions a table names in its first column, between the
-/// headings `from` and `to` of `text`.
 fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     let start = text.find(from).unwrap_or_else(|| panic!("no {from}"));
     let end = start + text[start..].find(to).unwrap_or_else(|| panic!("no {to}"));
@@ -347,8 +321,6 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     names
 }
 
-/// Protocol 1 is wire version 12 with the additions of ADR 0043's
-/// "Versioning" table: the spec's status table names the same ones.
 #[test]
 fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {
     let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/0043-coordination-protocol.md");
@@ -359,8 +331,6 @@ fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
 }
 
-/// The checker fails closed: an extra field, a missing one, a wrong type,
-/// a bound and a keyword it does not implement each fail.
 #[test]
 fn the_schema_checker_refuses_what_the_schema_does_not_allow() {
     let dir = support::scratch_dir("ls-schema");

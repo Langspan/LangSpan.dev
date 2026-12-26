@@ -1,13 +1,5 @@
-//! The embedding API of `docs/protocol/embedding.md` (issue #632): a host
-//! that links the core keeps its own log, logs due expiries before each
-//! decision, persists each decision's events before it applies them, and
-//! rebuilds the same state by replaying them. In process: no store, socket
-//! or clock.
-
 use langspan_core::{Command, Event, Outcome, RecordedEvent, State, apply, decide, expiry_events};
 
-/// The guide's host: one writer, an append-only log, and the state folded
-/// from it. A real host writes `log` to durable storage.
 struct Host {
     state: State,
     log: Vec<RecordedEvent>,

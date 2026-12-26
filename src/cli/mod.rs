@@ -1,6 +1,3 @@
-//! The `langspan` command: its drivers and what it prints, in the library so
-//! a test can call them as functions (issue #300).
-
 mod check;
 mod codex_hooks;
 pub mod doctor;
@@ -33,8 +30,6 @@ fn ask(state_dir: &std::path::Path, id: String, command: Command) -> Result<Outc
     crate::checks::landing::ask(state_dir, id, command).map(|response| response.outcome)
 }
 
-/// Asks a yes or no question on the terminal; an empty answer means
-/// `default`, and a closed input means no.
 fn confirmed(question: &str, default: bool) -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
     std::io::stderr().write_all(question.as_bytes())?;

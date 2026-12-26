@@ -1,5 +1,3 @@
-/// Creates `path` as a directory only this user can use, as the coordinator
-/// requires of its state directory: mode 0700.
 pub fn private_dir(path: &std::path::Path) {
     std::fs::create_dir(path).unwrap();
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
@@ -73,9 +71,6 @@ pub fn scratch_dir_in(parent: &std::path::Path, prefix: &str) -> std::path::Path
     )
 }
 
-/// A path `ls-NAME-PID-N` in the system's temporary directory, canonical
-/// (so it matches what the coordinator records on macOS, where `/tmp` is a
-/// link) and unique to this process and call. It isn't created.
 pub fn scratch_path(name: &str) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     std::fs::canonicalize(std::env::temp_dir())

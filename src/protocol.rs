@@ -1,6 +1,3 @@
-//! Version 12 of the local IPC contract, one shape for every client (ADR 0037).
-//! One bounded JSON line per connection.
-
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -8,8 +5,6 @@ use std::io::{self, BufRead, BufReader, Read};
 
 pub use langspan_core::{PROTOCOL_VERSION, Request, Response};
 
-/// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
-/// when asked. The coordinator reads the tag by name.
 pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
     let mut tags = tags.to_vec();
     if tripwire {
@@ -18,10 +13,6 @@ pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
     tags
 }
 
-/// An event's place in the log's chain, for a request with
-/// `chained` (ADR 0043, "The audit log"): `digest` is
-/// `store::chain::link` of `prev_digest` and `stored`, the row's JSON exactly
-/// as hashed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
     pub(crate) digest: String,
@@ -29,8 +20,6 @@ pub(crate) struct Link {
     pub(crate) stored: String,
 }
 
-/// `response` as one frame, with each event of a page given its `links`
-/// entry.
 pub(crate) fn encode_answer(
     response: &Response,
     links: &BTreeMap<u64, Link>,
@@ -43,7 +32,6 @@ pub(crate) fn encode_answer(
     encode(&value)
 }
 
-/// Each event of the page `value` holds, with the fields of its link.
 fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
     let Some(Value::Array(events)) = value.pointer_mut("/outcome/events") else {
         return;
@@ -69,7 +57,6 @@ fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
     }
 }
 
-/// Why a request that the running daemon cannot read is not sent.
 pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
     let command = serde_json::to_value(command).unwrap_or_default();
     let op = command.get("op").unwrap_or(&Value::Null);

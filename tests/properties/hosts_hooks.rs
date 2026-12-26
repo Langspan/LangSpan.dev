@@ -1,7 +1,3 @@
-//! Properties of the hooks' crate-private parts that fixed bugs violated:
-//! #107, #958, #1402, #1408 and #1451. Compiled into the library's tests from
-//! `src/hook.rs`.
-
 use super::admit::whole_file_paths;
 use super::deny::deny_stale;
 use super::workspace::{resolve_shell, sessions_of_host};
@@ -33,7 +29,6 @@ fn config(cases: u32) -> ProptestConfig {
     )
 }
 
-/// Two repositories and a directory outside any, each with `a/b/c` below.
 fn directories(base: &Path) -> [PathBuf; 3] {
     ["one", "two", "plain"].map(|dir| {
         let root = base.join(dir);
@@ -60,9 +55,7 @@ fn version(tag: u8) -> FileState {
 #[derive(Debug, Clone)]
 struct Changed {
     now: u8,
-    /// The last shell command noted for the file: whose, and what it left.
     note: Option<(&'static str, u8)>,
-    /// The session of the last edit the coordinator was told of.
     reported: Option<&'static str>,
 }
 
@@ -80,12 +73,8 @@ fn changed() -> impl Strategy<Value = Changed> {
         })
 }
 
-/// A host session, one whose ID only starts the same, a subagent of the
-/// first (`subagent_session` joins its ID with a dot) and an unrelated one.
 const HOSTS: [&str; 4] = ["agent", "agent1", "agent.w1", "other"];
 
-/// Each host session of `entered` registered in its repositories: the state,
-/// the session IDs of `HOSTS[asked]` and the names those are asked for by.
 fn entered_sessions(
     entered: &BTreeSet<(usize, usize)>,
     asked: usize,
@@ -140,9 +129,6 @@ fn found_for(state: &State, name: &str) -> BTreeSet<String> {
 proptest! {
     #![proptest_config(config(256))]
 
-    /// Issue #958: a write that states a whole file is marked as one for
-    /// each host whose edit is read here, whatever its content, and a
-    /// replacement never is.
     #[test]
     fn every_whole_file_write_is_marked_as_one(
         host_tool in prop::sample::select(&[
@@ -173,8 +159,6 @@ proptest! {
         prop_assert!(marked(read(tool, &input)).is_empty(), "{host} {tool}");
     }
 
-    /// Issue #1451: a finished subagent's sessions are found in every
-    /// repository it worked in, asked for by any one of them.
     #[test]
     fn a_host_sessions_ids_are_found_in_every_repository(
         entered in prop::collection::btree_set((0_usize..4, 0_usize..4), 1..10),
@@ -187,9 +171,6 @@ proptest! {
         }
     }
 
-    /// The other half of the rule #1451's fix relies on: ending a host
-    /// session's sessions ends no other host session's, its subagents'
-    /// included, which are sessions of their own.
     #[test]
     fn no_other_host_sessions_id_is_found(
         entered in prop::collection::btree_set((0_usize..4, 0_usize..4), 1..10),
@@ -206,9 +187,6 @@ proptest! {
 proptest! {
     #![proptest_config(config(24))]
 
-    /// Issue #107: a stale refusal says "outside any reported edit" only
-    /// when nothing recorded explains the version on disk: no reported edit,
-    /// and no noted shell command that left that version.
     #[test]
     fn a_change_a_shell_command_explains_is_never_called_outside_any_edit(
         files in prop::collection::vec(changed(), 1..4),
@@ -252,11 +230,8 @@ proptest! {
         }
     }
 
-
 }
 
-/// Issue #1402: a directory is said to be outside any repository only
-/// when Git said so. A budget that ran out is named as that.
 #[test]
 fn only_git_says_a_directory_is_in_no_repository() {
     let base = Scratch::new("placed");
@@ -284,9 +259,6 @@ fn only_git_says_a_directory_is_in_no_repository() {
     });
 }
 
-/// Issue #1408: a shell call that starts by entering a checkout is
-/// observed in that one, wherever the session is; one that may leave it
-/// again is observed where the session is.
 #[test]
 fn a_shell_call_is_observed_in_the_checkout_it_enters() {
     let base = Scratch::new("entered");

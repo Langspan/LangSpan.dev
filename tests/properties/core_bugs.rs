@@ -1,6 +1,3 @@
-//! Properties of `langspan-core` coordination decisions (issues #114, #129,
-//! #161, #262, #531, #686 and #703).
-
 use crate::generators as g;
 use langspan::hook::PromptLines;
 use langspan_core::{
@@ -123,7 +120,6 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
     }
 }
 
-/// Issue #114: one prompt line that never starts with `Task:` or `/`.
 fn plain_line() -> impl Strategy<Value = String> {
     "[a-z]{3,8} [a-z0-9]{2,8}".prop_filter("avoid markers", |line| {
         !line.starts_with('/') && !line.to_ascii_lowercase().starts_with("task:")
@@ -133,8 +129,6 @@ fn plain_line() -> impl Strategy<Value = String> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #114: two live sessions started from prompts that share any
-    /// template prefix and diverge on a later line get different task lines.
     #[test]
     fn two_live_sessions_with_differing_prompts_get_different_task_lines(
         shared_prefix in prop::collection::vec(plain_line(), 0..=8),
@@ -208,9 +202,6 @@ proptest! {
         }
     }
 
-    /// Issue #129: an on-disk file change that no admitted edit or source
-    /// observation explains produces an `UncoordinatedChanged` notice naming
-    /// the workspace's Codex session and only the unexplained files.
     #[test]
     fn unexplained_file_changes_produce_an_uncoordinated_notice(
         kinds in prop::collection::vec(0_u8..4, 1..=6),
@@ -307,10 +298,6 @@ proptest! {
         }
     }
 
-    /// Issue #161: adopting an ended session moves exactly its ended
-    /// predecessors (`earlier`), leaves live subagents (`live`) and subagents
-    /// adopted by other sessions (`kept`) untouched, refuses invalid targets,
-    /// and is idempotent on retry by the same adopter.
     #[test]
     fn adopting_an_ended_session_moves_exactly_its_work(
         chain_len in 0_usize..=3,
@@ -481,9 +468,6 @@ proptest! {
         }
     }
 
-    /// Issue #531: with `Brief { confirm: true }`, newly shown briefing items
-    /// remain untold until `ConfirmTold` confirms them, and a repeat briefing
-    /// before confirmation still reports them.
     #[test]
     fn briefing_items_count_as_told_only_after_confirm_told(
         peer_edits in prop::collection::vec((g::session(), 0_usize..5), 1..=4),
@@ -575,10 +559,6 @@ proptest! {
         prop_assert!(!after_all.changed, "confirmed briefing still marked changed: {after_all:?}");
     }
 
-    /// Issue #686: every file a session wrote in the current daemon generation
-    /// stays in its own `briefing_concern`
-    /// set even long after `BRIEF_HORIZON_MS`, while peers only see touches
-    /// within the horizon.
     #[test]
     fn a_sessions_own_writes_stay_in_its_concern_set_past_the_horizon(
         writes in prop::collection::vec(0_usize..40, 1..=20),

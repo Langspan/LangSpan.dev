@@ -10,9 +10,6 @@ pub mod stand_in;
 #[path = "terminal.rs"]
 pub mod terminal;
 
-/// Cuts `command` off from the tool the tests may run in: without this a hook
-/// binds the session of a test to the real `claude` above it, and then takes
-/// what the test does as the person for that session.
 pub const WHAT_AN_AGENT_SETS: [&str; 4] =
     ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
@@ -23,8 +20,6 @@ pub fn no_real_host(command: &mut std::process::Command) -> &mut std::process::C
     command.env("LANGSPAN_TEST_HOST_PID", "")
 }
 
-/// Points `command` at `home` for every host location LangSpan reads, so a
-/// test never sees the machine's own install or agents (issue #108).
 pub fn in_home<'a>(
     command: &'a mut std::process::Command,
     home: &std::path::Path,
@@ -42,7 +37,6 @@ pub fn in_home<'a>(
         .env_remove("CLAUDE_PROJECT_DIR")
 }
 
-/// Without the directories that hold an agent, which would be detected.
 pub fn path_without_agents() -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let kept = std::env::split_paths(&path).filter(|dir| {
@@ -79,8 +73,6 @@ pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) 
     )
 }
 
-/// Retries while Linux says the program is busy (ETXTBSY): a process another
-/// thread forked while a copy was open for writing holds it until it execs.
 pub fn output_once_not_busy(
     mut make: impl FnMut() -> std::process::Command,
 ) -> std::process::Output {
@@ -120,8 +112,6 @@ pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>
     write_new_executable(path, body);
 }
 
-/// For a program tracked in a repository, moved without its text, or whose
-/// text LangSpan reads.
 #[track_caller]
 pub fn write_new_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
     let path = path.as_ref();
@@ -228,7 +218,6 @@ fn link(from: &std::path::Path, to: &std::path::Path) -> bool {
     std::fs::hard_link(from, to).is_ok()
 }
 
-/// A hard link to a copy that every test shares, so that `from` keeps one name.
 #[cfg(unix)]
 #[track_caller]
 pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
@@ -335,7 +324,6 @@ impl Drop for StepChild {
     }
 }
 
-/// What a pipe has given so far, and whether it is closed.
 #[cfg(unix)]
 type Heard = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
 
@@ -353,7 +341,6 @@ fn hear(pipe: Option<impl std::io::Read + Send + 'static>) -> Heard {
     heard
 }
 
-/// Runs `command`; one that stalls fails with what it said until then.
 #[cfg(unix)]
 #[track_caller]
 pub fn run_step(

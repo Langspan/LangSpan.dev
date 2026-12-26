@@ -1,9 +1,3 @@
-//! Where each uncommitted line of a file came from, by replaying the
-//! journal's kept versions of the file in order (issue #1918): which
-//! sessions' writes made each line of the working file, and which session's
-//! write removed each line of `HEAD`. Line keys cannot tell two sessions'
-//! copies of a common line (`},`, `{`) apart; their places can.
-
 use super::attribution::{Reading, Side};
 use super::commit_diff::Hunk;
 use super::journal::{self, Entry, FileLines};
@@ -16,29 +10,19 @@ use std::{
     path::Path,
 };
 
-/// The most journaled writes of one file replayed.
 const MAX_WRITES: usize = 64;
 
-/// One line of a version of the file.
 #[derive(Debug, Clone)]
 struct Line {
     key: String,
-    /// The sessions whose writes made it: the one that added it, and the
-    /// writers of the lines that write replaced with it. Empty for a line
-    /// kept from `HEAD`.
     writers: BTreeSet<String>,
-    /// Its index in `HEAD`, for a line kept from it.
     head: Option<usize>,
-    /// The `HEAD` lines it took the place of, through any number of writes.
     replaces: BTreeSet<usize>,
 }
 
-/// The working file's lines and `HEAD`'s, placed by the journal's writes.
 #[derive(Debug)]
 pub(super) struct Placed {
     lines: Vec<Line>,
-    /// Each line of `HEAD`: its key, and the sessions whose writes removed
-    /// it or changed a line that took its place.
     head: Vec<(String, BTreeSet<String>)>,
 }
 
@@ -46,12 +30,6 @@ fn keys(content: &[u8]) -> impl Iterator<Item = String> + '_ {
     content.split_inclusive(|byte| *byte == b'\n').map(line_key)
 }
 
-/// Replays `path`'s journaled writes from its version in `HEAD` to the file
-/// on disk. `None` unless each write's kept "after" version is still there,
-/// each write's recorded lines are exactly what it changed from the version
-/// before it, and the last one is the file as it is now: any write the
-/// journal missed, or one whose lines are not known, leaves the file
-/// unplaced.
 pub(super) fn placed(
     state_dir: &Path,
     root: &Path,
@@ -97,7 +75,6 @@ pub(super) fn placed(
 }
 
 impl Placed {
-    /// One write, from `before` to `after`, by `writer`.
     fn apply(&mut self, before: &[u8], after: &[u8], writer: &str) -> Option<()> {
         let changes = compared(
             std::str::from_utf8(before).ok()?,
@@ -136,13 +113,6 @@ impl Placed {
         (lines.len() == added.len()).then(|| self.lines = lines)
     }
 
-    /// The sides of `hunk`'s removed and added lines by place, and which
-    /// added lines both this session and another made (those are on the
-    /// other side). A line that took the place of a `HEAD` line is made by
-    /// every session that changed that line or any line in its place.
-    /// `None` when a line is not where the hunk says, a removed line is both
-    /// sessions', or a run of one side's lines holds none that the journal
-    /// credits to that side alone: the two kinds of evidence must agree.
     pub(super) fn sides(
         &self,
         me: &str,

@@ -1,13 +1,3 @@
-//! The tool table in `docs/usage/mcp.md` is held to
-//! `langspan::mcp::TOOL_NAMES`, and the command reference in
-//! `docs/reference/cli.md` and the feature map to the commands the help shows.
-
-//!
-//! The tool table and ADR 0037's capability table are generated from
-//! `docs/tables/` by `gate-checks gen-docs`; the last test holds them to
-//! their entries by running it as a child process. The generator's own
-//! tests are in `tools/gate-checks/tests/gen_docs.rs`.
-
 #[allow(dead_code)]
 #[path = "../../src/cli/help.rs"]
 mod help;
@@ -31,9 +21,6 @@ fn the_usage_tool_table_names_exactly_the_listed_tools() {
     }
 }
 
-/// The command each form names: its first word, and its second when the
-/// first leads a group of subcommands (two or more forms whose second word
-/// is a subcommand, as `graph references` and `graph map` are).
 fn command_names(forms: &[&str]) -> BTreeSet<String> {
     let subcommand = |word: &str| {
         word.len() >= 3
@@ -67,8 +54,6 @@ fn command_names(forms: &[&str]) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether `page` names `langspan NAME` as a whole command, not as the start
-/// of a longer one (`langspan check` in `langspan check-in`).
 fn names_command(page: &str, name: &str) -> bool {
     let needle = format!("langspan {name}");
     page.match_indices(&needle).any(|(at, _)| {
@@ -117,7 +102,6 @@ fn the_command_reference_names_every_command() {
     );
 }
 
-/// The words of each command form in the help, the first of a choice.
 fn forms() -> Vec<String> {
     let first = |word: &&'static str| word.split('|').next();
     (help::entries().iter())
@@ -142,7 +126,6 @@ fn feature_map() -> serde_json::Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{FEATURE_MAP}: {error}"))
 }
 
-/// Each feature of the map, with the name of its area.
 fn features(map: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
     let areas = map["areas"]
         .as_array()
@@ -171,8 +154,6 @@ fn strings(feature: &serde_json::Value, field: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What `field` names across the map, against what the product has: the
-/// names missing from the map and the names the product doesn't have.
 fn held_to(
     map: &serde_json::Value,
     field: &str,

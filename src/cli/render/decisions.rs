@@ -1,5 +1,3 @@
-//! Standing decisions: what `decide` recorded and what `decisions` lists.
-
 use langspan_core::RecordedDecision;
 
 pub(super) fn print_decided(held: &RecordedDecision) {
@@ -14,7 +12,6 @@ pub(super) fn print_decisions(decisions: &[RecordedDecision], next: &Option<Stri
     if decisions.is_empty() {
         println!("No standing decisions.");
     }
-    // `recorded_ms` counts from boot: shown as an age, never as a time.
     let now = crate::time::clock::now_ms();
     for held in decisions {
         let decision = &held.decision;

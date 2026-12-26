@@ -1,6 +1,3 @@
-//! The host worker, which checks the agent hosts for a LangSpan install, off
-//! the state owner's thread.
-
 use super::unix::{Job, ask, now_ms};
 use crate::text::log_line::log_json;
 use langspan_core::{Command, Outcome};
@@ -10,10 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// For tests only, in a debug build: a worker thread panics as it starts
-/// when `LANGSPAN_TEST_PANIC_IN_THREAD` names it, so a test can see what a
-/// panic in each worker does (issue #360). A release build never reads the
-/// variable.
 #[cfg(debug_assertions)]
 #[allow(clippy::panic, reason = "the test-only switch exists to panic")]
 pub(super) fn panic_in_thread_for_test() {
@@ -27,10 +20,6 @@ pub(super) fn panic_in_thread_for_test() {
 #[cfg(not(debug_assertions))]
 pub(super) fn panic_in_thread_for_test() {}
 
-/// Check the agent hosts in the daemon's home at start and every
-/// `every` after (roadmap A7). Reads directory entries and LangSpan's
-/// own entries in host files, never writes them; what it finds reaches
-/// the state owner as one request naming the uncovered hosts.
 pub(super) fn host_worker(
     sender: mpsc::Sender<Job>,
     directory: PathBuf,

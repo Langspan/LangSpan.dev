@@ -1,5 +1,3 @@
-//! Messages.
-
 use crate::shell::sender::unnamed;
 use langspan_core::{Outcome, ShownMessage};
 

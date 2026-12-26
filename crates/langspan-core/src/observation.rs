@@ -1,7 +1,3 @@
-//! Observation: disk, branch, Git, scans, checkouts and uncoordinated
-//! changes. Their record types and rules, and the `decide_checked` and
-//! `apply` arms of their commands and events, which call these functions.
-
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -24,8 +20,6 @@ impl Observation {
     }
 }
 
-/// One disk fact. `before: None` means no prior baseline, not a created file.
-/// Related operation IDs are unverified correlations, never causal attribution.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DiskObservation {
@@ -39,7 +33,6 @@ pub struct DiskObservation {
     pub generation: u64,
 }
 
-/// A local ref fact. Both OIDs are absent for an unborn HEAD or missing branch.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BranchObservation {
@@ -52,7 +45,6 @@ pub struct BranchObservation {
     pub generation: u64,
 }
 
-/// A branch's head commit and its tree, which exist together or not at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchTip<'a> {
     pub head_oid: &'a str,
@@ -60,8 +52,6 @@ pub struct BranchTip<'a> {
 }
 
 impl BranchObservation {
-    /// The tip the flat `head_oid` and `tree_oid` wire fields describe: `None`
-    /// for an absent or unborn reference, an error when only one is present.
     pub fn tip(&self) -> Result<Option<BranchTip<'_>>, CoreError> {
         match (&self.head_oid, &self.tree_oid) {
             (Some(head_oid), Some(tree_oid)) => Ok(Some(BranchTip { head_oid, tree_oid })),
@@ -74,50 +64,31 @@ impl BranchObservation {
     }
 }
 
-/// Paths listed in a workspace that its last completed scan did not
-/// version, by reason. A scan is partial when `omitted` or `too_large` is
-/// above zero: some working files of the checkout itself were not read.
-/// Submodules and skip-worktree entries are outside the working tree the
-/// scan reads, by design; they are counted, never read.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScanCoverage {
-    /// Not read yet: a scan reads for a bounded time, and the next goes on.
-    /// Files Git reports as changed are versioned before any clean file.
     pub omitted: u64,
-    /// Over the per-file bound: listed, not versioned.
     pub too_large: u64,
-    /// The first `COVERAGE_PATHS` of them, in path order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub too_large_paths: Vec<String>,
-    /// Gitlinks: recorded as present, never read into.
     pub submodules: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub submodule_paths: Vec<String>,
-    /// Entries outside a sparse checkout: not in the working tree, and not
-    /// reported as deleted.
     pub skip_worktree: u64,
-    /// Could not be read, or has a hard link or a name that is no file key:
-    /// listed, not versioned. A name that is no file key is counted only.
     #[serde(skip_serializing_if = "is_zero_u64")]
     pub unreadable: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unreadable_paths: Vec<String>,
 }
 
-/// Paths a coverage record names per reason, at most.
 pub const COVERAGE_PATHS: usize = 8;
 
 impl ScanCoverage {
-    /// True when some working files of the checkout were not versioned.
     pub fn is_partial(&self) -> bool {
         self.omitted > 0 || self.too_large > 0 || self.unreadable > 0
     }
 }
 
-/// The repository and branch a physical workspace was last observed on. The
-/// repository identity groups linked worktrees; it never merges their
-/// admission domains.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceGit {
@@ -126,9 +97,6 @@ pub struct WorkspaceGit {
     pub branch_ref: Option<String>,
 }
 
-/// The observer could not complete a scan of a workspace. Until one
-/// completes, disk facts, check staleness marks and the index are as of the
-/// last complete scan.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScanFailure {
@@ -138,38 +106,20 @@ pub struct ScanFailure {
     pub generation: u64,
 }
 
-/// The longest line an adapter renders for an uncoordinated change, before
-/// its ellipsis. A briefing that carries one takes this line, plus its
-/// ellipsis and newline, out of `MESSAGE_BRIEF_BYTES`: both are delivered
-/// once, so every message and withdrawal selected beside it must still be
-/// shown.
 pub const UNCOORDINATED_LINE_LIMIT: usize = 700;
 
-/// Checkout changes kept per workspace once no briefing can name them.
 const SPARE_CHECKOUTS: usize = 4;
 
-/// Host names one host check may report.
 pub const MAX_HOSTS: usize = 16;
 
-/// An agent host whose configuration directory exists on this machine but
-/// which no LangSpan install covers: no user-level install, and no project
-/// install in a registered workspace. Only its name is kept; what the owner
-/// can run is derived from it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct UninstalledHost {
     pub host: String,
-    /// When the daemon first saw it so, by its own clock.
     pub at_ms: u64,
     pub generation: u64,
 }
 
-/// The checkout of one physical workspace changed under the sessions in it:
-/// its branch changed, its HEAD moved and files changed with it, or several
-/// changed files went back to their committed version at once (`git
-/// checkout`, `switch`, `reset --hard`, `stash`, `pull`). Built from the
-/// scan's branch observation. Who did it is not known, unless a session's
-/// shell command explains it (`CheckoutRun`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CheckoutChange {
@@ -179,51 +129,34 @@ pub struct CheckoutChange {
     pub to_branch: Option<String>,
     pub from_head: Option<String>,
     pub to_head: Option<String>,
-    /// Files whose content changed in the same scan.
     pub files: u32,
     pub at_ms: u64,
     pub generation: u64,
 }
 
-/// Uncoordinated changes kept per workspace once no briefing can name them.
 const SPARE_UNCOORDINATED: usize = 4;
-/// Changed files one uncoordinated change keeps, at most.
 pub(crate) const MAX_UNCOORDINATED_FILES: usize = 8;
-/// Codex sessions one uncoordinated change names, at most.
 pub(crate) const MAX_UNCOORDINATED_SESSIONS: usize = 2;
-/// The host name that starts a Codex session's ID (`codex.<host session>`).
 pub const CODEX_HOST: &str = "codex";
-/// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
-/// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 
-/// Files a scan saw change in one physical workspace that no session of it
-/// reported, while Codex sessions are registered there (issue #129). Codex
-/// runs hooks only once a person approved them. The sessions
-/// named are the likely cause, not a proven author: a hand edit looks the same.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct UncoordinatedChange {
     pub change_id: String,
     pub workspace_id: String,
-    /// The Codex sessions registered here, most recently active first.
     pub sessions: Vec<String>,
-    /// The versions the scan saw, sorted by path.
     pub files: Vec<ObservedFile>,
-    /// How many more there were.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub more: u64,
     pub at_ms: u64,
     pub generation: u64,
-    /// Sessions this change was delivered to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivered: Vec<String>,
 }
 
-/// An uncoordinated change as one session's briefing carries it: the files
-/// still at a version no session has reported.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UncoordinatedNotice {
     pub sessions: Vec<String>,
@@ -233,7 +166,6 @@ pub struct UncoordinatedNotice {
     pub age_ms: u64,
 }
 
-/// A checkout change as one session's briefing carries it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CheckoutNotice {
     pub from_branch: Option<String>,
@@ -242,61 +174,34 @@ pub struct CheckoutNotice {
     pub to_head: Option<String>,
     pub files: u32,
     pub age_ms: u64,
-    /// The other session whose shell command explains the change, when one
-    /// does (`CheckoutRun`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_session: Option<String>,
-    /// That command's line, redacted and capped by its hook.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }
 
-/// A checkout change first observed up to this long after a run finished,
-/// at the state the run left, is the run's: the observer scans every few
-/// seconds and may see the change only after the run's hook reported it.
 pub const CHECKOUT_RUN_GRACE_MS: u64 = 60_000;
-/// The longest a checkout run is taken to have run: a shell call's
-/// supported lifetime, two hours.
 pub const MAX_CHECKOUT_RUN_MS: u64 = 2 * 60 * 60 * 1000;
-/// The command text a checkout run keeps, at most, in bytes.
 pub const MAX_CHECKOUT_COMMAND_BYTES: usize = 256;
 
-/// One session's shell command ran a Git operation that changes the
-/// checkout (`git merge`, `pull`, `rebase`, `reset`, `checkout`, `switch`,
-/// `stash` and the like) and the checkout changed while it ran: reported by
-/// that session's post-tool hook. A checkout change it explains is not news
-/// to that session, and other sessions are told whose command it was.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CheckoutRun {
     pub run_id: String,
     pub workspace_id: String,
     pub session_id: String,
-    /// The command line, redacted and capped by the hook.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// The checkout the command left.
     pub to_branch: Option<String>,
     pub to_head: Option<String>,
-    /// When the command started and finished on the daemon's clock, placed
-    /// back from the report's arrival by the durations its hook measured
-    /// (never after the arrival), whenever it is reported.
     pub started_ms: u64,
     pub finished_ms: u64,
     pub generation: u64,
-    /// The command changed no file's content: it moved HEAD or the branch
-    /// only, as a commit does. Absent from an earlier record.
     #[serde(default, skip_serializing_if = "is_false")]
     pub files_unchanged: bool,
 }
 
 impl CheckoutRun {
-    /// Whether this run explains `change`: observed while the command ran,
-    /// or the first change observed after it finished, within
-    /// `CHECKOUT_RUN_GRACE_MS`, at the checkout the command left, unless a
-    /// change while it ran already showed that checkout or the command
-    /// changed no file and the change left branch and HEAD in place.
-    /// `changes` are the workspace's changes, to find the first.
     pub(crate) fn explains(&self, change: &CheckoutChange, changes: &[CheckoutChange]) -> bool {
         if change.workspace_id != self.workspace_id
             || change.generation != self.generation
@@ -333,7 +238,6 @@ fn leased<'a>(state: &'a State, workspace: &str, now_ms: u64) -> BTreeSet<&'a st
         .collect()
 }
 
-/// A session reported `files` at these versions: no uncoordinated change of them is left unexplained.
 pub(crate) fn explain(state: &mut State, workspace: &str, files: &[ObservedFile]) {
     let unexplained = |change: &UncoordinatedChange| change.files.iter().any(|f| files.contains(f));
     if (state.uncoordinated.get(workspace)).is_some_and(|held| held.iter().any(unexplained)) {
@@ -344,9 +248,6 @@ pub(crate) fn explain(state: &mut State, workspace: &str, files: &[ObservedFile]
     }
 }
 
-/// The Codex sessions registered in this workspace in this generation, most
-/// recently active first. An ended or exited one is kept: Codex reports no
-/// session end, and a resumed session is a new process.
 fn codex_sessions(state: &State, workspace: &str) -> Vec<String> {
     let mut sessions: Vec<(u64, &str)> = state
         .sessions
@@ -371,8 +272,6 @@ fn codex_sessions(state: &State, workspace: &str) -> Vec<String> {
     sessions.into_iter().map(|(_, id)| id.to_owned()).collect()
 }
 
-/// This workspace's uncoordinated changes of this generation, within the
-/// briefing horizon, with a file still unexplained. Newest first.
 fn held_uncoordinated<'a>(
     state: &'a State,
     workspace: &str,
@@ -391,9 +290,6 @@ fn held_uncoordinated<'a>(
         })
 }
 
-/// The uncoordinated change owed to this session's next briefing, the
-/// newest, with the notice it carries: one always fits the rendered text, and
-/// each is delivered once, so the rest follow at the next briefings.
 pub(crate) fn uncoordinated_owed<'a>(
     state: &'a State,
     session_id: &'a str,
@@ -449,8 +345,6 @@ pub(crate) fn ensure(ok: bool, code: &str, message: &str) -> Result<(), CoreErro
     ok.then_some(()).ok_or_else(|| error(code, message))
 }
 
-/// Whether `reference` is a valid `refs/heads/` branch name within size and
-/// character bounds.
 pub(crate) fn is_branch_ref(reference: &str) -> bool {
     reference.len() <= 512
         && !reference.chars().any(char::is_control)
@@ -704,8 +598,6 @@ pub(crate) fn decide_observe_checkout_run(
             "A checkout run names a registered session; register it first",
         ));
     };
-    // The sender and local coordinator read the same monotonic clock. The
-    // age at send still works with an older hook or daemon.
     let finished_ms = match *finished_clock_ms {
         Some(finish) => {
             if finish
@@ -837,9 +729,6 @@ pub(crate) fn apply_operation_observed(
         "invalid_event",
         "Observation names another session's admission",
     )?;
-    // Observations grant nothing. Older versions classified scope and
-    // same-session holders differently; preserve those historical
-    // decisions rather than rejecting an existing event log.
     if observation.result == ToolResult::Succeeded {
         let located: Vec<_> = observation
             .paths
@@ -871,8 +760,6 @@ pub(crate) fn apply_operation_observed(
     Ok(())
 }
 
-/// The names of the definitions `lease` located its edit of `path` in, or
-/// `None` when any part of it was not placed in one.
 fn located_symbols(lease: Option<&Lease>, path: &str) -> Option<BTreeSet<String>> {
     lease?
         .regions
@@ -887,8 +774,6 @@ fn located_symbols(lease: Option<&Lease>, path: &str) -> Option<BTreeSet<String>
         .collect()
 }
 
-/// Keep what the session's edits of `path` are known to have changed: the
-/// union of located edits, dropped for good once one could not be placed.
 fn record_written_symbols(
     activity: &mut SessionActivity,
     path: &str,
@@ -906,9 +791,6 @@ fn record_written_symbols(
     }
 }
 
-/// Shorten `list`, newest first, to what a session can still be owed: every
-/// record a briefing may name (this generation, within the horizon), and the
-/// newest `spare`. `of` gives a record's generation and time.
 pub(crate) fn drop_unowed<T>(list: &mut Vec<T>, spare: usize, of: impl Fn(&T) -> (u64, u64)) {
     let Some((generation, now_ms)) = list.first().map(&of) else {
         return;

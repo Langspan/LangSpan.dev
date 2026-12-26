@@ -1,7 +1,3 @@
-//! The `args_structs!` macro.
-
-/// Define strict MCP argument structs (`deny_unknown_fields`, `Deserialize`,
-/// `JsonSchema`), with `= default` expanding to `#[serde(default)]`.
 macro_rules! args_structs {
     (
         $(

@@ -1,5 +1,3 @@
-//! Messages between sessions and handoffs: who receives what, exactly once,
-//! within the bounds, and the same after replay.
 use crate::records;
 
 use langspan_core::{Command, Event, OWN_TERMINAL, Outcome, Recipient, State, apply, decide};
@@ -7,7 +5,6 @@ use records::{Brief, SendMessage};
 use serde_json::json;
 use std::collections::BTreeSet;
 
-/// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
     let (outcome, events) = records::run_events(state, id, command, 10);
     log.extend(events);
@@ -62,7 +59,6 @@ fn brief(session: &str, deliver: bool, mid_turn: bool) -> Command {
     .of(session)
 }
 
-/// The messages a delivered briefing carried, by text.
 fn delivered(state: &mut State, log: &mut Vec<Event>, session: &str, id: &str) -> Vec<String> {
     received(state, log, id, brief(session, true, false))
 }
@@ -516,10 +512,6 @@ mod headless_handoffs {
     }
 }
 
-/// Withdrawing a sent message (issue #66): copies not yet delivered are
-/// removed, and each session that received it is told once to disregard it.
-/// Issue #64: a message keeps where its sender came from, only for a session
-/// sender, and only one of the three known sources.
 #[test]
 fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
     let (mut state, mut log) = ready();
@@ -564,8 +556,6 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
     assert!(matches!(refused, Outcome::Error { .. }), "{refused:?}");
 }
 
-/// A program of 0.70.0 sends no source. Its message is kept as from
-/// nobody known; what only the owner may do is refused in words.
 #[test]
 fn without_a_session_only_the_owners_terminal_stands_for_the_owner() {
     let (mut state, mut log) = ready();

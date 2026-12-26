@@ -1,13 +1,3 @@
-//! Coordination policies (roadmap B28,
-//! [ADR 0036](../../../docs/adr/0036-coordination-policies.md)): one stated
-//! answer for each kind of coordination case, the wait that a held file can
-//! get instead of a refusal, and what each refusal was followed by.
-//!
-//! Only the policy for a current holder (`conflict`) can be set, per
-//! workspace, to `refuse` (the default) or `wait`. Every other case is fixed.
-//! A refusal is settled by the session's next admitted tool write or its
-//! stop: `RefusalSettled` says which, and how long the retry took.
-
 use crate::{
     CoreError, Decision, Event, ObservedFile, Outcome, REFUSAL_PATHS, RefusalKind, SessionId,
     SourceOrigin, State, WorkspaceId, error, is_hex_digest, is_zero, known_session,
@@ -16,37 +6,22 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// The longest wait a workspace can set. Every wait is cut further to fit
-/// the hook's budget.
 pub const MAX_WAIT_MS: u32 = 2_000;
-/// The wait set by `wait` without a stated bound: as long as the hook's
-/// budget allows, up to `MAX_WAIT_MS`.
 pub const DEFAULT_WAIT_MS: u32 = MAX_WAIT_MS;
-/// A recorded wait is at most this long; a hook's budget is at most 4 s.
 const MAX_WAITED_MS: u64 = 60_000;
-/// Refusals kept per session until they are settled; an older one is
-/// dropped unsettled.
 pub const MAX_UNSETTLED: usize = 8;
 
-/// A kind of coordination case, as the policy table names it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyCase {
-    /// Related work and possible semantic conflicts: briefings, peer
-    /// notices, interface notices, and break alerts.
     Advisory,
-    /// Another session holds the file or an overlapping region now.
     Conflict,
-    /// The file changed after this session last read it.
     StaleBase,
-    /// The edit would change lines another live session wrote, unread.
     UnreadLines,
-    /// A commit would take another live session's changes.
     CommitHeld,
 }
 
 impl PolicyCase {
-    /// Every case, in the order the table lists them.
     pub const ALL: [PolicyCase; 5] = [
         Self::Advisory,
         Self::Conflict,
@@ -55,7 +30,6 @@ impl PolicyCase {
         Self::CommitHeld,
     ];
 
-    /// The case's wire name.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Advisory => "advisory",
@@ -66,13 +40,10 @@ impl PolicyCase {
         }
     }
 
-    /// The case its wire name names.
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|case| case.name() == name)
     }
 
-    /// The policy a case has when nobody set one, and the only one a fixed
-    /// case can have.
     fn fixed(&self) -> Policy {
         if *self == Self::Advisory {
             Policy::Advisory
@@ -82,15 +53,11 @@ impl PolicyCase {
     }
 }
 
-/// What LangSpan does in one kind of case.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Policy {
-    /// Inform; never hold a write.
     Advisory,
-    /// Wait for the holder, then revalidate the base before admitting.
     Wait,
-    /// Refuse at once.
     Refuse,
 }
 
@@ -104,55 +71,33 @@ impl Policy {
     }
 }
 
-/// One row of the policy table in effect for a workspace.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PolicyRow {
     pub case: PolicyCase,
     pub policy: Policy,
-    /// Whether `policy set` can change it. Only `conflict` is.
     pub configurable: bool,
-    /// The bound of a wait, before the hook's budget cuts it. Zero unless
-    /// the policy is `wait`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_ms: u32,
 }
 
-/// How a wait for a holder ended.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitResult {
-    /// The holder's admission ended with the files unchanged; the write was
-    /// admitted.
     Admitted,
-    /// The holder still held a path when the wait ended.
     RefusedConflict,
-    /// A path changed during the wait, or since this session last read it.
     RefusedStale,
-    /// After the wait, the edit would change lines another session wrote,
-    /// unread.
     RefusedUnread,
-    /// After the holder let go, a path could no longer be read within the
-    /// version bounds (now a directory, a symlink or over the size bound),
-    /// so the version the edit was planned against is gone. Recorded as a
-    /// stale-base refusal; `changed` holds only the files that could be read.
     RefusedUnreadable,
 }
 
-/// What a session did after a refusal: the first of its next admitted tool
-/// write or its stop.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SettledOutcome {
-    /// A later write of one of the refused paths was admitted.
     RetriedAdmitted,
-    /// The session's next admitted write was of other paths only.
     MovedOn,
-    /// The session's turn stopped, or the session ended, with no admitted
-    /// write in between.
     Stopped,
 }
 
-/// A refusal not yet followed by an admitted write or a stop.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct UnsettledRefusal {
@@ -161,7 +106,6 @@ pub struct UnsettledRefusal {
     pub at_ms: u64,
 }
 
-/// The policy table in effect for `workspace_id`.
 pub(crate) fn table(state: &State, workspace_id: &str) -> Vec<PolicyRow> {
     rows(conflict_wait_ms(state, workspace_id))
 }
@@ -186,8 +130,6 @@ fn rows(wait_ms: u32) -> Vec<PolicyRow> {
         .collect()
 }
 
-/// The bound of a wait for a current holder in `workspace_id`; zero when a
-/// holder is refused at once.
 pub(crate) fn conflict_wait_ms(state: &State, workspace_id: &str) -> u32 {
     state.conflict_waits.get(workspace_id).copied().unwrap_or(0)
 }
@@ -278,7 +220,6 @@ pub(crate) fn apply_set(
     Ok(())
 }
 
-/// What a hook reports about one wait for a holder.
 pub(crate) struct WaitReport<'a> {
     pub session_id: &'a str,
     pub paths: &'a [String],
@@ -289,11 +230,6 @@ pub(crate) struct WaitReport<'a> {
     pub input_digest: Option<&'a String>,
 }
 
-/// A wait the hook ran. With the workspace's policy at `wait`, a conflict
-/// refusal is recorded here, by the wait's end, not by the admission that
-/// found the holder. A path that changed during the wait (`changed`) is
-/// refused here as a stale base, once: what the session was told about
-/// becomes its known version, as an admission's stale refusal does.
 pub(crate) fn decide_wait(
     state: &State,
     report: WaitReport<'_>,
@@ -400,8 +336,6 @@ pub(crate) fn validate_waited(
     )
 }
 
-/// Keep a refusal of a write until the session's next admitted write or
-/// stop settles it. A held commit is not a write and is not kept.
 pub(crate) fn remember_refusal(
     state: &mut State,
     session_id: &str,
@@ -443,10 +377,6 @@ pub(crate) fn apply_settled(
     Ok(())
 }
 
-/// The `RefusalSettled` events `events` call for: a tool write admitted
-/// for a session settles each refusal it has kept, as retried when the
-/// write names one of the refused paths and as moved on otherwise; a stop
-/// or an end of the session settles them as stopped.
 pub(crate) fn settle(state: &State, events: &[Event], now_ms: u64) -> Vec<Event> {
     let mut settled = Vec::new();
     let mut done = BTreeSet::new();

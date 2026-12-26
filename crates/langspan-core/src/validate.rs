@@ -1,6 +1,3 @@
-//! Input validation: the checks a command or an event passes before it
-//! changes state. Pure, and shared by every domain.
-
 use std::collections::BTreeSet;
 
 use crate::{
@@ -16,7 +13,6 @@ pub fn validate_request_id(id: &str) -> Result<(), CoreError> {
     })
 }
 
-/// The most operations one tool-batch record names.
 pub const MAX_BATCH_OPERATIONS: usize = 64;
 
 pub(crate) fn ensure(ok: bool, code: &str, message: &str) -> Result<(), CoreError> {
@@ -74,8 +70,6 @@ fn child_subpath<'a>(parent: &str, child: &'a str) -> Option<&'a str> {
     }
 }
 
-/// A host's error type, such as Claude Code's `rate_limit`: 1 to 40
-/// lower-case ASCII letters and underscores. Never free text.
 pub(crate) fn validate_failure(failure: &str) -> Result<(), CoreError> {
     check_token(
         failure,
@@ -158,8 +152,6 @@ pub(crate) fn normalized_paths(paths: &[String]) -> Result<Vec<String>, CoreErro
     )
 }
 
-/// Prompt target paths, sorted and without repeats: 1 to
-/// `MAX_PROMPT_TARGETS` normalized relative paths.
 pub(crate) fn prompt_target_paths(paths: &[String]) -> Result<Vec<String>, CoreError> {
     let paths = normalized_paths(paths)?;
     ensure(
@@ -213,9 +205,6 @@ fn validate_file_state(state: &FileState) -> Result<(), CoreError> {
     }
 }
 
-/// Validate a prepared workspace-relative file key and its observed version.
-/// Full snapshot projections use the same rules even for clean or unchanged
-/// files, so an accepted baseline cannot become impossible to update later.
 pub fn validate_observed_file(path: &str, version: &FileState) -> Result<(), CoreError> {
     validate_relative_path(path)?;
     validate_file_state(version)
@@ -269,8 +258,6 @@ pub(crate) fn validate_branch_observation(
     Ok(())
 }
 
-/// A host's command-line name: lower-case letters and hyphens, as the
-/// adapters name them (`claude-code`, `antigravity`).
 pub(crate) fn validate_host_name(host: &str) -> Result<(), CoreError> {
     check_token(
         host,
@@ -344,7 +331,6 @@ pub(crate) fn validate_checkout_run(state: &State, run: &CheckoutRun) -> Result<
     )
 }
 
-/// Branches are nonempty `refs/heads/` names; heads are Git object IDs.
 fn validate_checkout_state<const B: usize, const H: usize>(
     branches: [&Option<String>; B],
     heads: [&Option<String>; H],
@@ -499,8 +485,6 @@ pub(crate) fn validate_workspace_link_targets(
     Ok(())
 }
 
-// The adapter supplies physical canonical roots. This lexical slash-component
-// check is an additional guard; platform-specific alias checks belong there.
 fn roots_overlap(a: &str, b: &str) -> bool {
     a == b || child_subpath(a, b).is_some() || child_subpath(b, a).is_some()
 }

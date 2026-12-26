@@ -1,11 +1,3 @@
-//! Properties of the coordinator's check on its own state directory (issue
-//! #239). Compiled into the library's tests from `src/daemon.rs`. That the
-//! process then exits is `tests/coordinator/coordinator_lifetime.rs`.
-//!
-//! - The coordinator keeps serving exactly while the directory it started
-//!   with is at its path and open to its owner alone; otherwise it knows
-//!   which of the three went wrong.
-
 use super::StateAnchor;
 use crate::process::terminal_scratch::{self as scratch, Scratch};
 use proptest::prelude::*;
@@ -23,14 +15,9 @@ fn config() -> ProptestConfig {
 
 #[derive(Debug, Clone, Copy)]
 enum Change {
-    /// Moves the directory away, or back if it is away and nothing is there.
     Move,
-    /// Another folder, owner-only, is made at the path if nothing is there.
-    /// The first one still exists, so their identities differ.
     Another,
-    /// Sets the mode of whatever is at the path.
     Mode(u32),
-    /// Writes a file in whatever is at the path.
     Write,
 }
 

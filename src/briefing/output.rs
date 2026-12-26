@@ -1,11 +1,8 @@
-//! Coordination between the output of a hook and older delivering briefs.
 use std::{
     fs::{File, TryLockError},
     path::Path,
 };
 
-/// A held lock covers one agent. A failed attempt leaves the message for
-/// the active hook or its retry. The next agent uses a different file.
 pub(crate) fn try_lock(dir: &Path, session: &str) -> Result<Option<File>, crate::Error> {
     let locks = dir.join("message-output");
     crate::fs::local::private_directory(&locks)?;
@@ -23,8 +20,6 @@ pub(crate) fn try_lock(dir: &Path, session: &str) -> Result<Option<File>, crate:
     }
 }
 
-/// The daemon processes briefs serially. Once this probe succeeds, an
-/// incoming hook must still wait for this legacy brief's transaction.
 pub(crate) fn defer_legacy(
     dir: &Path,
     state: &langspan_core::State,

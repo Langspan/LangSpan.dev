@@ -99,9 +99,6 @@ impl Refusal {
     }
 }
 
-/// Push `commit` to the remote's `onto` branch, and nothing that the owner's settings add.
-/// Nothing is rewritten: the branch must still be at `main`, which `commit` descends from. Their hooks
-/// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
     (remote, address, onto): (&str, &str, &str),
@@ -166,9 +163,6 @@ pub(crate) fn push_candidate(
     Ok(Some(Refusal { cause, status }))
 }
 
-// Only Git's `[rejected]` reasons are its own text; a hook's fake line or any second line for
-// the destination makes it Other. With --quiet a succeeding push URL prints no line, so a mixed
-// multi-URL write is judged by the ancestry check against the fetch URL's tip.
 fn write_status(out: &[u8], destination: &str) -> Option<(WriteStatus, String)> {
     let text = String::from_utf8_lossy(out);
     let lines: Vec<(&str, &str)> = text

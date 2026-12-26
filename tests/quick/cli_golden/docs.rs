@@ -1,11 +1,6 @@
-//! What a person copies from the documentation or follows in it: every
-//! `langspan` command names a command and options the help has, and every
-//! link to a page or a heading leads there.
-
 use super::Scratch;
 use std::{collections::BTreeMap, collections::BTreeSet, fs, path::Path};
 
-/// The pages langspan.dev links to.
 const WEBSITE_LINKS: &[&str] = &[
     "docs/adr/0006-remote-awareness-through-git-refs.md",
     "docs/adr/0043-coordination-protocol.md",
@@ -62,7 +57,6 @@ const WEBSITE_LINKS: &[&str] = &[
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
 ];
 
-/// The Markdown pages people read, by path from the repository's root.
 fn pages() -> BTreeMap<String, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut pages = BTreeMap::new();
@@ -83,8 +77,6 @@ fn pages() -> BTreeMap<String, String> {
     pages
 }
 
-/// `text`'s lines with their numbers, each with the language of the fence it
-/// is in; the fences themselves are left out.
 fn lines(text: &str) -> Vec<(usize, Option<&str>, &str)> {
     let mut fence: Option<(&str, &str)> = None;
     let mut lines = Vec::new();
@@ -101,8 +93,6 @@ fn lines(text: &str) -> Vec<(usize, Option<&str>, &str)> {
     lines
 }
 
-/// The `langspan` commands in `text`'s shell blocks, without the program's
-/// name and without what a shell does with them.
 fn commands(text: &str) -> Vec<(usize, String)> {
     const SHELL: [&str; 7] = ["sh", "bash", "shell", "console", "text", "zsh", ""];
     let mut commands = Vec::new();
@@ -139,7 +129,6 @@ fn options(text: &str) -> impl Iterator<Item = &str> {
         })
 }
 
-/// Each command's name with the options its usage lines in the help give.
 fn usage(help: &str) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut usage: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
     let mut name = None;
@@ -154,7 +143,6 @@ fn usage(help: &str) -> BTreeMap<&str, BTreeSet<&str>> {
     usage
 }
 
-/// What is wrong with `command`, as a person would type it.
 fn unknown(command: &str, usage: &BTreeMap<&str, BTreeSet<&str>>) -> Option<String> {
     const EVERYWHERE: [&str; 5] = [
         "--help",
@@ -212,7 +200,6 @@ fn every_documented_command_is_one_the_help_has() {
     assert!(checked > 90, "only {checked} commands were found");
 }
 
-/// A decision, a plan or a result as it was at its time.
 fn is_a_record(page: &str) -> bool {
     [
         "docs/adr/",
@@ -224,7 +211,6 @@ fn is_a_record(page: &str) -> bool {
     .any(|folder| page.starts_with(folder))
 }
 
-/// The names `text`'s headings and HTML anchors can be linked by.
 fn anchors(text: &str) -> BTreeSet<String> {
     let mut anchors = BTreeSet::new();
     for (_, _, line) in lines(text).iter().filter(|(_, fence, _)| fence.is_none()) {
@@ -252,7 +238,6 @@ fn anchors(text: &str) -> BTreeSet<String> {
     anchors
 }
 
-/// The links to other places of this repository in `text`'s prose.
 fn links(text: &str) -> Vec<(usize, String)> {
     let mut links = Vec::new();
     for (n, _, line) in lines(text)

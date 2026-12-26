@@ -1,27 +1,11 @@
-//! The authority each command needs (issue #334,
-//! [ADR 0039](../../../docs/adr/0039-caller-authority.md)).
-//!
-//! A coordination command records or reads coordination state and any
-//! caller of the socket may send it. An owner grant makes the coordinator act
-//! with the owner's own authority beyond that state: it runs a program, reads
-//! or writes a file outside the state directory, sends data off the machine,
-//! deletes history, or changes the admission policy every session meets.
-//!
-//! The match below names every variant and has no wildcard, so a new
-//! `Command` does not compile until it is given a class here.
-
 use crate::Command;
 
-/// What a caller must hold to have a command carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Authority {
-    /// Any client of the owner-only socket.
     Coordination,
-    /// The owner's own action, which a confined agent does not have.
     OwnerGrant,
 }
 
-/// The class of `command`.
 pub fn authority(command: &Command) -> Authority {
     match command {
         Command::SetPolicy { .. } => Authority::OwnerGrant,
@@ -93,8 +77,6 @@ pub fn authority(command: &Command) -> Authority {
     }
 }
 
-/// What an owner-grant command does with the owner's authority, for the
-/// refusal that tells the owner how to allow it; `None` for coordination.
 pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
     if authority(command) != Authority::OwnerGrant {
         return None;

@@ -1,15 +1,3 @@
-//! The interface hold (issues #881 and #917): no host write that uses a name
-//! an interface notice changed is admitted from a session not yet told of
-//! that notice. The refusal tells it, so the retry is admitted.
-//!
-//! The property runs generated sequences of interface changes to two names,
-//! writes calling some of them by three sessions over
-//! four files. It checks the invariant against the event stream alone: each
-//! admitted write using a name another session's notice changed comes after an `interface_notices_told` or
-//! `interface_alerted` of that notice to the writer. It also checks that a
-//! hold names only such notices, not told before. A failing case is saved under
-//! `proptest-regressions/interface_hold.txt`.
-
 use crate::records;
 
 use langspan_core::{
@@ -36,7 +24,6 @@ fn ready() -> State {
     records::ready_with("main", "/repos/app", &SESSIONS)
 }
 
-/// `by` edits `path`, changing `name`.
 fn change(state: &mut State, id: &str, (by, path, name): (&str, &str, &str), now: u64) {
     observed(state, &format!("e-{id}"), by, vec![path.into()], None, now);
     let (outcome, _) = decided(
@@ -60,7 +47,6 @@ fn change(state: &mut State, id: &str, (by, path, name): (&str, &str, &str), now
     assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
 }
 
-/// `by`'s successful edit of `paths`, ending `lease` if it was admitted.
 fn observed(
     state: &mut State,
     id: &str,
@@ -86,8 +72,6 @@ fn observed(
     assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
 }
 
-/// A host's edit of `paths` by `by`, whose text calls `called`, asking
-/// admission.
 fn write(
     state: &mut State,
     id: &str,
@@ -170,9 +154,6 @@ fn a_write_using_a_changed_name_is_held_once_and_its_retry_is_admitted() {
     }
 }
 
-/// Issue #917: a session whose briefing showed another worktree's change in
-/// flight, by its new signature, was told of that change. Its write calling
-/// the name is admitted; a session never briefed is held.
 #[test]
 fn a_change_told_in_flight_holds_no_write() {
     let mut state = ready();
@@ -262,8 +243,6 @@ fn a_change_told_in_flight_holds_no_write() {
     );
 }
 
-/// A briefing can carry more notices than its hook's capped text shows. Only
-/// the ones the hook reports as shown are told: the other holds a write.
 #[test]
 fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
     let mut state = ready();
@@ -421,10 +400,7 @@ fn a_function_and_a_type_of_one_name_are_two_changes() {
 
 #[derive(Debug, Clone)]
 enum Step {
-    /// `by` changes `NAMES[name]` in `path`.
     Change { by: usize, path: usize, name: usize },
-    /// `by` writes the files in `mask` (at least one), using the names in
-    /// `calls`, then reports the edit.
     Write { by: usize, mask: u8, calls: u8 },
 }
 

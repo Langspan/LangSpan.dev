@@ -1,8 +1,3 @@
-//! Whether a push drops commits the remote has, for any number of branches in
-//! two Git processes: one says which of the remote's commits are here, one
-//! lists the commits the push adds, and each branch is followed through that
-//! list from its new commit to the old one (ADR 0007).
-
 use super::push_route::{Update, none};
 use crate::{Error, git};
 use std::{
@@ -11,12 +6,8 @@ use std::{
     time::Instant,
 };
 
-/// Bytes read of the list of added commits; a longer one is not used.
 const LISTED: usize = 16 * 1024 * 1024;
 
-/// The first of `updates` after which the remote no longer has what it had: a
-/// tag that moves, or a branch whose new commit does not hold the old one. A
-/// commit that is not here counts as lost.
 pub(super) fn first_lost<'a, 'b>(
     root: &Path,
     updates: &'b [Update<'a>],
@@ -35,7 +26,6 @@ pub(super) fn first_lost<'a, 'b>(
     Ok(None)
 }
 
-/// The same for one update, asked of Git itself.
 pub(super) fn loses(root: &Path, update: &Update, until: Instant) -> Result<bool, Error> {
     if !moves(update) || is_tag(update) {
         return Ok(moves(update));
@@ -53,8 +43,6 @@ fn is_tag(update: &Update) -> bool {
     update.to.starts_with("refs/tags/")
 }
 
-/// Whether each new commit lacks its old one, `None` where the two processes
-/// do not tell. One pair is quicker to ask of Git itself.
 fn lost(root: &Path, pairs: &[(&str, &str)], until: Instant) -> Vec<Option<bool>> {
     let unknown = || vec![None; pairs.len()];
     if pairs.len() < 2 {
@@ -97,9 +85,6 @@ fn lost(root: &Path, pairs: &[(&str, &str)], until: Instant) -> Vec<Option<bool>
     pairs.iter().zip(&here).map(follow).collect()
 }
 
-/// Whether `new` holds `old`, by the commits in `parents`. `None` when the
-/// way leaves them elsewhere: that commit is held by another old one, and may
-/// hold this one.
 fn reaches(parents: &HashMap<&str, Vec<&str>>, old: &str, new: &str) -> Option<bool> {
     let (mut next, mut seen, mut left) = (vec![new], HashSet::new(), false);
     while let Some(commit) = next.pop() {

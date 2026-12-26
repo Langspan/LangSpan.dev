@@ -1,7 +1,3 @@
-//! What a hook reports after the fact, moved whole out of `decide_checked`
-//! and `apply` so they stay under their length limits: a wait for a holder
-//! and a refusal.
-
 use crate::policy;
 use crate::{Command, CoreError, Decision, Event, SessionId, State, WorkspaceId, admission};
 

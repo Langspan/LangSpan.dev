@@ -1,4 +1,3 @@
-//! The exact set of Codex hooks a person is shown and says yes to.
 use super::{Hook, hooks_in, recorded};
 use crate::ids::sha256;
 use crate::install::{self, Vendor, user_install::detect};
@@ -12,9 +11,6 @@ const SAVED: &str = "All of that is saved on this computer, and for up to a week
 const CAN_DO: &str = "They can make an edit wait or refuse it while another agent changes the same code, hold a commit that would take another agent's work, and stop a push that should go through landing.";
 const SANDBOX: &str = "They run outside Codex's sandbox: like any program you start yourself, they can reach all your files, not only the ones Codex may change.";
 
-/// The hooks one yes covers: this program's own, for one state directory, in
-/// the person's Codex hooks file. A project's hooks are never in it, as a
-/// repository can bring those.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HookSet {
     pub(crate) home: Option<PathBuf>,

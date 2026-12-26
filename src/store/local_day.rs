@@ -1,9 +1,3 @@
-//! The start of the local day: the one place LangSpan turns "today" into a
-//! wall-clock instant, by the system's own time-zone rules (honoring `TZ`),
-//! which SQLite asks the C library for. No `date` child is started.
-
-/// The start of the local day containing `now_ms` (Unix milliseconds); the
-/// start of the UTC day when SQLite cannot answer.
 pub(crate) fn midnight_now_ms(now_ms: u64) -> u64 {
     const DAY_MS: u64 = 86_400_000;
     const MIDNIGHT: &str = "SELECT unixepoch(?1, 'unixepoch', 'localtime', 'start of day', 'utc')";
@@ -22,12 +16,9 @@ mod tests {
     use super::*;
 
     const HOUR: u64 = 3_600_000;
-    /// 2026-03-08T00:00:00Z: New York puts its clocks forward at 07:00 UTC.
     const MARCH_8: u64 = 1_772_928_000_000;
-    /// 2026-11-01T00:00:00Z: New York puts its clocks back at 06:00 UTC.
     const NOVEMBER_1: u64 = 1_793_491_200_000;
 
-    /// Run by the test below with `TZ` set for its process.
     #[test]
     #[ignore = "a part of the_day_starts_at_local_midnight_when_the_clocks_change"]
     fn new_york_midnights() {

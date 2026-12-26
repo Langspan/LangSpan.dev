@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Liveness from recent hook runs (roadmap J12). Child processes run the hook
-//! against a real daemon with constructed events and a captured resume.
 
 use crate::{fixture_name, support};
 
@@ -25,9 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(150);
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -87,7 +82,6 @@ impl Fixture {
             other => panic!("{other:?}"),
         }
     }
-    /// What Bob would be told now, without delivering it.
     fn bobs_briefing(&self) -> Briefing {
         let id = format!("look-{}", NEXT.fetch_add(1, Ordering::Relaxed));
         match self
@@ -105,7 +99,6 @@ impl Fixture {
             other => panic!("{other:?}"),
         }
     }
-    /// One Claude Code hook run, as the host would start it.
     fn hook(&self, event: &Value) -> String {
         self.hook_with_pid(event, "")
     }
@@ -245,10 +238,6 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     assert!(!lists(&briefing, &alice), "{briefing:?}");
 }
 
-/// Issue: a lead adopted a worker's leftovers the moment the worker's
-/// process exited, and was refused `session_live` for 5-10 s, until the
-/// periodic probe reached it. Periodic probes are off here, so only the
-/// adoption's own probe can see the exit.
 #[test]
 fn an_adoption_right_after_the_host_exits_is_made_without_waiting_for_a_periodic_probe() {
     let f = Fixture::with_periodic_probes(false);
@@ -840,10 +829,6 @@ fn a_hook_of_a_known_session_commits_only_what_it_reports() {
     assert!(!f.status().0.activity()[&alice].ended);
 }
 
-/// A hook looks its host up only for a session the coordinator sees no
-/// running process for. A session first seen in the middle of its work is
-/// bound by that hook; the next ones add nothing, and the coordinator alone
-/// notices the exit. A restarted coordinator is told the process once more.
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_session_first_seen_mid_way_is_bound_once_and_its_exit_is_still_noticed() {

@@ -1,7 +1,3 @@
-//! One golden vector per `Command` variant, at the current protocol version
-//! (issue #321). Each fixture holds one request frame and must read back and
-//! encode to the same bytes. Prepared adapter inputs never cross the wire:
-//! they map to no fixture, and the wire refuses their names.
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -13,9 +9,6 @@ macro_rules! vectors {
         on_wire { $($variant:ident => $file:literal,)* }
         not_on_wire { $($internal:ident => $op:literal,)* }
     ) => {
-        /// Each variant's fixture, or `None` for one that never crosses the
-        /// wire. The match is exhaustive, so a new variant fails to compile
-        /// here until it has a vector or is listed as not on the wire.
         fn fixture(command: &Command) -> Option<&'static str> {
             match command {
                 $(Command::$variant { .. } => Some($file),)*
@@ -131,10 +124,6 @@ fn every_command_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
     assert_eq!(on_disk, named, "a vector on disk that no variant names");
 }
 
-/// The route of each command, first read from the three routing sites before
-/// `Command::route` existed (issue #371): the core's refusal of commands
-/// answered by the daemon's stores, the store's reads that it never records,
-/// and the daemon's answers from itself and its source index.
 fn recorded_route(op: &str) -> Route {
     match op {
         "version" => Route::Internal,
@@ -231,8 +220,6 @@ fn prepared_adapter_inputs_are_refused_on_the_wire() {
     }
 }
 
-/// `same_task` (issue #729) beside `adopt-command-v12.json`, which stays
-/// the shape older clients send.
 #[test]
 fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
     let wire = include_bytes!("../../fixtures/adopt-same-task-request-v12.json");

@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! Issue #488: an interface notice names a change this checkout made. A
-//! change that arrives with another commit (merge, fast-forward, checkout),
-//! or that touches a name only unmerged local work defines, raises none.
-//!
-//! These run the real observer, a real Git repository and the real index in
-//! process: Git and the scan are what is being verified, so no mock stands in.
 
 use langspan::graph::{Index, Notice, ScanView};
 use std::{
@@ -50,7 +44,6 @@ impl World {
         world
     }
 
-    /// One scan of the checkout and one index pass over it.
     fn pass(&mut self) -> Vec<Notice> {
         let far = Instant::now() + Duration::from_secs(30);
         let snapshot = langspan::git::observer::scan(&self.root, far).unwrap();
@@ -63,8 +56,6 @@ impl World {
         fs::write(self.root.join(path), text).unwrap();
     }
 
-    /// Commit `text` at `path` on a branch off `main`, then come back to
-    /// `main` with the work tree as it was.
     fn upstream(&self, path: &str, text: Option<&str>) {
         git(&self.root, &["checkout", "--quiet", "-b", "up"]);
         match text {

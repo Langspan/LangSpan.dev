@@ -11,20 +11,16 @@ pub struct StateSummary {
     pub total: u32,
     pub settled: u32,
     pub snoozed: u32,
-    /// Refusals since the asked wall time.
     pub refusals_today: u32,
 }
 
-/// What a session of this coordinator run is doing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Doing {
-    /// The host ended it, or its process is gone.
     Over,
     Working,
     Idle,
 }
 
-/// `None` for a session of an earlier run that has not come back.
 pub(crate) fn doing(state: &State, session: &Session, now_ms: u64, editing: bool) -> Option<Doing> {
     if session.generation != state.generation {
         return None;
@@ -47,7 +43,6 @@ pub(crate) fn doing(state: &State, session: &Session, now_ms: u64, editing: bool
     })
 }
 
-/// Each session whose refused write names a file another session still holds.
 fn paused(state: &State, now_ms: u64) -> BTreeSet<&str> {
     if state.unsettled.is_empty() {
         return BTreeSet::new();

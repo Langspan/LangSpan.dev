@@ -1,8 +1,3 @@
-//! The event log's hash chain (issue #91): every row written carries the
-//! digest of the previous digest and its JSON, and `verify` names the first
-//! row that does not. These tests use a real SQLite file and edit it
-//! directly to stand in for tampering: persistence is what they verify.
-
 use crate::support;
 
 use langspan::store::Store;
@@ -39,7 +34,6 @@ fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
     Store::open_with_clocks(path, None, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
 }
 
-/// A store with a workspace, a session and two boots: at least six events.
 fn populated(path: &Path, wall: &Arc<AtomicU64>) {
     let mut store = open(path, wall);
     for (id, command) in [
@@ -106,7 +100,6 @@ fn every_event_written_links_the_previous_digest_and_its_json() {
     );
 }
 
-/// A row without a digest is a break like a wrong one.
 #[test]
 fn a_row_without_a_digest_is_a_break() {
     let directory = Directory::new();
@@ -138,10 +131,6 @@ fn session(store: &mut Store, id: &str) {
     assert!(!matches!(outcome, Outcome::Error { .. }), "{id} failed");
 }
 
-/// Retention keeps a generation's markers and deletes the old work after
-/// them: the gap that work leaves records the marker it followed, so
-/// deleting that kept marker later breaks the chain at the next kept row
-/// instead of the gap absorbing it.
 #[test]
 fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
     let directory = Directory::new();
@@ -198,7 +187,6 @@ fn events_verify_and_replay_refuse_a_store_from_a_newer_version_by_its_version()
     }
 }
 
-/// The command a person runs, as a process: its exit code is the interface.
 #[test]
 fn events_verify_prints_the_verdict_and_exits_1_when_broken() {
     let directory = Directory::new();

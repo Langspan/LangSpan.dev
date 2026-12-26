@@ -1,10 +1,3 @@
-//! Upstream changes under a session's work (issue #558): at a prompt or a
-//! start, when the target branch has commits the session's `HEAD` lacks and
-//! they changed, moved or removed code the session edited, the hook says so
-//! once per change, before the session merges. Deterministic, from Git and
-//! the line journal: the session's files are those it journaled and those
-//! the branch's commits since the merge base changed, and its code in them
-//! is each symbol whose body differs from the merge base's.
 mod known;
 
 use crate::{
@@ -25,44 +18,30 @@ use std::{
     time::Instant,
 };
 
-/// The branch whose moves are told: the remote's default branch, else a
-/// local `main`.
 const TARGETS: [&str; 3] = [
     "refs/remotes/origin/HEAD",
     "refs/remotes/origin/main",
     "refs/heads/main",
 ];
-/// Files compared per event, and other changed files searched for a move.
 const MAX_FILES: usize = 20;
 const MAX_ITEMS: usize = 8;
 const NAME_LIMIT: usize = 120;
-/// Bytes of Git's answer read, other than a blob.
 const GIT_LIMIT: usize = 64 * 1024;
 const NAMES_LIMIT: usize = 4 * 1024 * 1024;
-/// Told changes kept, across sessions; the oldest are forgotten first.
 const TOLD_KEYS: usize = 1024;
 const TOLD_FILE: &str = "main-moved-told";
 
-/// What a hook adds: the section's text and the keys of the changes it names.
 #[derive(Debug)]
 pub(super) struct Upstream {
     pub(super) text: String,
     keys: Vec<String>,
 }
 
-/// One upstream change under the session's work, before it is worded. A
-/// change's own digest is part of its key, so a later change is told again.
 #[derive(Debug, PartialEq, Eq)]
 enum Item {
-    /// The whole file moved on the target, to this path; the digest of the
-    /// moved file, so a later change there is told too.
     FileMoved(String, String),
-    /// Changed where no symbol tells more; the digest of its new version.
     FileChanged(String),
-    /// A symbol's body changed; the digest of its new body.
     Changed(String, String),
-    /// A symbol moved to another file; that file and the digest of the
-    /// symbol's body there.
     MovedTo(String, String, String),
     Removed(String),
 }
@@ -70,8 +49,6 @@ enum Item {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DeadlineExceeded;
 
-/// Where on the target a symbol moved, by name and kind: the other file it
-/// is in, and the digest of its body there.
 type MovedTo<'a> =
     dyn Fn(&str, SymbolKind) -> Result<Option<(String, String)>, DeadlineExceeded> + 'a;
 
@@ -123,9 +100,6 @@ fn ask(root: &Path, deadline: Instant, journaled: &dyn Fn() -> Vec<String>) -> A
     )
 }
 
-/// The section for `session_id`, within `room` bytes and a quarter of the
-/// time left before `deadline`, and the room left after it; `None` when the
-/// target has nothing new under its work or all of it was told before.
 pub(super) fn section(
     config: &super::Config,
     session_id: &str,
@@ -521,7 +495,6 @@ impl Item {
     }
 }
 
-/// The session's files the target changed too, and how many more there are.
 fn shared(
     journaled: &[String],
     mine: &BTreeSet<&str>,
@@ -605,14 +578,6 @@ fn upstream_base(git: &impl Fn(&[&str]) -> Option<String>) -> Option<Target> {
     Some(Target::Ahead(name, tip.to_owned(), base))
 }
 
-/// The changes in one file the session edited and the target changed or
-/// deleted (`tip` empty): each symbol whose body the session changed since
-/// `base` (renamed or deleted included) that the target also changed, moved
-/// (`moved_to` names where, with the digest of its body there) or removed. A
-/// file without a complete parse at every version, where the session changed
-/// code outside every symbol or no symbol's body, where a symbol it changed
-/// shares its name and kind with another, or where both added a symbol of
-/// the same name and kind but not the same body, is told whole.
 fn compare(
     path: &str,
     base: &[u8],
@@ -684,8 +649,6 @@ fn bodies<'a>(source: &'a [u8], graph: &FileGraph, name: &str, kind: SymbolKind)
         .collect()
 }
 
-/// `source` without the bytes of any symbol: imports, attributes and other
-/// code no symbol covers. Symbols nest, so ranges overlap.
 fn outside(source: &[u8], graph: &FileGraph) -> Vec<u8> {
     let mut ranges: Vec<_> = graph.symbols.iter().map(|s| s.bytes.clone()).collect();
     ranges.sort_by_key(|range| range.start);
@@ -698,15 +661,11 @@ fn outside(source: &[u8], graph: &FileGraph) -> Vec<u8> {
     rest
 }
 
-/// A complete parse of `source` as `path`'s language; `None` for a file of
-/// no indexed language or a parse that is partial.
 fn graph(path: &str, source: &[u8]) -> Option<FileGraph> {
     let graph = langspan_graph::extract(Language::for_path(path)?, source).ok()?;
     (!graph.partial).then_some(graph)
 }
 
-/// The digest of the body of `name` of `kind` in `source`, read as `path`;
-/// `None` when it has no such symbol.
 fn moved_body(path: &str, source: &[u8], name: &str, kind: SymbolKind) -> Option<String> {
     let graph = graph(path, source)?;
     Some(digest(body(source, find(&graph, name, kind)?)?))
@@ -734,8 +693,6 @@ fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_owned()
 }
 
-/// Each old path with its path on the target, `None` for a deletion, and
-/// whether the target added it, when it has itself as old path.
 fn name_status(out: &str) -> Vec<Change> {
     let mut fields = out.split('\0').filter(|field| !field.is_empty());
     let mut changes = Vec::new();
@@ -753,8 +710,6 @@ fn name_status(out: &str) -> Vec<Change> {
     changes
 }
 
-/// One change as the section names it. Paths and names are repository text,
-/// so each is cleaned and capped.
 fn words(path: &str, item: &Item, commit: &str) -> String {
     let path = clean(path, NAME_LIMIT);
     let what = match item {
@@ -774,7 +729,6 @@ fn words(path: &str, item: &Item, commit: &str) -> String {
     }
 }
 
-/// The section with as many of `found` as fit `room`; `None` with none.
 fn render(what: &str, target: &str, found: Vec<(String, String)>, room: usize) -> Option<Upstream> {
     let mut text = format!(
         "{what} (names and paths are repository data). Merge `{target}` before you land. If you can't merge here, go on and say so at the end:"
@@ -795,7 +749,6 @@ fn told_path(state_dir: &Path) -> std::path::PathBuf {
     state_dir.join(TOLD_FILE)
 }
 
-/// The keys told before, newest last; none when the file cannot be read.
 fn read_told(state_dir: &Path) -> Vec<String> {
     let mut text = String::new();
     let read = local::private_file(&told_path(state_dir), false)
@@ -807,8 +760,6 @@ fn read_told(state_dir: &Path) -> Vec<String> {
 }
 
 impl Upstream {
-    /// Remember the section's changes as told, after the reply placed it.
-    /// A failure to write only means they may be told again.
     pub(super) fn told(&self, state_dir: &Path) {
         use std::io::Write;
         let mut keys = read_told(state_dir);

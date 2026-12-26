@@ -1,6 +1,3 @@
-//! Holding each tool result to one frame: the encoded size, the cut pages
-//! and their notes, and the error that replaces an answer too large to send.
-
 use langspan_core::Outcome;
 use rmcp::ErrorData;
 use rmcp::model::{CallToolResult, ContentBlock};
@@ -8,32 +5,20 @@ use serde_json::json;
 
 use crate::protocol::{MAX_FRAME_BYTES, Response};
 
-/// Room left in one frame for the JSON-RPC envelope around a tool result:
-/// `{"jsonrpc":"2.0","id":…,"result":…}` and the newline.
 pub const ENVELOPE_ROOM_BYTES: usize = 512;
 
-/// The start of the note a tool result carries, after its JSON text, when
-/// the page in it was cut to fit one frame. The rest of the note says how
-/// much was left out and how to read the rest.
 pub const CUT_NOTE: &str = "LangSpan cut this page to fit one MCP reply";
 
-/// The most bytes one tool result may take: a frame, less room for the
-/// JSON-RPC envelope around it.
 pub(super) const REPLY_BYTES: usize = MAX_FRAME_BYTES - ENVELOPE_ROOM_BYTES;
 
-/// Bytes `result` takes as the adapter sends it.
 pub(super) fn encoded_len(result: &CallToolResult) -> usize {
     serde_json::to_vec(result).map_or(usize::MAX, |bytes| bytes.len())
 }
 
-/// Whether `result`, as the adapter sends it, leaves `ENVELOPE_ROOM_BYTES`
-/// of one frame. The one measure every tool's reply is held to.
 pub fn fits_one_frame(result: &CallToolResult) -> bool {
     encoded_len(result) <= REPLY_BYTES
 }
 
-/// The tool result carrying a daemon response, as structured content and as
-/// its JSON text.
 pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorData> {
     let is_error = matches!(&response.outcome, Outcome::Error { .. });
     let is_conflict = matches!(&response.outcome, Outcome::Conflict { .. });
@@ -59,8 +44,6 @@ pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorDat
     })
 }
 
-/// `result` with `note` as a last text block, when there is one. The JSON
-/// text stays the first block, so the structured answer is unchanged.
 pub(super) fn with_note(mut result: CallToolResult, note: Option<String>) -> CallToolResult {
     if let Some(note) = note {
         result.content.push(ContentBlock::text(note));
@@ -68,13 +51,6 @@ pub(super) fn with_note(mut result: CallToolResult, note: Option<String>) -> Cal
     result
 }
 
-/// The daemon response as a tool result within one frame. The daemon keeps
-/// each answer within 48 KiB, but the result carries it twice, the second
-/// time as a JSON string that escapes every quotation mark and backslash
-/// again, so text full of them can need three times the bytes. A page that
-/// does not fit is cut, by the tool's own rule, to the most that fits, and
-/// says so in a note naming how to read the rest. Anything else that does
-/// not fit is replaced by `within_one_frame`'s error.
 pub(super) fn bounded_result(response: Response) -> Result<CallToolResult, ErrorData> {
     let request_id = response.request_id.clone();
     let whole = tool_result(response.clone())?;
@@ -114,10 +90,6 @@ pub(super) fn bounded_result(response: Response) -> Result<CallToolResult, Error
     Ok(within_one_frame(cut.unwrap_or(whole), &request_id))
 }
 
-/// `result` if it fits one frame. Otherwise an error that does, saying how
-/// large it was, what the operation reported (its `exit_code` and outcome
-/// type, so a finished mutation is not mistaken for a failed one) and how to
-/// read the whole answer instead.
 pub(super) fn within_one_frame(result: CallToolResult, request_id: &str) -> CallToolResult {
     if fits_one_frame(&result) {
         return result;

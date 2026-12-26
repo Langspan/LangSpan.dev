@@ -1,8 +1,3 @@
-//! The status reply. By default it is a bounded view of what matters now:
-//! workspaces, live or recent sessions and the admissions still open, with
-//! closed admissions only counted. The whole state, history included, is read
-//! as a sequence of records in pages, each resumed after an opaque cursor.
-
 use crate::{
     Adoption, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice, KnownVersion,
     KnownVersions, Lease, LeaseStatus, LivenessStatus, Message, Note, ScanCoverage, ScanFailure,
@@ -15,47 +10,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::{iter, mem};
 
-/// A session with nothing open is shown while its last activity is at most
-/// this old.
 pub const STATUS_RECENT_MS: u64 = 60 * 60 * 1000;
 
-/// What the bounded status view left out, so that a reader can tell a quiet
-/// coordinator from a trimmed answer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusSummary {
-    /// Admissions lately completed, expired or invalidated, per session.
-    /// They are not listed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub closed_admissions: BTreeMap<String, u64>,
-    /// Closed admissions of sessions left out of `closed_admissions` to keep
-    /// the answer within one frame.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub other_closed: u64,
-    /// Sessions not shown: nothing open and no activity in the last
-    /// `STATUS_RECENT_MS`, or left out to keep the answer within one frame.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub omitted_sessions: u64,
-    /// Open admissions left out because they alone exceed one frame.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub omitted_open: u64,
-    /// Parts of the state left out to keep the answer within one frame, by
-    /// field name. Every record is still readable with `status --all`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<String>,
-    /// How long ago each shown session's last recorded hook run reached the
-    /// daemon, in this generation (roadmap J12). Absent for a session with
-    /// none; its process probe is in the view's `session_liveness`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_hook_age_ms: BTreeMap<String, u64>,
-    /// Newest rows (session, folder, branch, task, age in ms, helpers), overflow and idle counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_work: Option<(Vec<crate::at_work::AtWork>, u32, u32)>,
 }
 
-/// The bounded view: every open admission, the sessions that hold one, were
-/// active within `STATUS_RECENT_MS`, are seen alive, or registered in this
-/// generation and have done nothing yet, and the rest of the current state.
-/// Closed admissions are counted per session in the summary.
 pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
     let State {
         generation,
@@ -166,7 +140,6 @@ fn keep_keys<V: Clone>(
     keep(map, |id, _| sessions.contains_key(id))
 }
 
-/// An adoption is shown with either of its sessions.
 fn keep_adoptions(
     adoptions: &BTreeMap<String, Adoption>,
     sessions: &BTreeMap<SessionId, Session>,
@@ -176,15 +149,11 @@ fn keep_adoptions(
     })
 }
 
-/// One part of the view that may be left out: `trim` empties it in a view
-/// and says whether anything was there; `restore` puts it back into a view
-/// from the complete state.
 struct Trim {
     name: &'static str,
     trim: fn(&mut State) -> bool,
 }
 
-/// A whole field of the state.
 macro_rules! field {
     ($name:literal, $field:ident) => {
         Trim {
@@ -194,7 +163,6 @@ macro_rules! field {
     };
 }
 
-/// One list of every session's activity.
 macro_rules! activity {
     ($name:literal, $field:ident) => {
         Trim {
@@ -209,9 +177,6 @@ macro_rules! activity {
     };
 }
 
-/// Parts of the view left out, in this order, while it does not fit: each
-/// session's briefing bookkeeping and the bulkiest histories first, current
-/// coordination last. Each name is the one `StatusSummary::omitted` gives.
 const TRIMS: [Trim; 16] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
@@ -237,8 +202,6 @@ const TRIMS: [Trim; 16] = [
     },
 ];
 
-/// Drop workspaces nothing in `view` refers to along with their scan
-/// coverage; returns whether anything was dropped.
 fn trim_unused_workspaces(state: &mut State) -> bool {
     let used: BTreeSet<String> = state
         .sessions
@@ -260,11 +223,6 @@ fn take<T: Default + PartialEq>(value: &mut T) -> bool {
     mem::take(value) != T::default()
 }
 
-/// Leave parts of the view out until `fits` accepts it, each counted or named
-/// in the summary: the histories in `TRIMS`, then sessions with nothing open,
-/// least recently active first, then per-session counts, and open admissions
-/// only if they alone are larger than a frame, then the sessions that held
-/// them. Links and the workspaces they are in are never left out.
 pub fn shrink_status(
     view: &mut State,
     summary: &mut StatusSummary,
@@ -306,8 +264,6 @@ pub fn shrink_status(
     }
 }
 
-/// Leave out sessions holding no open admission in `view`, least recently
-/// active first, until `fits` accepts it.
 fn shed_idle_sessions(
     view: &mut State,
     summary: &mut StatusSummary,
@@ -344,13 +300,8 @@ fn shed_idle_sessions(
     }
 }
 
-/// Single table of record kinds in page order: defines `StatusRecord`,
-/// `KINDS`, `StatusRecord::apply`, and `status_records` so their variants,
-/// wire names, indices, and state fields cannot drift apart.
 macro_rules! status_table {
     ($( $(#[$meta:meta])* $kind:literal => $variant:ident { $vfield:ident : $vty:ty } : $mode:ident ( $sfield:ident $(, $conv:ident)? ) ),+ $(,)?) => {
-        /// One entry of the state, as `status --all` pages it. `key` is the entry's
-        /// key in its state map; list entries are given in their order.
         #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
         #[serde(tag = "kind", rename_all = "snake_case")]
         pub enum StatusRecord {
@@ -361,10 +312,6 @@ macro_rules! status_table {
                     $vfield: $vty,
                 },
             )+
-            /// Part of one record too large for a page: `text` is its JSON from
-            /// byte `offset`. The parts of a record come in order, the last with
-            /// `last`, and joined they are that record's JSON. A part at offset 0
-            /// starts the record again: it changed while it was being read.
             Part {
                 text: String,
                 offset: u64,
@@ -375,9 +322,6 @@ macro_rules! status_table {
         const KINDS: &[&str] = &[$($kind),+];
 
         impl StatusRecord {
-            /// Place this record in `state`, as it was in the state it was read from.
-            /// Applying every page in order rebuilds the state's maps and lists. A
-            /// part is refused: its record is applied once its parts are joined.
             pub fn apply(self, state: &mut State) -> Result<(), CoreError> {
                 match self {
                     Self::Part { .. } => {
@@ -450,14 +394,10 @@ status_table! {
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),
-    /// A command run in workspace `key` that may explain a checkout change.
     "checkout_run"     => CheckoutRun { run: CheckoutRun }:            list(checkout_runs),
 }
 
-/// Where one record is in the page order: its kind, its key and, for a
-/// list, its position in that key's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusPosition {
     kind: usize,
@@ -470,16 +410,10 @@ impl StatusPosition {
         KINDS.get(self.kind).copied().unwrap_or("")
     }
 
-    /// The cursor that resumes after this record: `KIND:INDEX:KEY`. Cursors
-    /// are opaque to readers, and only meaningful to the coordinator that
-    /// gave them.
     pub fn after(&self) -> String {
         format!("{}:{}:{}", self.kind_name(), self.index, self.key)
     }
 
-    /// The cursor that resumes inside this record, at byte `offset` of its
-    /// JSON, if the record's JSON still has the `digest` it had:
-    /// `KIND:INDEX+OFFSET+DIGEST:KEY`.
     pub fn within(&self, offset: usize, digest: u64) -> String {
         format!(
             "{}:{}+{offset}+{digest}:{}",
@@ -490,20 +424,15 @@ impl StatusPosition {
     }
 }
 
-/// Where a page that ended inside a record resumes: at `offset` bytes into
-/// its JSON, if that JSON still has `digest`; otherwise at its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusResume {
     pub offset: usize,
     pub digest: u64,
 }
 
-/// A parsed cursor: the position it names, and whether the page resumes
-/// inside that record rather than after it.
 struct Cursor {
     position: StatusPosition,
     within: Option<StatusResume>,
-    /// The first list position to give for the cursor's key.
     first: usize,
 }
 
@@ -661,12 +590,6 @@ fn lists<'a, V: Clone + 'a>(
     }))
 }
 
-/// Records of `state` from the cursor `after` (from the start when `None`),
-/// each with its position. The order is fixed by kind and key, so a page
-/// resumes where the last one ended even when the state changed in between;
-/// a record changed meanwhile is read as it is now. When the cursor resumes
-/// inside a record, that record's position and the resume point are
-/// returned, and the first record given is that one if it is still there.
 #[allow(clippy::type_complexity)]
 pub fn status_records<'a>(
     state: &'a State,

@@ -1,5 +1,3 @@
-//! State, the event log and Git state.
-
 use super::workspaces::context_line;
 use crate::install::user_install::detect::status_line;
 use langspan_core::{LeaseStatus, SessionActivity, State, StatusSummary};
@@ -13,8 +11,6 @@ fn print_activity(activity: &SessionActivity) {
     }
 }
 
-/// What the bounded view left out to fit one answer (issue #687), and where
-/// every workspace is when those were left out.
 fn left_out(parts: &[String]) -> String {
     let mut line = format!("Left out to fit: {}.", parts.join(", "));
     if parts.iter().any(|part| part == "workspaces") {

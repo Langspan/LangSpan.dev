@@ -1,6 +1,3 @@
-//! One golden vector per `Outcome` variant, at the current protocol version
-//! (issue #322). Each fixture holds one response frame and must read back and
-//! encode to the same bytes.
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -9,8 +6,6 @@ use langspan_core::Outcome;
 
 macro_rules! vectors {
     ($($variant:ident => $file:literal,)*) => {
-        /// Each variant's fixture. The match is exhaustive, so a new variant
-        /// fails to compile here until it has a vector.
         fn fixture(outcome: &Outcome) -> &'static str {
             match outcome {
                 $(Outcome::$variant { .. } => $file,)*

@@ -1,5 +1,3 @@
-//! Moving, switching and removing a workspace (roadmap G6): what is kept,
-//! what ends, and what refuses the change.
 use crate::records;
 
 use langspan_core::{
@@ -22,8 +20,6 @@ fn present(digest: char) -> FileState {
     }
 }
 
-/// `work` at /repos/work with alice and bob, a note, a message to bob, a
-/// check; `other` at /repos/other.
 fn ready() -> State {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(
@@ -398,9 +394,6 @@ fn a_removed_workspace_forgets_the_messages_its_sessions_were_owed() {
     assert!(!text.contains("I am changing upload"), "{text}");
 }
 
-/// An uncoordinated change describes the files of one checkout on disk, as
-/// a checkout change does: a move to another checkout and a removal each
-/// drop it, so no session is told of the old checkout's files.
 #[test]
 fn a_move_or_removal_drops_the_old_checkouts_uncoordinated_changes() {
     for command in [move_to("/repos/moved", true), remove(true)] {
@@ -484,9 +477,6 @@ fn replaying_the_log_reproduces_moves_and_removals() {
     assert_eq!(replayed, state);
 }
 
-/// Pages hold at most `MAX_WORKSPACE_PAGE` workspaces in ID order; the
-/// cursor is the last one's ID, and a cursor whose workspace was removed
-/// since still continues after it.
 #[test]
 fn the_list_pages_in_id_order_from_a_cursor() {
     let mut state = State::default();
