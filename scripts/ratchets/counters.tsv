@@ -2,7 +2,7 @@
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	7
 comment	rs	266
-comment	rs-doc	10505
+comment	rs-doc	10501
 comment	sh	185
 fn	crates/langspan-core/src/briefing.rs decide_brief	190
 fn	crates/langspan-core/src/lib.rs apply	195
@@ -25,7 +25,7 @@ pub	langspan	417
 pub	langspan-core	300
 pub	langspan-graph	25
 sleep	langspan	1
-slice	langspan	71
+slice	langspan	70
 slice	langspan-core	1
 slice	langspan-graph	6
 string-error	langspan	72

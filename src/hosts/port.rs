@@ -59,6 +59,7 @@ pub struct Reply {
     pub detail: String,
     /// Commands after a successful host write, with message confirmations first.
     pub message_output: Vec<OutputConfirmation>,
+    pub(crate) unfinished: Vec<std::sync::Arc<std::fs::File>>,
 }
 
 /// Output-related command and the lock that protects its briefing until confirmation.
@@ -89,6 +90,7 @@ impl Reply {
             coverage,
             detail: detail.into(),
             message_output: Vec::new(),
+            unfinished: Vec::new(),
         }
     }
 
@@ -173,6 +175,11 @@ pub(crate) fn joined(replies: Vec<Reply>) -> Reply {
         .to_string()
     };
     Reply {
+        unfinished: replies
+            .iter()
+            .filter(|r| context(r).is_some())
+            .flat_map(|r| r.unfinished.iter().cloned())
+            .collect(),
         message_output: replies
             .into_iter()
             .filter(|reply| context(reply).is_some())

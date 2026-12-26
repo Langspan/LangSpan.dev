@@ -15,6 +15,7 @@ use crate::{
     ownership::own_folder::{
         BEGINS, ENDED, FAILED, FOLLOWED, GIVEN, LINE_SEEN, MADE_IN, PLAN, RETURNED, SESSION,
         SETTLED, STAYS, first_notice, head_log, line_now, local_only, own_place, retention_days,
+        unfinished,
     },
     time::clock::UnixMs,
 };
@@ -266,6 +267,14 @@ pub(super) fn follow(
         return Err(why.into());
     }
     let turn = folder.place.turn_with(folder.place.folder_lock()?)?;
+    if unfinished::folder_note(&folder.place.own, &folder.root).exists()
+        && matches!(
+            crate::ownership::nothing_lost::unsaved_files(agents),
+            Ok(false)
+        )
+    {
+        unfinished::forget_folder(&folder.place.own, &folder.root);
+    }
     let head = folder.commit("HEAD")?;
     if !is_asked && folder.noted(FOLLOWED).first() == Some(&head) {
         return Ok((true, String::new()));
@@ -349,6 +358,7 @@ pub(super) fn clear(
     state_dir: &Path,
     (path, session): (&Path, &str),
     goes: bool,
+    task: &str,
 ) -> Result<bool, Error> {
     let person = agents::known_as(path)?.identity()?.common_dir;
     let person = person.parent().ok_or("a repository without a checkout")?;
@@ -379,13 +389,19 @@ pub(super) fn clear(
         let age = ended.elapsed().unwrap_or_default();
         Ok(days.is_some_and(|days| age >= DAY * days))
     };
-    if !goes || others && !is_over()? {
+    if !goes {
         return Ok(false);
     }
     let made_until_now = |agents: &Agents| (agents.head().ok(), head_log(agents));
     let before = made_until_now(&agents);
     let left = left(&agents, Safe::OnMain)?;
-    if left.files || !left.named.is_empty() && !is_over()? {
+    if left.unsaved {
+        unfinished::draft(&place.own, path, session, task)?;
+    }
+    if !left.unsaved || !agents.ours.join(ENDED).exists() {
+        unfinished::forget_folder(&place.own, path);
+    }
+    if left.files || (others || !left.named.is_empty()) && !is_over()? {
         return Ok(false);
     }
     save(&agents, &[left.named, left.logged].concat())?;
@@ -984,11 +1000,18 @@ impl Folder {
             self.hold(&format!("made/{id}"), id)?;
         }
         let earlier = self.noted(RETURNED);
-        self.comes_back(earlier.iter().cloned().chain(ids))?;
+        self.comes_back(earlier.iter().cloned().chain(ids.iter().cloned()))?;
         let moved = self.shift(&head, &tip, &tree);
         if let Some(why) = moved.unwrap_or_else(|why| Some(why.to_string())) {
             self.comes_back(earlier)?;
             return Err(format!("this folder stays as it is: {why}").into());
+        }
+        for id in ids {
+            if off.iter().any(|(piece, ..)| piece == &id)
+                && let Err(why) = unfinished::returned(&self.place.own, &id)
+            {
+                crate::ownership::own_folder::warn("refusal_not_cleared", &self.root, &why);
+            }
         }
         let clash = match both.is_empty() {
             true => String::new(),

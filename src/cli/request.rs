@@ -20,7 +20,7 @@ pub(crate) mod owner_confirm {
     pub(crate) fn again_if_confirmed(
         state_dir: &std::path::Path,
         request: &Request,
-        words: &[&str],
+        words: &[String],
         response: Response,
         send: impl FnOnce() -> Result<Response, crate::Error>,
     ) -> Result<Response, crate::Error> {
@@ -48,7 +48,7 @@ pub(crate) mod owner_confirm {
 
     pub(super) fn ask(
         command: &Command,
-        words: &[&str],
+        words: &[String],
         input: &mut impl BufRead,
         output: &mut impl Write,
     ) -> Result<bool, crate::Error> {
@@ -61,12 +61,23 @@ pub(crate) mod owner_confirm {
         } else {
             ""
         };
+        let display = |word: &String| {
+            if word.is_empty()
+                || word.chars().any(|c| {
+                    c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\' | '`' | '\'')
+                })
+            {
+                format!("{word:?}")
+            } else {
+                word.clone()
+            }
+        };
         write!(
             output,
             "`langspan {}` {effect}, so it needs the owner's own action.{note}\n\
              If you are an agent, don't answer this for the owner.\n\
              Type yes to confirm it this once as the owner: ",
-            words.join(" ")
+            words.iter().map(display).collect::<Vec<_>>().join(" ")
         )?;
         output.flush()?;
         let mut answer = String::new();
@@ -87,12 +98,60 @@ pub(crate) mod owner_confirm {
             let mut output = Vec::new();
             let confirmed = ask(
                 command,
-                &["workspace", "remove", "app", "--apply"],
+                &["workspace", "remove", "app", "--apply"].map(String::from),
                 &mut typed.as_bytes(),
                 &mut output,
             )
             .unwrap();
             (confirmed, String::from_utf8(output).unwrap())
+        }
+
+        #[test]
+        fn confirmation_keeps_the_invocation() {
+            let input = [
+                "--state-dir",
+                "state",
+                "workspace",
+                "remove",
+                "app",
+                "--apply",
+                "--request-id",
+                "r",
+                "--json",
+            ];
+            let parsed =
+                crate::cli::flags::parse_options(input.map(String::from).to_vec()).unwrap();
+            let remove = Command::WorkspaceRemove {
+                workspace_id: parsed.args[2].clone(),
+                apply: parsed.apply,
+            };
+            let mut output = Vec::new();
+            assert!(ask(&remove, &parsed.invocation, &mut &b"yes\n"[..], &mut output).unwrap());
+            let prompt = String::from_utf8(output).unwrap();
+            assert!(
+                prompt.starts_with(&format!("`langspan {}` ", input.join(" "))),
+                "{prompt}"
+            );
+        }
+
+        #[test]
+        fn a_value_cannot_look_like_an_apply_switch() {
+            let input = ["--state-dir", "state --apply", "workspace", "remove", "app"];
+            let parsed =
+                crate::cli::flags::parse_options(input.map(String::from).to_vec()).unwrap();
+            let remove = Command::WorkspaceRemove {
+                workspace_id: parsed.args[2].clone(),
+                apply: parsed.apply,
+            };
+            let mut output = Vec::new();
+            assert!(!ask(&remove, &parsed.invocation, &mut &b"no\n"[..], &mut output).unwrap());
+            let prompt = String::from_utf8(output).unwrap();
+            assert!(
+                prompt
+                    .starts_with("`langspan --state-dir \"state --apply\" workspace remove app` "),
+                "{prompt}"
+            );
+            assert!(prompt.contains("dry run"));
         }
 
         #[test]
@@ -173,6 +232,7 @@ pub(crate) fn request(
     mut options: BTreeMap<String, String>,
     apply: bool,
     json: bool,
+    invocation: &[String],
 ) -> Result<u8, crate::Error> {
     let given = options.remove("--request-id");
     let made = given.is_none() && words.first() != Some(&"request");
@@ -337,7 +397,8 @@ pub(crate) fn request(
     };
     let here = std::env::current_dir()?;
     sign(&state_dir, Some(&here), &mut request)?;
-    let mut response = call(&state_dir, &request).map_err(|error| -> crate::Error {
+    let send = || call(&state_dir, &request);
+    let mut response = send().map_err(|error| -> crate::Error {
         if !made || request.request_id == READ {
             return error;
         }
@@ -346,9 +407,7 @@ pub(crate) fn request(
     })?;
     if words.first() != Some(&"request") {
         response =
-            owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
-                call(&state_dir, &request)
-            })?;
+            owner_confirm::again_if_confirmed(&state_dir, &request, invocation, response, send)?;
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
@@ -405,9 +464,6 @@ fn call(
     Ok(client::call(state_dir, request)?)
 }
 
-/// `decide WORKSPACE TEXT PATH… [--keep LINE]… [--avoid LINE]…` (issue
-/// #30). The parser joins a repeated option's values with a line break,
-/// which no line holds.
 /// `message WORKSPACE TEXT [PATH...]` and its options.
 fn message_command(
     workspace: &str,
@@ -437,8 +493,70 @@ fn message_command(
 fn lines(options: &mut BTreeMap<String, String>, name: &str) -> Vec<String> {
     let joined = options.remove(name);
     joined.map_or_else(Vec::new, |joined| {
-        joined.split('\n').map(str::to_owned).collect()
+        joined
+            .split('\n')
+            .map(|value| value.replace('\0', "\n"))
+            .collect()
     })
+}
+
+#[test]
+fn repeated_values_keep_newlines_for_core_validation() {
+    use langspan_core::{State, apply, decide};
+    let mut state = State::default();
+    for command in [
+        Command::WorkspaceRegister {
+            workspace_id: "w".into(),
+            root: "/repo".into(),
+        },
+        Command::SessionRegister {
+            workspace_id: "w".into(),
+            session_id: "s".into(),
+            parent: None,
+            headless: false,
+        },
+    ] {
+        for event in decide(&state, &command, "setup", 1).events {
+            apply(&mut state, &event).unwrap();
+        }
+    }
+    for (verb, name, expected) in [
+        ("remember", "--tag", "invalid_tag"),
+        ("decide", "--keep", "invalid_decision"),
+        ("decide", "--avoid", "invalid_decision"),
+    ] {
+        let input = [verb, "w", "text", "path", "--session", "s", name, "a\nb"];
+        let mut parsed =
+            crate::cli::flags::parse_options(input.map(String::from).to_vec()).unwrap();
+        let command = if verb == "remember" {
+            remember_command("w", "text", &["path"], &mut parsed.options)
+        } else {
+            decide_command("w", "text", &["path"], &mut parsed.options).unwrap()
+        };
+        let result = decide(&state, &command, "record", 2);
+        assert!(
+            matches!(&result.outcome, Outcome::Error { code, .. } if code == expected),
+            "{name}: {:?}",
+            result.outcome
+        );
+        assert!(result.events.is_empty());
+    }
+}
+
+#[test]
+fn repeated_values_keep_argument_boundaries() {
+    let mut actual = Vec::new();
+    for (command, name) in [
+        ("remember", "--tag"),
+        ("decide", "--keep"),
+        ("decide", "--avoid"),
+    ] {
+        let input = [command, "w", "text", "path", name, "a\nb", name, "c"];
+        let mut parsed =
+            crate::cli::flags::parse_options(input.map(String::from).to_vec()).unwrap();
+        actual.push(lines(&mut parsed.options, name));
+    }
+    assert_eq!(actual, [["a\nb", "c"]; 3]);
 }
 
 fn remember_command(
