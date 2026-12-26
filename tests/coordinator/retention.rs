@@ -48,8 +48,12 @@ impl Wall {
         self.0.load(Ordering::Relaxed)
     }
     fn open(&self, path: &Path) -> Store {
+        self.open_at(path, DAY_MS)
+    }
+    fn open_at(&self, path: &Path, clock_ms: u64) -> Store {
         let wall = self.0.clone();
-        Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
+        let wall = Box::new(move || wall.load(Ordering::Relaxed));
+        Store::open_with_clocks(path, Some(clock_ms), wall).unwrap()
     }
 }
 
@@ -87,6 +91,18 @@ fn assert_same_state(left: &State, right: &State) {
         right.refusals(),
         "state field refusals differs"
     );
+    {
+        let (serde_json::Value::Object(left), serde_json::Value::Object(right)) = (
+            serde_json::to_value(left).unwrap(),
+            serde_json::to_value(right).unwrap(),
+        ) else {
+            panic!("a state is not a JSON object");
+        };
+        let keys: std::collections::BTreeSet<_> = left.keys().chain(right.keys()).collect();
+        for key in keys {
+            assert_eq!(left.get(key), right.get(key), "state field {key} differs");
+        }
+    }
     let mut unanchored = serde_json::to_value(SnapshotRecord::of(right)).unwrap();
     unanchored["clock_anchor"] = serde_json::to_value(left.clock_anchor()).unwrap();
     let unanchored = serde_json::from_value::<SnapshotRecord>(unanchored)
@@ -96,16 +112,6 @@ fn assert_same_state(left: &State, right: &State) {
         *left == unanchored,
         "the states differ in a field that is not serialised"
     );
-    let (serde_json::Value::Object(left), serde_json::Value::Object(right)) = (
-        serde_json::to_value(left).unwrap(),
-        serde_json::to_value(right).unwrap(),
-    ) else {
-        panic!("a state is not a JSON object");
-    };
-    let keys: std::collections::BTreeSet<_> = left.keys().chain(right.keys()).collect();
-    for key in keys {
-        assert_eq!(left.get(key), right.get(key), "state field {key} differs");
-    }
 }
 
 /// A small deterministic generator, so a failing seed can be run again.
@@ -469,8 +475,9 @@ fn snapshot_plus_tail_replay_equals_full_replay_for_random_histories() {
                 .unwrap_or_else(|error| panic!("seed {seed} round {round}: {error}"));
             drop(compacted);
             drop(uncompacted);
-            compacted = wall.open(&path);
-            uncompacted = wall.open(&full);
+            let now = left.step * 1000;
+            compacted = wall.open_at(&path, now);
+            uncompacted = wall.open_at(&full, now);
             assert_same_state(compacted.state(), uncompacted.state());
         }
     }

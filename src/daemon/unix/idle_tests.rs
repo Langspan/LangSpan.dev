@@ -184,7 +184,7 @@ async fn an_edit_admitted_while_its_caller_leaves_holds_nobody_else_up() {
         crate::store::wall_now_ms()
     };
     let database = one.parts().database.clone();
-    let store = Store::open_with_wall_clock(&database, Box::new(while_it_is_stored));
+    let store = Store::open_with_clocks(&database, None, Box::new(while_it_is_stored));
     one.parts().store = store.unwrap();
     for session_id in ["agent", "other"] {
         one.registers(session_id);

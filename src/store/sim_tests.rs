@@ -79,6 +79,7 @@ fn open_as(path: &Path, build_version: &str, faults: &dyn Faults) -> StoreResult
     Store::open_with(
         path,
         StoreEnv {
+            clock_ms: Some(1_000),
             wall_ms: Box::new(|| 1_000),
             faults,
             build_version,
