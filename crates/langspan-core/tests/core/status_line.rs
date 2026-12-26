@@ -614,3 +614,19 @@ fn summary_scopes_sessions_and_refusals_to_linked_worktrees() {
         assert_eq!(later.refusals_today, 0, "{root:?}");
     }
 }
+
+#[test]
+fn an_agent_in_its_own_folder_counts_once() {
+    let mut state = ready();
+    for (session, workspace) in [
+        ("claude-code.a", "main"),
+        ("claude-code.a.w0123abcd", "tree"),
+        ("claude-code.a.helper", "tree"),
+        ("claude-code.b", "main"),
+    ] {
+        register(&mut state, session, workspace, None);
+        prompt(&mut state, session, 10);
+    }
+    let summary = state_summary(&state, Some("/repos/app"), WALL_AT_ZERO, 10);
+    assert_eq!((summary.active, summary.total), (3, 3));
+}

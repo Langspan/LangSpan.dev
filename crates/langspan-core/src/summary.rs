@@ -14,11 +14,11 @@ pub struct StateSummary {
     pub refusals_today: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Doing {
     Over,
-    Working,
     Idle,
+    Working,
 }
 
 pub(crate) fn doing(state: &State, session: &Session, now_ms: u64, editing: bool) -> Option<Doing> {
@@ -109,16 +109,22 @@ pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u6
     };
     let paused = paused(state, now_ms);
     let editing = editing(state, now_ms);
+    let mut agents: BTreeMap<&str, (bool, Doing)> = BTreeMap::new();
     for session in state.sessions.values().filter(|s| ours(&s.workspace_id)) {
         let id = session.session_id.as_str();
-        let bucket = match doing(state, session, now_ms, editing.contains(id)) {
-            None => continue,
-            Some(Doing::Over) => &mut summary.settled,
-            _ if paused.contains(id) => &mut summary.waiting,
-            Some(Doing::Working) => &mut summary.active,
-            Some(Doing::Idle) => &mut summary.snoozed,
-        };
-        *bucket += 1;
+        if let Some(doing) = doing(state, session, now_ms, editing.contains(id)) {
+            let waits = doing != Doing::Over && paused.contains(id);
+            let most = agents.entry(crate::agent(id)).or_insert((waits, doing));
+            *most = (*most).max((waits, doing));
+        }
+    }
+    for most in agents.into_values() {
+        *match most {
+            (true, _) => &mut summary.waiting,
+            (_, Doing::Working) => &mut summary.active,
+            (_, Doing::Idle) => &mut summary.snoozed,
+            (_, Doing::Over) => &mut summary.settled,
+        } += 1;
     }
     summary.total = summary.active + summary.waiting;
     summary
