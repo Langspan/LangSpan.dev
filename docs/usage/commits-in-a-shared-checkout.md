@@ -93,7 +93,7 @@ listed.
 | Hunk | Result |
 | --- | --- |
 | Git joins the session's lines and another session's into one hunk (two entries added one below the other to a list) | Split between them; only the session's own lines are committed. |
-| It mixes the session's lines with lines no session wrote | Left out and named, with the reason and the other sessions that wrote some of it. |
+| It mixes the session's lines with lines no session wrote | Left out and named, with the reason and the other sessions that wrote some of it. If no other session has uncommitted changes in the file, the output offers `langspan commit --mine -m "..." FILE`, which takes it. |
 | One session's line there replaced another's | Left out and named, unless the journal's kept versions place every line (below). |
 | Two sessions appended blocks at the same place, such as the end of a list, and each changed the line before its block (a comma after the last entry's `}`) | Each block is its writer's; a line both changed is left out for both and named as one that needs a decision. |
 | The two sessions' lines there could be in more than one order (one session changed "A B C" to "B X" and the other removed B: X could go above B or below it) | Left out and named. |
@@ -270,8 +270,9 @@ count and owner.
 | `unknown` | With `reason`. |
 
 `others` counts the changed files that hold other sessions' lines, also where
-they share an `unknown` hunk with this session's. At most 200 files are listed
-(`truncated` when there are more).
+they share an `unknown` hunk with this session's. When nothing of this
+session's is uncommitted, the text says that those files `belong to other
+sessions`. At most 200 files are listed (`truncated` when there are more).
 
 It runs the same attribution as `commit --mine` and finds its session the same
 way. It changes nothing: no private index, no commit, and Git reads run with
@@ -410,8 +411,8 @@ commit's report starts with each adoption made (`adopted` in `--json`).
 
 ### Commit files shared with live sessions
 
-When your lines and a live session's are interleaved in the files you need,
-and a commit of only yours would not work, commit the files whole:
+When you cannot separate your lines from another session's, wait until no
+other session is working on those files. Then you can commit them whole.
 
 ```sh
 langspan commit --shared -m MESSAGE [--wait-s SECONDS] PATH...
@@ -467,6 +468,24 @@ them over once this session ends, and the report path when given. The line
 `--json`); when the message can't be sent, the line says why and the commit
 stands. A message holds at most 400 bytes, so a long `--report` path is
 refused.
+
+When the commit took nothing, the message gives the reason for the largest
+group of files left out, and one command for that group:
+
+| Reason | Command |
+| --- | --- |
+| The commit was held once, as it removes lines another live session added. This reason comes first, whatever else was left. | `langspan commit --mine` again, from this session, if that is meant. |
+| LangSpan could not separate another session's changes from this session's. | Only once no other session is working on these files, `langspan commit --shared -m MESSAGE PATH...` |
+| A subagent that may still run changed them. | `langspan commit --mine` again, from this session, once it ends. |
+| They hold other sessions' changes. | `langspan adopt -- SESSION` once that session ends, for the one with the most of these files; `langspan commit --mine -m MESSAGE` if that is the lead. |
+| LangSpan could not tell whose changes they hold. | Only once no other session is working on these files, `langspan commit --shared -m MESSAGE PATH...` |
+| They hold the sender's own changes. | Follow the handoff's adoption instructions once the sender ends. |
+| No session is known to have written them. | `langspan commit --mine -m MESSAGE PATH...` |
+| No file has an uncommitted change. | None. |
+
+Each file counts once, under the first reason that applies.
+The command names the files when they fit in the message, and says `PATH...`
+otherwise. With less room still, the command is left out, then the reason.
 
 ### The start briefing names ended work
 

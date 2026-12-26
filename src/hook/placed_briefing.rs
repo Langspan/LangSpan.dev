@@ -199,3 +199,19 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
     let next = &delivered.stale_reads[placed.stale_reads.len()].path;
     assert!(!text.contains(&quoted(next)), "{text}");
 }
+
+#[test]
+fn a_stale_read_names_the_whole_session_id() {
+    let session_id = format!("claude-code.{}", "s".repeat(116));
+    let mut delivered = briefing(Vec::new());
+    delivered.stale_reads = vec![StaleRead {
+        path: "src/a.rs".into(),
+        session_id: session_id.clone(),
+        age_ms: 1_000,
+    }];
+    let (text, _) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
+    assert!(
+        text.contains(&format!("(edited by session {session_id}, ")),
+        "{text}"
+    );
+}

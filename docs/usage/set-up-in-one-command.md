@@ -1,18 +1,16 @@
 # Set up in one command
 
-**For:** developers who want many agents to work in one checkout of a
-repository without overwriting each other.
+**For:** developers who want many agents to work on one repository
+without overwriting each other.
 **Covers:** what `langspan setup` changes, its options and output.
 **Before you start:** install `langspan` from a
 [release](install-a-release.md#install-a-release) or a
 [source build](build-from-source.md#build-from-source). Close Claude Code
 first, as for [`install --apply`](connect-a-native-agent.md#all-repositories-for-this-user).
 
-LangSpan's default is many agents in one checkout of a repository
-([ADR 0046](../adr/0046-shared-checkout-by-default.md)). Its hooks refuse
-overlapping edits there, and each agent commits only its own lines with
-`langspan commit --mine`
-([commits in a shared checkout](commits-in-a-shared-checkout.md)).
+After you type yes to `langspan setup`, each agent works in
+[its own folder](checks-and-landing.md#landing-by-itself) and commits there
+with a plain `git commit`. Your checkout stays yours.
 
 Bare `langspan` shows the same plan before setup and changes nothing. After
 setup it shows [who is at work](the-live-dashboard.md).
@@ -96,12 +94,9 @@ Setup ends with how to work, which is also the line
 `langspan install --apply` ends on, then the next step in each tool:
 
 ```text
-Run your agents in one checkout: LangSpan refuses their overlapping edits.
+Use your tools as always: LangSpan tells each agent what the others are changing.
 Next, Claude Code: start a new session in your repository.
 ```
-
-To give each agent its own worktree instead, see
-[when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
 ## Check that it worked
 

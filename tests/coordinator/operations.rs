@@ -226,6 +226,17 @@ fn a_coordinator_from_before_an_update_is_named_with_its_restart() {
 }
 
 #[test]
+fn doctor_names_the_log_of_a_coordinator_it_cannot_reach() {
+    let w = World::new();
+    let (_, text) = w.doctor(false);
+    let log = w.base.join("state/daemon.log").display().to_string();
+    let finding = text
+        .lines()
+        .find(|line| line.starts_with("FIX Coordinator not reachable"));
+    assert!(finding.is_some_and(|line| line.contains(&log)), "{text}");
+}
+
+#[test]
 fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let mut w = World::new();
     let (code, text) = w.doctor(true);

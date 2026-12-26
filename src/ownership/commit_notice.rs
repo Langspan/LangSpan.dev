@@ -5,7 +5,11 @@ use crate::ids::is_own;
 use crate::protocol::Request;
 use crate::shell::sender::{Sender, message};
 use langspan_core::Outcome;
-use std::{collections::BTreeSet, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 pub(super) fn notify_writers(
     state_dir: &Path,
@@ -126,10 +130,6 @@ pub fn hand_off(
             .map(|left| left.path.as_str()),
     );
     leftovers.extend(mine.files.iter().map(|file| file.path.as_str()));
-    let done = match &report.commit {
-        Some(commit) => format!("Done; committed {commit}."),
-        None => "Done; this commit took nothing.".to_owned(),
-    };
     let rest = if leftovers.is_empty() {
         " Nothing of mine is left uncommitted.".to_owned()
     } else {
@@ -140,15 +140,31 @@ pub fn hand_off(
         )
     };
     let report_part = report_path.map_or(String::new(), |path| format!(" Report: {path}"));
-    let text = format!("{done}{rest}{report_part}");
-    if text.len() > langspan_core::MESSAGE_BYTES {
-        return Err(format!(
-            "the handoff is {} bytes, over the {}-byte message limit; give a shorter --report path",
-            text.len(),
-            langspan_core::MESSAGE_BYTES
-        )
-        .into());
+    let mut handoff = std::borrow::Cow::Borrowed(report);
+    if report.commit.is_none() {
+        for file in &mine.files {
+            if !report
+                .refused
+                .iter()
+                .any(|r| r.path == file.path && r.sessions.is_empty())
+            {
+                continue;
+            }
+            let writers: BTreeSet<_> = file.hunks.iter().flat_map(|h| &h.sessions).collect();
+            if !writers.is_empty()
+                && !report
+                    .left
+                    .iter()
+                    .any(|l| l.path == file.path && !l.sessions.is_empty())
+            {
+                handoff.to_mut().left.push(super::commit_mine::Left {
+                    path: file.path.clone(),
+                    sessions: writers.into_iter().cloned().collect(),
+                });
+            }
+        }
     }
+    let text = handoff_text(&handoff, to, &format!("{rest}{report_part}"))?;
     let workspace =
         workspace_at(state_dir, root, deadline)?.ok_or("checkout has no registered workspace")?;
     let paths: Vec<String> = leftovers.iter().take(8).map(|p| (*p).to_owned()).collect();
@@ -170,3 +186,165 @@ pub fn hand_off(
         _ => Err("coordinator did not confirm the handoff".into()),
     }
 }
+
+fn handoff_text(report: &MineReport, to: &str, rest: &str) -> Result<String, crate::Error> {
+    let limit = langspan_core::MESSAGE_BYTES;
+    let text = match &report.commit {
+        Some(commit) => format!("Done; committed {commit}.{rest}"),
+        None => {
+            let nothing = |why: &str| format!("Done; this commit took nothing{why}.{rest}");
+            let whys = why_nothing(report, to);
+            let mut texts = whys.iter().map(|why| nothing(why));
+            texts
+                .find(|text| text.len() <= limit)
+                .unwrap_or_else(|| nothing(""))
+        }
+    };
+    if text.len() > limit {
+        return Err(format!(
+            "the handoff is {} bytes, over the {limit}-byte message limit; give a shorter --report path",
+            text.len()
+        )
+        .into());
+    }
+    Ok(text)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Why {
+    NotApart,
+    Running,
+    Others,
+    Unclear,
+    Own,
+    Nobodys,
+}
+
+fn other(me: &str, session: &str) -> bool {
+    !is_own(session, me) && !is_own(me, session)
+}
+
+fn largest_group(report: &MineReport) -> Option<(Why, BTreeSet<&str>)> {
+    let refused = report.refused.iter().map(|refusal| {
+        let why = match refusal.sessions.is_empty() {
+            true => Why::Unclear,
+            false => Why::NotApart,
+        };
+        (refusal.path.as_str(), why)
+    });
+    let running = report.running.keys();
+    let running = running.map(|path| (path.as_str(), Why::Running));
+    let left = report.left.iter().map(|left| {
+        let why = match left.sessions.as_slice() {
+            [] => Why::Nobodys,
+            sessions if sessions.iter().any(|s| other(&report.session_id, s)) => Why::Others,
+            _ => Why::Own,
+        };
+        (left.path.as_str(), why)
+    });
+    let mut files: BTreeMap<&str, Why> = BTreeMap::new();
+    for (path, why) in refused.chain(running).chain(left) {
+        let first = files.entry(path).or_insert(why);
+        *first = why.min(*first);
+    }
+    let mut groups: BTreeMap<Why, BTreeSet<&str>> = BTreeMap::new();
+    for (path, why) in files {
+        groups.entry(why).or_default().insert(path);
+    }
+    let groups = groups.into_iter().rev();
+    groups.max_by_key(|(_, paths)| paths.len())
+}
+
+fn why_nothing(report: &MineReport, to: &str) -> Vec<String> {
+    if !report.reverts.is_empty() {
+        let held: BTreeSet<_> = report.reverts.iter().map(|r| &r.path).collect();
+        let why = format!(
+            ": it was held once, as it removes lines another live session added to {} file(s)",
+            held.len()
+        );
+        let help = "If that is meant, this session can run the same `langspan commit --mine` again";
+        return vec![format!("{why}. {help}"), why];
+    }
+    let Some((why, paths)) = largest_group(report) else {
+        return vec![": no file here has an uncommitted change".into()];
+    };
+    let count = paths.len();
+    let (reason, helps) = match why {
+        Why::NotApart => (
+            format!(
+                "{count} file(s) hold another session's changes that LangSpan could not set apart"
+            ),
+            naming("--shared", &paths, "takes them whole"),
+        ),
+        Why::Unclear => (
+            format!("LangSpan could not tell whose changes {count} file(s) hold"),
+            naming("--shared", &paths, "takes them whole"),
+        ),
+        Why::Running => (
+            format!("a subagent that may still run changed {count} file(s)"),
+            vec!["Once it ends, this session can run `langspan commit --mine` again".into()],
+        ),
+        Why::Others => (
+            format!("{count} file(s) hold other sessions' changes"),
+            vec![take_over(report, to, &paths)],
+        ),
+        Why::Own => (
+            format!("{count} file(s) hold this session's changes"),
+            vec![],
+        ),
+        Why::Nobodys => (
+            format!("no session is known to have written {count} file(s)"),
+            naming("--mine", &paths, "takes them"),
+        ),
+    };
+    let mut whys: Vec<_> = helps
+        .iter()
+        .map(|help| format!(": {reason}. {help}"))
+        .collect();
+    whys.push(format!(": {reason}"));
+    whys
+}
+
+fn naming(how: &str, paths: &BTreeSet<&str>, then: &str) -> Vec<String> {
+    let is_plain = |path: &&str| {
+        let safe = |b: u8| b.is_ascii_alphanumeric() || b"._-/".contains(&b);
+        !path.starts_with('-') && path.bytes().all(safe)
+    };
+    let exact = paths.iter().all(is_plain);
+    let exact = exact.then(|| Vec::from_iter(paths.iter().copied()).join(" "));
+    let files = exact.into_iter().chain(["PATH...".to_owned()]);
+    let when = if how == "--shared" {
+        "Once no other session is working on these files, "
+    } else {
+        ""
+    };
+    files
+        .map(|files| format!("{when}`langspan commit {how} -m MESSAGE {files}` {then}"))
+        .collect()
+}
+
+fn take_over(report: &MineReport, to: &str, paths: &BTreeSet<&str>) -> String {
+    let mut writers: BTreeMap<&str, usize> = BTreeMap::new();
+    let theirs = report
+        .left
+        .iter()
+        .filter(|left| paths.contains(left.path.as_str()));
+    for session in theirs
+        .flat_map(|left| &left.sessions)
+        .filter(|s| other(&report.session_id, s))
+    {
+        *writers.entry(session).or_default() += 1;
+    }
+    let most = writers.into_iter().max_by_key(|(_, files)| *files);
+    let (writer, files) = most.unwrap_or_default();
+    if is_own(to, writer) {
+        return format!("`langspan commit --mine -m MESSAGE` takes yours, in {files} of them");
+    }
+    format!(
+        "Once that session ends, `langspan adopt -- {writer}` takes over its lines in {files} of them"
+    )
+}
+
+#[cfg(test)]
+#[path = "commit_notice/tests.rs"]
+mod tests;

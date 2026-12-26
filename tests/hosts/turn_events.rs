@@ -1106,7 +1106,7 @@ fn a_background_tasks_notification_keeps_the_task() {
 
 #[test]
 fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
-    let f = Fixture::in_a_plain_directory();
+    let f = World::files("ls-turn", FILES);
     let work = f.work();
     let claude = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"];
     let grok = ["search_replace", "write", "run_terminal_command"];
@@ -1130,7 +1130,7 @@ fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
 
 #[test]
 fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
-    let f = Fixture::in_a_plain_directory();
+    let f = World::files("ls-turn", FILES);
     let (state, work) = (f.state_dir(), f.work());
     let says = "LangSpan could not read this rewrite_all call, so this change was not checked: read the file again before you write it.";
     let calls = |vendor: &str, extra: &[&str], session: &str| {
@@ -1171,7 +1171,7 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
 
 #[test]
 fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
-    let f = Fixture::in_a_plain_directory();
+    let f = World::files("ls-turn", FILES);
     let (state, work) = (f.state_dir(), f.work());
     let call = |event: &str, tool: &str| {
         let event = json!({"session_id": "00000000-0000-4000-8000-000000000001",
@@ -1180,8 +1180,13 @@ fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
             "tool_name": tool, "tool_input": {"session_id": "codex.example"}});
         f.hook_with("codex", &[], &event)
     };
-    let brief = "mcp__langspan__langspan_brief";
-    for tool in [brief, "mcp__other__search", "Bash", "apply_patch"] {
+    let search = "mcp__other__search";
+    for tool in [
+        search,
+        "mcp__langspan__langspan_brief",
+        "Bash",
+        "apply_patch",
+    ] {
         let run = call("PermissionRequest", tool);
         assert_eq!(
             (&*run.coverage, &*run.stdout),
@@ -1191,10 +1196,55 @@ fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
     }
     assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
 
-    let run = call("PreToolUse", brief);
+    let run = call("PreToolUse", search);
     assert_eq!(run.coverage, "unknown_tool", "{run:?}");
     let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
-    assert!(counted.contains(brief), "{counted}");
+    assert!(counted.contains(search), "{counted}");
+}
+
+#[test]
+fn only_other_servers_mcp_calls_warn_and_count_as_unknown() {
+    let f = World::files("ls-tools", FILES);
+    let state = f.state_dir();
+    let call = |vendor: &str, tool: &str| {
+        let event = f.tool_event("s1", "PreToolUse", &f.call_id(), tool, json!({}));
+        f.hook(vendor, event)
+    };
+    let brief = call("codex", "mcp__langspan__langspan_brief");
+    let admit = call("claude-code", "mcp__langspan__langspan_admit");
+    assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
+    assert!(!state.join("unknown-tools").exists());
+    for run in [brief, admit] {
+        assert_eq!(
+            (&*run.coverage, &*run.stdout),
+            ("unsupported", ""),
+            "{run:?}"
+        );
+    }
+
+    let other = "mcp__langspan_extra__langspan_admit";
+    let run = call("codex", other);
+    assert!(run.stdout.contains(other), "{run:?}");
+    let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
+    assert!(
+        counted.contains(other) && counted.contains(" 1 in the last day"),
+        "{counted}"
+    );
+}
+
+#[test]
+fn doctor_ignores_existing_marks_for_langspan_tools() {
+    let f = World::files("ls-marks", FILES);
+    let state = f.state_dir();
+    let marks = state.join("unknown-tools");
+    fs::create_dir_all(&marks).unwrap();
+    fs::write(marks.join("old"), "mcp__langspan__langspan_status").unwrap();
+    assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
+    fs::write(marks.join("other"), "mcp__other__langspan_status").unwrap();
+    let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
+    assert!(counted.contains(" 1 in the last day"), "{counted}");
+    assert!(counted.contains("mcp__other__langspan_status"), "{counted}");
+    assert!(!counted.contains("mcp__langspan__"), "{counted}");
 }
 
 #[test]

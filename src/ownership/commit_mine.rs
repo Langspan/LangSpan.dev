@@ -1,4 +1,4 @@
-use super::attribution::{Owner, Reading, file_owners, lines_of};
+use super::attribution::{FileOwners, Owner, Reading, file_owners, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, live_at, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
@@ -32,9 +32,22 @@ pub struct Refusal {
     pub reason: String,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) sessions: BTreeSet<String>,
+    #[serde(skip)]
+    taken_if_named: bool,
 }
 
 impl Refusal {
+    #[cfg(test)]
+    pub(super) fn example(path: &str, sessions: &[&str]) -> Self {
+        Self {
+            path: path.into(),
+            lines: "lines 2-3".into(),
+            reason: String::new(),
+            sessions: sessions.iter().map(|s| (*s).into()).collect(),
+            taken_if_named: false,
+        }
+    }
+
     fn named(file: &FileDiff, owners: &[Owner], whole: bool, sessions: BTreeSet<String>) -> Self {
         let overlaps: Vec<_> = owners
             .iter()
@@ -54,6 +67,7 @@ impl Refusal {
                 sessions.iter().cloned().collect::<Vec<_>>().join(", ")
             ),
             sessions,
+            taken_if_named: false,
         }
     }
 
@@ -62,7 +76,37 @@ impl Refusal {
     }
 }
 
-const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git commit -m \"...\" -- PATH...) once you know they are yours, or ask the owner.";
+fn name_them(refused: &[Refusal]) -> Vec<String> {
+    let paths = |taken_if_named: bool| -> BTreeSet<&str> {
+        refused
+            .iter()
+            .filter(|r| r.sessions.is_empty() && r.taken_if_named == taken_if_named)
+            .map(|r| r.path.as_str())
+            .collect()
+    };
+    let (alone, with_others) = (paths(true), paths(false));
+    let mut out = Vec::new();
+    if !alone.is_empty() {
+        let words: Vec<_> = alone
+            .into_iter()
+            .map(|path| match path.starts_with('-') {
+                true => crate::hosts::vendor::word(&format!("./{path}")),
+                false => crate::hosts::vendor::word(path),
+            })
+            .collect();
+        out.push(format!(
+            "Once you know they are yours, commit them by name, from the top folder of the checkout: `langspan commit --mine -m \"...\" {}`. If you do not know, ask the owner.",
+            words.join(" ")
+        ));
+    }
+    if !with_others.is_empty() {
+        out.push(format!(
+            "Another session has uncommitted changes elsewhere in {}, so naming it is refused until that session has committed them.",
+            Vec::from_iter(with_others).join(", ")
+        ));
+    }
+    out
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
@@ -135,9 +179,7 @@ impl MineReport {
             }
         }
         out.extend(self.refused.iter().map(Refusal::line));
-        if !self.refused.is_empty() && self.refused.iter().all(|r| r.sessions.is_empty()) {
-            out.push(COMMIT_YOURSELF.into());
-        }
+        out.extend(name_them(&self.refused));
         if !self.claimed.is_empty() {
             out.push(format!(
                 "Taken whole because you named them and no other session has uncommitted changes in them, though no session's edits wrote some of their lines: {}.",
@@ -257,6 +299,7 @@ pub(super) fn plan(
         };
         let attributed = file_owners(me, root, &mut file, &claims, entries, &current, reading);
         file.judged = file.judged.or(read.into_inner().flatten());
+        let writers = other_writers(me, &file.path, &attributed, &claims);
         let mut owners = attributed.owners;
         let named = reading
             .named
@@ -265,29 +308,12 @@ pub(super) fn plan(
             && owners
                 .iter()
                 .all(|o| matches!(o, Owner::Own | Owner::Others(_)));
+        let taken_if_named = writers.is_empty();
         if named && !separable {
-            let mut others: BTreeSet<String> =
-                attributed.foreign.iter().flatten().cloned().collect();
-            for owner in &owners {
-                if let Owner::Others(sessions) = owner {
-                    others.extend(sessions.iter().cloned());
-                }
-            }
-            if attributed.whole
-                && let Some(lines) = claims.get(file.path.as_str())
-            {
-                let versions = lines.versions.iter().map(|(_, session, _)| *session);
-                others.extend(
-                    versions
-                        .chain(lines.unknown.iter().copied())
-                        .filter(|session| !is_own(me, session))
-                        .map(str::to_owned),
-                );
-            }
-            if !others.is_empty() {
+            if !writers.is_empty() {
                 planned
                     .refused
-                    .push(Refusal::named(&file, &owners, attributed.whole, others));
+                    .push(Refusal::named(&file, &owners, attributed.whole, writers));
                 continue;
             }
             let lines = claims.get(file.path.as_str());
@@ -316,6 +342,7 @@ pub(super) fn plan(
                         _ => (*reason).into(),
                     },
                     sessions: attributed.foreign.get(index).cloned().unwrap_or_default(),
+                    taken_if_named,
                 }),
             }
         }
@@ -339,6 +366,7 @@ pub(super) fn plan(
                 lines: "the whole file".into(),
                 reason: ONLY_WHOLE.into(),
                 sessions: others,
+                taken_if_named,
             });
             continue;
         }
@@ -354,6 +382,32 @@ pub(super) fn plan(
         planned.staged.push((file, Choice::Hunks(own)));
     }
     planned
+}
+
+fn other_writers(
+    me: &str,
+    path: &str,
+    attributed: &FileOwners,
+    claims: &BTreeMap<&str, journal::FileLines<'_>>,
+) -> BTreeSet<String> {
+    let mut others: BTreeSet<String> = attributed.foreign.iter().flatten().cloned().collect();
+    for owner in &attributed.owners {
+        if let Owner::Others(sessions) = owner {
+            others.extend(sessions.iter().cloned());
+        }
+    }
+    if attributed.whole
+        && let Some(lines) = claims.get(path)
+    {
+        let versions = lines.versions.iter().map(|(_, session, _)| *session);
+        others.extend(
+            versions
+                .chain(lines.unknown.iter().copied())
+                .filter(|session| !is_own(me, session))
+                .map(str::to_owned),
+        );
+    }
+    others
 }
 
 fn take_unwritten(
@@ -740,7 +794,7 @@ impl Hooks {
                 "the {name} hook ended without an exit code ({status})"
             )),
             None => Err(format!(
-                "the {name} hook did not finish within {} and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again",
+                "the {name} hook did not finish within {} and was stopped. Move slow checks from the commit hook to the landing check defined by `gate` in `.langspan/land.json`, then commit again",
                 format_timeout(timeout)
             )),
         }

@@ -84,3 +84,18 @@ impl Vendor {
 pub fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
+
+pub(crate) fn word(word: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c);
+    match !word.is_empty() && !word.starts_with('=') && word.chars().all(is_plain) {
+        true => word.to_owned(),
+        false => quote(word),
+    }
+}
+
+#[test]
+fn a_leading_equals_is_quoted_for_zsh() {
+    assert_eq!(word("=notes.txt"), "'=notes.txt'");
+    assert_eq!(word("=ls"), "'=ls'");
+    assert_eq!(word("a=b"), "a=b");
+}
