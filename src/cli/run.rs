@@ -136,13 +136,15 @@ fn asks_the_coordinator(words: &[&str]) -> bool {
 async fn run_parsed(parsed: ParsedOptions) -> Result<u8, crate::Error> {
     let ParsedOptions {
         args,
-        command,
+        invocation,
+        command_start,
         mut options,
         json,
         apply,
     } = parsed;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let before_command = &words[..words.len() - command.len()];
+    let (before_command, _) = words.split_at(command_start);
+    let (_, command) = args.split_at(command_start);
     if let Some(code) = before_state_dir(&args, &mut options, apply, json)? {
         return Ok(code);
     }
@@ -156,7 +158,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, crate::Error> {
             return run_doctor(&state_dir, rest, home_option, &mut options, json);
         }
         ["check", rest @ ..] if options.remove("--mine").is_some() => {
-            return crate::cli::check::mine(&state_dir, rest, &command, &mut options, json);
+            return crate::cli::check::mine(&state_dir, rest, command, &mut options, json);
         }
         ["line", form @ ..] if command.is_empty() && options.is_empty() => {
             return crate::cli::line(&state_dir, form);
@@ -184,6 +186,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, crate::Error> {
             Ok(0)
         }
         ["mcp"] => mcp(state_dir, start_coordinator).await,
-        _ => request(state_dir, words, options, apply, json),
+        _ => request(state_dir, words, options, apply, json, &invocation),
     }
 }

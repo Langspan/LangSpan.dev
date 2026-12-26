@@ -9,8 +9,8 @@ pub(crate) const UNKNOWN_COMMAND: &str = "unknown or incomplete command; run `la
 
 pub(crate) struct ParsedOptions {
     pub(crate) args: Vec<String>,
-    /// Everything after a literal `--`: a check's command line.
-    pub(crate) command: Vec<String>,
+    pub(crate) invocation: Vec<String>,
+    pub(crate) command_start: usize,
     pub(crate) options: BTreeMap<String, String>,
     pub(crate) json: bool,
     pub(crate) apply: bool,
@@ -27,8 +27,10 @@ pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
     let takes =
         |name: &str| EVERY_COMMAND.contains(&name) || hook.is_some_and(|entry| entry.takes(name));
     let mut keep = true;
+    let mut after_separator = false;
     input.retain(|word| {
-        keep = takes(word) || keep && !word.starts_with("--");
+        after_separator |= word == "--";
+        keep = after_separator || takes(word) || keep && !word.starts_with("--");
         keep
     });
     input
@@ -66,15 +68,15 @@ fn refuse(
     }
 }
 
-pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, crate::Error> {
+pub(crate) fn parse_options(invocation: Vec<String>) -> Result<ParsedOptions, crate::Error> {
     let entries = entries();
-    let (mut args, mut command) = (Vec::new(), Vec::new());
+    let mut args = Vec::new();
     let mut options: BTreeMap<String, String> = BTreeMap::new();
     let mut json = false;
-    let mut input = input.into_iter();
+    let mut input = invocation.iter().cloned();
     while let Some(arg) = input.next() {
         if arg == "--" {
-            command = input.by_ref().collect();
+            break;
         } else if arg == "--json" {
             json = true;
         } else if !arg.starts_with('-') {
@@ -97,11 +99,17 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, crate::
             } else {
                 String::new()
             };
+            let repeats = known.iter().any(|option| option.repeats);
+            let value = if repeats && name != "--message" && value.contains('\n') {
+                value.replace('\n', "\0")
+            } else {
+                value
+            };
             match options.get_mut(name) {
                 None => {
                     options.insert(name.to_owned(), value);
                 }
-                Some(earlier) if known.iter().any(|option| option.repeats) => {
+                Some(earlier) if repeats => {
                     earlier.push_str(if name == "--message" { "\n\n" } else { "\n" });
                     earlier.push_str(&value);
                 }
@@ -111,11 +119,27 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, crate::
     }
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     refuse(&entries, &words, &options)?;
-    args.extend(command.iter().cloned());
+    let command_start = args.len();
+    if input.len() > 0 {
+        match words.as_slice() {
+            ["land", ..] => return Err("usage: langspan land COMMIT... [--root DIR]".into()),
+            ["status"] if options.contains_key("--mine") => {
+                return Err("usage: langspan status --mine [--session ID] [--root DIR]".into());
+            }
+            ["statusline"] => {
+                return Err(
+                    "usage: langspan statusline [--root DIR] [--deadline-ms N] [--width N]".into(),
+                );
+            }
+            _ => {}
+        }
+    }
+    args.extend(input);
     let apply = options.remove("--apply").is_some();
     Ok(ParsedOptions {
         args,
-        command,
+        invocation,
+        command_start,
         options,
         json,
         apply,
@@ -311,6 +335,41 @@ mod option_tests {
                 assert_eq!(refusal(&line), Some(expected), "{line:?}");
             }
         }
+    }
+
+    #[test]
+    fn hook_filter_preserves_the_separator_and_tail_for_usage_checks() {
+        let input = [
+            "hook", "codex", "--future", "value", "--", "extra", "--event", "x",
+        ];
+        let filtered = super::without_unknown(input.map(String::from).to_vec());
+        let parsed = super::parse_options(filtered).unwrap();
+        assert_eq!(parsed.args, ["hook", "codex", "extra", "--event", "x"]);
+        assert!(parsed.options.is_empty());
+    }
+
+    #[test]
+    fn unused_trailing_words_get_usage() {
+        let mut ignored = Vec::new();
+        for line in [
+            &["land", "A", "--", "B"][..],
+            &["land", "--", "B"],
+            &["status", "--mine", "--", "B"],
+            &["statusline", "--", "B"],
+        ] {
+            if !refusal(line)
+                .is_some_and(|error| error.starts_with(&format!("usage: langspan {} ", line[0])))
+            {
+                ignored.push(line);
+            }
+        }
+        assert!(ignored.is_empty(), "{ignored:?}");
+        assert_eq!(refusal(&["land", "A", "--"]), None);
+        assert_eq!(refusal(&["check", "--mine", "--", "cargo", "test"]), None);
+        assert_eq!(
+            refusal(&["commit", "--mine", "-m", "x", "--", "-path"]),
+            None
+        );
     }
 
     #[test]
