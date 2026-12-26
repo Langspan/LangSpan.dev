@@ -173,6 +173,31 @@ fn csharp_method_calls_and_constructor_calls_count_their_arguments() {
 }
 
 #[test]
+fn csharp_conditional_calls_keep_the_receiver_in_their_span() {
+    let source = "store\n    ?.Items\n    ?.Save<Order>(order, true);\nstore\n    ?.Items.Clear();";
+    let calls = calls(Language::CSharp, source.as_bytes()).unwrap();
+    assert_eq!(
+        calls,
+        [
+            Call {
+                name: "Save".into(),
+                line: 3,
+                lines: (1, 3),
+                args: Some(2),
+                member: true,
+            },
+            Call {
+                name: "Clear".into(),
+                line: 5,
+                lines: (4, 5),
+                args: Some(0),
+                member: true,
+            },
+        ]
+    );
+}
+
+#[test]
 fn c_calls_count_their_arguments_and_say_whether_they_go_through_a_struct() {
     let source = "int submit(struct cart *cart)\n{\n    struct order *order = place(cart, MAX(1, 2));\n    hooks.notify(order);\n    hooks->log(\"placed %d\",\n        order->id);\n    (*callback)(order);\n    return count(/* none */);\n}\n";
     for language in [Language::C, Language::CHeader] {
