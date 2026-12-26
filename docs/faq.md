@@ -93,6 +93,14 @@ there when you merge. LangSpan tells each agent what the others are working on,
 before anything is merged. It also makes a copy of the project for each agent.
 It can still miss something, such as a change made seconds ago.
 
+### Is it faster than worktrees?
+
+In our test with Claude Code, yes. Four agents at a time worked on eight small
+tasks. Their last finished work was on main after 6.8 minutes on average with
+LangSpan, and after 10.1 minutes with plain worktrees. Across three rounds, one
+task stayed unfinished with LangSpan and two with worktrees. Against one shared
+folder there was no clear difference in time. [How we tested](evidence/three-ways-of-working/README.md)
+
 ### Where do the copies live, and what about my `.env` files?
 
 In `~/.local/state/langspan/folders` on your computer. They're Git clones that
@@ -157,7 +165,9 @@ without waiting for you to read it. Start with a few agents.
 
 LangSpan is free. Your AI tools use some more tokens, because agents read short
 notes about each other's work. `langspan status` shows an estimate of how much
-the notes added. We haven't measured the total in real projects.
+the notes added. In
+[our comparison](evidence/three-ways-of-working/README.md), agents with LangSpan
+didn't use more tokens in total than agents without it.
 
 ### How do I get rid of it?
 
