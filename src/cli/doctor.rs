@@ -572,6 +572,23 @@ fn version_findings(
     findings
 }
 
+#[test]
+fn version_discovery_never_runs_project_code() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("ls-version-{}", std::process::id()));
+    let mut file = std::fs::File::create_new(&path).unwrap();
+    std::io::Write::write_all(&mut file, b"#!/bin/sh\necho ran >> \"$0\"\nexit 0\n").unwrap();
+    file.set_permissions(std::fs::Permissions::from_mode(0o700))
+        .unwrap();
+    let size = file.metadata().unwrap().len();
+    drop(file);
+    let findings = version_findings(("1.0.0", ""), &[("hook".into(), path.clone())]);
+    let after = std::fs::metadata(&path).unwrap().len();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(after, size);
+}
+
 fn grok_finding(home: &UserHome) -> Option<(bool, String)> {
     use crate::install::{self, grok};
     let dir = grok::home(&home.home, home.env_path("GROK_HOME"))?;

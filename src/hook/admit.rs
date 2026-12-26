@@ -46,6 +46,32 @@ fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Vec<Conflict>> {
     }
 }
 
+fn failed_poll(
+    failure: Failure,
+    native_write: bool,
+    unreadable: impl FnOnce() -> bool,
+    holders: &mut Vec<Conflict>,
+    started: Instant,
+) -> Option<Reply> {
+    if matches!(failure, Failure::Rejected(_)) && unreadable() {
+        holders.clear();
+        return None;
+    }
+    if native_write {
+        return None;
+    }
+    let mut reply = failure_reply(failure);
+    reply.detail = format!(
+        "{} after waiting {} ms for the holder",
+        reply.detail,
+        started.elapsed().as_millis()
+    );
+    crate::text::log_line::log_json(
+        &json!({"event":"wait_unavailable", "coverage":reply.coverage, "waited_ms":started.elapsed().as_millis() as u64}),
+    );
+    Some(reply)
+}
+
 struct WaitingWrite<'a> {
     ids: &'a Identities,
     operation: &'a langspan_core::ToolIdentity,
@@ -487,28 +513,17 @@ impl Session<'_> {
                         format!("unexpected outcome {:?} while waiting", other.outcome),
                     ));
                 }
-                // The coordinator no longer takes a path that became a
-                // directory: refused below as unreadable, holder or not.
-                Err(Failure::Rejected(_))
-                    if base
-                        .iter()
-                        .any(|file| file_state(self.root, &file.path).is_none()) =>
-                {
-                    holders.clear();
-                }
-                // A failed poll cannot establish that a known writer finished.
-                Err(_) if native_write => break,
                 Err(failure) => {
-                    let mut reply = failure_reply(failure);
-                    reply.detail = format!(
-                        "{} after waiting {} ms for the holder",
-                        reply.detail,
-                        started.elapsed().as_millis()
-                    );
-                    crate::text::log_line::log_json(
-                        &json!({"event":"wait_unavailable", "coverage":reply.coverage, "waited_ms":started.elapsed().as_millis() as u64}),
-                    );
-                    return WaitEnd::Decided(reply);
+                    let unreadable = || {
+                        base.iter()
+                            .any(|file| file_state(self.root, &file.path).is_none())
+                    };
+                    if let Some(reply) =
+                        failed_poll(failure, native_write, unreadable, &mut holders, started)
+                    {
+                        return WaitEnd::Decided(reply);
+                    }
+                    break;
                 }
             }
         }
@@ -922,6 +937,20 @@ fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_poll_preserves_a_known_writer() {
+        let mut holders = vec![Conflict {
+            exclusive_files: true,
+            lease_id: "lease".into(),
+            session_id: "writer".into(),
+            paths: vec!["file".into()],
+            regions: vec![],
+        }];
+        let failed = Failure::Transport("unavailable", "disconnected".into());
+        assert!(failed_poll(failed, true, || false, &mut holders, Instant::now()).is_none());
+        assert_eq!(holders[0].session_id, "writer");
+    }
 
     #[test]
     fn a_wait_unrecorded_record_reaches_stderr_in_one_write() {

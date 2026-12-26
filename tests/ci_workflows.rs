@@ -5785,3 +5785,318 @@ fn a_toolchain_installed_beside_other_steps_is_waited_for_and_its_failure_is_the
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn signing_jobs_only_attest_and_publish_artifacts() {
+    let release = workflow("release.yml");
+    let shared = workflow("release-build.yml");
+    let npm = workflow("npm-publish.yml");
+    for (text, count) in [(&release, 3), (&shared, 0), (&npm, 1)] {
+        assert_eq!(text.matches("id-token: write").count(), count);
+    }
+    let attest = job(&release, "sbom-attestation");
+    let publish = job(&release, "publish");
+    for body in [
+        &attest,
+        &publish,
+        &job(&release, "npm"),
+        &job(&npm, "publish"),
+    ] {
+        assert!(workflow_write_scopes(body).contains("id-token"));
+        assert!(!body.contains("cargo "), "{body}");
+    }
+    let actions = |body: &str| {
+        body.lines()
+            .filter_map(|line| line.trim().trim_start_matches("- ").strip_prefix("uses: "))
+            .map(|action| action.split_once('@').unwrap().0.to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        actions(&attest),
+        [
+            "actions/download-artifact",
+            "actions/download-artifact",
+            "actions/attest"
+        ]
+    );
+    assert!(!attest.contains("run:"));
+    assert_eq!(
+        actions(&publish),
+        [
+            "actions/download-artifact",
+            "actions/download-artifact",
+            "actions/checkout",
+            "actions/attest-build-provenance"
+        ]
+    );
+    let checkout = &steps(&publish)[2];
+    for input in [
+        "ref: ${{ env.TAG }}",
+        "path: source",
+        "sparse-checkout: scripts/install.sh",
+        "sparse-checkout-cone-mode: false",
+        "persist-credentials: false",
+    ] {
+        assert!(checkout.lines().any(|line| line.trim() == input), "{input}");
+    }
+    let commands: Vec<_> = publish
+        .lines()
+        .filter(|line| line.trim_start_matches([' ', '-']).starts_with("run:"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(commands, ["run: |", "run: |"]);
+    let publish_steps = steps(&publish);
+    let commands: Vec<_> = publish_steps
+        .iter()
+        .filter_map(|step| step.split_once("run: |\n").map(|(_, script)| script))
+        .flat_map(|script| script.lines().map(str::trim))
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "set -eu",
+            "cp ../source/scripts/install.sh install.sh",
+            "set -- langspan-*.tar.gz",
+            r#"[ "$#" -eq 4 ] || { echo "expected 4 archives, found $#: $*" >&2; exit 1; }"#,
+            "sha256sum langspan-*.tar.gz langspan-*.cdx.json install.sh > SHA256SUMS",
+            "cat SHA256SUMS",
+            "set -euo pipefail",
+            r#"cp "$BUNDLE" "dist/langspan-$TAG.sigstore.json""#,
+            r#"gh release upload "$TAG" dist/langspan-*.tar.gz dist/langspan-*.cdx.json dist/install.sh dist/SHA256SUMS \"#,
+            r#""dist/langspan-$TAG.sigstore.json""#,
+            r#"gh release edit "$TAG" --draft=false --latest"#,
+        ]
+    );
+}
+
+#[test]
+fn npm_checks_archives_before_unpacking_and_running_them() {
+    let publish = job(&workflow("npm-publish.yml"), "publish");
+    let script = step_script(
+        "npm-publish.yml",
+        "name: Download and verify the release archives",
+    );
+    let (before, after) = script.split_once("tar -xzf").unwrap();
+    assert!(before.starts_with("set -euo pipefail\n"));
+    let (_, downloaded) = before.split_once("gh release download").unwrap();
+    assert!(downloaded.lines().any(|line| {
+        !line.trim().starts_with('#') && line.ends_with("sha256sum --check --strict")
+    }));
+    assert!(downloaded.contains(
+        r#"for archive in langspan-*.tar.gz; do
+  gh attestation verify "$archive" --repo "$GH_REPO" \
+    --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+done"#
+    ));
+    assert!(after.contains("echo \"LANGSPAN_BIN="));
+    assert!(publish.find("tar -xzf").unwrap() < publish.find("run: node --test").unwrap());
+}
+
+#[test]
+fn ci_tools_reject_bad_downloads_before_unpacking() {
+    let dir = temp_dir("bad-digest");
+    for (tool, body) in [
+        (
+            "curl",
+            r#"while [ "$1" != -o ]; do shift; done; echo corrupt > "$2""#,
+        ),
+        ("tar", "touch unpacked"),
+        (
+            "uname",
+            r#"case "$1" in -s) echo Darwin;; -m) echo arm64;; esac"#,
+        ),
+    ] {
+        support::write_executable(dir.join(tool), format!("#!/bin/sh\n{body}\n"));
+    }
+    for tool in ["cargo-deny", "cargo-machete", "cargo-nextest"] {
+        let out = Command::new("bash")
+            .arg(root().join("scripts/install-ci-tools.sh"))
+            .args(["bin", tool])
+            .current_dir(&dir)
+            .env("PATH", support::launch_path(&dir))
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert!(
+            !dir.join("unpacked").exists(),
+            "{tool} unpacked before verification"
+        );
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stdout).contains("FAILED"),
+            "{out:?}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn codeql_excludes_only_tests_and_cli_rendering() {
+    let config = read(".github/codeql/codeql-config.yml");
+    let entries: Vec<_> = config
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("name:"))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            "paths-ignore:",
+            r#"- "tests/**""#,
+            r#"- "crates/*/tests/**""#,
+            r#"- "src/cli/render.rs""#,
+            r#"- "src/cli/render/**""#
+        ]
+    );
+}
+
+#[test]
+fn withdrawal_reports_either_failed_edit_and_fails() {
+    let script = step_script("release.yml", "name: Mark the release a prerelease");
+    for failed in ["v2", "v1"] {
+        let dir = temp_dir("withdraw");
+        support::write_executable(
+            dir.join("gh"),
+            r#"#!/bin/sh
+case "$1 $2" in
+  "release list") echo v1 ;;
+  "release edit") echo "$3" >> edits; [ "$3" != "$FAIL" ] ;;
+  "issue create") echo "$*" > issue ;;
+  *) exit 2 ;;
+esac
+"#,
+        );
+        let out = Command::new("bash")
+            .args(["-ec", &script])
+            .current_dir(&dir)
+            .env("PATH", support::launch_path(&dir))
+            .env("TAG", "v2")
+            .env("FAIL", failed)
+            .env("GITHUB_SERVER_URL", "https://example.invalid")
+            .env("GH_REPO", "o/r")
+            .env("RUN_URL", "run-42")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            fs::read_to_string(dir.join("edits"))
+                .unwrap()
+                .lines()
+                .any(|tag| tag == failed)
+        );
+        let issue = fs::read_to_string(dir.join("issue")).unwrap();
+        assert!(
+            issue.contains("could not finish") && issue.contains("run-42"),
+            "{issue}"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn load_reports_only_thirty_distinct_failed_names() {
+    let dir = temp_dir("load-names");
+    let report = dir.join("target/nextest/ci");
+    fs::create_dir_all(&report).unwrap();
+    let mut xml = String::from(
+        "<testsuite><testcase name='passed'/><testcase name='t0'><error>private</error></testcase><testcase name='t1'><failure/></testcase>",
+    );
+    for i in 1..31 {
+        xml.push_str(&format!("<testcase name='t{i}'><failure>private</failure><system-out>secret</system-out></testcase>"));
+    }
+    fs::write(report.join("junit.xml"), format!("{xml}</testsuite>")).unwrap();
+    let out = Command::new("bash")
+        .args([
+            "-ec",
+            &step_script("load.yml", "name: Name the failed tests"),
+        ])
+        .current_dir(&dir)
+        .env("GITHUB_OUTPUT", dir.join("output"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let expected = (0..30)
+        .map(|i| format!("t{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        fs::read_to_string(dir.join("output")).unwrap(),
+        format!("names={expected}\n")
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn fuzz_issue_uses_only_commit_run_and_artifact() {
+    let report = job(&workflow("fuzz.yml"), "nightly-report");
+    assert_eq!(steps(&report).len(), 1);
+    assert!(report.contains("SHA: ${{ github.sha }}\n"));
+    assert!(report.contains("RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n"));
+    let script = step_script("fuzz.yml", "name: Open or update the nightly fuzz issue");
+    let lines: Vec<_> = script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        lines[0],
+        r#"artifact="${ARTIFACT_URL:-none, the run kept no crashing input}""#
+    );
+    let (format, fields) = lines[1]
+        .strip_prefix("body=$(printf ")
+        .unwrap()
+        .split_once(" \"$")
+        .unwrap();
+    assert!(!format.contains(['$', '<']));
+    assert_eq!(fields, r#"SHA" "$RUN_URL" "$artifact")"#);
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    assert_eq!(lines[5], r#"gh issue comment "$number" --body "$body""#);
+    assert_eq!(
+        lines[7],
+        r#"gh issue create --title "$TITLE" --label bug --body "$body""#
+    );
+}
+
+#[test]
+fn dependency_policy_and_notices_cover_the_release_matrix() {
+    let build = job(&workflow("release-build.yml"), "build");
+    let targets: BTreeSet<_> = targets_and_runners(&build)
+        .into_iter()
+        .map(|row| {
+            row.strip_prefix("- { target: ")
+                .unwrap()
+                .split_once(',')
+                .unwrap()
+                .0
+        })
+        .collect();
+    assert!(!targets.is_empty());
+    let deny: toml::Table = toml::from_str(&read("deny.toml")).unwrap();
+    let about: toml::Table = toml::from_str(&read("packaging/about.toml")).unwrap();
+    for list in [&deny["graph"]["targets"], &about["targets"]] {
+        let actual: BTreeSet<_> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        assert_eq!(actual, targets);
+    }
+    for flag in [
+        &about["ignore-build-dependencies"],
+        &about["ignore-dev-dependencies"],
+        &about["private"]["ignore"],
+    ] {
+        assert_eq!(flag.as_bool(), Some(true));
+    }
+}
+
+#[test]
+fn release_build_remaps_home_and_checkout() {
+    let script = step_script("release-build.yml", "- name: Build\n");
+    assert_eq!(
+        script.trim(),
+        r#"RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=." \
+  cargo build --release --locked --target "$TARGET" --bin langspan"#
+    );
+}

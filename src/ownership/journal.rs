@@ -1182,6 +1182,25 @@ mod tests {
     }
 
     #[test]
+    fn failed_discount_discards_the_stale_claim() {
+        let dirs = Dirs::new("discount");
+        let mut entry = entry_of("a", "file", now_ms());
+        entry.lines = diff_lines(b"", b"one\ntwo\n");
+        write_entry(&workspace_dir(&dirs.state, &dirs.root), "op", &entry).unwrap();
+        assert_eq!(entries(&dirs.state, &dirs.root).len(), 1);
+        crate::fs::local::FAIL_SYNC_DIR.set(Some(false));
+        discount(
+            &dirs.state,
+            &dirs.root,
+            &BTreeSet::from(["a".into()]),
+            "file",
+            &diff_lines(b"", b"one\n").unwrap(),
+        );
+        assert_eq!(crate::fs::local::FAIL_SYNC_DIR.get(), None);
+        assert!(entries(&dirs.state, &dirs.root).is_empty());
+    }
+
+    #[test]
     fn an_adoption_credits_the_ended_sessions_and_its_subagents_entries_keeping_their_age() {
         let dirs = Dirs::new("reassign");
         let directory = workspace_dir(&dirs.state, &dirs.root);

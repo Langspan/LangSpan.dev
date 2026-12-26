@@ -382,14 +382,18 @@ fn stop_if(
         return Ok(true);
     }
     checked?;
+    stop_answered(&lock, pid, deadline)
+}
+
+fn stop_answered(lock: &fs::File, pid: u32, deadline: Instant) -> Result<bool, crate::Error> {
     // Checked again after the answer: a free lock means the coordinator
     // ended meanwhile, and the id may now name another process: send nothing.
-    if !held(&lock)? {
+    if !held(lock)? {
         return Ok(false);
     }
     terminate(pid)
         .map_err(|error| format!("cannot stop the coordinator, process {pid}: {error}"))?;
-    wait_for_exit(&lock, pid, deadline)?;
+    wait_for_exit(lock, pid, deadline)?;
     Ok(true)
 }
 
@@ -703,6 +707,12 @@ mod tests {
         let lock = fs::File::create_new(&path).unwrap();
         fs::remove_file(path).unwrap();
         lock
+    }
+
+    #[test]
+    fn released_lock_skips_signaling_the_answering_pid() {
+        let lock = unnamed_lock();
+        assert!(!stop_answered(&lock, 0, Instant::now()).unwrap());
     }
 
     #[test]

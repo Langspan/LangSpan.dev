@@ -10,7 +10,7 @@ pub(crate) mod oid;
 pub(crate) mod own_checkout;
 pub(crate) mod program;
 pub mod remote;
-pub(crate) mod sha1;
+mod sha1;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,

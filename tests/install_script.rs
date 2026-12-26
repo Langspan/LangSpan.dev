@@ -1000,3 +1000,37 @@ fn the_threat_model_names_every_release_job_and_each_scope_it_writes() {
 fn stand_in() {
     support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }
+
+#[test]
+fn rosetta_installs_the_native_arm_binary() {
+    let fixture = Fixture::new("rosetta");
+    write_executable(
+        &fixture.base.join("stubs/sysctl"),
+        "#!/bin/sh\n[ \"$*\" = '-n sysctl.proc_translated' ] && echo 1\n",
+    );
+    let out = fixture.run("Darwin", "x86_64", &[], false);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        fixture
+            .installed()
+            .contains("langspan-v9.9.9-aarch64-apple-darwin")
+    );
+}
+
+#[test]
+fn partial_copy_preserves_the_previous_executable() {
+    use std::os::unix::fs::MetadataExt;
+    let fixture = Fixture::new("partial-copy");
+    let installed = fixture.base.join("home/.local/bin/langspan");
+    let original = fs::File::open(&installed).unwrap();
+    write_executable(
+        &fixture.base.join("stubs/cp"),
+        "#!/bin/sh\necho partial > \"$2\"\necho interrupted >&2\nexit 1\n",
+    );
+    let out = fixture.run("Linux", "x86_64", &[], false);
+    fixture.assert_nothing_changed(&out, "interrupted");
+    assert_eq!(
+        fs::metadata(installed).unwrap().ino(),
+        original.metadata().unwrap().ino()
+    );
+}

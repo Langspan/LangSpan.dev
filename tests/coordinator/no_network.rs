@@ -15,12 +15,14 @@ use crate::support;
 use std::{
     fs,
     net::{TcpListener, TcpStream},
+    os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
     process::{Command, Output},
     time::Duration,
 };
 
-const PROFILE: &str = "(version 1)(allow default)(deny network* (remote ip) (local ip))";
+const PROFILE: &str =
+    "(version 1)(allow default)(deny network* (with send-signal SIGKILL) (remote ip) (local ip))";
 
 fn sandboxed(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new("/usr/bin/sandbox-exec");
@@ -58,6 +60,11 @@ fn the_sandbox_blocks_a_loopback_connection_a_plain_process_makes() {
         .args(["-z", "-w", "3", "127.0.0.1", &port])
         .status()
         .unwrap();
+    assert_eq!(
+        blocked.signal(),
+        Some(9),
+        "network attempts must terminate the process: {blocked}"
+    );
     assert!(
         !blocked.success(),
         "the sandbox let a loopback connection through"
@@ -86,7 +93,7 @@ fn local_commands_work_with_networking_blocked() {
         .arg(support::socket_fits(&state))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    let _daemon = support::Owned::spawn(&mut daemon_command);
+    let mut daemon = support::Owned::spawn(&mut daemon_command);
     support::daemon_ready(&state);
 
     let root = repo.to_str().unwrap();
@@ -115,6 +122,7 @@ fn local_commands_work_with_networking_blocked() {
     ];
     for args in calls {
         let output = langspan(&home, &state, &args);
+        assert_eq!(daemon.child().try_wait().unwrap(), None, "{args:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             !stderr.contains("Operation not permitted")
