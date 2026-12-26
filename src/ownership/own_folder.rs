@@ -457,7 +457,7 @@ impl Bell {
     }
 }
 
-fn place_of(state_dir: &Path, root: &Path) -> Option<PathBuf> {
+pub(super) fn place_of(state_dir: &Path, root: &Path) -> Option<PathBuf> {
     let git = match agents::of(root).ok()? {
         Some(own) => own.identity().ok()?.common_dir,
         None => root.join(".git"),

@@ -7,10 +7,11 @@ use crate::{
     fs::local,
     git::{self, landing_policy::CONFIG_PATH, line_writer::Answer},
     ownership::{
-        line_authors::{note_told, sent_from},
+        line_authors::{self, note_told, sent_from},
+        own_folder::own_place,
         reverts,
     },
-    process::bounded::poll_until,
+    process::bounded::{poll_until, wait_for_deadline},
 };
 use std::{
     fs::File,
@@ -33,6 +34,12 @@ pub fn land_commits(
             "name the commits to land, oldest first: `langspan commit --mine` prints them".into(),
         );
     }
+    if let [name] = commits
+        && let Some(folder) = git::agents::of(cwd)?
+        && let Some(result) = own_verdict(state_dir, &folder, name, say)?
+    {
+        return Ok(result);
+    }
     let as_named_now = |name: &String| commit_at(cwd, name).unwrap_or_else(|| name.clone());
     let commits: Vec<_> = commits.iter().map(as_named_now).collect();
     for _ in 0..2 {
@@ -41,6 +48,59 @@ pub fn land_commits(
         }
     }
     Err("the line went on twice while this waited: run this again".into())
+}
+
+fn own_verdict(
+    state: &Path,
+    folder: &git::agents::Agents,
+    name: &str,
+    say: &mut dyn FnMut(String),
+) -> Result<Option<bool>, Error> {
+    let by = Instant::now() + Duration::from_secs(100);
+    let own = own_place(&std::path::absolute(state)?, &folder.identity()?.common_dir);
+    let Some((main, onto)) = line_authors::target(&own) else {
+        return Ok(None);
+    };
+    let id = if name == "HEAD" {
+        folder.head()?
+    } else {
+        let Some(id) = folder.commit(name, by)? else {
+            return Ok(None);
+        };
+        id
+    };
+    let sent = sent_from(&own, &folder.top)?;
+    let Some((piece, _)) = sent.iter().rfind(|(_, commit)| *commit == id) else {
+        return Ok(None);
+    };
+    let log = own.join(format!("{piece}.log"));
+    let range = format!("{piece}^..{main}");
+    while Instant::now() < by {
+        let on_line = format!("{main}..refs/langspan/line^1");
+        let is_awaited = line_authors::has_a_lander(&own)
+            && line_authors::copy_on(folder, &on_line, piece, by)?.is_some();
+        if let Some(at) = line_authors::copy_on(folder, &range, piece, by)? {
+            say(format!("{id:.10} is on {onto} as {at:.10}."));
+            return Ok(Some(true));
+        }
+        if log.is_file() && line_authors::taken_out(folder, piece, by)?.is_some() {
+            let _ = File::create_new(folder.ours.join(format!("langspan-stop-{id}")));
+            let _ = note_told(&own, piece);
+            say(format!(
+                "{id:.10} was taken out. {}\nRun `langspan line back {id:.10}` here, repair it and commit again.",
+                gate_log::failure(&log)
+            ));
+            return Ok(Some(false));
+        }
+        if !is_awaited {
+            return Ok(None);
+        }
+        wait_for_deadline((Instant::now() + Duration::from_secs(1)).min(by));
+    }
+    say(format!(
+        "{id:.10} is still being checked. Run `langspan land {id:.10}` again."
+    ));
+    Ok(Some(false))
 }
 
 fn land_as_it_stands(

@@ -324,3 +324,233 @@ fn a_landing_names_the_files_its_check_added_to_the_checkout() {
         "{said}"
     );
 }
+
+const MAIN: &str = "refs/langspan/land/origin/main";
+
+fn original_piece(world: &World, folder: &std::path::Path) -> String {
+    fs::write(folder.join("one.txt"), "one\n").unwrap();
+    git(folder, &["add", "one.txt"]);
+    git(folder, &["commit", "-m", "one.txt"]);
+    let id = git(folder, &["rev-parse", "HEAD"]).trim().to_owned();
+    let (ok, text) = world.line(folder, &["follow"]);
+    assert!(ok && text.contains("is on the line"), "{text}");
+    id
+}
+
+fn remake(world: &World, bad: &[String]) {
+    let writer = langspan::git::line_writer::LineWriter::open(
+        &world.person(),
+        MAIN,
+        &world.base.join("writer"),
+    )
+    .unwrap();
+    writer.remake(bad).unwrap();
+}
+
+#[test]
+fn own_verdict_names_the_remade_commit_without_another_push() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    let original = original_piece(&world, &folder);
+    world.main_gets_text("other.txt", "other\n");
+    git(
+        &world.person(),
+        &["fetch", "origin", &format!("main:{MAIN}")],
+    );
+    remake(&world, &[]);
+    let landed = world.is("refs/langspan/line^1");
+    assert_ne!(original.trim(), landed);
+    git(
+        &world.person(),
+        &["push", "origin", &format!("{landed}:main")],
+    );
+    git(&world.person(), &["update-ref", MAIN, &landed]);
+    let (ok, text) = said(
+        world
+            .landing(&[original.trim()])
+            .current_dir(&folder)
+            .env("CODEX_SANDBOX", "1"),
+    );
+    assert!(
+        ok && text.contains(&format!("is on main as {:.10}", landed)),
+        "{text}"
+    );
+    assert_eq!(world.on_main(), ["one.txt", "other.txt", "base"]);
+}
+
+#[test]
+fn own_verdict_waits_for_removal_after_the_log_is_written() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    let id = original_piece(&world, &folder);
+    let lock = fs::File::create(world.place().join("land.lock")).unwrap();
+    lock.lock().unwrap();
+    fs::write(world.place().join(format!("{id}.log")), "error: too deep\n").unwrap();
+    let trace = world.base.join("trace");
+    let mut child = world
+        .landing(&[&id[..10]])
+        .current_dir(&folder)
+        .env("GIT_TRACE2_EVENT", &trace)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    support::wait_until("land to read the line", LIMIT, || {
+        child.try_wait().unwrap().is_some()
+            || fs::read_to_string(&trace).is_ok_and(|log| log.contains("refs/langspan/line"))
+    });
+    assert!(child.try_wait().unwrap().is_none());
+    remake(&world, &[id]);
+    drop(lock);
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !output.status.success() && text.contains("error: too deep"),
+        "{text}"
+    );
+}
+
+#[test]
+fn own_verdict_does_not_resubmit_a_refused_piece() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    let commit = original_piece(&world, &folder);
+    fs::write(
+        world.place().join(format!("{commit}.log")),
+        "error: too deep\n",
+    )
+    .unwrap();
+    remake(&world, std::slice::from_ref(&commit));
+    let before = world.is("refs/langspan/line");
+    let (ok, text) = said(world.landing(&[&commit]).current_dir(&folder));
+    assert_eq!(world.is("refs/langspan/line"), before, "{text}");
+    assert!(
+        !ok && text.contains("taken out")
+            && text.contains("error: too deep")
+            && text.contains("Full log:"),
+        "{text}"
+    );
+    assert_eq!(world.on_main(), ["base"]);
+}
+
+#[test]
+fn own_verdict_needs_a_live_lander_and_consent_and_only_blocks_once() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent_of("codex", ONE);
+    let folder = world.folder("one");
+    let stop = || agent.event("Stop", &world.person(), "", &serde_json::json!({}));
+    assert!(stop().is_null());
+    fs::write(
+        world.notes(&folder).join("langspan-session"),
+        format!("codex.{ONE}"),
+    )
+    .unwrap();
+    world.piece(&folder, "one.txt");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let called = fs::File::options()
+        .write(true)
+        .open(world.place().join("waiting"))
+        .unwrap();
+    called.set_modified(long_ago).unwrap();
+    assert!(stop().is_null());
+    let lock = fs::File::create(world.place().join("land.lock")).unwrap();
+    lock.lock().unwrap();
+    world.never_asked();
+    assert!(stop().is_null());
+    world.agrees();
+    for file in ["off", "asked", "stuck", "refused", "declined"] {
+        let path = world.place().join(file);
+        fs::write(&path, "").unwrap();
+        assert!(stop().is_null(), "{file}");
+        fs::remove_file(path).unwrap();
+    }
+    let reply = stop();
+    assert_eq!(reply["decision"], "block", "{reply}");
+    assert!(stop().is_null());
+}
+
+#[test]
+fn own_verdict_is_awaited_while_the_check_is_about_to_start() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent_of("codex", ONE);
+    let folder = world.folder("one");
+    fs::write(
+        world.notes(&folder).join("langspan-session"),
+        format!("codex.{ONE}"),
+    )
+    .unwrap();
+    world.piece(&folder, "one.txt");
+    let reply = agent.event("Stop", &world.person(), "", &serde_json::json!({}));
+    assert_eq!(reply["decision"], "block", "{reply}");
+}
+
+#[test]
+fn own_verdict_that_nobody_works_on_is_not_waited_for() {
+    let world = World::new();
+    world.on();
+    let folder = world.folder("one");
+    let id = original_piece(&world, &folder);
+    let _ = fs::remove_file(world.place().join("waiting"));
+    let (ok, text) = said(world.landing(&[&id]).current_dir(&folder));
+    assert!(ok && text.contains("is on main"), "{text}");
+}
+
+#[test]
+fn own_verdict_reports_an_unheard_failure_once() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = world.folder("one");
+    fs::write(
+        world.notes(&folder).join("langspan-session"),
+        format!("claude-code.{ONE}"),
+    )
+    .unwrap();
+    let id = original_piece(&world, &folder);
+    fs::write(
+        world.place().join(format!("{id}.log")),
+        "checking\nerror: wrong folder\n",
+    )
+    .unwrap();
+    remake(&world, &[id]);
+    let stop = || agent.event("Stop", &world.person(), "", &serde_json::json!({}));
+    let reply = stop();
+    assert_eq!(reply["decision"], "block", "{reply}");
+    assert!(
+        reply["reason"]
+            .as_str()
+            .unwrap()
+            .contains("error: wrong folder")
+    );
+    assert!(stop().is_null());
+}
+
+#[test]
+fn own_verdict_of_an_earlier_commit_is_not_lost_behind_a_later_one() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = world.folder("one");
+    fs::write(
+        world.notes(&folder).join("langspan-session"),
+        format!("claude-code.{ONE}"),
+    )
+    .unwrap();
+    let first = original_piece(&world, &folder);
+    fs::write(folder.join("two.txt"), "two\n").unwrap();
+    git(&folder, &["add", "two.txt"]);
+    git(&folder, &["commit", "-m", "two.txt"]);
+    assert!(world.line(&folder, &["follow"]).0);
+    fs::write(world.place().join(format!("{first}.log")), "").unwrap();
+    remake(&world, std::slice::from_ref(&first));
+    let reply = agent.event("Stop", &world.person(), "", &serde_json::json!({}));
+    let reason = reply["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains(&format!("took your commit {first:.10} out")),
+        "{reply}"
+    );
+}
