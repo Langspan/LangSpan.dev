@@ -122,7 +122,7 @@ For something bigger, tell your agent in Claude Code, Codex or Antigravity: "Sta
 ## FAQ
 
 **I already give each agent its own worktree. Why would I need this?**<br>
-Worktrees keep agents out of each other's files, but the surprise comes when you merge. LangSpan tells each agent what the others are working on before it gets that far. It also makes a copy of the project for each agent.
+Worktrees keep agents out of each other's files, but the surprise comes when you merge. LangSpan tells each agent what the others are working on before it gets that far. It also makes a copy of the project for each agent. In our test with Claude Code, four agents at a time brought their work to main about a third sooner than in plain worktrees. [How we tested](docs/evidence/three-ways-of-working/README.md)
 
 **Can't Claude Code do this by itself?**<br>
 Partly. Its sessions can send each other messages. LangSpan also connects your other tools, tells agents about each other without anyone writing a message, and tests and pushes what they finish.
