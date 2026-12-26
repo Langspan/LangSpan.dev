@@ -709,7 +709,14 @@ fn selected(
 }
 
 pub(crate) fn announced(state: &Path, root: &Path, session: &str, start: bool) -> Option<PathBuf> {
-    let (folder, note) = eligible(state, root, session, !start)?;
+    let (own, name, folder) = selected(state, root, session, !start)?;
+    if is_newer_than(&own.join(format!("{name}.{FAILED}")), STARTS_IN)
+        || folder.exists() && (!start || !is_ready(&folder))
+    {
+        return None;
+    }
+    eligible(state, root, &own, &folder)?;
+    let note = own.join(format!("{name}.told"));
     folder.to_str().filter(|p| !p.contains(char::is_control))?;
     if let Ok(mut file) = fs::File::options().create(true).append(true).open(note) {
         let _ = file.write_all(b"folder\n");
@@ -717,24 +724,21 @@ pub(crate) fn announced(state: &Path, root: &Path, session: &str, start: bool) -
     Some(folder)
 }
 
-fn eligible(state: &Path, root: &Path, session: &str, prompt: bool) -> Option<(PathBuf, PathBuf)> {
-    let (own, name, folder) = selected(state, root, session, prompt)?;
+fn eligible(state: &Path, root: &Path, own: &Path, folder: &Path) -> Option<()> {
     if !own.join(ON).exists()
-        || is_off(state, &own)
+        || is_off(state, own)
         || own.join(NOT_ON).exists()
-        || is_newer_than(&own.join(format!("{name}.{FAILED}")), STARTS_IN)
         || crate::fs::local::check_private_directory(folder.parent()?).is_err()
-        || folder.exists() && (prompt || !is_ready(&folder))
     {
         return None;
     }
     let read =
         |dir, key| String::from_utf8(crate::fs::file_state::read_within(dir, key, 4096)??).ok();
-    let lands = read(&own, LANDS)?;
+    let lands = read(own, LANDS)?;
     let (_, onto) = lands.split_once('\n')?;
     let head = read(root, ".git/HEAD")?;
     let branch = head.trim_end().strip_prefix("ref: refs/heads/")?;
-    (branch == onto && branch != ".invalid").then(|| (folder, own.join(format!("{name}.told"))))
+    (branch == onto && branch != ".invalid").then_some(())
 }
 
 pub(crate) fn prepare(
@@ -747,14 +751,22 @@ pub(crate) fn prepare(
     let (root, true) = checkout_of(cwd)? else {
         return None;
     };
-    let (folder, _) = eligible(state, &root, session, false)?;
+    let (own, name, folder) = selected(state, &root, session, false)?;
     if is_ready(&folder) || !targets.any(|p| p.starts_with(&folder)) {
         return None;
     }
-    match make(state, &root, &folder, session, until) {
+    let failed = own.join(format!("{name}.{FAILED}"));
+    if is_newer_than(&failed, STARTS_IN) {
+        return Some(Own::Never(
+            fs::read_to_string(failed).unwrap_or_else(|e| e.to_string()),
+        ));
+    }
+    eligible(state, &root, &own, &folder)?;
+    let state = std::path::absolute(state).ok()?;
+    match make(&state, &root, &folder, session, until) {
         Ok(true) => None,
         Ok(false) => {
-            let left = seconds_left(&place_of(state, &root)?, &folder);
+            let left = seconds_left(&own, &folder);
             Some(Own::Soon(folder, left))
         }
         Err(why) => Some(Own::Never(why.to_string())),

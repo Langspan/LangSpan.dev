@@ -107,6 +107,20 @@ fn grok_build_or_antigravity_alone_gets_its_own_copy_and_its_commit_lands() {
 }
 
 #[test]
+fn announced_folder_is_left_to_the_checkout_refusal_in_antigravity() {
+    let world = World::new();
+    world.on();
+    let tool = world.tool("antigravity");
+    for reply in [tool.starts(), tool.goes_on(0)] {
+        assert!(
+            !reply.contains("make every change in your own folder"),
+            "{reply}"
+        );
+    }
+    assert!(tool.writes(&world.person()).contains("It is ready:"));
+}
+
+#[test]
 fn antigravity_with_two_projects_open_starts_landing_in_both() {
     let world = World::new();
     let _daemon = world.coordinator();

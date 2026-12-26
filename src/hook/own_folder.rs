@@ -61,7 +61,7 @@ pub(super) fn tell_news(config: &Config, reply: &mut Reply, event: &str, session
     }
     let start = event == "SessionStart" || config.native_grok && event == "PostToolUse";
     let session = crate::ids::derived_from(session).unwrap_or(session);
-    if config.vendor.commits_directly()
+    if config.vendor.announces_folder()
         && let Some(path) = announced(&config.state_dir, &config.root, session, start)
     {
         let path = path.display();
@@ -88,17 +88,20 @@ pub(super) fn prepare_target(
     let state = &config.state_dir;
     let target = file.or(shell).unwrap_or_default();
     if !deadline.pre_tool
-        || !config.vendor.commits_directly()
+        || !config.vendor.announces_folder()
         || !target.contains(crate::git::agents::FOLDERS)
     {
         return Ok(());
     }
     let cwd = cwd.map(Path::new).unwrap_or(&config.root);
+    let host = crate::ids::derived_from(host).unwrap_or(host);
     let session = format!("{}.{host}", config.source());
     let found = crate::shell::written::written(shell.unwrap_or_default(), cwd);
     let first = file.map(PathBuf::from).or(found.first_cd);
     let paths = first.into_iter().chain(found.known).chain(found.unknown);
-    if let Some(reason) = prepare(state, cwd, &session, paths, deadline.by - TO_ANSWER) {
+    if let Some(until) = deadline.by.checked_sub(TO_ANSWER)
+        && let Some(reason) = prepare(state, cwd, &session, paths, until)
+    {
         return Err(refusal(reason, "This checkout is the person's."));
     }
     Ok(())

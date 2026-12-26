@@ -80,8 +80,8 @@ impl Vendor {
         self == Self::ClaudeCode && start == Some("resume")
     }
 
-    pub(crate) fn commits_directly(self) -> bool {
-        self != Self::Codex
+    pub(crate) fn announces_folder(self) -> bool {
+        self == Self::ClaudeCode
     }
 }
 

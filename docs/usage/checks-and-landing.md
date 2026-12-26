@@ -32,8 +32,13 @@ branch when they pass.
 
 The folder is a small clone under LangSpan's state directory. It uses the
 objects of your repository, and on APFS and Btrfs unchanged files take no extra
-room. A subagent gets one too, at its first write; one that only reads gets
-none. Codex gets one once setup has allowed its sandbox to write there.
+room. In Claude Code and Grok Build, LangSpan tells the agent its folder at
+the start and makes it when the agent first goes there. In “accept edits”
+mode, Claude Code asks you once before the agent uses Git in its folder,
+while in auto mode Claude Code decides on its own.
+
+Subagents that only read need no folder. Codex gets one once setup has
+allowed its sandbox to write there.
 Start Codex in your own checkout: started directly inside an agent's folder, it
 cannot commit there, because its sandbox protects the `.git` where it starts.
 

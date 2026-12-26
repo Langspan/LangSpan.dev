@@ -66,6 +66,69 @@ fn prompt(agent: &Agent) -> String {
 }
 
 #[test]
+fn announced_folder_with_relative_state_from_outside_the_checkout() {
+    let world = World::new();
+    world.on();
+    let folder = announced(&world.agent(ONE));
+    let mut hook = world.command(support::langspan_executable(), &world.base);
+    hook.args([
+        "hook",
+        "claude-code",
+        "--state-dir",
+        "state",
+        "--budget-ms",
+        "4000",
+    ]);
+    let event = json!({
+        "session_id": ONE, "cwd": world.person(), "hook_event_name": "PreToolUse",
+        "tool_name": "Write", "tool_use_id": "first",
+        "tool_input": {"file_path": folder.join("first.txt"), "content": "x"}
+    });
+    let output = support::hook_output(&mut hook, &event);
+    assert!(folder.join("check.sh").exists(), "{output:?}");
+}
+
+#[test]
+fn announced_folder_matches_a_derived_session() {
+    let world = World::new();
+    world.on();
+    first_write(&world.agent(&format!("{ONE}.w1234abcd")));
+}
+
+#[test]
+fn announced_folder_is_made_where_something_else_was_left() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = announced(&agent);
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("left"), "kept").unwrap();
+    agent
+        .runs(&format!("cd {} && echo x > first.txt", folder.display()))
+        .unwrap();
+    assert!(folder.join("check.sh").exists() && !folder.join("left").exists());
+    let all = fs::read_dir(folder.parent().unwrap()).unwrap().flatten();
+    let kept = all.filter(|one| one.path().join("left").exists()).count();
+    assert_eq!(kept, 1);
+}
+
+#[test]
+fn announced_folder_reports_a_recent_failure() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = announced(&agent);
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    fs::write(world.own_place().join(format!("{name}.failed")), "no space").unwrap();
+    let input = json!({"file_path": folder.join("first.txt"), "content": "x"});
+    let reply = agent.event("PreToolUse", &world.person(), "Write", &input);
+    let output = &reply["hookSpecificOutput"];
+    assert_eq!(output["permissionDecision"], "deny");
+    let reason = output["permissionDecisionReason"].as_str().unwrap();
+    assert!(reason.contains("cannot be made") && reason.contains("no space"));
+}
+
+#[test]
 fn announced_folder_before_landing_consent() {
     let world = World::new();
     world.on();
