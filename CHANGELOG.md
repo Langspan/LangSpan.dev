@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.76.0](https://github.com/Langspan/LangSpan.dev/compare/v0.75.0...v0.76.0) (2026-12-26)
+
+
+### Features
+
+* an agent knows its own folder before its first change ([#2027](https://github.com/Langspan/LangSpan.dev/issues/2027)) ([8293580](https://github.com/Langspan/LangSpan.dev/commit/8293580b5cbc3c19effad732eb50014681cd21f0))
+
+
+### Bug fixes
+
+* a new project at an old path no longer gets the old project's folders ([#2024](https://github.com/Langspan/LangSpan.dev/issues/2024)) ([7878656](https://github.com/Langspan/LangSpan.dev/commit/7878656d492fcde199f168824b4095f1c06b8d0c))
+* the status line counts an agent in its own folder once ([#2023](https://github.com/Langspan/LangSpan.dev/issues/2023)) ([1aced5c](https://github.com/Langspan/LangSpan.dev/commit/1aced5ca98cc6e6c6975b12bc39900ac4539a73b))
+
+
+### Build and dependencies
+
+* **deps:** SQLite 3.55.0 through rusqlite 0.44.0, and tree-sitter 0.27.3 ([#2021](https://github.com/Langspan/LangSpan.dev/issues/2021)) ([f4f1c2e](https://github.com/Langspan/LangSpan.dev/commit/f4f1c2e753eb352981780118d3e9d7cdd99e1e63))
+
 ## [0.75.0](https://github.com/Langspan/LangSpan.dev/compare/v0.74.4...v0.75.0) (2026-12-26)
 
 
