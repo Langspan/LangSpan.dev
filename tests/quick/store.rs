@@ -1096,8 +1096,9 @@ fn a_retry_whose_events_a_compaction_removed_is_refused() {
     let wall = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(start));
     let open = |path: &Path| {
         let wall = wall.clone();
-        Store::open_with_wall_clock(
+        Store::open_with_clocks(
             path,
+            None,
             Box::new(move || wall.load(std::sync::atomic::Ordering::Relaxed)),
         )
         .unwrap()

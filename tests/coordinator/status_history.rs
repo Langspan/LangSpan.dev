@@ -229,8 +229,9 @@ fn session_end_audits_an_idle_session_across_daemon_restart() {
     let mut f = Fixture::new();
     let hour_ago = langspan::store::wall_now_ms() - 3_600_000;
     {
-        let mut store = Store::open_with_wall_clock(
+        let mut store = Store::open_with_clocks(
             &f.state_dir().join("state.sqlite3"),
+            None,
             Box::new(move || hour_ago),
         )
         .unwrap();

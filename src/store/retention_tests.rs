@@ -26,8 +26,9 @@ impl Log {
 
     fn open(&self, name: &str) -> Store {
         let wall = self.wall.clone();
-        Store::open_with_wall_clock(
+        Store::open_with_clocks(
             &self.path(name),
+            None,
             Box::new(move || wall.load(Ordering::Relaxed)),
         )
         .unwrap()

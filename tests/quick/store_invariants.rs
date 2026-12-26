@@ -100,7 +100,7 @@ impl Wall {
 
     fn open(&self, path: &Path) -> Store {
         let clock = self.0.clone();
-        Store::open_with_wall_clock(path, Box::new(move || clock.load(Ordering::Relaxed)))
+        Store::open_with_clocks(path, None, Box::new(move || clock.load(Ordering::Relaxed)))
             .expect("open store with controllable wall clock")
     }
 }

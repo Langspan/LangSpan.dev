@@ -337,17 +337,19 @@ fn encode_events_for_commit(events: &[Event]) -> StoreResult<Vec<String>> {
 
 impl Store {
     pub fn open(path: &Path) -> StoreResult<Self> {
-        Self::open_with_wall_clock(path, Box::new(wall_now_ms))
+        Self::open_with_clocks(path, None, Box::new(wall_now_ms))
     }
 
     /// Open with the wall clock that stamps records' ages for retention.
-    pub fn open_with_wall_clock(
+    pub fn open_with_clocks(
         path: &Path,
+        clock_ms: Option<u64>,
         wall_ms: Box<dyn Fn() -> u64 + Send>,
     ) -> StoreResult<Self> {
         Self::open_with(
             path,
             StoreEnv {
+                clock_ms: clock_ms.unwrap_or_else(crate::time::clock::now_ms),
                 wall_ms,
                 faults: &faults::NoFaults,
                 build_version: env!("CARGO_PKG_VERSION"),
@@ -357,6 +359,7 @@ impl Store {
 
     pub(crate) fn open_with(path: &Path, env: StoreEnv<'_>) -> StoreResult<Self> {
         let StoreEnv {
+            clock_ms,
             wall_ms,
             faults,
             build_version,
@@ -418,7 +421,7 @@ impl Store {
         };
         let anchor = ClockAnchor {
             generation,
-            clock_ms: crate::time::clock::now_ms(),
+            clock_ms,
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
@@ -890,6 +893,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("langspan-{name}-{}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
         let env = faults::StoreEnv {
+            clock_ms: 1_000,
             wall_ms: Box::new(|| 1_000),
             faults: &faults::NoFaults,
             build_version: env!("CARGO_PKG_VERSION"),
@@ -1175,6 +1179,7 @@ mod tests {
                 Store::open_with(
                     &path,
                     StoreEnv {
+                        clock_ms: 1_000,
                         wall_ms: Box::new(|| 1_000),
                         faults: &faults::NoFaults,
                         build_version,

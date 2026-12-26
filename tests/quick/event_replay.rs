@@ -53,7 +53,7 @@ fn open(path: &Path, wall: &Arc<AtomicU64>) -> Store {
         .open(path)
         .unwrap();
     let wall = wall.clone();
-    Store::open_with_wall_clock(path, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
+    Store::open_with_clocks(path, None, Box::new(move || wall.load(Ordering::Relaxed))).unwrap()
 }
 
 fn head(path: &Path) -> u64 {
