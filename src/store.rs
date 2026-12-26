@@ -349,7 +349,7 @@ impl Store {
         Self::open_with(
             path,
             StoreEnv {
-                clock_ms: clock_ms.unwrap_or_else(crate::time::clock::now_ms),
+                clock_ms,
                 wall_ms,
                 faults: &faults::NoFaults,
                 build_version: env!("CARGO_PKG_VERSION"),
@@ -421,7 +421,7 @@ impl Store {
         };
         let anchor = ClockAnchor {
             generation,
-            clock_ms,
+            clock_ms: clock_ms.unwrap_or_else(crate::time::clock::now_ms),
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
@@ -893,7 +893,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("langspan-{name}-{}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
         let env = faults::StoreEnv {
-            clock_ms: 1_000,
+            clock_ms: Some(1_000),
             wall_ms: Box::new(|| 1_000),
             faults: &faults::NoFaults,
             build_version: env!("CARGO_PKG_VERSION"),
@@ -1179,7 +1179,7 @@ mod tests {
                 Store::open_with(
                     &path,
                     StoreEnv {
-                        clock_ms: 1_000,
+                        clock_ms: Some(1_000),
                         wall_ms: Box::new(|| 1_000),
                         faults: &faults::NoFaults,
                         build_version,

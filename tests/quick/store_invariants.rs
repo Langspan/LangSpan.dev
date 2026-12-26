@@ -99,8 +99,13 @@ impl Wall {
     }
 
     fn open(&self, path: &Path) -> Store {
-        let clock = self.0.clone();
-        Store::open_with_clocks(path, None, Box::new(move || clock.load(Ordering::Relaxed)))
+        self.open_at(path, None)
+    }
+
+    fn open_at(&self, path: &Path, clock_ms: Option<u64>) -> Store {
+        let wall = self.0.clone();
+        let wall = Box::new(move || wall.load(Ordering::Relaxed));
+        Store::open_with_clocks(path, clock_ms, wall)
             .expect("open store with controllable wall clock")
     }
 }
@@ -785,14 +790,14 @@ proptest! {
             );
         }
 
-        let wall = harness.wall.clone();
+        let (wall, now) = (harness.wall.clone(), Some(harness.mono_ms));
         drop(harness);
         let (_, full_state) = state_at(&backup, None).expect("full replay");
         let (_, compacted_state) = state_at(&path, None).expect("compacted replay");
         assert_same_state_modulo_anchor(&full_state, &compacted_state)?;
 
-        let reopened_full = wall.open(&backup);
-        let reopened_compacted = wall.open(&path);
+        let reopened_full = wall.open_at(&backup, now);
+        let reopened_compacted = wall.open_at(&path, now);
         assert_same_state_modulo_anchor(reopened_full.state(), reopened_compacted.state())?;
     }
 
