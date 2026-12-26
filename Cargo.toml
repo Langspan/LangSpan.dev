@@ -12,7 +12,7 @@ homepage = "https://langspan.dev"
 
 [package]
 name = "langspan"
-version = "0.75.0"
+version = "0.76.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
