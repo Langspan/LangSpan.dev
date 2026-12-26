@@ -16,9 +16,8 @@ const ALIAS: &str =
 const UNREADABLE: &str =
     "Simplify this line. LangSpan cannot read it, and it names a way round Git's check of a push.";
 
-const RUN_TEXT: &[&str] = &[
-    "sh", "ash", "bash", "dash", "zsh", "ksh", "mksh", "fish", "eval", "env", "su", "trap", "watch",
-];
+const SHELLS: &[&str] = &["sh", "ash", "bash", "dash", "zsh", "ksh", "mksh", "fish"];
+const RUN_TEXT: &[&str] = &["eval", "env", "su", "trap", "watch"];
 const PUSH_PROGRAMS: &[&str] = &["git-push", "git-send-pack", "git-http-push"];
 const RUN_BY_GIT: &[&str] = &[
     "config",
@@ -182,7 +181,7 @@ fn joined(words: &[Word]) -> String {
 
 impl PushText {
     fn read(&mut self, text: &str, nesting: usize) {
-        let commands = match Lexer::new(text).commands() {
+        let mut commands = match Lexer::new(text).commands() {
             Ok(commands) if nesting <= MAX_NESTING && text.len() <= MAX_GIT_COMMAND_BYTES => {
                 commands
             }
@@ -195,16 +194,23 @@ impl PushText {
                 return self.refuse(round, UNREADABLE);
             }
         };
-        let into_a_shell = commands.iter().any(|command| runs_text(&command.words));
+        let mut into_a_shell = false;
+        for command in commands.iter_mut().rev() {
+            into_a_shell = reads_script(&command.words) || command.pipes_to_next && into_a_shell;
+            if !into_a_shell {
+                command.input = None;
+            }
+        }
+        let runs_arguments = commands.iter().any(|command| runs_text(&command.words));
         for command in &commands {
             for text in &command.substituted {
                 self.read(text, nesting + 1);
             }
-            self.command(command, into_a_shell, nesting);
+            self.command(command, runs_arguments, nesting);
         }
     }
 
-    fn command(&mut self, command: &Command, into_a_shell: bool, nesting: usize) {
+    fn command(&mut self, command: &Command, runs_arguments: bool, nesting: usize) {
         let words = command.words.as_slice();
         let printed = matches!(words.first().map(name), Some("echo" | "printf"));
         let pushes = words.iter().any(|word| word.text == "push");
@@ -246,7 +252,7 @@ impl PushText {
             self.pushes = true;
             self.refuse(true, SKIPS);
         }
-        if into_a_shell && (git.is_none() || printed) {
+        if runs_arguments && (git.is_none() || printed) {
             let arguments = joined(words.get(1..).unwrap_or_default());
             let input = command.input.as_deref().unwrap_or_default();
             for text in [arguments.as_str(), input] {
@@ -338,7 +344,17 @@ fn directory(word: &Word) -> Option<String> {
 }
 
 fn runs_text(words: &[Word]) -> bool {
-    words.iter().any(|word| RUN_TEXT.contains(&name(word)))
+    words
+        .iter()
+        .any(|word| SHELLS.contains(&name(word)) || RUN_TEXT.contains(&name(word)))
+}
+
+fn reads_script(words: &[Word]) -> bool {
+    let Some((program, args)) = command_words(words).split_first() else {
+        return false;
+    };
+    SHELLS.contains(&name(program))
+        || name(program) == "ssh" && args.iter().skip(1).any(|word| SHELLS.contains(&name(word)))
 }
 
 #[cfg(test)]

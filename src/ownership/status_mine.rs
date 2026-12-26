@@ -107,10 +107,12 @@ impl MineStatus {
             out.push(format!("Only the first {MINE_LISTED} files are listed."));
         }
         if self.others > 0 {
-            out.push(format!(
-                "{} changed file(s) hold other sessions' lines.",
-                self.others
-            ));
+            let whose = if self.files.is_empty() {
+                "belong to other sessions"
+            } else {
+                "hold other sessions' lines"
+            };
+            out.push(format!("{} changed file(s) {whose}.", self.others));
         }
         out.join("\n")
     }

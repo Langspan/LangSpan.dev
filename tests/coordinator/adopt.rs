@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "adopt/took_nothing.rs"]
+mod took_nothing;
+
 use crate::support;
 use support::git;
 

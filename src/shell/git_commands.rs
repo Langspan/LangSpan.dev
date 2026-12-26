@@ -437,6 +437,7 @@ pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
     pub(super) input: Option<String>,
+    pub(super) pipes_to_next: bool,
     pub(super) writes: Vec<Word>,
     pub(super) ends_a_subshell: bool,
 }
@@ -549,7 +550,8 @@ impl Lexer {
                         }
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
-                    if segments.last().is_some_and(|last| !last.words.is_empty()) {
+                    if let Some(last) = segments.last_mut().filter(|last| !last.words.is_empty()) {
+                        last.pipes_to_next = c == '|' && self.peek(0) != Some('|');
                         segments.push(Command::default());
                     }
                 }

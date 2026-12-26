@@ -815,6 +815,44 @@ fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
 }
 
 #[test]
+fn a_file_left_out_as_nobodys_is_offered_by_name_unless_another_session_changed_it_too() {
+    let f = Fixture::new();
+    f.claude_writes(ALICE, "alice-new", "my notes.txt", "by Alice\n");
+    f.claude_edits(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
+    f.shared(BOB, "line 18\n", "line 18, by Bob\n");
+    for file in ["a.txt", "my notes.txt"] {
+        fs::write(f.work().join(file), f.read(file) + "by hand\n").unwrap();
+    }
+    let by_hand = f
+        .read("shared.txt")
+        .replace("line 3\n", "line 3, by hand\n");
+    fs::write(f.work().join("shared.txt"), by_hand).unwrap();
+
+    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_command("Alice"));
+    let ran = ran.unwrap();
+    let text = said(&ran);
+    assert_eq!(ran.status.code(), Some(1), "{text}");
+    assert!(!text.contains("git commit"), "{text}");
+    assert!(
+        text.contains("`langspan commit --mine -m \"...\" a.txt 'my notes.txt'`"),
+        "{text}"
+    );
+    assert!(text.contains("elsewhere in shared.txt, so"), "{text}");
+
+    let shared = f.command("commit --mine -m Alice shared.txt");
+    let refused = f.bash_call(ALICE, "alice-shared", &shared).1.unwrap();
+    assert_eq!(refused.status.code(), Some(1), "{}", said(&refused));
+    assert!(said(&refused).contains(BOB), "{}", said(&refused));
+
+    let offered = f.command("commit --mine -m \"...\" a.txt 'my notes.txt'");
+    let taken = f.bash_call(ALICE, "alice-named", &offered).1.unwrap();
+    assert!(taken.status.success(), "{}", said(&taken));
+    assert_eq!(f.head("a.txt"), "alpha, by Alice\nby hand\n");
+    assert_eq!(f.status(), " M shared.txt\n");
+}
+
+#[test]
 fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_its_own() {
     let f = Fixture::new();
     f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
@@ -1589,6 +1627,11 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
         text.contains("Nothing of this session's is uncommitted"),
         "{text}"
     );
+    assert!(
+        text.contains("2 changed file(s) belong to other sessions."),
+        "{text}"
+    );
+    assert!(!text.contains("hold other sessions' lines"), "{text}");
 }
 
 #[test]

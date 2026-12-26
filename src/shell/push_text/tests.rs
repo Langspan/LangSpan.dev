@@ -118,6 +118,36 @@ const ORDINARY: &[&str] = &[
 ];
 
 #[test]
+fn unrelated_shells_do_not_run_heredoc_data() {
+    let note =
+        "cat > notes.md <<'E'\n- **Branch clean-up:** a push in between was lost, says git.\nE";
+    for command in [
+        note.to_owned(),
+        format!("{note}\nbash -c true"),
+        format!("bash -c true && {note}"),
+        "cat <<'E' || sh\ngit push --no-verify\nE".to_owned(),
+        "sh | cat <<'E'\ngit push --no-verify\nE".to_owned(),
+        "cat > notes <<'N'; bash <<'S'\ngit push --no-verify\nN\ntrue\nS".to_owned(),
+        "cat <<'E' | grep bash; sh -c true\ngit push --no-verify\nE".to_owned(),
+    ] {
+        assert_eq!(push_text(&command), PushText::default(), "{command}");
+    }
+}
+
+#[test]
+fn shells_keep_reading_heredoc_scripts() {
+    for reader in [
+        "bash <<E",
+        "cat <<E | sh",
+        "ssh host bash <<E",
+        "cat <<E | cat | sh",
+    ] {
+        let command = format!("{reader}\ngit push --no-verify\nE");
+        assert_eq!(push_text(&command).round, Some(SKIPS), "{command}");
+    }
+}
+
+#[test]
 fn ordinary_commands_and_words_in_data_are_not_held() {
     round(None, DATA);
     round(None, ORDINARY);

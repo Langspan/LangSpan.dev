@@ -1,5 +1,6 @@
+use super::placed_briefing::briefing;
 use super::*;
-use langspan_core::{Briefing, Message, PeerWork, RecentPath};
+use langspan_core::{Message, PeerWork, RecentPath};
 
 #[test]
 fn a_peer_whose_only_news_is_its_status_is_said() {
@@ -177,31 +178,12 @@ fn the_full_views_command_takes_only_room_left_over() {
 }
 
 fn peer(id: &str, path: &str) -> PeerWork {
-    PeerWork {
-        session_id: format!("codex.{id}"),
-        workspace_id: "w".into(),
-        workspace_root: "/repos/app".into(),
-        same_workspace: true,
-        branch_ref: Some("refs/heads/main".into()),
-        liveness: None,
-        ended: false,
-        summary: Some("task".into()),
-        intent: None,
-        editing: vec![path.into(); 8],
-        recent: vec![
-            RecentPath {
-                path: path.into(),
-                age_ms: 1_000,
-                elsewhere: false,
-            };
-            8
-        ],
-        overlap: vec![path.into(); 8],
-        target_overlap: Vec::new(),
-        more_shared: 0,
-        relation: None,
-        place_told: false,
-    }
+    let paths = vec![path.into(); 8];
+    let mut peer = placed_briefing::peer(id, &paths);
+    peer.summary = Some("task".into());
+    peer.editing = paths.clone();
+    peer.overlap = paths;
+    peer
 }
 
 fn targeting(id: &str, path: &str) -> PeerWork {
@@ -236,30 +218,6 @@ fn a_task_pointing_at_your_files_is_said_first_and_within_the_caps() {
     }
     assert!(text.contains("task points at your files"), "{text}");
     assert!(text.contains("other session(s)"), "{text}");
-}
-
-fn briefing(peers: Vec<PeerWork>) -> Briefing {
-    Briefing {
-        session_id: "claude-code.me".into(),
-        changed: true,
-        peers,
-        omitted_peers: 0,
-        sharing: None,
-        unchanged: 0,
-        delta: false,
-        stale_reads: Vec::new(),
-        interface_changes: Vec::new(),
-        interface_notice_ids: Vec::new(),
-        inflight: Vec::new(),
-        omitted_changes: 0,
-        notes: Vec::new(),
-        messages: Vec::new(),
-        more_messages: 0,
-        checkout_changes: Vec::new(),
-        uncoordinated: Vec::new(),
-        left_work: Vec::new(),
-        recent: None,
-    }
 }
 
 fn inflight(name: &str, value: &str) -> langspan_core::InflightNotice {
@@ -587,9 +545,28 @@ fn the_longest_possible_peers_stay_within_the_cap_and_the_first_is_kept() {
     assert!(text.contains("shares files with your work"), "{text}");
 }
 
+fn long_signature_change() -> langspan_core::InterfaceChange {
+    langspan_core::InterfaceChange {
+        name: "f".repeat(100),
+        kind: "function".into(),
+        change: "signature_changed".into(),
+        before: Some("b".repeat(240)),
+        after: Some("a".repeat(240)),
+        after_name: None,
+        before_name: None,
+        evidence: None,
+        before_path: None,
+        private: false,
+        before_arity: None,
+        after_arity: None,
+        before_count: None,
+        after_count: None,
+    }
+}
+
 #[test]
 fn notices_notes_and_interface_changes_share_the_cap() {
-    use langspan_core::{InterfaceChange, InterfaceImpact, Note, StaleRead};
+    use langspan_core::{InterfaceImpact, Note, StaleRead};
     let long = "x".repeat(250);
     let mut full = briefing(vec![peer("p", "src/a.rs")]);
     full.stale_reads = (0..8)
@@ -615,22 +592,7 @@ fn notices_notes_and_interface_changes_share_the_cap() {
         .map(|_| InterfaceImpact {
             path: format!("src/{long}.rs"),
             by_session: Some("codex.s".into()),
-            changes: vec![InterfaceChange {
-                name: "f".repeat(100),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some("b".repeat(240)),
-                after: Some("a".repeat(240)),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![long_signature_change()],
             affected: vec![format!("src/{long}.rs")],
             more: 0,
             age_ms: 1,
@@ -651,28 +613,13 @@ fn assert_footer_kept(text: &str) {
 
 #[test]
 fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
-    use langspan_core::{InterfaceChange, InterfaceImpact};
+    use langspan_core::InterfaceImpact;
     let mut full = briefing(Vec::new());
     full.interface_changes = (0..4)
         .map(|n| InterfaceImpact {
             path: format!("src/{n}{}.rs", "p".repeat(120)),
             by_session: Some("codex.s".into()),
-            changes: vec![InterfaceChange {
-                name: "f".repeat(100),
-                kind: "function".into(),
-                change: "signature_changed".into(),
-                before: Some("b".repeat(240)),
-                after: Some("a".repeat(240)),
-                after_name: None,
-                before_name: None,
-                evidence: None,
-                before_path: None,
-                private: false,
-                before_arity: None,
-                after_arity: None,
-                before_count: None,
-                after_count: None,
-            }],
+            changes: vec![long_signature_change()],
             affected: vec![format!("src/{n}{}.rs", "m".repeat(120))],
             more: 0,
             age_ms: 1,

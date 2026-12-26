@@ -158,6 +158,10 @@ fn hook_timeout_message_names_the_real_deadline() {
     assert_eq!(format_timeout(Duration::ZERO), "0 seconds");
     assert_eq!(format_timeout(Duration::from_millis(250)), "250 ms");
     assert_eq!(format_timeout(Duration::from_millis(1500)), "1.5s");
+}
+
+#[test]
+fn hook_timeout_tells_where_to_move_slow_checks() {
     let dir = std::env::temp_dir().join(private_name());
     fs::create_dir(&dir).unwrap();
     let hook = dir.join("pre-commit");
@@ -174,7 +178,7 @@ fn hook_timeout_message_names_the_real_deadline() {
             .unwrap_err();
         assert_eq!(
             error,
-            "the pre-commit hook did not finish within 200 ms and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again"
+            "the pre-commit hook did not finish within 200 ms and was stopped. Move slow checks from the commit hook to the landing check defined by `gate` in `.langspan/land.json`, then commit again"
         );
     }
     fs::remove_dir_all(dir).unwrap();

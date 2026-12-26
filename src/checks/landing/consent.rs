@@ -232,12 +232,8 @@ fn target(root: &Path, remote: &str) -> Result<(Vec<String>, String), Error> {
 }
 
 fn words(gate: &[String]) -> String {
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c);
-    let word = |word: &String| match !word.is_empty() && word.chars().all(is_plain) {
-        true => word.clone(),
-        false => crate::hosts::vendor::quote(word),
-    };
-    gate.iter().map(word).collect::<Vec<_>>().join(" ")
+    let words = gate.iter().map(|word| crate::hosts::vendor::word(word));
+    words.collect::<Vec<_>>().join(" ")
 }
 
 impl Facts {
