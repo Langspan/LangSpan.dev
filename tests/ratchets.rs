@@ -539,12 +539,15 @@ fn a_build_that_fails_at_once_leaves_no_watchdog_that_holds_the_output() {
         builder.dir.join("fake/cargo"),
         "#!/bin/sh\nsleep 0.4\nexit 1\n",
     );
+    let start = std::time::Instant::now();
     let output = builder
         .command(500, true)
         .env("BASH_ENV", slow)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_secs(120), "{took:?}");
 }
 
 #[cfg(unix)]
