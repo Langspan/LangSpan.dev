@@ -50,6 +50,7 @@ const GIT_WRITING: &[&str] = &[
     "revert",
     "rm",
     "switch",
+    "update-ref",
 ];
 const GIT_LISTS: &[&str] = &[
     "-l",
@@ -191,6 +192,13 @@ impl Written {
             "stash" => self.stashes.push((here.dir, here.is_known)),
             "branch" | "tag" | "remote" | "config" | "worktree" if lists || first.is_none() => {}
             "branch" => self.put(here),
+            "checkout-index" => {
+                let to = words.iter().find_map(|word| {
+                    let text = word.text.strip_prefix("--prefix=")?.to_owned();
+                    Some(Word { text, ..*word })
+                });
+                self.put(to.map_or_else(|| here.clone(), |to| here.place(&to)));
+            }
             name if GIT_WRITING.contains(&name) => self.put(here),
             name if GIT_LOOKING.contains(&name) => {}
             _ => self.unknown.push(here.dir),
@@ -248,4 +256,37 @@ fn place(word: &Word, dir: &Path) -> Option<PathBuf> {
     }
     let pattern = word.text.contains(['*', '?', '[', '{']) && !word.text.starts_with(['/', '~']);
     pattern.then(|| dir.join(&word.text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn places(command: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let found = written(command, Path::new("/repo"));
+        (found.known, found.unknown)
+    }
+
+    #[test]
+    fn git_plumbing_that_writes_is_a_write_and_reading_is_not() {
+        for (command, place) in [
+            ("git update-ref refs/heads/main HEAD~1", "/repo"),
+            ("git update-ref -d refs/heads/old", "/repo"),
+            ("git -C /other update-ref --stdin", "/other"),
+            ("git checkout-index -f -a", "/repo"),
+            ("git checkout-index -a --prefix=/away/", "/away/"),
+        ] {
+            assert_eq!(places(command), (vec![place.into()], vec![]), "{command}");
+        }
+        let unsure = places("git checkout-index -a --prefix=\"$T/\"");
+        assert_eq!(unsure, (vec![], vec!["/repo".into()]));
+        for command in [
+            "git symbolic-ref --short HEAD",
+            "git rev-parse HEAD",
+            "git show-ref --heads",
+            "git log --grep update-ref",
+        ] {
+            assert_eq!(places(command).0, Vec::<PathBuf>::new(), "{command}");
+        }
+    }
 }

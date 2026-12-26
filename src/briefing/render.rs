@@ -438,7 +438,7 @@ pub(crate) fn render_peers_placed(
                 format!(
                     "{} (edited by session {}, {})",
                     quoted(&stale.path),
-                    clean(&stale.session_id, 48),
+                    clean(&stale.session_id, 128),
                     age(stale.age_ms)
                 )
             })

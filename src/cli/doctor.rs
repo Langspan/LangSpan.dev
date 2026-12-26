@@ -46,7 +46,8 @@ fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::Client
             format!("Coordinator not ready at {directory}: {error}.")
         }
         error => format!(
-            "Coordinator not reachable at {directory}: {error}. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here."
+            "Coordinator not reachable at {directory}: {error}. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here. Its log is {}.",
+            client::log_path(state_dir).display()
         ),
     }
 }

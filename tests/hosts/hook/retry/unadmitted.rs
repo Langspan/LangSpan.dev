@@ -81,6 +81,7 @@ fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
 
     f.stop();
     start_with_reader_gate(&mut f);
-    let (_, out, _) = support::cli(&f.state_dir(), &["status"]);
+    let (code, out, err) = support::cli(&f.state_dir(), &["status"]);
+    assert_eq!(code, 0, "{err}");
     assert!(!out.contains("this generation: 1"), "{out}");
 }
