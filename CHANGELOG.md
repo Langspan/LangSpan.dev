@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.74.4](https://github.com/Langspan/LangSpan.dev/compare/v0.74.3...v0.74.4) (2026-12-26)
+
+
+### Bug fixes
+
+* a recorded decision never keeps a secret, and rules from comments are checked ([#1999](https://github.com/Langspan/LangSpan.dev/issues/1999)) ([799c8e4](https://github.com/Langspan/LangSpan.dev/commit/799c8e46b768dbb3fa2f1b758e31d15c62b480a8))
+* the first Claude Code session after setup can work in its own folder ([#1997](https://github.com/Langspan/LangSpan.dev/issues/1997)) ([81a911e](https://github.com/Langspan/LangSpan.dev/commit/81a911e64c63097bfae0ded7ef92e867147d2dd6))
+* work an ended agent left behind is told, and commands do what was typed ([#1998](https://github.com/Langspan/LangSpan.dev/issues/1998)) ([fc0b2f0](https://github.com/Langspan/LangSpan.dev/commit/fc0b2f0a343d05b272f07087ff4589ba58039498))
+
 ## [0.74.3](https://github.com/Langspan/LangSpan.dev/compare/v0.74.2...v0.74.3) (2026-12-26)
 
 
