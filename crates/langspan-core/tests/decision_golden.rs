@@ -1,22 +1,3 @@
-//! Golden decisions (issues #318 and #319): for a fixed sequence of commands, the
-//! `(events, outcome)` that `decide` returns, kept in files so a change to
-//! any decision shows as a readable difference.
-//!
-//! Each domain has `tests/golden/decisions/<domain>.steps.jsonl`, one step
-//! per line: `name` (also the request ID), `now_ms` (the fixed clock) and
-//! either `command`, a wire command, or `prepared`, an adapter input that
-//! never crosses the wire. A domain starts from a booted, empty state and
-//! applies each decision's events before the next step. What `decide`
-//! returned for each step is in `<domain>.golden`; for a command the daemon's
-//! stores answer, that is the core's routing error. Every command maps to
-//! its domain in `cases!`. The frozen run (`scripts/frozen-decision-oracle.sh`)
-//! compiles this file from the base revision against a candidate's core, so
-//! a command added since then has no case there; that run names it and
-//! leaves it unjudged.
-//!
-//! To accept a changed decision on purpose, run
-//! `cargo nextest run -p langspan-core --test decision_golden --run-ignored only -E 'test(bless)'`
-//! and review the difference in the golden files before committing it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -36,8 +17,6 @@ struct Step {
     prepared: Option<AdapterInput>,
 }
 
-/// The adapter inputs the daemon prepares from a wire command. They have no
-/// wire form, so the test reads them through this mirror.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum AdapterInput {
@@ -198,7 +177,6 @@ fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/decisions")
 }
 
-/// Each step of a domain's file with its command, in order.
 fn steps(domain: &str) -> Vec<(String, u64, Command)> {
     let file = format!("{domain}.steps.jsonl");
     let text = fs::read_to_string(golden_dir().join(&file))
@@ -226,7 +204,6 @@ fn steps(domain: &str) -> Vec<(String, u64, Command)> {
     steps
 }
 
-/// Runs a domain's steps from a booted state and renders each decision.
 fn decisions(domain: &str) -> String {
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).expect("first boot");
@@ -244,7 +221,6 @@ fn decisions(domain: &str) -> String {
     rendered
 }
 
-/// Splits rendered decisions into steps by their `## name` header.
 fn blocks(text: &str) -> BTreeMap<String, (usize, Vec<&str>)> {
     let mut blocks = BTreeMap::new();
     let mut current: Option<String> = None;
@@ -260,7 +236,6 @@ fn blocks(text: &str) -> BTreeMap<String, (usize, Vec<&str>)> {
     blocks
 }
 
-/// A line diff of one step, `-` for the golden and `+` for this run.
 fn line_diff(expected: &[&str], actual: &[&str]) -> String {
     let (n, m) = (expected.len(), actual.len());
     let mut lcs = vec![vec![0u32; m + 1]; n + 1];
@@ -293,8 +268,6 @@ const BLESS: &str = "If the change is intended, run cargo nextest run -p langspa
                      --test decision_golden --run-ignored only -E 'test(bless)' \
                      and review the golden diff.";
 
-/// Compares a domain's decisions with its golden file, and says which
-/// steps decided differently and how.
 fn check(domain: &str) -> Result<(), String> {
     let actual = decisions(domain);
     let path = golden_dir().join(format!("{domain}.golden"));
@@ -342,12 +315,6 @@ fn check(domain: &str) -> Result<(), String> {
 
 macro_rules! cases {
     ($($domain:literal => [$($variant:ident),* $(,)?],)*) => {
-        /// The domain whose steps hold each command's golden decision; a
-        /// prepared adapter input is a case of its own. A command added
-        /// after this harness has none, because the frozen run must still
-        /// compile against it. Outside that run,
-        /// `every_command_has_a_golden_decision` fails on a wire command
-        /// without a case.
         fn case(command: &Command) -> Option<(&'static str, &'static str)> {
             match command {
                 $($(Command::$variant { .. } => Some(($domain, stringify!($variant))),)*)*
@@ -396,7 +363,6 @@ cases! {
     ],
 }
 
-/// Rewrites every golden file from this run's decisions.
 #[test]
 #[ignore = "rewrites the golden files; run on purpose, then review the diff"]
 fn bless() {
@@ -415,12 +381,8 @@ fn decisions_match_their_golden() {
     assert!(failures.is_empty(), "{}\n{BLESS}", failures.join("\n"));
 }
 
-/// Names the base revision when `scripts/frozen-decision-oracle.sh` runs
-/// this harness against a candidate's core.
 const FROZEN_BASE: &str = "LANGSPAN_FROZEN_DECISIONS_BASE";
 
-/// Every wire command's `op`, read from the names serde expects in place of
-/// an unknown one. Prepared adapter inputs have no wire form.
 fn wire_ops() -> Vec<String> {
     let error = serde_json::from_str::<Command>(r#"{"op":""}"#)
         .expect_err("an empty op is no command")
@@ -447,10 +409,6 @@ fn snake_case(variant: &str) -> String {
     op
 }
 
-/// What a run makes of the commands this harness has no case for. Owner's
-/// decision of 4 December 2026, "freeze old, allow new": the frozen run
-/// names them and leaves them unjudged, and any other run fails, so a new
-/// command lands with its case and golden decision.
 fn unlisted_verdict(unlisted: &[String], frozen_base: Option<&str>) -> Result<String, String> {
     match frozen_base {
         Some(base) => Ok(format!(
@@ -492,10 +450,6 @@ fn only_the_frozen_run_leaves_a_new_command_unjudged() {
     assert!(unlisted_verdict(&[], None).is_ok());
 }
 
-/// Every command, prepared inputs included, has at least one step in its
-/// own domain's file, and the directory holds only those domains' files.
-/// In the frozen run, a command added after this harness is reported by
-/// name instead.
 #[test]
 fn every_command_has_a_golden_decision() {
     let listed: BTreeSet<String> = CASES

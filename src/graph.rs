@@ -1,11 +1,3 @@
-//! A derived, rebuildable index of symbols and references per workspace.
-//!
-//! It lives in its own SQLite file beside the event store. Deleting the file
-//! loses nothing: it is rebuilt from the working trees. Every row is keyed
-//! by workspace and path and carries the digest of the exact content it was
-//! extracted from, so each worktree is indexed as it is on disk. One thread
-//! writes; the daemon's request path reads. See ADR 0008.
-
 use crate::git::observer::{BLOB, Files, Look, Snapshot};
 use head::Retries;
 use langspan_core::InterfaceChange;
@@ -27,9 +19,6 @@ pub struct Index {
     checkpoint_pending: bool,
     log_held: bool,
     files_per_pass: usize,
-    /// The scan each workspace's index already matches in full: nothing was
-    /// left to parse, compare or retry. The same scan again has no work, so
-    /// `update` only counts the pass.
     settled: HashMap<String, Settled>,
     complete: bool,
     left: BTreeSet<String>,
@@ -42,7 +31,6 @@ pub struct Index {
 #[derive(Clone, Copy)]
 pub(crate) enum PassTime {
     Until(Instant),
-    /// Parsing and comparing with `HEAD` each have this much, and parsing one batch.
     Slice(std::time::Duration),
 }
 
@@ -73,7 +61,6 @@ struct Settled {
 }
 
 impl Settled {
-    /// The files that can have other rows after a pass over `scan`.
     fn differing(mut self, scan: &Look) -> BTreeSet<String> {
         let changes = self.scan.files.changes(&scan.files).into_iter();
         let dirty = scan.files.apart().filter(|(_, version)| version.dirty);
@@ -87,18 +74,11 @@ impl Settled {
     }
 }
 
-/// An exported symbol of `path` changed between two indexed versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub path: String,
-    /// The content the comparison started from and ended at. Together they
-    /// name one transition, so A→B and a later C→B are different notices.
     pub before_digest: String,
     pub digest: String,
-    /// The workspace's index pass that found it. A transition can repeat
-    /// (a file moved `a → b → a → b`, content `A → B → A → B`); the pass
-    /// tells each occurrence apart, and stays the same for every delivery
-    /// of one.
     pub pass: i64,
     pub unwatched: bool,
     pub changes: Vec<InterfaceChange>,
@@ -116,10 +96,6 @@ pub use head::InflightRow;
 pub use write::{ScanBlind, ScanView};
 
 impl Index {
-    /// Bring one workspace's index up to `scan.files`. A path in
-    /// `scan.unobserved` keeps what the index holds for it and is not treated
-    /// as removed. What is left at `deadline` is for the next call. `revision`
-    /// is the workspace's registration when the scan was taken.
     pub fn update(
         &mut self,
         workspace_id: &str,
@@ -355,8 +331,6 @@ impl Index {
         Ok(())
     }
 
-    /// Whether the last `update` stopped with files it had not tried yet, so
-    /// that another with the same scan would go on at once.
     pub(crate) fn unfinished(&self) -> bool {
         self.unfinished && self.files_per_pass == usize::MAX
     }
@@ -440,7 +414,6 @@ mod review_regressions {
         (Dir(dir), index)
     }
 
-    /// Write files and index the whole set, as a scan would.
     fn pass(dir: &Dir, index: &mut Index, files: &[(&str, &str)]) -> Vec<Notice> {
         pass_at(dir, index, files, Duration::from_secs(10))
     }
@@ -567,7 +540,6 @@ mod review_regressions {
         }
     }
 
-    /// Workspace `w` at `root`, never moved or removed: what `pass` indexes.
     fn of(root: &Path) -> crate::ids::registration::Registration {
         crate::ids::registration::Registration {
             workspace_id: "w".into(),
@@ -576,15 +548,11 @@ mod review_regressions {
         }
     }
 
-    /// How many supported files the index cannot answer for.
     fn blind(index: &Index, root: &Path) -> u32 {
         let ((), coverage) = index.with_coverage(&of(root), |_| Ok(())).unwrap();
         coverage.blind_in_scope
     }
 
-    /// Answers are for the workspace's current registration: until the
-    /// indexer starts its index, the index of another root or of the
-    /// registration before a removal is not read.
     #[test]
     fn an_answer_for_another_registration_reads_nothing() {
         let (dir, mut index) = setup("registration");
@@ -610,9 +578,6 @@ mod review_regressions {
         }
     }
 
-    /// A restarted coordinator holds the previous run's index, which the
-    /// disk may have outgrown: until its first scan, no file is counted as
-    /// current and the scan is named as still running.
     #[test]
     fn a_restarted_index_claims_no_current_file_until_its_first_scan() {
         let (dir, mut index) = setup("restart");
@@ -855,8 +820,6 @@ mod review_regressions {
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
 
-    /// `a.rs` exports `alpha`, `b.rs` mentions it and exports `beta`,
-    /// `c.rs` mentions `beta` and exports `gamma`, which `a.rs` mentions.
     const CHAIN: [(&str, &str); 3] = [
         ("src/a.rs", "pub fn alpha() { gamma(); }\n"),
         ("src/b.rs", "pub fn beta() { alpha(); }\n"),
@@ -885,7 +848,6 @@ mod review_regressions {
         assert_eq!(coverage.indexable_files, 4);
     }
 
-    /// A file of each indexed language, for `signature_tokens`.
     fn language_path(language: langspan_graph::Language) -> &'static str {
         match language {
             langspan_graph::Language::Rust => "src/a.rs",
@@ -906,11 +868,6 @@ mod review_regressions {
         }
     }
 
-    /// Whitespace between two words is never dropped from a signature
-    /// comparison, in any indexed language: `chan int` and `chanint` are
-    /// different Go types (review comment 4704678366), as `impl Trait` and
-    /// `implTrait` are different Rust ones. Words meet next to keywords,
-    /// inside generics and after pointer, reference and channel markers.
     #[test]
     fn signature_comparison_never_joins_two_words_in_any_indexed_language() {
         const WORDS: &[&str] = &[
@@ -968,9 +925,6 @@ mod review_regressions {
         }
     }
 
-    /// Each indexed language's own declarations: a change where two tokens
-    /// meet is a changed signature; spacing between tokens, and a line
-    /// break, are not; whitespace inside a string literal is part of it.
     #[test]
     fn signature_comparison_keeps_each_languages_token_boundaries() {
         use langspan_graph::Language::*;
@@ -1224,7 +1178,6 @@ mod review_regressions {
         assert_eq!((coverage.indexable_files, coverage.current_files), (2, 2));
     }
 
-    /// Run Git in `dir` and return its trimmed standard output.
     fn git(dir: &Path, args: &[&str]) -> String {
         let output = std::process::Command::new("git")
             .arg("-C")
@@ -1236,7 +1189,6 @@ mod review_regressions {
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
-    /// A Git repository whose `HEAD` holds `committed`.
     fn repo(name: &str, committed: &[(&str, &[u8])]) -> (Dir, Index) {
         let (dir, index) = setup(name);
         git(&dir.0, &["init", "--quiet"]);
@@ -1257,9 +1209,6 @@ mod review_regressions {
         (dir, index)
     }
 
-    /// What a scan of `paths` would hand the index now: each file's digest
-    /// and, as every one of them is taken to differ from `HEAD`, its blob
-    /// there if `HEAD` has one.
     fn head_scan(dir: &Dir, paths: &[String]) -> ScanView {
         let listing = git(&dir.0, &["ls-tree", "-r", "HEAD"]);
         let at_head: BTreeMap<&str, &str> = listing
@@ -1304,7 +1253,6 @@ mod review_regressions {
         index.follow("w", &dir.0, 0, &look, far).unwrap();
     }
 
-    /// The in-flight set, as `path: name`.
     fn in_flight(index: &Index) -> Vec<String> {
         index
             .connection
@@ -1316,8 +1264,6 @@ mod review_regressions {
             .unwrap()
     }
 
-    /// Whether the comparison of `path` is recorded: it is not read again
-    /// until the file or its `HEAD` blob changes.
     fn compared(index: &Index, path: &str) -> bool {
         index
             .connection
@@ -1329,7 +1275,6 @@ mod review_regressions {
             .unwrap()
     }
 
-    /// Whether `path` is indexed at the scanned version.
     fn indexed(index: &Index, path: &str) -> bool {
         index
             .connection
@@ -1341,7 +1286,6 @@ mod review_regressions {
             .unwrap()
     }
 
-    /// The failures recorded for `path` at `stage`.
     fn failures(index: &Index, stage: &str, path: &str) -> Option<u32> {
         index
             .connection
@@ -1354,8 +1298,6 @@ mod review_regressions {
             .unwrap()
     }
 
-    /// Move `path`'s `HEAD` blob out of the object store; returns where it
-    /// was and where it is now.
     fn hide_head_blob(dir: &Dir, path: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let object = git(&dir.0, &["rev-parse", &format!("HEAD:{path}")]);
         let loose = dir
@@ -1399,9 +1341,6 @@ mod review_regressions {
         assert_eq!(in_flight(&index), ["src/api.rs: quota"]);
     }
 
-    /// Roadmap D7 with C7: a file moved whole keeps its definitions under
-    /// the new path, while its in-flight set is compared afresh against the
-    /// new path's `HEAD` and nothing is left under the old path.
     #[test]
     fn a_moved_file_keeps_its_definitions_and_is_compared_again_at_its_new_path() {
         let (dir, mut index) = repo("moved-inflight", &[("src/api.rs", b"pub fn upload() {}\n")]);
@@ -1499,9 +1438,6 @@ mod review_regressions {
         assert_eq!(in_flight(&index), ["src/api.rs: gate", "src/api.rs: quota"]);
     }
 
-    /// A working file that cannot be read for indexing (`break_it` makes it
-    /// so after the scan) is tried again with a bound, then given up on
-    /// for that version; a new version is indexed and compared.
     fn unreadable_working_file_is_bounded(name: &str, break_it: impl Fn(&Path)) {
         let (dir, mut index) = repo(name, &[("src/api.rs", b"pub fn upload() {}\n")]);
         let full = dir.0.join("src/api.rs");
@@ -1556,9 +1492,6 @@ mod review_regressions {
         });
     }
 
-    /// More files than one pass reads whose `HEAD` blobs fail, some
-    /// terminally (too large) and some for now (missing), sort before a
-    /// good file: it still gets its in-flight entry.
     #[test]
     fn failing_head_blobs_beyond_the_pass_budget_do_not_starve_a_later_file() {
         const PER_PASS: usize = 2;
@@ -1601,8 +1534,6 @@ mod review_regressions {
         );
     }
 
-    /// More working files than one pass reads that cannot be read sort
-    /// before a good file: it is still indexed and gets its entry.
     #[test]
     fn unreadable_working_files_beyond_the_pass_budget_do_not_starve_a_later_file() {
         const PER_PASS: usize = 1000;

@@ -1,34 +1,14 @@
-//! The Git commands in a shell line that stage or commit, and what each
-//! would take ([ADR 0026](../../docs/adr/0026-commit-guard-and-commit-mine.md)).
-//!
-//! Unlike the write-target grammar, this reader is lenient: an agent's commit
-//! usually carries its message in a quoted heredoc inside `$(…)`, and that
-//! must not hide the commit. Quotes, escapes, command substitutions and
-//! heredoc bodies are read only to be skipped. What it cannot be sure of is
-//! an error, and an error never holds a command: a word with an expansion
-//! where a path or directory is needed, `cd` to an unknown directory,
-//! `--pathspec-from-file`, another repository or work tree.
-
 use std::path::PathBuf;
 
-/// A longer command is not read.
 pub(crate) const MAX_GIT_COMMAND_BYTES: usize = 64 * 1024;
 
-/// One Git command that stages or commits. `cwd` is the directory it runs
-/// in, relative to the shell's starting directory (absolute after an
-/// absolute `cd` or `-C`), `None` for the starting directory itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitStep {
-    /// `git add`: the working-tree changes under `pathspecs` (the whole tree
-    /// when empty), new files too unless `update` (`-u`).
     Add {
         cwd: Option<PathBuf>,
         pathspecs: Vec<String>,
         update: bool,
     },
-    /// `git commit`: what is staged; with `all` (`-a`) also the tracked
-    /// files' working-tree changes; with pathspecs, the working-tree
-    /// content of those paths instead (and what is staged with `include`).
     Commit {
         cwd: Option<PathBuf>,
         all: bool,
@@ -40,8 +20,6 @@ pub enum GitStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Word {
     pub(super) text: String,
-    /// Holds an expansion, a substitution or an unquoted glob: its value
-    /// is not the text.
     pub(super) expanded: bool,
 }
 
@@ -51,8 +29,6 @@ impl Word {
     }
 }
 
-/// The Git staging and commit commands of `command`, in order. `Ok(empty)`
-/// when it has none.
 pub fn git_steps(command: &str) -> Result<Vec<GitStep>, &'static str> {
     if command.len() > MAX_GIT_COMMAND_BYTES {
         return Err("command longer than the read limit");
@@ -62,11 +38,8 @@ pub fn git_steps(command: &str) -> Result<Vec<GitStep>, &'static str> {
     Ok(steps)
 }
 
-/// How deep in substitutions within substitutions LangSpan reads.
 pub(super) const MAX_NESTING: usize = 8;
 
-/// The steps of `command`, run in `cwd` (known when `cwd_known`), added to
-/// `steps`; `nesting` substitutions deep.
 fn steps_in(
     command: &str,
     mut cwd: Option<PathBuf>,
@@ -84,9 +57,6 @@ fn steps_in(
         words, substituted, ..
     } in Lexer::new(command).commands()?
     {
-        // Issue #625: the shell runs a substitution (`cat <(git commit)`)
-        // before the command it is in, in a subshell: from the directory so
-        // far, and a `cd` there does not move the rest of the line.
         for text in &substituted {
             steps_in(text, cwd.clone(), cwd_known, nesting + 1, steps)?;
         }
@@ -125,8 +95,6 @@ fn steps_in(
     Ok(())
 }
 
-/// Git subcommands that can change the checkout under the sessions in it:
-/// its branch, its HEAD with files, or many files at once.
 const CHECKOUT_SUBCOMMANDS: &[&str] = &[
     "am",
     "checkout",
@@ -142,17 +110,10 @@ const CHECKOUT_SUBCOMMANDS: &[&str] = &[
     "switch",
 ];
 
-/// Whether `command` runs a Git operation that can change the checkout
-/// (`git merge`, `pull`, `rebase`, `reset`, `checkout`, `switch`, `stash`
-/// and the like) in the repository it starts in (issue #139). A command too
-/// long or too unusual to read, or one naming another Git directory or work
-/// tree, does not.
 pub fn moves_checkout(command: &str) -> bool {
     command.len() <= MAX_GIT_COMMAND_BYTES && moves_checkout_in(command, 0)
 }
 
-/// [`moves_checkout`], `nesting` substitutions deep: a substitution's
-/// commands run too (issue #625).
 fn moves_checkout_in(command: &str, nesting: usize) -> bool {
     if nesting > MAX_NESTING || !command.contains("git") {
         return false;
@@ -174,7 +135,6 @@ fn moves_checkout_in(command: &str, nesting: usize) -> bool {
     })
 }
 
-/// The subcommand of one `git …` command, after the word `git`.
 pub(super) fn subcommand(words: &[Word]) -> Option<&str> {
     let mut at = 0;
     while let Some(word) = words.get(at) {
@@ -190,9 +150,6 @@ pub(super) fn subcommand(words: &[Word]) -> Option<&str> {
     None
 }
 
-/// A simple command's words from the command it runs, past the words that
-/// run the command that follows: assignments, reserved words and the usual
-/// wrappers (`if git …`, `env X=1 git …`).
 pub(super) fn command_words(mut words: &[Word]) -> &[Word] {
     loop {
         match words.first().map(|word| word.text.as_str()) {
@@ -215,7 +172,6 @@ fn is_name(name: &str) -> bool {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// One `git …` command's step, after the word `git`.
 fn git_step(words: &[Word], cwd: Option<&PathBuf>) -> Result<Option<GitStep>, &'static str> {
     let mut cwd = cwd.cloned();
     let mut at = 0;
@@ -318,7 +274,6 @@ fn add(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'static
     }))
 }
 
-/// Long `git commit` options that take the next word as their value.
 const COMMIT_VALUES: [&str; 11] = [
     "--message",
     "--file",
@@ -333,7 +288,6 @@ const COMMIT_VALUES: [&str; 11] = [
     "--trailer",
 ];
 
-/// Long `git commit` options without a separate value.
 const COMMIT_FLAGS: [&str; 26] = [
     "--amend",
     "--no-verify",
@@ -425,13 +379,9 @@ fn commit(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'sta
     }))
 }
 
-/// One open `${…}` in [`Lexer::parameter`].
 struct Brace {
-    /// Inside double quotes.
     quoted: bool,
-    /// Inside a double-quoted string in it.
     double: bool,
-    /// Inside a word's single-quoted text, which Bash expands.
     span: bool,
     part: Part,
 }
@@ -447,21 +397,14 @@ impl Brace {
     }
 }
 
-/// Which part of a `${…}` the lexer is in.
 #[derive(Clone, Copy)]
 enum Part {
-    /// The parameter, with how many characters of it were read.
     Name(usize),
-    /// A pattern (`#`, `%`, `/`, `^`, `,`). `replace` for `/`, whose
-    /// replacement, a word, follows the next `/`; `first` before the
-    /// pattern's first character, where a `/` is part of the operator.
     Pattern { replace: bool, first: bool },
-    /// A word: a default, an alternative, a replacement or an offset.
     Word,
 }
 
 impl Part {
-    /// The part after `c`, outside a double-quoted string.
     fn after(self, c: char) -> Self {
         match self {
             Part::Name(read) if read > 0 && matches!(c, '#' | '%' | '^' | ',') => Part::Pattern {
@@ -489,13 +432,10 @@ impl Part {
     }
 }
 
-/// One simple command of a line, with the text of each substitution the
-/// shell runs before it.
 #[derive(Default)]
 pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
-    /// The text its standard input is given: a heredoc or a here-string.
     pub(super) input: Option<String>,
     pub(super) writes: Vec<Word>,
     pub(super) ends_a_subshell: bool,
@@ -504,13 +444,8 @@ pub(super) struct Command {
 pub(super) struct Lexer {
     chars: Vec<char>,
     at: usize,
-    /// Heredoc delimiters whose bodies start after the current line: the
-    /// delimiter, `<<-`, and whether it is quoted (the body not expanded).
     pending: Vec<(String, bool, bool)>,
-    /// How many substitutions the lexer is inside.
     depth: usize,
-    /// The text of each outermost substitution, unquoted heredoc bodies'
-    /// included: commands the shell runs first.
     substituted: Vec<String>,
 }
 
@@ -525,7 +460,6 @@ impl Lexer {
         }
     }
 
-    /// The simple commands of the line, as words.
     pub(super) fn segments(self) -> Result<Vec<Vec<Word>>, &'static str> {
         Ok(self
             .commands()?
@@ -535,8 +469,6 @@ impl Lexer {
             .collect())
     }
 
-    /// Read the rest of a substitution with `skip`, keeping its text when it
-    /// is outermost.
     fn substitute(
         &mut self,
         skip: fn(&mut Self) -> Result<(), &'static str>,
@@ -554,9 +486,6 @@ impl Lexer {
         Ok(())
     }
 
-    /// Read the rest of a backquote substitution, keeping its text as Bash
-    /// runs it: without the backslash before `$`, a backquote or a
-    /// backslash, or before `"` when `quoted` (inside double quotes).
     fn backquote(&mut self, quoted: bool) -> Result<(), &'static str> {
         let kept = self.substituted.len();
         self.substitute(Self::backquoted)?;
@@ -583,8 +512,6 @@ impl Lexer {
         self.chars.get(self.at + offset).copied()
     }
 
-    /// The simple commands of the line, each with the substitutions it runs
-    /// first. A command can have substitutions and no words (`>$(cmd)`).
     pub(super) fn commands(mut self) -> Result<Vec<Command>, &'static str> {
         let mut segments = vec![Command::default()];
         let mut owners: Vec<usize> = Vec::new();
@@ -710,8 +637,6 @@ impl Lexer {
         rest.starts_with(&['(', '(']).then_some(self.at + end? + 2)
     }
 
-    /// Read one piece of a word (a character, a quoted string, an escape or
-    /// a substitution) into `word`.
     fn word_part(&mut self, word: &mut Option<Word>) -> Result<(), &'static str> {
         let Some(c) = self.peek(0) else {
             return Ok(());
@@ -818,8 +743,6 @@ impl Lexer {
         }
     }
 
-    /// After a `$`: a substitution, a parameter or a lone dollar sign;
-    /// `quoted` inside double quotes.
     fn dollar(&mut self, quoted: bool) -> Result<(), &'static str> {
         match self.peek(0) {
             Some('(') => {
@@ -854,15 +777,6 @@ impl Lexer {
         }
     }
 
-    /// After `${`: to the closing brace, keeping the substitutions in it
-    /// (`${x:-$(cmd)}` runs `cmd`), as Bash reads it. A `}` in a
-    /// double-quoted string there does not close it. Outside double quotes
-    /// (`quoted` false), single quotes make their text literal, and `$'…'`
-    /// honors its escapes. Inside them (issue #625), Bash still pairs single
-    /// quotes, and a pattern's (`#`, `%`, `/`, `^`, `,`) are quotes: their
-    /// text is literal. zsh doesn't pair them, so a single-quoted `}` or `"`
-    /// there, where the two shells end the expansion or the string in
-    /// different places, is an error.
     fn parameter(&mut self, quoted: bool) -> Result<(), &'static str> {
         let mut open = vec![Brace::new(quoted)];
         while let Some(c) = self.peek(0) {
@@ -887,8 +801,6 @@ impl Lexer {
                             "a single-quoted `}` or `\"` in a double-quoted `${…}`, which Bash and zsh read differently",
                         );
                     }
-                    // Bash expands a word's single-quoted text as if
-                    // double-quoted: its substitutions run.
                     if !matches!(brace.part, Part::Pattern { .. }) {
                         self.at -= span.chars().count() + 1;
                         brace.span = true;
@@ -920,7 +832,6 @@ impl Lexer {
         Err("an unterminated parameter expansion")
     }
 
-    /// After a single quote: to the closing one, returning the text between.
     fn single_quoted_span(&mut self) -> Result<String, &'static str> {
         let start = self.at;
         while self.peek(0).is_some_and(|c| c != '\'') {
@@ -938,9 +849,6 @@ impl Lexer {
             .collect())
     }
 
-    /// The substitutions in an unquoted heredoc's body, read as Bash expands
-    /// it: quotes and `#` are text there, and a backslash escapes only `$`,
-    /// a backquote, a backslash and a newline.
     fn heredoc_substitutions(body: &str) -> Result<Vec<String>, &'static str> {
         let mut lexer = Self::new(body);
         while let Some(c) = lexer.peek(0) {
@@ -974,8 +882,6 @@ impl Lexer {
         Err("an unterminated backquote")
     }
 
-    /// Skip a `$(…)` body, with its quotes, nested substitutions and
-    /// heredocs, to the closing parenthesis.
     fn substitution(&mut self) -> Result<(), &'static str> {
         let mut depth = 1_usize;
         let mut word_start = true;
@@ -1025,7 +931,6 @@ impl Lexer {
         Err("an unterminated command substitution")
     }
 
-    /// After `<<`: the delimiter word, whose body follows the current line.
     fn heredoc_delimiter(&mut self) -> Result<(), &'static str> {
         let strip_tabs = self.peek(0) == Some('-');
         if strip_tabs {
@@ -1069,8 +974,6 @@ impl Lexer {
         Ok(())
     }
 
-    /// At the start of a line: skip the bodies of the heredocs begun on the
-    /// line before, keeping the substitutions of an unquoted one.
     fn skip_heredoc_bodies(&mut self) -> Result<Vec<String>, &'static str> {
         let mut bodies = Vec::new();
         for (delimiter, strip_tabs, quoted) in std::mem::take(&mut self.pending) {
@@ -1192,8 +1095,6 @@ mod tests {
         );
     }
 
-    /// Issue #625: a commit in a substitution runs before the command it is
-    /// in, from the directory so far, and a `cd` there stays there.
     #[test]
     fn a_commit_in_a_substitution_is_a_step() {
         for command in [
@@ -1237,9 +1138,6 @@ mod tests {
         assert!(!moves_checkout("echo $(git status)"));
     }
 
-    /// Issue #625: in a double-quoted `${…}`, Bash pairs single quotes, and
-    /// a pattern's quote its text. zsh does not pair them, so a quoted `}`
-    /// or `"` there is an error.
     #[test]
     fn single_quotes_in_a_double_quoted_parameter_read_as_bash_reads_them() {
         for command in [
@@ -1278,8 +1176,6 @@ mod tests {
         assert_eq!(steps(unquoted), [commit(false, &[])]);
     }
 
-    /// Review of PR #613: a single-quoted parameter default is literal, so
-    /// an unpaired backquote in it does not hide the commit.
     #[test]
     fn a_single_quoted_parameter_default_is_literal() {
         for command in [
@@ -1290,8 +1186,6 @@ mod tests {
         }
     }
 
-    /// Review of PR #613: an ANSI-C quote in a parameter default honors its
-    /// escapes, so `\'` does not end it.
     #[test]
     fn an_ansi_c_quoted_parameter_default_honours_escapes() {
         for command in [

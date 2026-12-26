@@ -50,9 +50,6 @@ fn help_explains_the_usable_coordination_commands() {
     }
 }
 
-/// Every `langspan` command line the skill names is in the help: its
-/// command words begin a usage line, and each option it gives is the
-/// command's own, from that usage entry.
 #[test]
 fn every_command_the_skill_names_is_in_the_help() {
     let output = Command::new(env!("CARGO_BIN_EXE_langspan"))

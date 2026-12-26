@@ -1,11 +1,3 @@
-//! Claude Code hook adapter: PreToolUse admission and post-tool observation.
-//!
-//! Verified against Claude Code 2.1.331 event shapes (`fixtures/claude-code-2.1.331`).
-//! The adapter never answers `allow` and never exits 2. It returns a JSON `deny` only
-//! for a known conflict with a current holder; every other outcome is "no decision",
-//! so the host's own permission flow governs. Admission is cooperative and does not
-//! fence the write that the host performs afterward.
-
 pub use crate::fs::input::MAX_EVENT_BYTES;
 use crate::hook::{LifecycleEvent, TurnKind, TurnNews};
 use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
@@ -18,7 +10,6 @@ use serde_json::Value;
 use std::{io::Read, time::Instant};
 
 pub const SUPPORTED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-/// A completed `Read` is recorded as the version the session saw; never admitted or denied.
 const READ_TOOL: &str = "Read";
 
 pub fn identities(host_session: &str, tool_use_id: &str) -> Identities {
@@ -35,7 +26,6 @@ struct HostEvent {
     cwd: Option<String>,
     is_interrupt: Option<bool>,
     tool_response: Option<Value>,
-    /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
     #[serde(default, rename = "toolInputTruncated")]
     input_cut: bool,
@@ -94,7 +84,6 @@ fn grok_worked(event: &HostEvent) -> Option<bool> {
     }
 }
 
-/// Validates host session/tool IDs and resolves subagent identity (`session_id` + `agent_id`).
 fn event_identity<'a>(
     event: &'a HostEvent,
     source: &str,
@@ -118,7 +107,6 @@ fn event_identity<'a>(
     Ok((host_session, parent, tool_use_id))
 }
 
-/// Extracts a file path from `tool_input`, resolves workspace/session, and keys the file.
 fn resolve_file<'a>(
     event: &'a HostEvent,
     keys: &[&str],
@@ -149,8 +137,6 @@ fn resolve_file<'a>(
     Ok((config, host_session, parent, key, input))
 }
 
-/// Claude Code's documented StopFailure error types are lower-case words
-/// joined by underscores. Anything else is recorded as `unknown`.
 fn failure_type(error: Option<&Value>) -> String {
     match error.and_then(Value::as_str) {
         Some(kind)
@@ -222,7 +208,6 @@ fn dispatch(
     started: Instant,
 ) -> Result<Reply, Reply> {
     let bytes = crate::fs::input::read_event(input, "host")?;
-    // Cursor also runs Claude Code's hooks, always sending `cursor_version` in its payload.
     #[derive(Deserialize)]
     struct CursorProbe {
         cursor_version: Option<Value>,
@@ -383,8 +368,6 @@ fn tool_call(
     .timed(started))
 }
 
-/// Returns the replacements for `Edit`/`MultiEdit` or the content for `Write`.
-/// `None` holds the file whole.
 pub(super) fn replacements(tool: &str, input: &Value) -> Option<crate::regions::Edit> {
     let one = |edit: &Value| {
         Some(crate::regions::Replacement {
@@ -414,8 +397,6 @@ pub(super) fn replacements(tool: &str, input: &Value) -> Option<crate::regions::
     Some(crate::regions::Edit::Replace(list))
 }
 
-/// Handles a `Bash` call: pre-tool admission for literal write sets and post-tool observation
-/// ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
 fn shell(
     event: &HostEvent,
     phase: Phase,

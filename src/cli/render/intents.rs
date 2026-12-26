@@ -1,5 +1,3 @@
-//! An intent and the work it overlaps (issue #715).
-
 use langspan_core::{Intent, IntentOverlaps, OverlapKind};
 
 pub(super) fn print_intent(intent: &Intent, overlaps: &IntentOverlaps) -> Result<(), crate::Error> {

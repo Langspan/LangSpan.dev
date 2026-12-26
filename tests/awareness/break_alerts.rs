@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Break alerts at write time (ADR 0029): a write whose call does not fit a
-//! signature another live session just changed is told so, before the
-//! write's result, through the host's context. Real daemon, real observer
-//! and indexer, a real Git repository and the real hook executable.
 
 use crate::support;
 use support::git;
@@ -26,9 +22,7 @@ const HEADER: &str = "LangSpan: a call in this write";
 struct World {
     base: PathBuf,
     daemon: Option<support::Owned>,
-    /// Each held call's ID and the ID it was made again under.
     retried: RefCell<BTreeMap<String, String>>,
-    /// Where the hooks run: the workspace and its directory under `base`.
     checkout: Cell<(&'static str, &'static str)>,
 }
 
@@ -36,7 +30,6 @@ struct Run {
     coverage: String,
     detail: String,
     context: Option<String>,
-    /// Why the write was held once, as the host showed the agent.
     held: Option<String>,
     elapsed: Duration,
 }
@@ -82,8 +75,6 @@ const FILES: &[(&str, &str)] = &[
 ];
 
 impl World {
-    /// A repository with each indexed language's files, or with `git: false`
-    /// a plain directory until the first hook, so nothing is indexed yet.
     fn new(git_repo: bool) -> Self {
         let base = support::scratch_dir("ls-breaks");
         let work = base.join("work");
@@ -178,7 +169,6 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    /// Wait until the coordinator holds an interface notice for `name`.
     fn wait_for_notice(&self, name: &str, after: &str) {
         let deadline = Instant::now() + WAIT;
         loop {
@@ -193,13 +183,6 @@ impl World {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    /// A hook call as the agent goes through it. A write held until its
-    /// session is told of a change (issue #881) is made again as a new call,
-    /// as the agent would; `held` keeps the hold's reason, and the call's
-    /// later events go to the new call. A whole-file write of a present file
-    /// this session has never seen is refused once (`denied_stale`); that
-    /// retry is automatic here too, without a Read that would brief and
-    /// consume an interface notice this write is meant to hold for.
     fn hook(&self, vendor: &str, event: &Value) -> Run {
         let mut event = event.clone();
         let id = event["tool_use_id"].as_str().unwrap_or_default().to_owned();
@@ -278,10 +261,6 @@ impl World {
             }),
         )
     }
-    /// A Claude Code `Write` before it lands, then reported failed, so the
-    /// file is not changed and its admission ends. Unseen present files are
-    /// cleared by `hook`'s one-time `denied_stale` retry, not a Read (a Read
-    /// can brief and consume an interface notice this write should hold).
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) -> Run {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "content": content});
@@ -289,9 +268,6 @@ impl World {
         self.claude(session, call, "Write", input, "PostToolUseFailure");
         pre
     }
-    /// A complete reported Claude Code write that really rewrites the file.
-    /// Unseen present files are cleared by `hook`'s one-time `denied_stale`
-    /// retry, not a Read.
     fn rewrites(&self, session: &str, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
         let input = json!({"file_path": path, "content": content});
@@ -445,11 +421,6 @@ fn a_broken_call_after_a_hundred_others_in_the_twentieth_file_is_told() {
     );
 }
 
-/// Issue #917: a dependent in another worktree writes a call to a peer's
-/// changed function in a file no scan has listed. Its first write is held
-/// with the change and takes no admission; the retry goes through, with the
-/// alert when the call breaks. Real Git worktrees: the observer must learn
-/// that both checkouts are one repository.
 #[test]
 fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lists_it() {
     let w = World::new(true);
@@ -588,8 +559,6 @@ fn python_typescript_and_go_calls_are_checked_through_both_hosts() {
     );
 }
 
-/// Roadmap D6, Java: the issue's example. A peer adds a parameter to a
-/// public method; a write that keeps the one-argument call is told.
 #[test]
 fn a_java_method_call_that_no_longer_fits_is_told_at_the_write() {
     let w = World::new(true);
@@ -953,7 +922,6 @@ fn a_signature_change_that_keeps_the_count_is_not_told_at_the_write() {
     assert!(!events.contains("interface_alerted"), "{events}");
 }
 
-/// Alice changes `scale` in `app/api.py` to two parameters.
 fn scale_takes_two(w: &World) {
     w.rewrites(
         "alice",
@@ -964,7 +932,6 @@ fn scale_takes_two(w: &World) {
     w.wait_for_notice("scale", "offset");
 }
 
-/// The context LangSpan's hooks added to `session`, as `status` reports it.
 fn context_bytes(w: &World, session: &str) -> u64 {
     let (_, text) = w.cli(&["status", "--json"]);
     let status: Value = serde_json::from_str(&text).unwrap();
@@ -979,10 +946,6 @@ fn added(runs: &[&Run]) -> u64 {
         .sum()
 }
 
-/// Review comment 4711488164: an alert a tool hook gives at a write is
-/// context added to the session, counted like a briefing, before a Claude
-/// Code write. What a session's status reports is exactly what its hooks'
-/// replies carried.
 #[test]
 fn the_context_an_alert_adds_at_a_write_is_counted_for_the_session() {
     let w = World::new(true);
@@ -1054,10 +1017,6 @@ fn a_quoted_heredoc_writing_a_broken_call_is_told_before_it_runs() {
     assert!(again.detail.contains("break check"), "{}", again.detail);
 }
 
-/// Review 4703578513: a name missing from the index is no proof it is gone
-/// while the index cannot read every file. Alice moves `Encode` into a file
-/// too large to index, then removes it from `cmd/api.go`; a call of it is
-/// not told it was removed, and the notice is not used up.
 #[test]
 fn a_removed_name_is_not_told_while_the_index_cannot_read_every_file() {
     let w = World::new(true);
@@ -1094,9 +1053,6 @@ fn a_removed_name_is_not_told_while_the_index_cannot_read_every_file() {
     assert!(!events.contains("interface_alerted"), "{events}");
 }
 
-/// Advisory, whatever the conflict policy (roadmap B28, ADR 0036): with
-/// the workspace waiting for holders, a peer's signature change is told at
-/// the write, which is admitted without a wait.
 #[test]
 fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     let w = World::new(true);

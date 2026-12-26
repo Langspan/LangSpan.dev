@@ -1,4 +1,3 @@
-//! SHA-256 for deterministic adapter identities and the durable event chain.
 use sha2::{Digest, Sha256};
 
 pub(crate) fn digest(message: &[u8]) -> [u8; 32] {

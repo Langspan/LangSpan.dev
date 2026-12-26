@@ -1,6 +1,3 @@
-//! Issue #1451: what ends when a subagent stops. Drives the stop hook
-//! against a coordinator thread over a real store and real repositories.
-
 use super::Scratch;
 use crate::git::test_support::git;
 use crate::hook::tool_call::subagent_session;
@@ -33,8 +30,6 @@ fn config() -> ProptestConfig {
     )
 }
 
-/// A coordinator on a state directory's socket that answers each request
-/// from its store, until `finish` returns the store.
 struct Coordinator {
     socket: PathBuf,
     stop: Arc<AtomicBool>,
@@ -94,12 +89,8 @@ impl Coordinator {
     }
 }
 
-/// The parent session and its subagents, some of whose IDs start alike.
 const AGENTS: [Option<&str>; 5] = [None, Some("a1"), Some("a12"), Some("w1"), Some("b")];
 
-/// When a subagent stops, its session ends in every repository it worked
-/// in, wherever it stops. Its parent's sessions and those of the other
-/// subagents go on.
 #[test]
 fn a_finished_subagent_ends_in_every_repository_and_no_other_session_does() {
     let base = Scratch::new("r");

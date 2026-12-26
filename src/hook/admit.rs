@@ -1,6 +1,5 @@
 use super::*;
 
-/// How often a waiting hook asks whether the holder is gone.
 const WAIT_POLL: Duration = Duration::from_millis(20);
 
 #[cfg(debug_assertions)]
@@ -29,10 +28,8 @@ fn conflict_wait(wait_ms: u32) -> Duration {
     Duration::from_millis(u64::from(wait_ms))
 }
 
-/// A wait for a current holder that ended with the holder gone.
 struct Waited {
     waited: Duration,
-    /// The holder the wait saw last.
     holder: Option<String>,
 }
 
@@ -101,11 +98,8 @@ struct AdmissionAttempt {
 }
 
 enum WaitEnd {
-    /// The policy is `refuse`: refused at once, as without a policy.
     NotWaited,
-    /// The holder is gone and the files are as they were: ask again.
     Released(Waited),
-    /// Refused, or no decision, after the wait.
     Decided(Reply),
 }
 
@@ -446,17 +440,11 @@ impl Session<'_> {
         Ok(reply)
     }
 
-    /// Keep a wait's refusal, so the same call delivered again gets it back,
-    /// not "historical conflict": the files have changed since, so asking the
-    /// coordinator again would not replay it (issue #244).
     fn keep_refusal(&self, ids: &Identities, reply: Reply) -> Reply {
         super::wait::keep_refusal(&self.config.state_dir, &ids.operation_id, &reply);
         reply
     }
 
-    /// Wait for the holders of `keys` to end their admissions, within the
-    /// workspace's wait and half of what is left of this run's budget, then
-    /// compare each file's version on disk with `base`.
     #[allow(clippy::too_many_arguments)]
     fn wait_for_holders(
         &self,
@@ -604,8 +592,6 @@ impl Session<'_> {
         }
     }
 
-    /// Record how a wait ended. A failure leaves the wait unrecorded and is
-    /// logged; the decision stands.
     fn record_wait(
         &self,
         ids: &Identities,
@@ -636,11 +622,6 @@ impl Session<'_> {
         }
     }
 
-    /// The break check of a write about to land (ADR 0029): the calls it
-    /// writes (`written_calls`), checked by the daemon against interface
-    /// notices from other live sessions. `None` when the write has no call
-    /// to check. Otherwise the alert, if any, and a note for the hook's
-    /// diagnostic. Any failure is a note, never a decision.
     pub(super) fn break_alert(
         &self,
         ids: &Identities,
@@ -675,7 +656,6 @@ impl Session<'_> {
         say_unchecked(reply, &self.unchecked.borrow());
     }
 
-    /// The names of `calls`, as many as fit an admission.
     fn called_names(&self, calls: &[langspan_core::CallSite]) -> Vec<String> {
         let mut called = std::collections::BTreeSet::new();
         let mut room = CALLED_BYTES;
@@ -699,8 +679,6 @@ impl Session<'_> {
             .extend(keys.into_iter().cloned());
     }
 
-    /// The calls a write puts in its files of a supported language, read
-    /// while more than a quarter of the budget remains.
     pub(super) fn written_calls(
         &self,
         keys: &[String],
@@ -729,8 +707,6 @@ impl Session<'_> {
         calls
     }
 
-    /// The whole text a write leaves in `key`, and for an edit of an
-    /// existing file the lines it writes. `None` when it cannot be built.
     pub(super) fn written_text(
         &self,
         key: &str,
@@ -770,15 +746,12 @@ impl Session<'_> {
         }
     }
 
-    /// The break check starts only while a quarter of the budget remains.
     fn break_start_by(&self) -> Instant {
         self.deadline
             .checked_sub(self.config.budget / 4)
             .unwrap_or(self.deadline)
     }
 
-    /// The daemon's check of one page of calls: the alert, if any, and a
-    /// note for the diagnostic, or why they were not checked.
     fn checked_calls(
         &self,
         ids: &Identities,
@@ -861,9 +834,6 @@ fn say_unsure(reply: &mut Reply, why: Option<String>) {
     add_alert(reply, "PreToolUse", (told, note));
 }
 
-/// Add a break check's note to the diagnostic and its alert, if any, to the
-/// model's context of the reply for `event`, after any context the reply
-/// already holds. Never a decision.
 pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option<String>, String)) {
     reply.detail.push_str("; ");
     reply.detail.push_str(&note);
@@ -877,8 +847,6 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     reply.stdout = Reply::told(event, &context);
 }
 
-/// Paths a write replaces whole: `Edit::Write`, or a Codex add/delete in
-/// `contents`. Marked on `AdmitTool` so an unread present file is refused.
 pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
@@ -899,10 +867,6 @@ pub(super) fn whole_file_paths(
     whole_file
 }
 
-/// The files of `base` whose version on disk changed while the edit waited,
-/// and those that can no longer be read (now a symlink, a directory or over
-/// the size bound): the version the edit was planned against is gone, so
-/// they are refused too (review follow-up #244).
 fn changed_while_waiting(
     base: &[langspan_core::ObservedFile],
     current: &[langspan_core::ObservedFile],

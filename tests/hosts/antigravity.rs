@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! The Antigravity adapter through the real hook executable, a real daemon
-//! and a real Git repository. The events are the constructed fixtures in
-//! `fixtures/antigravity-constructed`: built from Antigravity's documentation,
-//! not captured from an Antigravity run (see their README).
 
 #[path = "antigravity/shell_wait.rs"]
 mod shell_wait;
@@ -27,14 +23,8 @@ fn write_stdin_allowing_early_exit(child: &mut std::process::Child, input: &[u8]
 
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const FIXTURE_ROOT: &str = "/work/demo";
-/// The root of the events captured from Antigravity 1.5.14.
 const CAPTURED_ROOT: &str = "/work/repo";
-/// `PreToolUse`'s answer when LangSpan has no objection: Antigravity 1.5.14
-/// reads `{}` there as a refusal.
 const ALLOW: &str = r#"{"decision":"allow"}"#;
-/// What `install` says Antigravity's verification is
-/// (issue #195): the host version, and that a resumed conversation sends no
-/// SessionStart.
 const VERIFIED_NOTE: &str = "Antigravity: verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
 const CALC: &str = "def add(a, b):\n    return a + b\n\n\ndef multiply(a, b):\n    return a * b\n";
 const MAIN: &str = "from calc import add, multiply\n\n\ndef main():\n    print(add(2, 3))\n    print(multiply(2, 3))\n\n\nif __name__ == \"__main__\":\n    main()\n";
@@ -51,8 +41,6 @@ struct Run {
     reply: Value,
 }
 
-/// An event captured from Antigravity 1.5.14, with its root replaced by
-/// `root`.
 fn captured_event(name: &str, root: &Path) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/antigravity-1.5.14")
@@ -61,15 +49,12 @@ fn captured_event(name: &str, root: &Path) -> Value {
     serde_json::from_str(&text.replace(CAPTURED_ROOT, root.to_str().unwrap())).unwrap()
 }
 
-/// The `PreToolUse` of a captured call that was seen only at `PostToolUse`:
-/// the same event without `error` (see the fixtures' README).
 fn before(mut post: Value) -> Value {
     post.as_object_mut().unwrap().remove("error");
     post["hookEventName"] = json!("PreToolUse");
     post
 }
 
-/// A constructed fixture with its placeholder root replaced by `root`.
 fn event(name: &str, root: &Path) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/antigravity-constructed")
@@ -82,7 +67,6 @@ fn scratch(name: &str) -> PathBuf {
     support::scratch_dir(&format!("ls-agy-{name}"))
 }
 
-/// A new Git repository at `root` with `a.txt` committed.
 fn repository(root: &Path) {
     fs::create_dir(root).unwrap();
     git(root, &["init", "--quiet", "-b", "main"]);
@@ -103,8 +87,6 @@ fn repository(root: &Path) {
     );
 }
 
-/// One event through the user-level hook (no `--root`, no `--workspace`):
-/// its coverage and its answer.
 fn user_hook(state: &Path, name: &str, body: &Value) -> (String, String) {
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -208,13 +190,10 @@ impl Fixture {
         )
     }
 
-    /// Bob, a Claude Code session, starts writing `a.txt` and keeps it.
     fn bob_holds_a(&self) {
         self.bob_holds("a.txt");
     }
 
-    /// A first whole-file write of a file already on disk is refused once;
-    /// the retry is what holds it.
     fn bob_holds(&self, file: &str) {
         let write = |id: &str| {
             self.run(
@@ -236,7 +215,6 @@ impl Fixture {
         assert_eq!(second.coverage, "admitted", "{second:?}");
     }
 
-    /// The repository of the captured run: `calc.py` and `main.py`.
     fn captured_repository(&self) {
         fs::write(self.root().join("calc.py"), CALC).unwrap();
         fs::write(self.root().join("main.py"), MAIN).unwrap();
@@ -441,8 +419,6 @@ fn a_shell_command_is_admitted_for_its_literal_write_and_its_change_observed() {
 fn a_hook_without_its_event_fails_with_the_empty_answer() {
     let f = Fixture::new();
     let mut body = event("pre-replace.json", &f.root());
-    // Larger than a pipe buffer, so the hook always exits before the whole
-    // event is written: it refuses without reading stdin.
     body["padding"] = json!("x".repeat(1 << 20));
     for name in [None, Some("Stop"), Some("preToolUse")] {
         let output = f.hook("antigravity", name, &body);
@@ -468,7 +444,6 @@ fn langspan(state: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Installs for Antigravity in HOME and returns its hook settings.
 fn installed(state: &Path, home: &Path) -> Value {
     let home_arg = home.to_str().unwrap();
     let install = ["install", "--home", home_arg, "--hosts", "antigravity"];
@@ -608,9 +583,6 @@ fn a_linked_worktree_inside_the_repository_is_its_own_workspace_folder() {
     assert!(stdout.contains("antigravity"), "{stdout}");
 }
 
-/// Both sides of a merge: a joined briefing, whose second workspace is
-/// previewed within the room the first leaves, still carries what changed
-/// recently in each repository at a session's start.
 #[test]
 fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder() {
     let f = Fixture::new();
@@ -665,7 +637,6 @@ fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder(
     );
 }
 
-/// The text an Antigravity answer places in the model's context.
 fn injected(stdout: &str) -> String {
     let reply: Value = serde_json::from_str(stdout).unwrap_or(Value::Null);
     reply["injectSteps"]
@@ -734,9 +705,6 @@ fn messages_a_joined_briefing_has_no_room_for_still_reach_the_model_later() {
     }
 }
 
-/// An in-flight signature (roadmap C7) that a later workspace folder's
-/// share of a joined briefing has no room for is not recorded as told: it
-/// reaches the model at a later call, once (review comment 4704149464).
 #[test]
 fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
     let f = Fixture::new();
@@ -1079,7 +1047,6 @@ fn the_installed_command_resolves_the_workspace_from_the_event_not_its_directory
     let command = installed["langspan"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    // Antigravity 1.5.14 runs a hook through a shell, in `<workspace>/.agents`.
     let mut child = Process::new("sh")
         .arg("-c")
         .arg(command)

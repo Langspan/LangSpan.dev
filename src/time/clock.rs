@@ -1,34 +1,9 @@
-//! The daemon's clock: milliseconds on a monotonic clock that keeps counting
-//! while the machine sleeps.
-//!
-//! `std::time::Instant` does not promise that. Its documentation names
-//! `clock_gettime` with `CLOCK_MONOTONIC` on Unix and with `CLOCK_UPTIME_RAW`
-//! on Darwin, and says "it is also not specified whether system suspends
-//! count as elapsed time or not". The clocks themselves are documented:
-//!
-//! - Linux, clock_gettime(2): `CLOCK_MONOTONIC` (and `CLOCK_MONOTONIC_RAW`)
-//!   "does not count time that the system is suspended"; `CLOCK_BOOTTIME` is
-//!   identical to `CLOCK_MONOTONIC` "except that it also includes any time
-//!   that the system is suspended".
-//! - macOS, clock_gettime(3): `CLOCK_UPTIME_RAW` "does not increment while
-//!   the system is asleep"; `CLOCK_MONOTONIC` "will continue to increment
-//!   while the system is asleep". (`CLOCK_MONOTONIC_RAW` is described only as
-//!   "like CLOCK_MONOTONIC" but unadjusted, and rustix does not name it on
-//!   Apple targets, so the explicitly documented one is used.)
-//!
-//! So `Instant` stops during a laptop's sleep on Linux and macOS, and this clock does
-//! not: ages shown to people, the activity and briefing horizons,
-//! and lease expiry all count a night with the lid closed.
-
 use std::ops::Sub;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Unix-epoch wall time in milliseconds, zero before the epoch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct UnixMs(u64);
 
-/// Milliseconds since boot, restarting at zero on reboot. Never compare with
-/// wall time or another machine's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct BootMs(u64);
 
@@ -67,7 +42,6 @@ impl UnixMs {
 
 use rustix::time::{ClockId, clock_gettime};
 
-/// The sleep-inclusive monotonic clock this platform documents.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) const SOURCE: ClockId = ClockId::Boottime;
 #[cfg(target_vendor = "apple")]
@@ -76,7 +50,6 @@ pub(crate) const SOURCE: ClockId = ClockId::Monotonic;
 compile_error!("no sleep-inclusive monotonic clock is known for this platform");
 
 impl BootMs {
-    /// Milliseconds since boot on `SOURCE`, sleep included.
     pub(crate) fn now() -> Self {
         let now = clock_gettime(SOURCE);
         let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
@@ -122,7 +95,6 @@ impl Clock for HostClock {
     }
 }
 
-/// The civil date of days since 1970-01-01 (Howard Hinnant's algorithm).
 pub(crate) fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -140,7 +112,6 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year_of_era + era * 400 + i64::from(month <= 2), month, day)
 }
 
-/// Unix milliseconds as an ISO 8601 UTC time, for people.
 pub(crate) fn utc(ms: u64) -> String {
     let seconds = ms / 1000;
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
@@ -231,7 +202,6 @@ mod tests {
         assert_eq!(utc(1_795_521_906_123), "2026-11-24T12:05:06Z");
     }
 
-    /// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
     fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
         let year = if month <= 2 { year - 1 } else { year };
         let era = year.div_euclid(400);

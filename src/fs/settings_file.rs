@@ -24,7 +24,6 @@ fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> 
     }
 }
 
-/// The file's exact bytes, with the symlink, type and size refusals.
 pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     if settings_metadata(path)?.is_none() {
         return Ok(None);
@@ -53,12 +52,9 @@ pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
 
 pub(crate) enum Written {
     Replaced,
-    /// The file no longer held what was expected; this is what it holds.
     Changed(Option<Vec<u8>>),
 }
 
-/// Replaces `path` with `bytes` by renaming an owner-only temporary file
-/// over it. The file keeps its mode (0600 when new).
 pub(crate) fn write_bytes(
     path: &Path,
     from: Option<&[u8]>,

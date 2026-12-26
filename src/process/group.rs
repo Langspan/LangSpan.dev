@@ -1,7 +1,3 @@
-//! Children that end together, in a process group. A check, notifier or helper LangSpan starts is
-//! started here, so stopping it stops whatever it started too, and the
-//! coordinator it serves is started detached from the host's terminal.
-
 use std::{
     io,
     path::Path,
@@ -26,14 +22,11 @@ impl GroupCommand {
     }
 }
 
-/// The processes of one started child: the child and everything it starts.
-/// Clones name the same group.
 #[derive(Clone, Debug)]
 pub(crate) struct ProcessGroup {
     leader: rustix::process::Pid,
 }
 
-/// Starts `command` in a process group of its own.
 pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup)> {
     use std::os::unix::process::CommandExt;
     let child = command.process_group(0).spawn()?;
@@ -42,7 +35,6 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup)> 
 }
 
 impl ProcessGroup {
-    /// Kills every process still in the group.
     pub(crate) fn kill(&self) -> io::Result<()> {
         rustix::process::kill_process_group(self.leader, rustix::process::Signal::KILL)?;
         Ok(())
@@ -68,8 +60,6 @@ pub(crate) fn end_noted(leader: &langspan_core::ProcessIdentity) {
     }
 }
 
-/// Starts `command` to outlive this process: in its own process group, so a
-/// signal to the host's (Ctrl-C in its terminal) does not stop it.
 pub(crate) fn spawn_detached(command: &mut Command) -> io::Result<Child> {
     use std::os::unix::process::CommandExt;
     command.process_group(0).spawn()
@@ -85,14 +75,11 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    /// Whether process `pid` still exists.
     fn exists(pid: i32) -> bool {
         rustix::process::Pid::from_raw(pid)
             .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
     }
 
-    /// A process test: killing a real group must reach a grandchild the
-    /// child started, which only the operating system can show.
     #[test]
     fn killing_the_group_ends_the_child_and_what_it_started() {
         let (mut child, group) = spawn(
@@ -120,7 +107,6 @@ mod tests {
         }
     }
 
-    /// A process test: a detached child leads a process group of its own.
     #[test]
     fn a_detached_child_leads_its_own_process_group() {
         let mut child = spawn_detached(Command::new("sleep").arg("30")).unwrap();

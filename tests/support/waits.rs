@@ -1,8 +1,3 @@
-/// Waits for `ready` to return `Ok`, looking every 20 ms, and returns its
-/// value. After `limit` it fails, naming `what` it waited for and the last
-/// `Err` it saw. Use it, not a fixed sleep, before an assertion (issue
-/// #310): it ends once the condition holds, and on a loaded machine it waits
-/// up to the whole limit instead of a guess.
 #[track_caller]
 pub fn wait_for<T>(
     what: &str,
@@ -22,7 +17,6 @@ pub fn wait_for<T>(
     }
 }
 
-/// As [`wait_for`], for a condition with nothing to report.
 #[track_caller]
 pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut() -> bool) {
     wait_for(what, limit, || {
@@ -34,9 +28,6 @@ pub fn wait_until(what: &str, limit: std::time::Duration, mut done: impl FnMut()
     });
 }
 
-/// A shell command that waits until `file`, a path as the shell reads it, is
-/// there. It ends as well once the folder of `file` is gone, so that nothing a
-/// test started waits for ever after the test cleaned up.
 pub fn until_there(file: &str) -> String {
     format!(
         "awaited=\"{file}\"; while [ -d \"${{awaited%/*}}\" ] && [ ! -e \"$awaited\" ]; do sleep 0.1; done"
@@ -60,11 +51,6 @@ pub fn release_fixture(path: &std::path::Path) {
         .unwrap();
 }
 
-/// Checks that `holds` stays true for the whole `period`, looking every
-/// 20 ms, and fails the first time it doesn't, naming `what`. This is for a
-/// test whose subject is that something does not happen within a stated
-/// time, such as no second run or no fetch during a back-off: the period is
-/// part of the assertion. Wait for a positive sign first where there is one.
 #[track_caller]
 pub fn holds_for(what: &str, period: std::time::Duration, mut holds: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
@@ -81,9 +67,6 @@ pub fn holds_for(what: &str, period: std::time::Duration, mut holds: impl FnMut(
     }
 }
 
-/// Waits until `sample` has returned the same value for `quiet`, and returns
-/// that value: for a count a burst of activity raises, read once the burst
-/// is over. Fails after `limit` if it never stays still that long.
 #[track_caller]
 pub fn settles<T: PartialEq + std::fmt::Debug>(
     what: &str,

@@ -1,17 +1,3 @@
-//! Hold a rename once (issue #213): a write that renames or removes a
-//! name other worktrees' uncommitted files still use is refused once per
-//! session, file and name, with a compatible path. Repeating the write
-//! makes it. Caller-side notices reached 0 of 20 callers before their
-//! write in #194's rerun, so the renaming write is where to act.
-//!
-//! Each hold is recorded with the coordinator as a `rename_held` refusal
-//! naming the held names (issue #810); a failed record leaves the hold.
-//!
-//! The marks are one owner-only file per session, file and name under
-//! `STATE/rename-held/`, named by a digest and holding the operation ID
-//! that was held, so the same call delivered again is held again; marks a
-//! day old are removed at a later mark.
-
 use super::{
     Failure, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
     quoted, session_label, truncate, wire_id,
@@ -37,7 +23,6 @@ impl Session<'_> {
         continuation::replay(&self.config.state_dir, &self.rename_receipt_id(ids, input))
     }
 
-    /// Asks again while a scan runs that may still find callers.
     fn settled_check(
         &self,
         ids: &Identities,
@@ -80,11 +65,6 @@ impl Session<'_> {
         )
     }
 
-    /// The rename hold: before admission, the names this write renames or
-    /// removes in files of a supported language, not yet held for this
-    /// session, asked of the daemon. `None` when the write renames
-    /// nothing. `Ok` is the hold; `Err` a note for the diagnostic, and the
-    /// write goes on to admission: any failure lets it through.
     pub(super) fn rename_hold(
         &self,
         ids: &Identities,
@@ -232,8 +212,6 @@ impl Session<'_> {
         Some(Ok(reply))
     }
 
-    /// Who else uses one page of names, and how many worktrees could not
-    /// say; `None` while there is no index.
     fn renamed_callers(
         &self,
         ids: &Identities,
@@ -255,11 +233,6 @@ impl Session<'_> {
         }
     }
 
-    /// Record the hold as a `rename_held` refusal of this session, naming
-    /// the held names and the first caller worktree's first session (issue
-    /// #810). The request ID is the call's, so the same call delivered
-    /// again is answered from its receipt and counted once. `Some` says
-    /// why it was not recorded; the hold stands either way.
     fn record_held(
         &self,
         ids: &Identities,
@@ -302,7 +275,6 @@ impl Session<'_> {
     }
 }
 
-/// A name a write renames (to `to`) or removes in `path`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Renamed {
     path: String,
@@ -311,10 +283,6 @@ pub(super) struct Renamed {
     private: Option<PrivateScope>,
 }
 
-/// The exported names `after` renames or removes from `before`, each once,
-/// in the order `langspan_graph::diff` reports them. None for a file of an
-/// unsupported language or one either version of which does not parse
-/// cleanly.
 fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
     let Some(language) = langspan_graph::Language::for_path(path) else {
         return Vec::new();
@@ -361,8 +329,6 @@ fn mark_path(state_dir: &Path, session_id: &str, renamed: &Renamed) -> PathBuf {
     held_once::mark_path(&state_dir.join(DIR), &mark_key(session_id, renamed))
 }
 
-/// Whether `renamed` can still be held for `session_id`: it has not been,
-/// or it was by this same call (`operation_id`), delivered again.
 fn unheld(state_dir: &Path, session_id: &str, operation_id: &str, renamed: &Renamed) -> bool {
     held_once::unheld(
         &state_dir.join(DIR),
@@ -371,7 +337,6 @@ fn unheld(state_dir: &Path, session_id: &str, operation_id: &str, renamed: &Rena
     )
 }
 
-/// The refusal of a write whose `renamed` names `callers` still use.
 pub(super) fn hold(renamed: &[&Renamed], callers: &[PeerCallers], unchecked: u32) -> Reply {
     let mut used = String::new();
     let (unconfirmed, confirmed): (Vec<_>, Vec<_>) = callers.iter().partition(|c| c.unconfirmed);
@@ -457,8 +422,6 @@ pub(super) fn renamed(name: &str, to: Option<&str>) -> Renamed {
 
 #[cfg(all(test, unix))]
 mod tests {
-    //! In-process: the extraction, the marks in a temporary directory and
-    //! the reply text. No daemon, Git or socket.
     use super::*;
     use serde_json::Value;
 
@@ -531,10 +494,6 @@ mod tests {
         );
     }
 
-    /// Review comment 4722261550: a daemon that does not answer the rename
-    /// check must leave the admission its half of the budget. A real Unix
-    /// socket that is never answered stands in for a slow index query:
-    /// what is verified is the client's timeout on it.
     #[test]
     fn a_rename_check_left_unanswered_leaves_the_admission_half_the_budget() {
         use std::os::unix::fs::PermissionsExt;

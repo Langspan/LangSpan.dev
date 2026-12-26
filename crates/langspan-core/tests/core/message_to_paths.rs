@@ -1,6 +1,3 @@
-//! Messages addressed to files (roadmap E4): who is told is decided at each
-//! briefing, from the files a session holds, declared, edited or read, until
-//! the sender ends. Pure core tests: no daemon, no process.
 use crate::records;
 
 use langspan_core::{BRIEF_HORIZON_MS, Command, Outcome, Recipient, State};
@@ -8,7 +5,6 @@ use records::{Brief, SendMessage};
 
 const MINUTE: u64 = 60_000;
 
-/// Decide and apply at `now_ms`.
 fn run_at(state: &mut State, id: &str, now_ms: u64, command: Command) -> Outcome {
     records::run(state, id, command, now_ms)
 }
@@ -40,7 +36,6 @@ fn send_to_paths(from: &str, text: &str, to_paths: &[&str]) -> Command {
     .of("work", text)
 }
 
-/// The message texts a delivered briefing carried to `session`.
 fn told(state: &mut State, session: &str, id: &str, now_ms: u64) -> Vec<String> {
     let command = Brief {
         max_peers: 4,

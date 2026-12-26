@@ -236,7 +236,6 @@ fn many_checkouts_are_not_asked_about_all_at_once() {
     assert!(asked.pause(MOST_PATIENCE) <= ASK_EVERY);
 }
 
-/// Git waits here for somebody to open a pipe that a setting names.
 #[test]
 fn a_look_does_not_wait_for_an_asking_that_is_held() {
     let (base, root) = repository("held");

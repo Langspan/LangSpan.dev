@@ -1,6 +1,3 @@
-//! A tripwire note (roadmap B12): a note tagged `tripwire` is told to a
-//! session when it has written a file the note names, not before, once per
-//! session, and never to the session that recorded it.
 use crate::records;
 
 use langspan_core::{
@@ -113,7 +110,6 @@ fn a_tripwire_for_another_file_does_not_fire_and_a_plain_note_is_unchanged() {
     assert_eq!(mid_turn(&mut plain, "bob", 21).notes.len(), 1);
 }
 
-/// A lease holding the regions an edit of `path` was placed in.
 fn lease(state: &mut State, id: &str, session: &str, path: &str, regions: Vec<Region>) {
     langspan_core::StatusRecord::Lease {
         key: id.into(),
@@ -160,8 +156,6 @@ fn edit_in(state: &mut State, session: &str, lease_id: &str, now: u64) {
     );
 }
 
-/// A tripwire on a definition fires on an edit placed in it, or one that
-/// could not be placed, and not on an edit placed in another definition.
 #[test]
 fn a_symbol_tripwire_fires_only_on_an_edit_inside_that_definition() {
     let mut state = ready();

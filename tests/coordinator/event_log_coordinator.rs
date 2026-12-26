@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! The event log against the real coordinator (issue #91, ADR 0043
-//! "Determinism and replay"): the `langspan daemon` binary, its socket and
-//! its store file. The state `replay` rebuilds from the log alone at a
-//! sequence is the state the running coordinator answered with when its log
-//! ended there, and `doctor` shows where the
-//! chain breaks.
 
 use langspan::cli::replay::Told;
 use langspan::ipc::client;
@@ -43,7 +37,6 @@ impl World {
             "{id} was refused"
         );
     }
-    /// `langspan ARGS --state-dir STATE` with a home of the test's own.
     fn langspan(&self, args: &[&str]) -> std::process::Output {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
         command.env("LANGSPAN_AUTOSTART", "off");
@@ -55,7 +48,6 @@ impl World {
             .output()
             .unwrap()
     }
-    /// The newest sequence in the store, read beside the coordinator.
     fn head(&self) -> u64 {
         let connection =
             Connection::open_with_flags(self.store(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
@@ -64,10 +56,6 @@ impl World {
             .unwrap();
         u64::try_from(head).unwrap()
     }
-    /// Every record the running coordinator answers `status --all` with,
-    /// and the sequence its log ended at when it answered. The coordinator
-    /// can write events of its own (a scan, an expiry), so the read is taken
-    /// again until the log did not move while it was read.
     fn live(&self) -> (u64, State) {
         loop {
             let before = self.head();
@@ -85,8 +73,6 @@ impl Drop for World {
     }
 }
 
-/// The records `status --all` gives for `state`, as JSON, in their fixed
-/// order: everything of the state the protocol answers with.
 fn records(state: &State) -> Vec<Value> {
     let (_, records) = status_records(state, None).unwrap();
     records
@@ -215,7 +201,6 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
     assert!(told >= 5, "bob was registered at {told} reads");
 }
 
-/// What `doctor --json` says about the event log.
 fn event_log_finding(world: &World) -> Option<(bool, String)> {
     let output = world.langspan(&["doctor", "--json"]);
     let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -262,7 +247,6 @@ fn doctor_names_where_the_chain_breaks() {
     );
 }
 
-/// One raw request line over the coordinator's socket, and its answer.
 fn ask_raw(world: &World, line: &Value) -> Value {
     use std::io::{BufRead, BufReader, Write};
     let mut stream =
@@ -273,12 +257,6 @@ fn ask_raw(world: &World, line: &Value) -> Value {
     serde_json::from_str(&answer).unwrap()
 }
 
-/// ADR 0043, "The audit log", over the real socket, since what is verified
-/// is the frame a client of another implementation reads: a page asked
-/// with `chained` holds every event with its
-/// `digest`, the `prev_digest` it chains from and the `stored` JSON hashed,
-/// so the client checks each link and the run between them without
-/// parsing an event. A client without `chained` is sent none of it.
 #[test]
 fn an_event_page_carries_each_events_link_in_the_chain() {
     let world = World::new();
@@ -347,8 +325,6 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
     coordinator.stop();
 }
 
-/// A page asked with `chained` holds each event twice, as an event and as its
-/// `stored` JSON, so it takes fewer events: a full one still fits its frame.
 #[test]
 fn a_full_event_page_with_its_links_fits_the_frame() {
     let world = World::new();

@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Messages and handoffs through the real CLI, the real hook executable and
-//! a real daemon: each reaches its recipient once, at the next point where
-//! the host accepts context.
 
 #[path = "messages/output.rs"]
 mod output;
@@ -23,11 +20,8 @@ const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 
-/// Two files and a coordinator.
 struct Fixture {
     world: World,
-    /// Write call IDs remapped after a one-time `denied_stale` of an unseen
-    /// present file, so PostToolUse follows the admitted retry.
     write_retries: RefCell<BTreeMap<String, String>>,
 }
 
@@ -49,7 +43,6 @@ impl Fixture {
             write_retries: RefCell::default(),
         }
     }
-    /// `langspan ARGS` as the owner types it.
     fn cli(&self, args: &[&str]) -> (i32, String, String) {
         let output = support::terminal::person(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -64,7 +57,6 @@ impl Fixture {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
-    /// As `cli`, with the words of `line` as arguments and `text` for `_`.
     fn cli_line(&self, line: &str, text: &str) -> (i32, String, String) {
         let word = |word| if word == "_" { text } else { word };
         self.cli(&line.split(' ').map(word).collect::<Vec<_>>())
@@ -74,9 +66,6 @@ impl Fixture {
         assert_eq!(code, 0, "{line}: {out}");
         out
     }
-    /// `headless` sets what Claude Code 2.1.322 was observed to put in a
-    /// hook's environment under `claude -p`; otherwise it is unset, so
-    /// whoever runs the suite does not decide.
     fn run_headless(&self, vendor: &str, event: &Value) -> HookRun {
         let (state, work) = (self.state_dir(), self.work());
         let mut command = support::hook_command(&state, vendor, "work", &work, &[]);
@@ -89,9 +78,6 @@ impl Fixture {
     fn prompt(&self, vendor: &str, session: &str) -> HookRun {
         self.hook(vendor, lifecycle("UserPromptSubmit", session, &self.work()))
     }
-    /// A Claude Code `Write` of `b.txt`. An unseen present file is cleared
-    /// on `PreToolUse` by a one-time `denied_stale` retry, not a Read (a
-    /// Read can deliver a mid-turn message this write's post should carry).
     fn write(&self, session: &str, call: &str, phase: &str) -> HookRun {
         let send = |call: &str| {
             let input = json!({"file_path": self.work().join("b.txt"), "content": "x"});
@@ -111,7 +97,6 @@ impl Fixture {
             .insert(call.to_owned(), retry.clone());
         send(&retry)
     }
-    /// The unacknowledged messages of the workspace, newest first.
     fn pending(&self) -> Value {
         let (code, text, _) = self.cli(&["status", "--json"]);
         assert_eq!(code, 0, "{text}");
@@ -121,12 +106,10 @@ impl Fixture {
             held => held.clone(),
         }
     }
-    /// Whether `message` is still owed to a session.
     fn held(&self, message: &str) -> bool {
         let held = self.pending();
         (held.as_array().unwrap().iter()).any(|held| held["message_id"] == message)
     }
-    /// The sessions the log says were given `message`, and how.
     fn given(&self, message: &str) -> Vec<(String, String)> {
         let database = rusqlite::Connection::open(self.state_dir().join("state.sqlite3")).unwrap();
         database.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -325,8 +308,6 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     assert_eq!(shown["outcome"]["message"]["text"], json!(text));
 }
 
-/// Workspace and request IDs may begin with a hyphen. The command a cut line
-/// names ends option parsing first, so it runs as printed for such an ID.
 #[test]
 fn the_command_a_cut_line_names_runs_for_an_id_beginning_with_a_hyphen() {
     let f = Fixture::new();
@@ -359,10 +340,6 @@ fn the_command_a_cut_line_names_runs_for_an_id_beginning_with_a_hyphen() {
     );
 }
 
-/// Retention (roadmap J7) deletes the oldest events. Once the `message_sent`
-/// event of a message that was read is among them, `messages show` says the full text is
-/// no longer kept instead of claiming the message was never sent. The test
-/// deletes the rows itself, as a compaction would, while the daemon runs.
 #[test]
 fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
     let f = Fixture::new();
@@ -566,9 +543,6 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     }
 }
 
-/// A tripwire note (B12) reaches each other session in the result of its first
-/// write of the file, once, and never the session that recorded it. It needs
-/// the real hook and coordinator: delivery is the hook's reply.
 #[test]
 fn a_tripwire_note_is_in_the_tool_result_of_each_other_sessions_first_write_only() {
     let f = Fixture::new();
@@ -749,7 +723,6 @@ fn a_held_message_whose_sent_event_was_removed_is_still_shown() {
     assert!(gone.contains("message_not_kept"), "{gone}");
 }
 
-/// A recorded host event with this test's session and checkout.
 fn recorded(fixture: &str, session: &str, cwd: &Path) -> Value {
     let path = format!("{}/fixtures/{fixture}.json", env!("CARGO_MANIFEST_DIR"));
     let mut event: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
@@ -759,7 +732,6 @@ fn recorded(fixture: &str, session: &str, cwd: &Path) -> Value {
     event
 }
 
-/// Every byte in the files under `path`, a store's write-ahead log included.
 fn stored_bytes(path: &Path, bytes: &mut Vec<u8>) {
     for entry in fs::read_dir(path).unwrap().flatten() {
         let path = entry.path();

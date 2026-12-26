@@ -1,5 +1,3 @@
-//! Puts right what a tool still needs: asks once, does what LangSpan can do,
-//! and takes the person to what only they can do.
 use crate::cli::codex_hooks::set::HookSet;
 use crate::install::user_install::detect::UserHome;
 use std::path::Path;
@@ -20,7 +18,6 @@ impl Codex {
         unix::check(home, state_dir, executable, planned)
     }
 
-    /// Why a yes to `digest` is none to these hooks; approved ones count too.
     pub(super) fn refuses(&self, digest: &str) -> Option<String> {
         let (set, asks) = match self {
             Self::Ask(asked) => (&asked.set, true),
@@ -105,8 +102,6 @@ mod unix {
         pub(super) set: HookSet,
     }
 
-    /// Codex on `PATH`, then where a Mac's installers put programs: a terminal
-    /// that was open when Codex was installed still has the `PATH` of before.
     pub(super) fn codex() -> Option<PathBuf> {
         let dirs = "/opt/homebrew/bin:/usr/local/bin".to_owned();
         #[cfg(debug_assertions)]

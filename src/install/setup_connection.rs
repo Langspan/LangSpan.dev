@@ -1,6 +1,3 @@
-//! Evidence for a guided connection, scoped to the selected checkout and host.
-//! The baseline excludes sessions that already existed when setup finished.
-
 use crate::{fs::local, ids::wire_id};
 use serde::Deserialize;
 use std::{
@@ -49,7 +46,6 @@ fn record(dir: &Path, name: &str, number: u128, session: &str) {
     }
 }
 
-/// Only a successful native start hook reaches this point.
 pub(crate) fn hook(state: &Path, root: &Path, source: &str, id: &str) {
     let dir = directory(state, root, source);
     let Some(attempt) = attempt(&dir) else { return };
@@ -58,7 +54,6 @@ pub(crate) fn hook(state: &Path, root: &Path, source: &str, id: &str) {
     }
 }
 
-/// A successful MCP briefing for the same session and checkout as the start hook.
 pub(crate) fn brief(state: &Path, cwd: Option<&Path>, id: &str, started: SystemTime) {
     let Some((host, _)) = id.split_once('.') else {
         return;

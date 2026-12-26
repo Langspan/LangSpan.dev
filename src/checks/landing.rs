@@ -43,7 +43,6 @@ use std::{
 
 const GIT_BUDGET: Duration = Duration::from_secs(120);
 
-/// One request to the daemon. A domain error becomes an error here.
 pub(crate) fn ask(
     state_dir: &Path,
     request_id: String,
@@ -56,7 +55,6 @@ pub(crate) fn ask(
     Ok(response)
 }
 
-/// The registered root of `workspace`.
 pub fn workspace_root(state_dir: &Path, workspace: &str) -> Result<PathBuf, crate::Error> {
     let ask = client::asking(state_dir, Instant::now() + Duration::from_secs(5));
     let state = client::records_of(&["workspace"], &[workspace].into(), ask)?;

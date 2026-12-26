@@ -1,5 +1,3 @@
-//! Read in memory or by one short program: no test here starts a coordinator.
-
 #[path = "support/golden.rs"]
 mod golden;
 mod support;

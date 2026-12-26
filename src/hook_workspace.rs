@@ -32,7 +32,6 @@ fn canonical_cwd(cwd: &str) -> Result<PathBuf, Reply> {
     fs::canonicalize(cwd).map_err(|e| unsupported(format!("cannot resolve host cwd: {e}")))
 }
 
-/// `reply`, with a sentence for the model where a session starts in no repository.
 pub(crate) fn told_at_start(reply: Reply, event: &str) -> Reply {
     if reply.coverage != NO_REPOSITORY || event != "SessionStart" {
         return reply;
@@ -43,7 +42,6 @@ pub(crate) fn told_at_start(reply: Reply, event: &str) -> Reply {
 
 const OUTSIDE: &str = "This folder is not in a Git repository, so LangSpan does not coordinate your edits here with other agents.";
 
-/// The workspace is the repository, or the linked worktree, that `cwd` is in.
 pub(crate) fn resolve_workspace(
     config: &Config,
     cwd: Option<&str>,
@@ -89,7 +87,6 @@ pub(crate) fn event_root(cwd: Option<&str>, deadline: Instant) -> Result<PathBuf
     }
 }
 
-/// Returns the ID this root is registered under. The request ID is new, so no old receipt answers.
 pub(crate) fn adopted_workspace_id(
     config: &Config,
     root: &Path,

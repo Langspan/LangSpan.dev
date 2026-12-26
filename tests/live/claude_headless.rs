@@ -1,18 +1,4 @@
 #![cfg(unix)]
-//! Issue #534, against the real Claude Code CLI: with LangSpan's hooks
-//! installed, a headless `claude -p` turn starts within 5 s of the session
-//! start: no hook holds it.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_headless::
-//! ```
-//!
-//! It uses the `claude` on `PATH` and that CLI's own sign-in, and removes
-//! `CLAUDE_CODE_ENTRYPOINT` so that a session running the test does not pass
-//! its own value to the headless one.
 
 use serde_json::Value;
 use std::{
@@ -28,9 +14,7 @@ use crate::support;
 
 use support::git;
 
-/// How soon the turn must start (issue #534's criterion).
 const START: Duration = Duration::from_secs(5);
-/// The whole run's bound, for a one-word reply.
 const RUN: Duration = Duration::from_secs(180);
 
 #[test]

@@ -1,32 +1,16 @@
-//! The LangSpan skill: one text, `skill.md`, that teaches an agent how to
-//! work alongside LangSpan, written in each host's own format
-//! ([ADR 0034](../../docs/adr/0034-langspan-skill.md)).
-//!
-//! Claude Code reads it as a user skill (`skills/langspan/SKILL.md`) and
-//! Antigravity as a rule (`rules/langspan.md`): each a whole file that LangSpan
-//! writes and marks. Codex reads it from its user `AGENTS.md`:
-//! there it is one section between marker lines, and every other line is the
-//! owner's, kept byte for byte. The same body is in every form, so no host's copy can drift from it.
-
 use crate::install::{self, Vendor};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// The text every host's form carries unchanged.
 pub const SOURCE: &str = include_str!("../skill.md");
-/// The skill's name, which is also its folder name for Claude Code.
 const NAME: &str = "langspan";
-/// When a host should use it. No double quote or backslash: it is written
-/// as a YAML double-quoted string.
 const DESCRIPTION: &str = "How to respond to the briefings, refusals and alerts LangSpan sends while other agent sessions work in this repository.";
 const MARK: &str = "<!-- langspan-managed:skill:v1 -->";
 const BEGIN: &str = "<!-- langspan-managed:skill:v1 begin -->";
 const END: &str = "<!-- langspan-managed:skill:v1 end -->";
 
-/// The opening words of every message the skill quotes, from the code that
-/// writes them. A test requires the skill to quote exactly these.
 pub const MESSAGES: [&str; 11] = [
     crate::briefing::render::BRIEFING,
     crate::briefing::render::BRIEFING_CHANGES,
@@ -41,12 +25,8 @@ pub const MESSAGES: [&str; 11] = [
     crate::ownership::formatter::NOTICE,
 ];
 
-/// The hosts `langspan install` writes the skill for, at user level.
 pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
 
-/// Where `vendor` reads the skill. `dir` is the host's user configuration
-/// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
-/// host's own variable moves it).
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
         Vendor::ClaudeCode => dir.join("skills").join(NAME).join("SKILL.md"),
@@ -55,26 +35,20 @@ pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     }
 }
 
-/// Whether a whole file is one LangSpan wrote.
 pub(crate) fn is_ours(text: &str) -> bool {
     text.lines().any(|line| line == MARK)
 }
 
-/// Whether LangSpan owns the whole file, rather than a section of it.
 fn whole(vendor: Vendor) -> bool {
     vendor != Vendor::Codex
 }
 
-/// The skill in `vendor`'s format: the whole file for Claude Code
-/// and Antigravity, the marked section for Codex.
 pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
         Vendor::ClaudeCode => (
             format!("name: {NAME}\ndescription: \"{DESCRIPTION}\""),
             "<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->",
         ),
-        // A rule file without valid frontmatter and a known `trigger` is
-        // discarded silently; `always_on` puts it in every turn.
         Vendor::Antigravity => (
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
             "<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->",
@@ -88,20 +62,14 @@ pub fn render(vendor: Vendor) -> String {
     format!("---\n{front}\n---\n{MARK}\n{note}\n\n{SOURCE}")
 }
 
-/// Whether the skill is in a file, as `doctor` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
     Absent,
-    /// Exactly what this version writes.
     Current,
-    /// LangSpan's, from another version or edited: install replaces it.
     Outdated,
-    /// A symlink or a file of the person's own: LangSpan leaves it alone.
     Unmanaged,
 }
 
-/// The state of the skill in a file holding `existing` (`None`: absent).
-/// Broken section markers are an error.
 pub(crate) fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, String> {
     let Some(text) = existing else {
         return Ok(State::Absent);
@@ -124,7 +92,6 @@ pub(crate) fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, Str
     })
 }
 
-/// Splits `text` around LangSpan's section into `(before, section, after)`.
 fn split_section(text: &str) -> Result<Option<(&str, &str, &str)>, String> {
     let (mut pos, mut begin, mut found) = (0, None, None);
     for line in text.split_inclusive('\n') {
@@ -153,9 +120,6 @@ fn split_section(text: &str) -> Result<Option<(&str, &str, &str)>, String> {
     Ok(found.and_then(|(s, e)| Some((text.get(..s)?, text.get(s..e)?, text.get(e..)?))))
 }
 
-/// The file's content with the skill written (`install`) or removed, from
-/// what it holds now (`existing`, `None`: absent). `None` means the file
-/// should not exist. Outside LangSpan's file or section nothing changes.
 fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<String>, String> {
     if whole(vendor) {
         return match (state(vendor, existing)?, install) {
@@ -191,7 +155,6 @@ fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<
     Ok((!planned.is_empty()).then_some(planned))
 }
 
-/// One file's planned change, made from the bytes it held when planned.
 pub(crate) struct FilePlan {
     pub(crate) vendor: Vendor,
     pub(crate) path: PathBuf,
@@ -205,7 +168,6 @@ impl FilePlan {
         self.original.as_deref() == self.planned.as_deref().map(str::as_bytes)
     }
 
-    /// What a dry run prints for this change.
     pub(crate) fn shown(&self) -> String {
         match &self.planned {
             Some(text) => format!(
@@ -218,8 +180,6 @@ impl FilePlan {
         }
     }
 
-    /// Write or remove the file, unless it changed since it was planned.
-    /// Returns false when it already matched.
     pub(crate) fn apply(&self) -> Result<bool, crate::Error> {
         let path = &self.path;
         if self.planned.is_some() {
@@ -258,15 +218,10 @@ impl FilePlan {
     }
 }
 
-/// Whether `path` is a symlink or another non-regular file. LangSpan never
-/// writes its skill through one, so such a file cannot hold LangSpan's
-/// file or section: uninstall and `doctor` leave it alone.
 fn unmanaged(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file())
 }
 
-/// Plan the skill's file for `vendor` at `path`: `None`, and a note
-/// that says why, where the file is not LangSpan's to change.
 pub(crate) fn plan_file(
     vendor: Vendor,
     path: &Path,
@@ -296,7 +251,6 @@ pub(crate) fn plan_file(
     }))
 }
 
-/// The state of the skill in the file at `path`, for `doctor`.
 pub(crate) fn file_state(vendor: Vendor, path: &Path) -> Result<State, String> {
     if unmanaged(path) {
         return Ok(State::Unmanaged);
@@ -305,24 +259,13 @@ pub(crate) fn file_state(vendor: Vendor, path: &Path) -> Result<State, String> {
     state(vendor, text.as_deref()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The most of its instruction chain Codex reads by default
-/// (`project_doc_max_bytes`). The limit is for the combined chain, every
-/// AGENTS file Codex reads together, so LangSpan's section shares it with
-/// the owner's own text.
 const CODEX_CHAIN_MAX_BYTES: usize = 32 * 1024;
 
-/// How many bytes of `text` come before the end of LangSpan's section, if
-/// it holds one.
 fn bytes_through_section(text: &str) -> Option<usize> {
     let (before, ours, _) = split_section(text).ok()??;
     Some(before.len() + ours.len())
 }
 
-/// Why Codex would not read all of LangSpan's section in its user
-/// `AGENTS.md` under `dir`, if it would not: `AGENTS.override.md` is read
-/// instead, or the text up to the section's end is past the chain's
-/// default limit on its own. Project files Codex adds to the chain share
-/// the same limit; this does not measure them.
 pub(crate) fn codex_unread(dir: &Path) -> Option<String> {
     let path = path(Vendor::Codex, dir);
     let text = install::read_text(&path).ok()??;
@@ -343,19 +286,16 @@ pub(crate) fn codex_unread(dir: &Path) -> Option<String> {
     })
 }
 
-/// Every span between backticks in the skill.
 fn code_spans() -> impl Iterator<Item = &'static str> {
     SOURCE.split('`').skip(1).step_by(2)
 }
 
-/// The `langspan` command lines the skill names.
 pub fn commands() -> Vec<&'static str> {
     code_spans()
         .filter(|span| span.starts_with("langspan "))
         .collect()
 }
 
-/// The MCP tools the skill names.
 pub fn tools() -> Vec<&'static str> {
     code_spans()
         .filter(|span| span.starts_with("langspan_"))
@@ -366,16 +306,9 @@ pub fn tools() -> Vec<&'static str> {
 mod tests {
     use super::*;
 
-    /// The most a host's form may hold. Claude Code's skill documentation
-    /// advises under 500 lines; Codex reads at
-    /// most 32 KiB of its combined AGENTS files (`project_doc_max_bytes`),
-    /// which the owner's text shares; Antigravity's rules documentation allows
-    /// 24,000 bytes per file. LangSpan keeps every form within all of them, and
-    /// within 8 KiB of its own.
     const MAX_LINES: usize = 500;
     const MAX_BYTES: usize = 8 * 1024;
 
-    /// The messages the skill quotes: each `"LangSpan…"` in double quotes.
     fn quotes() -> Vec<String> {
         let flat = SOURCE.split_whitespace().collect::<Vec<_>>().join(" ");
         flat.split('"')
@@ -387,8 +320,6 @@ mod tests {
     }
 
     const OWNER: &str = "# My notes\n\nUse tabs.\n";
-    /// What to do when a form is over a host's limit. The limit comes from
-    /// the host's documentation, so it is never raised.
     const SHORTEN: &str = "Do not raise the limit: shorten src/skill.md, or move detail a session needs only on demand to docs/usage.md or a command's or tool's own help";
 
     #[test]
@@ -412,8 +343,6 @@ mod tests {
         assert!(render(Vendor::ClaudeCode).starts_with("---\nname: langspan\ndescription: \""));
     }
 
-    /// At most 90% of `limit`: every form keeps at least a tenth of each
-    /// limit free (issue #222), since the skill's text is in every turn.
     fn headroom(limit: usize) -> usize {
         limit * 9 / 10
     }
@@ -441,9 +370,6 @@ mod tests {
         assert!(DESCRIPTION.len() <= headroom(1536));
     }
 
-    /// The skill is in every call's context, so it holds only what a session
-    /// needs for its next action (issue #870): at most 3,500 bytes in every
-    /// form, down from 7,165 for Claude Code.
     #[test]
     fn every_form_of_the_always_loaded_skill_is_at_most_3500_bytes() {
         for vendor in Vendor::ALL {
@@ -452,8 +378,6 @@ mod tests {
         }
     }
 
-    /// Each command the shared-checkout sessions of the #844 run used is
-    /// still named in the always-loaded skill, by its command words.
     #[test]
     fn the_skill_names_each_command_shared_checkout_sessions_ran() {
         let named: Vec<Vec<&str>> = commands()
@@ -502,10 +426,6 @@ mod tests {
         }
     }
 
-    /// Every formatter command the skill names is read by the formatter
-    /// notice as the skill describes it: the ones it advises reach only the
-    /// files given, the ones it warns against reach the whole tree, and a
-    /// check rewrites nothing (issue #126).
     #[test]
     fn the_formatter_commands_the_skill_names_are_read_as_it_says() {
         use crate::shell::{Reach, formatters};

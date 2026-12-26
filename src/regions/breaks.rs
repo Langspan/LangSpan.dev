@@ -1,29 +1,14 @@
-//! The write-time break check, hook side ([ADR 0029]): the calls a write is
-//! about to put in a file, and the alert text for calls that do not fit a
-//! signature another live session changed.
-//!
-//! Pure: returns `None` rather than guessing when a write cannot be placed
-//! unambiguously.
-//!
-//! [ADR 0029]: ../../docs/adr/0029-break-alerts-at-write-time.md
-
 use crate::regions::{Hunk, HunkLine, Replacement};
 use langspan_core::{Arity, CallBreak, CallSite};
 use langspan_graph::Language;
 use std::collections::BTreeSet;
 
-/// The alert's opening sentence, which the LangSpan skill quotes.
 pub(crate) const ALERT: &str =
     "LangSpan: a call in this write may not fit a signature that another session changed recently.";
-/// The alert's whole text at most, in bytes.
 pub(crate) const ALERT_LIMIT: usize = 1200;
 const ALERT_LINE_LIMIT: usize = 500;
-/// Places one `replace_all` may replace before the write is not checked.
 const MAX_PLACES: usize = 1000;
 
-/// Apply `replacements` to `content` and return the result with the 1-based
-/// lines they wrote, or `None` if a replacement is invalid, ambiguous, or
-/// would exceed the parser's size bound.
 pub(crate) fn replaced(
     content: &str,
     replacements: &[Replacement],
@@ -78,8 +63,6 @@ pub(crate) fn replaced(
     Some((text, lines))
 }
 
-/// Apply `hunks` to `content` (matching each uniquely under loose comparison)
-/// and return the result with the 1-based lines they add, or `None`.
 pub(crate) fn patched(content: &str, hunks: &[Hunk]) -> Option<(String, BTreeSet<u32>)> {
     let mut lines: Vec<(String, bool)> = crate::regions::file_lines(content)
         .into_iter()
@@ -142,8 +125,6 @@ fn line_of(text: &str, offset: usize) -> u32 {
     u32::try_from(prefix.iter().filter(|&&b| b == b'\n').count() + 1).unwrap_or(u32::MAX)
 }
 
-/// Calls with a known argument count in `content` of `path`, filtered to
-/// `lines` when given.
 pub(crate) fn call_sites(
     path: &str,
     content: &str,
@@ -180,13 +161,10 @@ fn takes(arity: &Arity) -> String {
     }
 }
 
-/// Alert text for the model, bounded by `ALERT_LIMIT` and `ALERT_LINE_LIMIT`,
-/// or `None` when no break fits.
 pub(crate) fn render(breaks: &[CallBreak]) -> Option<String> {
     layout(breaks).map(|(text, _)| text)
 }
 
-/// The notices and names shown by `render(breaks)`.
 pub(crate) fn shown_notices(breaks: &[CallBreak]) -> (BTreeSet<String>, BTreeSet<String>) {
     let shown = layout(breaks).map(|(_, shown)| shown).unwrap_or_default();
     (shown.iter().filter_map(|index| breaks.get(*index)))

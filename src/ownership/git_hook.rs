@@ -1,11 +1,3 @@
-//! The Git `pre-commit` hook: holds a commit made outside an agent shell once
-//! when it takes a live session's lines (roadmap B8). Never modifies Git state;
-//! any failure lets the commit through with one stderr line.
-//!
-//! The `pre-push` hook, which judges an agent's push (ADR 0007), is an entry
-//! in the person's Git settings, beside any hook a repository has. Git before
-//! 2.54 ignores such an entry; for it there is a file in the repository.
-
 use super::commit::{Held, diff, live_at, live_lines};
 use super::commit_mine::{checkout_paths, git_in};
 use crate::ownership::journal;
@@ -15,39 +7,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The hook file's second line; a `pre-commit` without it is the owner's.
 const MARKER: &str = "# langspan-git-hook v1";
-/// Exit code of `git-hook run` that means "hold the commit"; any other code passes.
 pub const HOLD_EXIT: u8 = 10;
-/// Maximum check time before the commit passes unchecked.
 const DEADLINE: Duration = Duration::from_secs(2);
-/// Maximum bytes printed by the hook.
 const MESSAGE_BYTES: usize = 1200;
-/// Synthetic session ID for a terminal committer (owns no session lines).
 pub(super) const COMMITTER: &str = "\u{0}terminal";
-/// Session bucket for held-once fingerprints.
 const TOLD_AS: &str = "git-hook";
-/// Prefix of private index files used by `commit --mine`.
 const MINE_INDEX: &str = "langspan-mine-";
 
-/// What `git-hook run pre-commit` decided.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The commit goes through; an optional note says the check did not run.
     Pass(Option<String>),
-    /// The commit is held, with the message for the committer.
     Hold(String),
 }
 
-/// What `git-hook install` or `remove` did or would do.
 #[derive(Debug, PartialEq, Eq)]
 pub struct HookChange {
     pub path: PathBuf,
-    /// Written or removed; false for a dry run.
     pub applied: bool,
-    /// The hook's text for an install, `None` for a remove.
     pub content: Option<String>,
-    /// What the person has to do before the hook runs, if anything.
     pub advice: Option<String>,
 }
 
@@ -73,7 +51,6 @@ impl HookChange {
     }
 }
 
-/// Path to the hook `name` in Git's hooks directory for `root` (respecting `core.hooksPath`).
 fn hook_path(root: &Path, name: &str) -> Result<PathBuf, crate::Error> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let (top, _) = checkout_paths(root, deadline)?;
@@ -86,7 +63,6 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// The hook `name` as shell text that takes the hook's arguments after it.
 fn hook_command(name: &str, binary: &Path, state_dir: &Path) -> String {
     let (binary, state_dir) = (binary.to_string_lossy(), state_dir.to_string_lossy());
     quoted_command(name, &quote(&binary), &quote(&state_dir))
@@ -113,25 +89,17 @@ fn hook_text(name: &str, command: &str) -> String {
     )
 }
 
-/// Read Git's list of refs once, for the check and for what comes after it.
-/// With nothing to push the check still gets a line, an empty one.
 const KEEP_REFS: &str = "refs=$(cat)\nprintf '%s\\n' \"$refs\" |";
-/// Git LFS adds its own hook only where there is none.
 const RUN_LFS: &str = "[ -n \"$refs\" ] && [ -d \"${0%/*}/../lfs\" ] && command -v git-lfs >/dev/null || exit 0\n\
      printf '%s\\n' \"$refs\" | git lfs pre-push \"$@\"\n";
 
-/// The check as an entry in Git's settings and, with the last word changed, in
-/// a file: which of the two asks.
 fn push_command(binary: &Path, state_dir: &Path) -> String {
     format!("{} {}", hook_command(PRE_PUSH, binary, state_dir), ENTRY)
 }
 
-/// The words `git-hook run pre-push` is called with by LangSpan's own hooks.
 pub(crate) const ENTRY: &str = "settings";
 pub(crate) const FILE: &str = "file";
 
-/// What a hook of the person's own has to begin with, to have pushes checked
-/// and still get Git's list itself.
 pub(crate) fn lines_to_add(binary: &Path, state_dir: &Path) -> String {
     let run = format!(
         "{KEEP_REFS} {} --state-dir {} {CALL} \"$@\" || [ $? -ne {HOLD_EXIT} ] || exit 1",
@@ -152,12 +120,9 @@ fn calls_the_check(text: &str) -> bool {
         .any(|line| line.contains(CALL) && !line.trim_start().starts_with('#'))
 }
 
-/// Who would judge a push at a directory by file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PushFile {
-    /// The hook file runs the check.
     Ours,
-    /// The hook file is somebody's own, or its place is not LangSpan's to use.
     Theirs,
     Missing,
     NoRepository,
@@ -175,8 +140,6 @@ pub(crate) fn push_file(dir: &Path, until: Instant) -> PushFile {
     }
 }
 
-/// Whether the hook file is, to the last byte, what LangSpan writes, with no work for Git LFS.
-/// macOS examines each new program file once, all in one queue: starting it took up to 12 s.
 pub(crate) fn is_only_ours(dir: &Path, until: Instant) -> bool {
     let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
         return false;
@@ -203,8 +166,6 @@ fn runs(path: &Path) -> bool {
         .is_ok_and(|file| crate::fs::local::is_executable(&file))
 }
 
-/// Whether the first Git on `PATH` runs the entry in the settings, and no
-/// setting at `dir` puts another command in its place.
 pub(crate) fn runs_the_entry(dir: &Path, until: Instant) -> bool {
     let answer = |args: &[&str]| {
         let (status, text) = crate::git::run_with_env(dir, args, &[], until, 65536).ok()?;
@@ -217,9 +178,6 @@ pub(crate) fn runs_the_entry(dir: &Path, until: Instant) -> bool {
             .is_some_and(|command| command.contains(CALL))
 }
 
-/// Write the hook file at `dir` where setup added the entry, a Git on this
-/// machine may not run it, and nothing is in the file's place. The file can go
-/// once Apple ships Git 2.54.
 pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
     let may_name_the_check = |file: PathBuf| match fs::read(file) {
         Ok(text) => {
@@ -255,7 +213,6 @@ fn write_push_file(path: &Path, command: &str, state_dir: &Path) -> Result<(), c
     write_hook(path, &hook_text(PRE_PUSH, &format!("{file}{FILE}")))
 }
 
-/// Written beside its place and moved there, so that Git never runs a part.
 fn write_hook(path: &Path, content: &str) -> Result<(), crate::Error> {
     let dir = path.parent().ok_or("the hook has no directory")?;
     fs::create_dir_all(dir)?;
@@ -278,7 +235,6 @@ pub(crate) fn git_is_installed() -> bool {
     crate::git::run_with_env(Path::new("/"), &["version"], &[], until, 4096).is_ok()
 }
 
-/// Whether this Git runs hooks named in its settings (2.54 and later).
 pub(crate) fn runs_configured_hooks() -> bool {
     let until = Instant::now() + CONFIG_TIME;
     let args = ["hook", "list", PRE_PUSH];
@@ -286,7 +242,6 @@ pub(crate) fn runs_configured_hooks() -> bool {
     listed.is_ok_and(|(status, _)| matches!(status.code(), Some(0 | 1)))
 }
 
-/// The paths of the `pre-push` files written, one a line, for `uninstall`.
 const WRITTEN: &str = "push-hook-files";
 
 fn written(state_dir: &Path) -> Vec<PathBuf> {
@@ -361,7 +316,6 @@ pub(super) fn follow_files_go(
     Ok(files)
 }
 
-/// Git's answer to `git config` for the person's settings, or for `file`.
 fn config(file: Option<&Path>, args: &[&str]) -> Result<Option<String>, crate::Error> {
     let file = file.map(|path| path.to_string_lossy());
     let scope = file
@@ -374,8 +328,6 @@ fn config(file: Option<&Path>, args: &[&str]) -> Result<Option<String>, crate::E
     Ok(status.success().then_some(value))
 }
 
-/// Set the `pre-push` hook in the person's Git settings, or in `file` for
-/// another home. `None` when it is there already.
 pub(crate) fn set_push_entry(
     file: Option<&Path>,
     (binary, state_dir): (&Path, &Path),
@@ -409,8 +361,6 @@ fn entry_in(file: &Path) -> PathBuf {
     PathBuf::from(format!("{SECTION} (pre-push) in {}", file.display()))
 }
 
-/// Remove that hook from `files`: Git reads two for a person, and names only
-/// one of them as `--global`. A file that held nothing else goes too.
 pub(crate) fn remove_push_entry(
     files: &[PathBuf],
     apply: bool,
@@ -436,7 +386,6 @@ pub(crate) fn remove_push_entry(
     Ok(changes)
 }
 
-/// The files Git reads this person's settings from.
 fn personal_settings() -> Vec<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     if let Some(file) = set("GIT_CONFIG_GLOBAL") {
@@ -447,22 +396,18 @@ fn personal_settings() -> Vec<PathBuf> {
     vec![home.join(".gitconfig"), beside.join("git/config")]
 }
 
-/// The one of them that `git config --global` writes.
 fn global_settings() -> PathBuf {
     let mut files = personal_settings();
     let written = files.iter().position(|file| file.exists()).unwrap_or(0);
     files.swap_remove(written)
 }
 
-/// The settings files of `home`, or of this person with none.
 pub(crate) fn settings_files(home: Option<&Path>) -> Vec<PathBuf> {
     home.map_or_else(personal_settings, |home| {
         vec![home.join(".gitconfig"), home.join(".config/git/config")]
     })
 }
 
-/// Whether `file` holds nothing but LangSpan's section. A link is somebody's
-/// own arrangement.
 fn only_our_section(file: &Path) -> bool {
     let ours = ["[hook \"langspan\"]", "\tevent = ", "\tcommand = "];
     let own =
@@ -470,7 +415,6 @@ fn only_our_section(file: &Path) -> bool {
     !file.is_symlink() && fs::read_to_string(file).is_ok_and(|text| text.lines().all(own))
 }
 
-/// Write (with `apply`) or preview the hook `name` for `root`; refuses foreign hooks.
 pub fn install(
     root: &Path,
     name: &str,
@@ -502,9 +446,6 @@ pub fn install(
     })
 }
 
-/// The entry in the settings and the file at `root`. Where the file's place is
-/// not LangSpan's to use and a Git here may not run the entry, the change says
-/// what to add there instead.
 fn install_push(
     root: &Path,
     program: (&Path, &Path),
@@ -539,7 +480,6 @@ fn install_push(
     Ok(HookChange { advice, ..entry })
 }
 
-/// Remove the hook `name` LangSpan wrote; leaves any other alone.
 pub fn remove(root: &Path, name: &str, apply: bool) -> Result<HookChange, crate::Error> {
     let path = hook_path(root, name)?;
     let mut entries = match name {
@@ -572,7 +512,6 @@ pub fn remove(root: &Path, name: &str, apply: bool) -> Result<HookChange, crate:
     }
 }
 
-/// Run the pre-commit check in the checkout at `root`.
 pub fn pre_commit(state_dir: &Path, root: &Path) -> Verdict {
     let not_run = |why: crate::Error| {
         Verdict::Pass(Some(format!(
@@ -623,7 +562,6 @@ fn decide(state_dir: &Path, top: &Path, deadline: Instant) -> Result<Verdict, cr
     Ok(Verdict::Hold(message(&found)))
 }
 
-/// What the committer sees, at most `MESSAGE_BYTES`.
 fn message(found: &Held) -> String {
     let first_path = found
         .values()

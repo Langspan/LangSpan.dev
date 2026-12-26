@@ -1,9 +1,3 @@
-//! Properties of host hook adapters (issue #187).
-//!
-//! - Issue #187: Antigravity treats `{}` on `PreToolUse` as a refusal with an
-//!   empty reason, so `antigravity::run` must never answer `{}` on
-//!   `PreToolUse` for any input.
-
 use crate::generators as g;
 use langspan::hook::Config;
 use langspan::hook::antigravity::{
@@ -29,9 +23,6 @@ fn config() -> ProptestConfig {
 
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
-/// A temporary directory whose `state_dir` is a regular file, so no hook
-/// test can spawn a daemon or touch the machine's home directory, removed on
-/// drop.
 pub(crate) struct Scratch {
     pub(crate) root: PathBuf,
     not_a_dir: PathBuf,
@@ -167,9 +158,6 @@ fn arbitrary_pre_tool_payload() -> impl Strategy<Value = PreToolInput> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #187: `PreToolUse` must never answer `{}` on any input, including
-    /// malformed bytes, unsupported tool calls, failed daemon contact, or an
-    /// already-elapsed deadline.
     #[test]
     fn antigravity_pre_tool_use_never_answers_empty_object(
         input in arbitrary_pre_tool_payload(),

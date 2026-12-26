@@ -1,7 +1,3 @@
-//! Properties of host installs, whole-file writes and hook briefings that
-//! fixed bugs violated: #130, #170, #898, #957, #1005, #1015 and #1333. The
-//! `hosts_*.rs` files beside this one hold those of crate-private code.
-
 #[path = "hosts_support.rs"]
 mod hosts_support;
 
@@ -30,7 +26,6 @@ fn config(cases: u32) -> ProptestConfig {
     )
 }
 
-/// `target` reached through `links` symbolic links, each to the one before.
 #[cfg(unix)]
 fn linked(base: &Path, target: &Path, name: &str, links: usize) -> PathBuf {
     (0..links).fold(target.to_path_buf(), |target, n| {
@@ -40,8 +35,6 @@ fn linked(base: &Path, target: &Path, name: &str, links: usize) -> PathBuf {
     })
 }
 
-/// A foreign table Codex or its owner writes, with keys LangSpan's own entry
-/// also has. The line before it may be blank or a comment.
 fn foreign_table() -> impl Strategy<Value = String> {
     let lead = prop::sample::select(&["", "\n", "# note\n", "\n# note\n"][..]);
     let header = prop_oneof![
@@ -66,7 +59,6 @@ fn server(state: &str) -> McpServer {
     }
 }
 
-/// `text` without the lines from LangSpan's begin marker to its end marker.
 fn outside_block(text: &str) -> String {
     let mut inside = false;
     text.split_inclusive('\n')
@@ -81,7 +73,6 @@ fn outside_block(text: &str) -> String {
         .collect()
 }
 
-/// A step of the whole-file write model over three files.
 #[derive(Debug, Clone)]
 enum FileStep {
     Read(usize),
@@ -107,9 +98,7 @@ fn present(version: u64) -> FileState {
 
 #[derive(Debug, Clone)]
 enum MessageStep {
-    /// The owner sends to one session, or to every session.
     Send(Option<usize>),
-    /// A hook asks for a briefing; its reply reaches the host or is lost.
     Brief { reader: usize, written: bool },
 }
 
@@ -151,7 +140,6 @@ impl Coordinator {
         coordinator
     }
 
-    /// The request's ID and outcome, which is never an error.
     fn ok(&mut self, command: &Command) -> (String, Outcome) {
         self.prepared(command, command)
     }
@@ -170,7 +158,6 @@ impl Coordinator {
     }
 }
 
-/// The briefing a prompt hook asks for: it confirms what its reply carried.
 fn hook_brief(session: &str) -> Command {
     Command::Brief {
         session_id: session.into(),
@@ -190,9 +177,6 @@ fn hook_brief(session: &str) -> Command {
 proptest! {
     #![proptest_config(config(48))]
 
-    /// Issue #130: two paths name one state directory exactly when they lead
-    /// to one place, through any number of links, and also before the
-    /// directory exists.
     #[test]
     fn a_state_directory_is_the_same_one_by_every_path_to_it(
         links in (0_usize..4, 0_usize..4),
@@ -216,9 +200,6 @@ proptest! {
         prop_assert_eq!(same_directory(&b, &a), !elsewhere, "{:?} and {:?}", b, a);
     }
 
-    /// Issue #170: a registered root and a resolved one are one checkout
-    /// exactly when they lead to one directory; a root that leads nowhere
-    /// is no checkout.
     #[test]
     fn a_checkout_is_the_same_one_through_every_link_to_it(
         links in (0_usize..4, 0_usize..4),
@@ -243,9 +224,6 @@ proptest! {
 proptest! {
     #![proptest_config(config(256))]
 
-    /// Issue #1333: whatever tables another tool wrote inside LangSpan's
-    /// block, LangSpan reads its own entry there, and repairing or removing
-    /// it keeps every other line of the file byte for byte.
     #[test]
     fn tables_another_tool_wrote_in_the_codex_block_survive_a_repair(
         before in prop::collection::vec(foreign_table(), 0..3),
@@ -275,9 +253,6 @@ proptest! {
         prop_assert_eq!(kept(&removed), kept(&format!("{before}{inside}{after}")));
     }
 
-    /// Issues #898 and #957: a whole-file write is admitted exactly when the
-    /// file is not on disk or its version there is the last one the session
-    /// was given; a refusal gives it that version, so its repeat is admitted.
     #[test]
     fn a_whole_file_write_needs_the_version_on_disk(
         on_disk in prop::collection::vec(any::<bool>(), 3),
@@ -379,8 +354,6 @@ proptest! {
 proptest! {
     #![proptest_config(config(24))]
 
-    /// Issue #1005: a message is offered at each of its reader's briefings
-    /// until one whose reply the hook wrote, and at none after it.
     #[test]
     fn a_message_is_owed_until_a_reply_that_carried_it_is_written(
         steps in prop::collection::vec(message_step(), 1..14),
@@ -431,8 +404,6 @@ proptest! {
         }
     }
 
-    /// Issue #1015: a peer's in-flight signature is offered at each briefing
-    /// until one whose reply the hook wrote, and at none after it.
     #[test]
     fn an_inflight_signature_is_owed_until_a_reply_that_carried_it_is_written(
         count in 1_usize..8,

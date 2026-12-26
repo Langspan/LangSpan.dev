@@ -1,25 +1,16 @@
-//! The wire error codes: the one place a code's string is written.
-//! `CoreError::code` and `Outcome::Error::code` stay strings on the wire,
-//! so a client still reads a code a newer daemon sends; this list is how
-//! LangSpan writes one. `tests/golden/error_codes.txt` holds it, and the
-//! usage guide's "Error codes" table says what each means.
-
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 macro_rules! error_codes {
     ($($variant:ident = $name:literal,)+) => {
-        /// A wire error code. Serialized as its `as_str` name.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum ErrorCode {
             $(#[serde(rename = $name)] $variant,)+
         }
 
         impl ErrorCode {
-            /// Every code, sorted by name.
             pub const ALL: &[ErrorCode] = &[$(ErrorCode::$variant,)+];
 
-            /// The code as it appears on the wire.
             pub const fn as_str(self) -> &'static str {
                 match self {
                     $(ErrorCode::$variant => $name,)+

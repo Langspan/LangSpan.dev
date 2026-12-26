@@ -1,6 +1,3 @@
-//! Who speaks, for every way in: an agent as its own session or not at all,
-//! the owner only from a terminal of their own, and anyone else as unknown.
-
 use super::*;
 use std::{io::Read, time::Duration};
 
@@ -479,8 +476,6 @@ impl Drop for TmuxServer {
     }
 }
 
-/// An agent can open a pane, look at it and type into it, so inside tmux
-/// nobody is the owner; what only the owner may do says so.
 #[test]
 fn inside_tmux_nobody_is_the_owner_and_the_refusal_says_what_to_do() {
     if Process::new("tmux").arg("-V").output().is_err() {

@@ -28,7 +28,6 @@ use std::{
 };
 
 const OPEN_FOR: Duration = Duration::from_secs(10 * 60);
-/// Codex declines by itself, unseen, when its approvals are set to never.
 const READ_IN: Duration = Duration::from_secs(1);
 const FIELD: &str = "agree";
 const YES: &str = "Yes";

@@ -1,9 +1,3 @@
-//! Show or apply native hook registrations, preserving other settings.
-//!
-//! Generated commands carry an explicit shell-comment ownership marker;
-//! unmarked commands remain user-owned.
-//! Settings-file symlinks are refused rather than silently replaced.
-
 pub(crate) mod binary_version;
 pub(crate) mod grok;
 mod plan;
@@ -29,41 +23,22 @@ pub use settings::{
 use settings::{write_or_remove_with, write_planned_with};
 
 pub const EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"];
-/// `Bash` is matched so shell commands are admitted when their write set is
-/// literal and compared before and after ([ADR 0011](../docs/adr/0011-shell-writes.md)).
 pub const MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash";
-/// After the tool ran, a completed Read is also reported, so the version a
-/// session saw can be compared when it later edits the file.
 pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
-/// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
-/// by regular expression on the tool name ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
 pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
-/// Antigravity 1.5.14 edits with `edit_file` and reads with `read_file`; the
-/// documented names stay in case another version uses them. These name the
-/// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
 pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
 pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
-/// Antigravity's user-level group.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
-/// Host hook timeout in seconds; the adapter's own budget is shorter.
 pub const HOST_TIMEOUT_SECONDS: u64 = 5;
-/// Codex allows a SessionEnd hook at most 3 seconds (its hooks
-/// documentation, "Config shape"). The adapter's budget is 1.5 seconds.
 pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 
 impl Vendor {
-    /// Claude Code and Codex nest hook entries in groups that carry the
-    /// matcher. Antigravity nests them for its tool events and lists them
-    /// directly under its other events.
     fn flat(self, event: &str) -> bool {
         self == Self::Antigravity && !ANTIGRAVITY_EVENTS.contains(&event)
     }
 
-    /// The key of the object that maps each event to its hooks: `hooks`, or
-    /// for Antigravity, whose file maps hook names to definitions, LangSpan's
-    /// own definition.
     pub(crate) fn table(self) -> &'static str {
         match self {
             Self::Antigravity => ANTIGRAVITY_HOOK_NAME,
@@ -71,8 +46,6 @@ impl Vendor {
         }
     }
 
-    /// Antigravity's events do not name themselves, so each of its commands
-    /// carries `--event NAME`.
     pub fn names_event(self) -> bool {
         self == Self::Antigravity
     }
@@ -85,10 +58,6 @@ impl Vendor {
         }
     }
 
-    /// Session events with no tool matcher: discovery and peer briefings,
-    /// the end of a reply and of a tool batch ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)).
-    /// Codex has no StopFailure or PostToolBatch. Antigravity has no session-end
-    /// event, and its `Stop` requires a decision, so it is not registered (ADR 0035).
     fn lifecycle_events(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[
@@ -113,7 +82,6 @@ impl Vendor {
         }
     }
 
-    /// Every event an install registers, in the order it writes them.
     pub fn hook_events(self) -> Vec<&'static str> {
         self.events()
             .iter()
@@ -122,7 +90,6 @@ impl Vendor {
             .collect()
     }
 
-    /// The host's timeout for one event's hook, in seconds.
     fn timeout(self, event: &str) -> u64 {
         match self {
             Self::Codex if event == "SessionEnd" => CODEX_SESSION_END_TIMEOUT_SECONDS,
@@ -140,8 +107,6 @@ impl Vendor {
         }
     }
 
-    // A shell comment stays inside the host's supported command string schema
-    // and does not become an argument. It survives executable relocations.
     fn marker(self) -> &'static str {
         match self {
             Self::ClaudeCode => " # langspan-managed:claude-code:user:v1",
@@ -150,17 +115,14 @@ impl Vendor {
         }
     }
 
-    /// The generated command with its ownership marker.
     fn mark(self, body: &str) -> String {
         format!("{body}{}", self.marker())
     }
 
-    /// The generated body of a marked command, if it carries this marker.
     pub(crate) fn unmark(self, command: &str) -> Option<&str> {
         command.strip_suffix(self.marker())
     }
 
-    /// One hook entry running `command` for `event`, its timeout in seconds.
     fn hook_entry(self, event: &str, command: String) -> Map<String, Value> {
         let mut entry = Map::new();
         entry.insert("type".into(), "command".into());
@@ -170,13 +132,6 @@ impl Vendor {
     }
 }
 
-/// Whether two paths name the same directory: compared in canonical form,
-/// so a path through a symbolic link (`/tmp` and `/private/tmp` on macOS)
-/// matches the real one. Installs write the state directory as given; this
-/// is the one comparison every check of an installed state directory uses,
-/// so older installs written either way are judged alike. A directory that
-/// does not exist yet (no coordinator has started) is resolved through its
-/// nearest existing ancestor.
 pub fn same_directory(a: &Path, b: &Path) -> bool {
     resolved(a) == resolved(b)
 }
@@ -252,13 +207,6 @@ pub(crate) fn resolved(path: &Path) -> PathBuf {
     }
 }
 
-/// The executable path written into hooks and MCP entries: the running
-/// binary's canonical path, unless that is a versioned Homebrew keg
-/// (`PREFIX/Cellar/FORMULA/VERSION/bin/NAME`), which `brew upgrade` deletes.
-/// Then the first of `PREFIX/opt/FORMULA/bin/NAME` and `PREFIX/bin/NAME`
-/// that exists and resolves to this same binary is written instead, so the
-/// entries keep working across upgrades. Neither qualifying keeps the
-/// canonical path.
 pub fn installed_executable(current: &Path) -> io::Result<PathBuf> {
     let canonical = fs::canonicalize(current)?;
     Ok(homebrew_stable_path(&canonical).unwrap_or(canonical))
@@ -282,8 +230,6 @@ fn homebrew_stable_path(canonical: &Path) -> Option<PathBuf> {
     .find(|candidate| fs::canonicalize(candidate).is_ok_and(|resolved| resolved == canonical))
 }
 
-/// The words every generated command begins with: the executable, `hook`,
-/// the host and, for a host whose events do not name themselves, `--event`.
 fn head(executable: &Path, vendor: Vendor, event: Option<&str>) -> Vec<String> {
     let mut words = vec![
         quote(&executable.to_string_lossy()),
@@ -296,9 +242,6 @@ fn head(executable: &Path, vendor: Vendor, event: Option<&str>) -> Vec<String> {
     words
 }
 
-/// The words of a command without its `--event NAME`, and that event. The
-/// event is required, and must be one the host is registered for, exactly
-/// for a host whose commands carry it. `None`: the words are not ours.
 fn split_event(vendor: Vendor, mut words: Vec<String>) -> Option<(Vec<String>, Option<String>)> {
     if !vendor.names_event() {
         return Some((words, None));
@@ -314,8 +257,6 @@ fn split_event(vendor: Vendor, mut words: Vec<String>) -> Option<(Vec<String>, O
     Some((words, Some(event)))
 }
 
-/// What an installed hook command says. The hook finds the workspace from
-/// each event's working directory.
 pub struct UserRegistration {
     pub executable: PathBuf,
     pub state_dir: PathBuf,
@@ -351,8 +292,6 @@ impl UserRegistration {
     }
 }
 
-/// The user-level registration a hook entry carries, if LangSpan wrote it:
-/// marked, and the generated words with any options after them.
 pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration> {
     parse_user_hook_naming(vendor, hook).map(|(parsed, _)| parsed)
 }
@@ -397,10 +336,6 @@ pub(crate) fn parse_user_hook_naming(
     Some((parsed, named))
 }
 
-/// The options of an installed command, after the words every install
-/// writes. An option this version does not write leaves the entry LangSpan's,
-/// so the next setup rewrites it; other shell text, or the watcher's
-/// `--mode`, does not.
 struct Options<'a>(Vec<&'a str>);
 
 impl<'a> Options<'a> {
@@ -421,9 +356,6 @@ pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_user_hook(vendor, hook).is_some()
 }
 
-/// Every hook entry in a settings value that `ours` recognizes: inside a
-/// group's `hooks` or listed directly under its event, in the
-/// `hooks` table or in Antigravity's LangSpan hook definition.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {
     ["hooks", ANTIGRAVITY_HOOK_NAME]
         .into_iter()
@@ -436,8 +368,6 @@ pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Val
         .collect()
 }
 
-/// The hook entries a group holds, or the entry itself when it is listed
-/// directly under its event.
 fn entries_of(group: &Value) -> Vec<&Value> {
     match group.get("hooks").and_then(Value::as_array) {
         Some(entries) => entries.iter().collect(),
@@ -445,8 +375,6 @@ fn entries_of(group: &Value) -> Vec<&Value> {
     }
 }
 
-/// An option in `ours` that no install of this version writes, as one from
-/// another version or a hand can leave it.
 pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
     let written = "--event --state-dir --prompt-summary";
     managed_hooks(settings, ours)
@@ -456,16 +384,10 @@ pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Opti
         .find(|word| word.starts_with("--") && !written.split(' ').any(|known| known == word))
 }
 
-/// Whether the settings switch LangSpan's hooks off as a whole: an
-/// Antigravity hook definition runs none of its hooks with `"enabled": false`.
 pub fn switched_off(vendor: Vendor, settings: &Value) -> bool {
     vendor == Vendor::Antigravity && settings[vendor.table()]["enabled"] == json!(false)
 }
 
-/// The tool events whose group holding one of `ours` matches other tools
-/// than this version's install names: written by an earlier version, or
-/// changed by hand. Such an install misses tools LangSpan handles, as the
-/// first Antigravity install missed `edit_file` and `read_file`.
 pub fn stale_matchers(
     vendor: Vendor,
     settings: &Value,
@@ -491,8 +413,6 @@ pub fn stale_matchers(
         .collect()
 }
 
-/// The events an install registers that hold none of `ours` in `settings`:
-/// left out by an install from an earlier version, or removed by hand.
 pub fn missing_events(
     vendor: Vendor,
     settings: &Value,
@@ -521,7 +441,6 @@ fn missing_of(
         .collect()
 }
 
-/// Split the single-quoted form this module writes. Other forms are not ours.
 fn words(command: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut current = String::new();
@@ -706,7 +625,6 @@ mod tests {
         }
     }
 
-    /// Adds `"ours": true` to whatever the file holds, as a planner would.
     fn add_ours(now: Option<&[u8]>) -> Result<Vec<u8>, crate::Error> {
         let mut value: Value = serde_json::from_slice(now.ok_or("missing")?)?;
         value["ours"] = json!(true);
@@ -750,7 +668,6 @@ mod tests {
         assert_eq!(leftovers.len(), 1, "no temporary file is left behind");
     }
 
-    /// Removes `"ours"` from whatever the file holds, as uninstall would.
     fn remove_ours(now: Option<&[u8]>) -> Result<Vec<u8>, crate::Error> {
         let mut value: Value = serde_json::from_slice(now.ok_or("missing")?)?;
         value.as_object_mut().ok_or("object")?.shift_remove("ours");

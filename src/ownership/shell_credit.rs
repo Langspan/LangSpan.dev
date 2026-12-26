@@ -8,20 +8,14 @@ use std::{
     time::Instant,
 };
 
-/// Of the files a shell command changed, who keeps the lines it only
-/// reformatted (issues #124 and #141): files whose whole change is the
-/// command's session's, and the credited lines of the rest, by session.
 #[derive(Debug, Default)]
 pub(crate) struct Reformats {
     pub(crate) whole: Vec<String>,
-    /// Path, session, and the lines credited to that session.
     pub(crate) partial: Vec<(String, String, Lines)>,
 }
 
-/// One file a shell command changed that it is not simply credited with.
 pub(crate) struct Candidate {
     pub(crate) path: String,
-    /// Another session's command could also have written it.
     pub(crate) overlapped: bool,
 }
 
@@ -48,16 +42,6 @@ pub(crate) fn record_shell(
     super::journal::record_with_edits(state_dir, root, &run.session_id, paths, origin, &[])
 }
 
-/// Of `candidates`, files `session_id`'s shell command changed that are not
-/// simply its own (another session's overlapping command could also have
-/// written them, or the command rewrote another session's uncommitted
-/// lines), who is credited with each part of the change
-/// (`crate::ownership::reformat::authors`). A line of the file before the command is a
-/// session's when every copy of it the file holds was gained since `HEAD`
-/// and journaled writes of that session alone added it (a subagent's count
-/// as its parent's, the command's session); it is committed when no copy
-/// was. A file with a write whose lines are not known, or whose content
-/// before the command, now or in `HEAD` is not known, has none.
 pub(crate) fn reformat_authors(
     state_dir: &Path,
     root: &Path,

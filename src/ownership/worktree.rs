@@ -44,14 +44,8 @@ pub(crate) fn session_paths(
         .collect()
 }
 
-/// Distinct files whose uncommitted change `left_sessions` reads, at most.
 const LEFT_PATHS: usize = 32;
 
-/// The sessions other than `me` whose journaled lines are still among the
-/// uncommitted changes of the checkout at `root`, at most `MAX_LEFT`. The
-/// coordinator decides which of them have ended. Bounded by `LEFT_PATHS`
-/// files read and by `deadline`; a file that cannot be read in time counts
-/// as still changed.
 pub(crate) fn left_sessions(
     state_dir: &Path,
     root: &Path,
@@ -61,9 +55,6 @@ pub(crate) fn left_sessions(
     uncommitted::sessions_with_changes(state_dir, root, me, deadline, MAX_LEFT, LEFT_PATHS)
 }
 
-/// Of `paths`, which `session_id`'s command changed from the versions in
-/// `before`, the lines it removed or replaced that another live session
-/// wrote within `LINE_HORIZON_MS`, newest writer first.
 fn replaced_lines(
     config: &Config,
     session_id: &str,
@@ -121,9 +112,6 @@ fn replaced_lines(
     Ok(found)
 }
 
-/// `replaced_lines` for the files a shell run `changed`, less those in
-/// `skipped` (another session's own edit while it ran, a file it only
-/// reformatted).
 pub(crate) fn replaced_in(
     config: &Config,
     session_id: &str,
@@ -140,8 +128,6 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-/// At most `MAX_WRITTEN` of the lines `found`: of more, those of sessions not live
-/// go first, and each file keeps its newest writer. Also why no one could be asked.
 pub(crate) fn fitted(
     config: &Config,
     mut found: Vec<WrittenLines>,
@@ -171,17 +157,6 @@ pub(crate) type Located = (
     Option<String>,
 );
 
-/// Each file's version on disk; for a file with a stated edit, where the
-/// edit falls in that same version; and, given the state directory and this
-/// session's ID, the lines the edit would change that other sessions wrote
-/// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
-/// journal's entries for these files only (ADR 0026). Each file
-/// is read once, so all three describe the same bytes. For a file that
-/// cannot be placed, or whose regions would take the admission past
-/// `MAX_REGIONS`, there are no regions (it is held whole) and the edit may
-/// change any line. From `locate_until` on there are no regions and no
-/// written lines: with too little time left the lines go unchecked, and a
-/// check that cannot finish never refuses.
 pub(crate) fn located_files(
     root: &Path,
     keys: &[String],
@@ -292,7 +267,6 @@ mod journal_lookup {
         let _ = fs::remove_dir_all(&base);
     }
 
-    /// Also when the coordinator cannot say who is live.
     #[test]
     fn a_cut_leaves_each_file_its_newest_writer() {
         let config = Config {
@@ -321,8 +295,6 @@ mod journal_lookup {
         assert_eq!(kept[2..], found[1..63]);
     }
 
-    /// Less than half the hook budget left: the lines are not looked up, so
-    /// the admission is decided without them and never refused for them.
     #[test]
     fn past_the_locating_deadline_no_written_lines_are_sent() {
         let base = std::env::temp_dir().join(format!("ls-hook-late-{}", std::process::id()));

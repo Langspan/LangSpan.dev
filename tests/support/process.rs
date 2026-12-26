@@ -1,11 +1,5 @@
-/// A child process a test started, such as a coordinator, killed and reaped
-/// when this is dropped: on success, a failed assertion or any other panic
-/// (issue #239). `std::process::Child` alone does neither, so a test that
-/// keeps a bare `Child` past a statement that can panic leaves the process
-/// running.
 pub struct Owned(Option<std::process::Child>);
 impl Owned {
-    /// Starts `command` and owns the process from the moment it exists.
     pub fn spawn(command: &mut std::process::Command) -> Self {
         Self(Some(command.spawn().expect("start the child process")))
     }
@@ -17,15 +11,12 @@ impl Owned {
     pub fn id(&self) -> u32 {
         self.0.as_ref().map_or(0, std::process::Child::id)
     }
-    /// Kills and reaps the process now. Stopping one that is already gone
-    /// does nothing.
     pub fn stop(&mut self) {
         if let Some(mut child) = self.0.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
-    /// Gives up ownership, for a test that waits for the process itself.
     pub fn wait_with_output(mut self) -> std::process::Output {
         self.0
             .take()
@@ -45,10 +36,6 @@ pub fn alive(pid: i32) -> bool {
     rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_ok()
 }
 
-/// Whether `pid` is still running: gone, or a zombie no parent has reaped
-/// yet, is not. A process orphaned to an init that does not reap (some
-/// Linux containers) stays a zombie, and [`alive`] still finds it. Use this
-/// to wait for a process to end.
 #[cfg(unix)]
 pub fn running(pid: i32) -> bool {
     if !alive(pid) {
@@ -63,7 +50,6 @@ pub fn running(pid: i32) -> bool {
     !state.is_empty() && !state.starts_with('Z')
 }
 
-/// Waits up to 10 s for process `pid` to end (see [`running`]).
 #[cfg(unix)]
 #[track_caller]
 pub fn process_gone(pid: i32) {

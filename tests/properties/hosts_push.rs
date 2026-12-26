@@ -1,7 +1,3 @@
-//! Issues #1316, #1336 and #1472: which commands run a push and which only
-//! hold the words. Loaded by `hosts_hooks.rs` into the library's tests, as the
-//! reader is private to the crate.
-
 use crate::hook::hosts_support;
 use crate::shell::push_text;
 use proptest::prelude::*;
@@ -16,8 +12,6 @@ fn config() -> ProptestConfig {
     )
 }
 
-/// Prose that holds each of `named` as a word, among words and shell
-/// punctuation that mean nothing inside single quotes.
 fn prose(named: &'static [&'static str]) -> impl Strategy<Value = String> {
     let other = prop::sample::select(
         &[
@@ -33,7 +27,6 @@ fn prose(named: &'static [&'static str]) -> impl Strategy<Value = String> {
         .prop_map(|words| words.join(" "))
 }
 
-/// A push among other text, as a shell would run it.
 fn pushing() -> impl Strategy<Value = String> {
     (
         prop::sample::select(&["", "true; ", "cd x && "][..]),
@@ -43,7 +36,6 @@ fn pushing() -> impl Strategy<Value = String> {
         .prop_map(|(before, remote, after)| format!("{before}git push {remote}{after}"))
 }
 
-/// A file path whose name holds both words, joined by any separator.
 fn named_file() -> impl Strategy<Value = String> {
     (
         prop::sample::select(&["", "src/", "docs/a/", "./"][..]),
@@ -68,8 +60,6 @@ fn line_range() -> impl Strategy<Value = String> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #1316: literal text a command prints, stores or sends is data,
-    /// whatever it says and whatever else in the command is expanded.
     #[test]
     fn text_a_command_only_carries_runs_no_push(
         text in prose(&["git", "push"]),
@@ -88,8 +78,6 @@ proptest! {
         prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
-    /// The other half of #1316: the same words are a push where a shell runs
-    /// them, as its argument or its heredoc.
     #[test]
     fn literal_text_a_shell_runs_is_seen(text in pushing(), runner in 0_usize..4) {
         let command = match runner {
@@ -101,7 +89,6 @@ proptest! {
         prop_assert!(push_text(&command).pushes, "{command} was not seen");
     }
 
-    /// Issue #1336: reading files runs no push, whatever they are called.
     #[test]
     fn reading_a_file_named_for_a_push_runs_none(
         files in prop::collection::vec(named_file(), 1..4),
@@ -120,8 +107,6 @@ proptest! {
         prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
-    /// Issue #1472: a Python or awk command that can only print runs no
-    /// push, whatever it prints or reads.
     #[test]
     fn a_program_that_only_prints_runs_no_push(
         text in prose(&["git", "push"]),
@@ -140,8 +125,6 @@ proptest! {
         prop_assert!(!push_text(&command).pushes, "{}", command);
     }
 
-    /// Issue #1472: a Python script on standard input is judged by its own
-    /// text, not by a Git command after it. A push after it is seen.
     #[test]
     fn a_script_is_not_judged_by_the_git_command_after_it(
         text in prose(&["push"]),

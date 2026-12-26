@@ -1,20 +1,3 @@
-//! A bounded model check of the interface hold (issue #895, part of #881):
-//! no admitted write to a file that uses a changed symbol, from a
-//! session not yet told of that change.
-//!
-//! It runs every sequence of up to `DEPTH` actions by three sessions in two
-//! worktrees of one repository over three files through the real core
-//! (`decide`, `apply`), and checks the invariant at each admitted write. It
-//! keeps its own ledger of the changes made, read from the events, so a
-//! change the core replaces still counts until the session is told a notice
-//! that carries it. A violation fails with the action trace that reaches it,
-//! the shortest there is, since the search goes breadth first.
-//!
-//! States reached twice are expanded once: two are the same when their core
-//! state and ledger are equal up to an order-preserving renaming of request
-//! IDs and times. Every command takes both from one counter, a millisecond
-//! apart, so a whole run lasts less than any window the core keeps.
-
 use crate::records;
 
 use langspan_core::{
@@ -27,22 +10,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const SESSIONS: [&str; 3] = ["s0", "s1", "s2"];
 const WORKSPACES: [&str; 2] = ["main", "tree"];
-/// The worktree of each session: s0 and s1 share `main`, s2 works in `tree`.
 const HOME: [usize; 3] = [0, 0, 1];
 const FILES: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
-/// The name each file calls, as the index finds it at a write.
 const CALLS: [&str; 3] = ["open", "save", "load"];
-/// Long enough for every counterexample of three steps, such as a second
-/// change to a file dropping the first one's names before their callers write;
-/// within 10 s on a CI runner.
 const DEPTH: usize = 3;
-/// The time of command 0; IDs are `x0000x` up.
 const T0: u64 = 1_000_000;
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
-    /// `by` edits `path`, changing the names `deps` (bits 0 and 1: the next
-    /// two files) call.
     Change {
         by: usize,
         path: usize,
@@ -52,7 +27,6 @@ enum Action {
         by: usize,
         path: usize,
     },
-    /// `by`'s briefing showed the newest notice.
     Shown {
         by: usize,
     },
@@ -83,8 +57,6 @@ fn actions(node: &Node) -> Vec<Action> {
     all
 }
 
-/// A change as the checker records it from its event, or a held notice as
-/// the core shows it: the names changed.
 #[derive(Clone, Serialize)]
 struct Change {
     id: String,
@@ -105,8 +77,6 @@ impl Change {
         }
     }
 
-    /// Whether being told `self` can tell `older`: the same author's notice
-    /// for the same file.
     fn covers(&self, older: &Change) -> bool {
         (&self.author, &self.workspace, &self.path)
             == (&older.author, &older.workspace, &older.path)
@@ -117,10 +87,7 @@ impl Change {
 struct Node {
     state: State,
     clock: u64,
-    /// Every change made, oldest first.
     ledger: Vec<Change>,
-    /// (session, change, name): a session was told of this name by a notice
-    /// that covers the change.
     told: BTreeSet<(String, String, String)>,
     ended: [bool; 3],
     trace: Vec<Action>,
@@ -241,7 +208,6 @@ impl Node {
         })
     }
 
-    /// The newest notice the core holds: (its worktree, its ID).
     fn newest(&self) -> Option<(String, String)> {
         let notices = self.state.interface_notices();
         let held = notices
@@ -251,7 +217,6 @@ impl Node {
             .map(|(ws, notice)| (ws.clone(), notice.notice_id.clone()))
     }
 
-    /// Takes `action`; an error is a violation.
     fn take(&mut self, action: Action) -> Result<(), String> {
         self.trace.push(action);
         let command = match action {
@@ -337,7 +302,6 @@ impl Node {
         Ok(())
     }
 
-    /// The state and ledger with IDs and times renamed in order of value.
     fn key(&self) -> String {
         let mut value = json!([self.state, self.ledger, self.told]);
         let mut seen = BTreeSet::new();
@@ -351,8 +315,6 @@ impl Node {
     }
 }
 
-/// Calls `f` on each counter value in `value`, as an ID `x0042x` (in a key
-/// or a string) or a time `T0 + 42`, and puts back what it returns.
 fn stamps(value: &mut Value, f: &mut impl FnMut(u64) -> u64) {
     let id = |text: &str| {
         let digits = text.strip_prefix('x')?.strip_suffix('x')?;

@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Recorded and synthetic Codex hook payloads through real child processes.
-//! These tests do not stand in for the separately required live-host acceptance.
 
 #[cfg(target_os = "linux")]
 use crate::fixture_name;
@@ -215,8 +213,6 @@ fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
     );
 }
 
-/// A patch that moves and deletes admits every path it names, and a
-/// malformed one admits none.
 #[test]
 fn a_patch_that_moves_or_deletes_admits_each_path_and_a_malformed_one_none() {
     for (body, paths) in [
@@ -290,9 +286,6 @@ fn claude_conflict_denies_the_whole_codex_patch_and_unrelated_work_proceeds() {
     );
 }
 
-/// An admission names at most 64 regions. A patch with more is not let
-/// through without one: the files past the limit are held whole, so another
-/// session's hold on a line the patch does not touch is in its way.
 #[test]
 fn a_patch_of_65_regions_holds_the_files_past_the_limit_whole() {
     let numbered = |count: usize| -> String { (0..count * 20).map(|n| format!("{n}\n")).collect() };
@@ -862,8 +855,6 @@ fn a_message_arrives_after_a_shell_command_and_other_news_waits_for_a_patch() {
             .contains("Check the changed interface")
     );
 
-    // Codex 0.172.0 supplies stdout alone for both exit 0 and exit 2.
-    // Stdout can also imitate an older host's wrapped result.
     for (id, command, response) in [
         ("shell-ok", "printf identical", "identical"),
         ("shell-failed", "printf identical; exit 2", "identical"),

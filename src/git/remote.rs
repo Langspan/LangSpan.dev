@@ -1,7 +1,3 @@
-//! What a Git remote's answer to a push means.
-
-/// True when Git's text says the host decided, rather than that it could not
-/// be reached: HTTP 401 or 403, or a refusal, denial or protection rule.
 pub(crate) fn permanent(said: &str) -> bool {
     let lower = said.to_ascii_lowercase();
     [
@@ -17,7 +13,6 @@ pub(crate) fn permanent(said: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-/// True when Git's text, in the C locale, says that no host answered.
 pub(crate) fn unreachable(said: &str) -> bool {
     let lower = said.to_ascii_lowercase();
     let no_answer = [

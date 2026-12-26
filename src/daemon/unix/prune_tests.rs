@@ -223,7 +223,6 @@ impl Harness {
         panic!("timed out waiting for {workspace_id} to be indexed");
     }
 
-    /// Steps until a failed prune has been answered and its retry is planned.
     fn wait_prune_failed(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(3);
         while self.owner.as_ref().unwrap().prune_retry_at.is_none() {

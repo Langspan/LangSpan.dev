@@ -1,5 +1,3 @@
-//! Persisting a complete Git scan and the facts derived from it.
-
 use super::{
     EventTooLargeError, Store, StoreResult,
     baseline::{Previous, VerifiedBaseline},
@@ -17,12 +15,9 @@ use std::{
 
 type Branches = BTreeMap<String, (Option<String>, Option<String>)>;
 
-/// Changed files restored to their committed version with HEAD unmoved before
-/// counting as a checkout change (one file is often an edit undone by hand).
 const CHECKOUT_RESTORED_FILES: usize = 2;
 
 impl Store {
-    /// Persist a complete read-only Git scan and its derived facts atomically.
     pub fn record_scan(
         &mut self,
         workspace_id: &str,
@@ -53,7 +48,6 @@ impl Store {
         let branches = self.validate_branches(workspace_id, snapshot, now_ms)?;
         let changes = std::mem::take(&mut checked.changes);
         let previous = checked.previous.clone();
-        // Use the sequence counter (not newest row) so retention never reuses a scan ID.
         let sequence: i64 = self.connection.query_row(
             "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)",
             [],
@@ -303,9 +297,6 @@ fn observed_branches(snapshot: &Look) -> Branches {
     branches
 }
 
-/// Appends scan-derived events to `events`, splitting any oversized
-/// `Event::UncoordinatedChanged` into page-fitting chunks so a valid scan delta
-/// never stalls snapshot persistence (S11).
 fn extend_bounded_scan_events(events: &mut Vec<Event>, derived: Vec<Event>) -> StoreResult<()> {
     for event in derived {
         match event {
@@ -318,9 +309,6 @@ fn extend_bounded_scan_events(events: &mut Vec<Event>, derived: Vec<Event>) -> S
     Ok(())
 }
 
-/// Splits `change` into the fewest `Event::UncoordinatedChanged` events that
-/// each fit `paging::event_fits_page`, preserving all observed file facts in
-/// sorted order.
 fn split_uncoordinated_change(change: UncoordinatedChange) -> StoreResult<Vec<Event>> {
     let single = Event::UncoordinatedChanged {
         change: change.clone(),
@@ -378,9 +366,6 @@ fn split_uncoordinated_change(change: UncoordinatedChange) -> StoreResult<Vec<Ev
     Ok(parts)
 }
 
-/// Bounds `coverage`'s sample path lists so `Event::ScanCoverageObserved` fits
-/// `paging::event_fits_page`, preserving all counts (`omitted`, `too_large`,
-/// `submodules`, `skip_worktree`) and as many sample paths as fit.
 pub(crate) fn bound_scan_coverage(workspace_id: &str, mut coverage: ScanCoverage) -> ScanCoverage {
     loop {
         let event = Event::ScanCoverageObserved {
@@ -477,7 +462,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// What a partial scan left out is never a deletion.
     #[test]
     fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions() {
         use crate::git::observer::{Limits, memo::tests::stopped_at};
@@ -547,8 +531,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Scanning a checkout that nothing touched must not make the store grow,
-    /// yet when it was last scanned stays known.
     #[test]
     fn a_scan_that_found_nothing_new_writes_nothing() {
         let (dir, mut store) = test_store("unchanged");

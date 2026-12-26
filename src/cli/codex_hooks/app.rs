@@ -1,5 +1,3 @@
-//! What only Codex itself can answer: which hooks it will run, and its own
-//! record of a review.
 use super::set::HookSet;
 use crate::{install, process::bounded};
 use serde::Deserialize;
@@ -43,10 +41,6 @@ pub(crate) enum Approval {
     Changed,
 }
 
-/// The set's hooks that Codex wants reviewed, as `hooks.state` records them,
-/// and what Codex says of the set. A hook counts only under its own key in the
-/// set's own file, and waits for a yes only when the hash Codex reports is the
-/// hash of what was shown.
 fn waiting(rows: &[ReportedHook], set: &HookSet) -> (serde_json::Map<String, Value>, Review) {
     let file = install::resolved(&set.file);
     let recorded = super::recorded(&set.config_dir.join("config.toml")).unwrap_or_default();
@@ -117,8 +111,6 @@ pub(crate) fn review(
     })
 }
 
-/// Passes the person's yes for exactly `set` to Codex. The hooks file is read
-/// again after Codex has listed its hooks; any difference approves nothing.
 pub(crate) fn approve(
     program: &Path,
     set: &HookSet,

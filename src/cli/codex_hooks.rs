@@ -1,5 +1,3 @@
-//! LangSpan's hooks in a Codex hooks file, and whether Codex has a review of
-//! them on record.
 use crate::ids::sha256;
 use crate::install;
 use serde::Deserialize;

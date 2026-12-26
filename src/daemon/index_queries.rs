@@ -1,7 +1,3 @@
-//! Source-index query answering: ranking, fitting an answer to one frame,
-//! work in flight in other worktrees, briefing enrichment, and the call
-//! checks.
-
 use super::Registration;
 use super::unix::{error, now_ms, relayed};
 use crate::{
@@ -18,8 +14,6 @@ use std::{
 mod inflight;
 use inflight::inflight_mentioned;
 
-/// Answer an index query. The index is derived and may lag the working
-/// tree; `coverage` in the answer says by how much.
 pub(super) fn graph_query(
     graph: Option<&crate::graph::Index>,
     state: &State,
@@ -59,8 +53,6 @@ pub(super) fn graph_query(
     })
 }
 
-/// Keep the leading definitions whose answer fits one response frame.
-/// Returns whether any was left out.
 fn fit_frame(symbols: &mut Vec<langspan_core::SymbolRef>, rest: &impl serde::Serialize) -> bool {
     const ROOM: usize = 1024;
     fn size(value: &impl serde::Serialize) -> usize {
@@ -79,9 +71,6 @@ fn fit_frame(symbols: &mut Vec<langspan_core::SymbolRef>, rest: &impl serde::Ser
     cut
 }
 
-/// Definitions and mentioning files for names taken from a prompt, except
-/// those `defined_widely`: such a word names no one definition. The
-/// names are used for this query only: never logged, recorded or kept.
 pub(super) fn graph_context(
     graph: Option<&crate::graph::Index>,
     state: &State,
@@ -148,8 +137,6 @@ pub(super) fn graph_context(
     Ok(Outcome::GraphContext { matches, coverage })
 }
 
-/// Empty the last names of a code-context answer until it fits one response
-/// frame. Each still says how many definitions it has, and that it was cut.
 fn fit_context(
     matches: &mut [langspan_core::NameContext],
     coverage: &langspan_core::GraphCoverage,
@@ -169,11 +156,6 @@ fn fit_context(
     }
 }
 
-/// The first `limit` definitions of `name` in rank order (roadmap C2),
-/// each with its reasons and its ranked dependents, and how many
-/// definitions the name has. Ranked among the first `RANK_CANDIDATES`
-/// in path order and the first `RANK_CANDIDATES` in rank order in the
-/// files the session or a peer works on; the rest are counted.
 fn ranked_definitions(
     graph: &crate::graph::Index,
     inputs: &langspan_core::RankInputs<'_>,
@@ -204,26 +186,13 @@ fn ranked_definitions(
     Ok((definitions, total))
 }
 
-/// In-flight symbols compared with the asking workspace's files, at most,
-/// for one briefing.
 const INFLIGHT_OFFERED: usize = 256;
 
-/// A place in the in-flight rows of a repository's worktrees, ordered by
-/// worktree workspace and then as `Index::inflight` orders a worktree's.
 type InflightAt = (String, crate::graph::InflightRow);
 
-/// Per session, the last in-flight row its briefings went past without
-/// finding anything to offer before it (review comment 4704678374).
-/// Each briefing reads at most `INFLIGHT_OFFERED` rows from there, and
-/// from the first row again after the last, so every row is read in
-/// turn, however many there are. Only the request thread uses it. A
-/// restart loses it, which costs a briefing or two, never a notice: what
-/// a session was told is recorded in the store.
 static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, InflightAt>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// The other worktrees of `workspace_id`'s repository whose index has a
-/// complete scan, in workspace order, with their registrations.
 pub(super) fn inflight_worktrees<'a>(
     state: &'a State,
     workspace_id: &str,
@@ -241,9 +210,6 @@ pub(super) fn inflight_worktrees<'a>(
         .collect()
 }
 
-/// Up to `budget` in-flight rows of other worktrees after `after`, in
-/// order, and whether they run to the last row. A worktree without a
-/// complete scan has none.
 fn inflight_after(
     graph: &crate::graph::Index,
     state: &State,
@@ -272,13 +238,6 @@ fn inflight_after(
     Ok((rows, true))
 }
 
-/// What other worktrees have in flight (roadmap C7) that the session's
-/// files mention and it was not told, for its briefing: from the rows
-/// after its window's place, at most `INFLIGHT_OFFERED` of them, wrapping
-/// to the first row after the last. The window then starts just before
-/// the first item offered, or after the last row read when none was, so
-/// an item not told this time is read again first, and rows past it are
-/// reached once what precedes them is told or not mentioned.
 fn brief_inflight(
     graph: &crate::graph::Index,
     state: &State,
@@ -337,12 +296,6 @@ fn brief_inflight(
 mod brief;
 pub(super) use brief::{prepare_admit, prepare_brief};
 
-/// What the index holds of anchored names where `lookups` says to look,
-/// from one snapshot (roadmap E1). Each named file is read in full
-/// before the capped workspace lookup, so a name defined many times
-/// elsewhere never hides a file's own definition (review comment
-/// 4713922965). `None` without a scan of the workspace's current
-/// registration.
 fn anchor_index(
     graph: Option<&crate::graph::Index>,
     state: &State,
@@ -404,10 +357,6 @@ fn anchor_index(
     }))
 }
 
-/// `Remember` with what the index holds of its symbol, and
-/// `ObserveNoteAnchors` with what it holds of every anchored note
-/// (roadmap E1). A recheck without a complete scan is answered as one
-/// that changed nothing.
 pub(super) fn prepare_anchors(
     state: &State,
     graph: Option<&crate::graph::Index>,
@@ -465,14 +414,8 @@ pub(super) fn prepare_anchors(
     }
 }
 
-/// How long one write check may spend asking Git where other worktrees'
-/// changes stand (issue #217). A notice Git has not answered for by then
-/// keeps the uncommitted rules.
 const STANDING_BUDGET: Duration = Duration::from_millis(250);
 
-/// The standing budget, or in a debug build `LANGSPAN_TEST_STANDING_BUDGET_MS`
-/// (up to 10 s), so tests on a loaded runner do not time out Git's standing
-/// queries before the hook's own budget. Release builds ignore the variable.
 #[cfg(debug_assertions)]
 pub(super) fn standing_budget() -> Duration {
     crate::text::test_setting::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
@@ -485,9 +428,6 @@ pub(super) fn standing_budget() -> Duration {
     STANDING_BUDGET
 }
 
-/// Git's answer, for each of the write's `standing_questions`, to where
-/// that worktree's change stands against the session's checkout. A
-/// failure or the budget running out leaves a notice out, and is logged.
 pub(super) fn standings(
     state: &State,
     session_id: &str,
@@ -540,10 +480,6 @@ pub(super) fn standings(
     standings
 }
 
-/// The write-time break check (ADR 0029). The calls are used for this
-/// answer only: never logged or recorded. What is recorded, when a
-/// break is found, is which notices the session was alerted to. The
-/// answer carries `callers` as given (`checked_calls`, issue #213).
 fn acknowledge_shown_notices(
     store: &mut Store,
     request_id: &str,

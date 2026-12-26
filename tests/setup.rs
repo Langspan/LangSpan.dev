@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! `langspan setup` and the on-demand start (issue #159), against a temporary
-//! home, real hook processes and a real daemon.
 
 #[path = "setup/codex_approval.rs"]
 mod codex_approval;
@@ -47,8 +45,6 @@ impl Base {
     fn state_dir(&self) -> PathBuf {
         self.home().join(".local/state/langspan")
     }
-    /// `langspan ARGS` in this home (`HOME`, not `--home`), with `PATH`
-    /// starting at `bin` when given, and stdin not a terminal.
     fn run(&self, args: &[&str], bin: Option<&Path>) -> Output {
         self.command(args, bin).output().unwrap()
     }
@@ -67,7 +63,6 @@ impl Base {
         }
         command
     }
-    /// Every file under the home, with its content.
     fn snapshot(&self) -> Vec<(PathBuf, Vec<u8>)> {
         fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
             let mut entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
@@ -86,8 +81,6 @@ impl Base {
         walk(&self.home(), &mut out);
         out
     }
-    /// The snapshot without the files a running coordinator keeps writing
-    /// on its own (its stores and its log): what setup itself wrote.
     fn snapshot_of_setup(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let coordinator_owned = |path: &Path| {
             path.file_name()
@@ -118,8 +111,6 @@ impl Drop for Base {
     }
 }
 
-/// The `langspan daemon` processes whose command line names a path under
-/// `base`, read from `/proc` (Linux) or `ps` (elsewhere).
 fn daemons_for(base: &Path) -> Vec<i32> {
     let base = base.to_string_lossy().into_owned();
     let listed = Process::new("ps")
@@ -141,12 +132,10 @@ fn text(output: &Output) -> String {
     )
 }
 
-/// The last line setup printed to stdout.
 fn last_line(output: &Output) -> String {
     line_from_end(output, 0)
 }
 
-/// The line `back` lines before the last that setup printed to stdout.
 fn line_from_end(output: &Output, back: usize) -> String {
     String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -475,7 +464,6 @@ impl Upgraded {
         fs::write(&self.may_end, "").unwrap();
     }
 
-    /// `command` runs while a new coordinator waits for the older one to end.
     fn meanwhile(&self, command: &str, yes: &str) -> String {
         let said = self.edits(&[]);
         assert!(said.contains("is being replaced"), "{said}");
@@ -709,8 +697,6 @@ fn setup_refuses_apply_and_json() {
     }
 }
 
-/// One Claude Code `PreToolUse` hook for an edit under the home, as the host
-/// runs it: user-level, with `budget_ms`. Returns its run time and stderr.
 fn run_hook(base: &Path, state_dir: &Path, budget_ms: u64, bin: &Path) -> (Duration, String) {
     run_hook_with(&[], base, state_dir, budget_ms, bin)
 }
@@ -1048,8 +1034,6 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
     assert!(!path.contains("/hook-bin"), "{path}");
 }
 
-/// Stands in for a coordinator at the moment it ends: it takes the hook's
-/// request, then is gone without an answer.
 #[test]
 fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
     let base = Base::new();
@@ -1249,8 +1233,6 @@ fn the_on_demand_start_can_be_turned_off() {
     assert!(daemons_for(&base.0).is_empty());
 }
 
-/// `langspan mcp` with the shorter tool list still starts a missing
-/// coordinator, and a tool-list option it refuses starts nothing.
 #[test]
 fn mcp_with_a_tool_list_starts_a_coordinator_and_a_refused_one_does_not() {
     let base = Base::new();
@@ -1290,8 +1272,6 @@ fn mcp_with_a_tool_list_starts_a_coordinator_and_a_refused_one_does_not() {
     assert_eq!(daemons_for(&base.0).len(), 1);
 }
 
-/// `setup --home DIR` from a process whose `HOME` is another directory: the
-/// coordinator it starts checks hosts in `DIR`, not in `HOME`.
 #[test]
 fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
     use langspan::protocol::Request;

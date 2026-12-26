@@ -1,48 +1,13 @@
-//! What a token is depends on the file's language (`language`). A word is
-//! a run of word bytes (ASCII letters and digits, `_`, any byte of a
-//! non-ASCII character); any other byte that is not ASCII whitespace is a
-//! token of its own.
-//!
-//! - Rust, TypeScript and JavaScript: words and other bytes, and each
-//!   string or character literal is one token, whitespace and all (#158).
-//!   Comments are words and other bytes. A comma just before a closing
-//!   `)`, `]` or `}` is not a token, as formatters add and remove such
-//!   trailing commas when they wrap a list; a Rust one-element tuple's
-//!   comma, `(u32,)`, is.
-//! - Prose (Markdown): words and other bytes, every comma kept.
-//! - Python: words, other bytes and string literals, as in Rust, and each
-//!   line that starts a logical line (outside brackets and strings) begins
-//!   with its indentation as a token (#158). A call re-wrapped inside its
-//!   parentheses is a reformat; a re-indented block is not.
-//! - Other indentation-sensitive files (YAML, Makefiles and the others in
-//!   `language`): words and other bytes, and every line that has a token
-//!   begins with its indentation as one.
-//! - Any other file: every byte that is not ASCII whitespace, so the text
-//!   is compared with all whitespace removed.
-//!
-//! An indentation token is the line's leading spaces, tabs and form feeds,
-//! empty for none, so two lines joined into one also differ. Trailing
-//! whitespace and blank lines never count.
-
-/// How a file's text is split into tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Language {
-    /// Rust.
     Rust,
-    /// TypeScript and JavaScript.
     Script,
-    /// Markdown.
     Prose,
-    /// Python: indentation of a logical line's first line is a token.
     Python,
-    /// Another indentation-sensitive format: every line's indentation is a
-    /// token.
     Indented,
-    /// Anything else: compared with all whitespace removed.
     Other,
 }
 
-/// The language of a workspace path, by its file name or extension.
 pub(crate) fn language(path: &str) -> Language {
     let name = path.rsplit('/').next().unwrap_or(path);
     if matches!(name, "Makefile" | "makefile" | "GNUmakefile") {
@@ -67,9 +32,6 @@ fn word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
 }
 
-/// Where a quoted literal opened at `at` ends: after its closing quote, or
-/// unterminated at the end of the line (`multiline` false) or the text. A
-/// backslash escapes the byte after it, a line break included.
 fn quoted_end(text: &[u8], at: usize, multiline: bool) -> usize {
     let quote = text[at];
     let mut i = at + 1;
@@ -84,8 +46,6 @@ fn quoted_end(text: &[u8], at: usize, multiline: bool) -> usize {
     text.len()
 }
 
-/// Where a Python string opened at `at` ends; a triple quote closes only at
-/// the same triple quote, and may span lines.
 fn python_string_end(text: &[u8], at: usize) -> usize {
     let triple = [text[at]; 3];
     if !text[at..].starts_with(&triple) {
@@ -104,9 +64,6 @@ fn python_string_end(text: &[u8], at: usize) -> usize {
     text.len()
 }
 
-/// Where a JavaScript template literal opened at `at` ends, `${...}`
-/// substitutions (and the literals inside them) included. Iterative, so
-/// nesting is bounded by the text, not the stack.
 fn template_end(text: &[u8], at: usize) -> usize {
     enum TemplateFrame {
         Literal,
@@ -150,9 +107,6 @@ fn template_end(text: &[u8], at: usize) -> usize {
     i.min(text.len())
 }
 
-/// A Rust literal starting at `at`, which is not inside a word: a string,
-/// byte or C string, raw or not, or a character or byte literal. `None`
-/// for anything else, a lifetime's `'` included.
 fn rust_literal_end(text: &[u8], at: usize) -> Option<usize> {
     let mut i = at + usize::from(matches!(text[at], b'b' | b'c'));
     if text.get(i) == Some(&b'r') {
@@ -197,8 +151,6 @@ fn rust_literal_end(text: &[u8], at: usize) -> Option<usize> {
     }
 }
 
-/// Where a literal starting at `at` (outside any comment) ends, by the
-/// language's rules; `None` when none starts there.
 fn literal_end(text: &[u8], at: usize, language: Language) -> Option<usize> {
     match (language, text[at]) {
         (Language::Rust, b'"' | b'\'' | b'b' | b'c' | b'r') => rust_literal_end(text, at),
@@ -209,20 +161,13 @@ fn literal_end(text: &[u8], at: usize, language: Language) -> Option<usize> {
     }
 }
 
-/// A comment the lexer is inside.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Comment {
     None,
-    /// To the end of the line.
     Line,
-    /// A block comment, nested this deep (Rust nests them).
     Block(usize),
 }
 
-/// Each line of `text` (as `split_inclusive` on `\n` gives them) as its
-/// tokens, in order, before any trailing comma is dropped. A literal that
-/// spans lines gives each line the part of it on that line, its line break
-/// included.
 fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let count = text.split_inclusive(|byte| *byte == b'\n').count();
     let mut lines: Vec<Vec<&[u8]>> = vec![Vec::new(); count];
@@ -324,16 +269,10 @@ fn lex(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     lines
 }
 
-/// Rust keywords after which `(` starts a tuple or a parenthesized
-/// expression or pattern, not an argument or parameter list.
 const TUPLE_AFTER: &[&[u8]] = &[
     b"break", b"if", b"in", b"let", b"match", b"mut", b"ref", b"return", b"while", b"yield",
 ];
 
-/// Whether the Rust `(` at `at` in `flat` opens a tuple rather than the
-/// arguments of a call, the parameters of a function or a macro's input:
-/// it is not just after a name (other than a keyword in `TUPLE_AFTER` or a
-/// lifetime), a generic list's `>`, a closing bracket, `!` or `?`.
 fn opens_tuple(flat: &[&[u8]], at: usize) -> bool {
     let Some(&before) = at.checked_sub(1).and_then(|i| flat.get(i)) else {
         return true;
@@ -349,11 +288,6 @@ fn opens_tuple(flat: &[&[u8]], at: usize) -> bool {
     }
 }
 
-/// Each line of a version as its tokens, with a Rust, TypeScript or
-/// JavaScript file's trailing commas dropped: a comma whose next token, on
-/// its line or a later one, is a closing bracket. A Rust one-element
-/// tuple's comma, `(u32,)`, is kept: it is the only comma in a tuple's
-/// parentheses, and without it the type or value is not a tuple.
 pub(crate) fn version_tokens(text: &[u8], language: Language) -> Vec<Vec<&[u8]>> {
     let mut lines = lex(text, language);
     if !matches!(language, Language::Rust | Language::Script) {
@@ -395,9 +329,6 @@ pub(crate) fn version_tokens(text: &[u8], language: Language) -> Vec<Vec<&[u8]>>
     lines
 }
 
-/// `text`'s tokens, in order, as this module compares them: what a
-/// formatter may change (spacing, line breaks, a trailing comma) left out,
-/// and string literals kept whole, whitespace and all.
 pub(crate) fn tokens(text: &[u8], language: Language) -> Vec<&[u8]> {
     version_tokens(text, language).concat()
 }
@@ -406,12 +337,10 @@ pub(crate) fn tokens(text: &[u8], language: Language) -> Vec<&[u8]> {
 mod tests {
     use super::*;
 
-    /// The tokens of a one-line text.
     fn tokens(line: &[u8], language: Language) -> Vec<&[u8]> {
         lex(line, language).concat()
     }
 
-    /// Whether `before` and `after` have the same tokens, in order.
     fn same(before: &str, after: &str, language: Language) -> bool {
         version_tokens(before.as_bytes(), language).concat()
             == version_tokens(after.as_bytes(), language).concat()
@@ -433,9 +362,6 @@ mod tests {
         assert_ne!(tokens(b"key: 1", other), tokens(b"key: 2", other));
     }
 
-    /// A Rust one-element tuple's comma is not a trailing comma: `(u32,)`
-    /// is a tuple and `(u32)` is not (review comment 4704372475). A single
-    /// wrapped argument or parameter, `f(\n    x,\n)`, still is.
     #[test]
     fn a_rust_one_element_tuples_comma_is_a_token() {
         let rust = Language::Rust;

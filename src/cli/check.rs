@@ -1,5 +1,3 @@
-//! `langspan check --mine`: a command on a tree of one session's lines.
-
 use std::collections::BTreeMap;
 
 pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
@@ -13,7 +11,6 @@ pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
     crate::hook::wire_id(kind, &all)
 }
 
-/// `check --mine`: one command against this session's lines alone.
 pub(crate) fn mine(
     state_dir: &std::path::Path,
     rest: &[&str],

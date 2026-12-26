@@ -33,8 +33,6 @@ fn insert_path(paths: &mut BTreeSet<String>, path: &str) -> Result<(), &'static 
     Ok(())
 }
 
-/// Extracts the complete resource set from the supported local patch grammar.
-/// Unknown directives reject the whole patch; this parser does not read or apply files.
 pub fn patch_paths(patch: &str) -> Result<Vec<String>, &'static str> {
     if patch.len() > MAX_PATCH_BYTES {
         return Err("apply_patch exceeds the 4 MiB supported patch limit");
@@ -129,7 +127,6 @@ pub enum PatchSection {
     Skip,
 }
 
-/// Parses each file section of a patch and returns only paths named in a single section.
 pub fn unique_sections(patch: &str) -> Vec<(String, PatchSection)> {
     let mut sections: Vec<(String, PatchSection)> = Vec::new();
     for line in patch.trim().lines() {
@@ -257,8 +254,6 @@ mod tests {
         );
     }
 
-    /// Review comment 4722261554: a deleted file leaves nothing, so the
-    /// rename hold sees every name it defined removed.
     #[test]
     fn whole_files_are_added_lines_or_empty_for_a_deletion_and_others_have_none() {
         let patch = "*** Begin Patch\n*** Add File: new.rs\n+pub fn n() {}\n+\n*** Delete File: gone.rs\n*** Update File: a.rs\n@@\n-x\n+y\n*** Update File: m.rs\n*** Move to: n.rs\n@@\n-o\n+p\n*** Delete File: twice.rs\n*** Add File: twice.rs\n+t\n*** End Patch";

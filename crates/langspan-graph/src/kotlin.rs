@@ -1,6 +1,3 @@
-//! Kotlin (`.kt`, `.kts`, roadmap D6): definitions, the export rule,
-//! signatures, call sites and parameter counts.
-
 use crate::calls::{
     Arity, Call, child_of_kinds, enclosing_hidden, first_non_meta, last_named_child, make_call,
     make_symbol, named_child_of_kinds, valid_name,
@@ -8,8 +5,6 @@ use crate::calls::{
 use crate::{FileGraph, SymbolKind, between, text};
 use tree_sitter::Node;
 
-/// Kotlin's definitions. `None` when `node` is none, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     if kind == "package_header" {
@@ -106,8 +101,6 @@ fn modifiers<'a>(declaration: Node, source: &'a [u8]) -> Vec<&'a str> {
         .collect()
 }
 
-/// A Kotlin call (`f(x)`, `a.f(x)`, `a?.f(x)`, `T(x)`, trailing lambdas).
-/// A spread argument (`*items`) makes the count unknown.
 pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     if node.kind() != "call_expression" {
         return None;
@@ -161,8 +154,6 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     make_call(name, node, end, args, member, source)
 }
 
-/// The parameters of a function: defaults make one optional and `vararg`
-/// takes any number.
 pub(crate) fn arity(function: Node, source: &[u8]) -> Option<Arity> {
     let mut arity = Arity::zero();
     let list = child_of_kinds(function, &["function_value_parameters"])?;

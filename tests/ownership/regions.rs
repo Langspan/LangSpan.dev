@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Region admission through the real hook executables and a real daemon:
-//! edits of different functions of one file proceed in turn; edits of one
-//! function are serialized, and the denial names it.
 
 use crate::support;
 use support::{HookRun, World};
@@ -30,7 +27,6 @@ impl Fixture {
         Fixture(World::files("ls-regions", &[("src/lib.rs", SOURCE)]).started(&[]))
     }
 
-    /// One hook, whose admission lasts 30 s.
     fn sends(&self, adapter: &str, event: &Value) -> HookRun {
         self.hook_with(adapter, &["--ttl-ms", "30000"], event)
     }

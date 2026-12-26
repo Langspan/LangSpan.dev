@@ -1,7 +1,3 @@
-//! What the last scan of each workspace found: how the store keeps it, and
-//! what a new scan changes in it. All that takes time with the number of
-//! files is done here, by the scanner; the state owner writes the outcome.
-
 use super::{IDENTITY_CHANGED, StoreResult, scan::observed_file_state};
 use crate::git::observer::{
     Change, Files, Look, common::Stored, diff_from, holds_commit, same_root, with_digests,
@@ -15,9 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A scan of more files than this is stored in rows beside its own, each
-/// holding the files whose paths fall in one of `PARTS`, so that a change
-/// rewrites one of them.
 const WHOLE: usize = 4096;
 const PARTS: u32 = 256;
 

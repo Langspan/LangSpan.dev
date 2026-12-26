@@ -41,7 +41,6 @@ impl Fixture {
         })
     }
 
-    /// A first look says nothing of clean files, only where `HEAD` is.
     fn is_mapped(&self, workspace: &str) {
         support::wait_until("the first look", WAIT, || {
             self.events().iter().any(|event| {

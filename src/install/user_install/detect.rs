@@ -1,9 +1,3 @@
-//! Which agent hosts are on this machine and whether a LangSpan install
-//! covers each (roadmap A7). Detection only: it reads a host's
-//! configuration and executable metadata and LangSpan's own entries in the host's
-//! hook and MCP files, bounded as `install` reads them, and never writes.
-//! `doctor` and the daemon's hourly check all use it.
-
 use crate::{install, install::Vendor, install::user_install};
 use serde::Serialize;
 use std::{
@@ -11,10 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The home a user-level install targets. An explicit `--home` ignores the
-/// environment entirely (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME,
-/// LANGSPAN_STATE_DIR, XDG_STATE_HOME), so a run against a
-/// test or a spare home can never reach the real one.
 #[derive(Debug, Clone)]
 pub struct UserHome {
     pub(crate) home: PathBuf,
@@ -33,7 +23,6 @@ impl UserHome {
         })
     }
 
-    /// Whether it was named with `--home`.
     pub(crate) fn explicit(&self) -> bool {
         self.explicit
     }
@@ -42,8 +31,6 @@ impl UserHome {
         (!self.explicit).then(|| std::env::var_os(name)).flatten()
     }
 
-    /// A path from the environment variable `name`, unless the home was
-    /// named with `--home` or the variable is empty.
     pub(crate) fn env_path(&self, name: &str) -> Option<PathBuf> {
         self.env_value(name)
             .filter(|v| !v.is_empty())
@@ -72,7 +59,6 @@ impl UserHome {
         present.then(|| named.unwrap_or(usual))
     }
 
-    /// Where `vendor` keeps its user files in this home.
     pub fn files(&self, vendor: Vendor) -> user_install::HostFiles {
         let variable = match vendor {
             Vendor::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
@@ -86,7 +72,6 @@ impl UserHome {
         )
     }
 
-    /// The state directory `install` uses with `option` (`--state-dir`).
     pub fn state_dir(&self, option: Option<String>) -> PathBuf {
         option
             .map(PathBuf::from)
@@ -96,46 +81,32 @@ impl UserHome {
     }
 }
 
-/// What user-level LangSpan install the host has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UserInstall {
     None,
-    /// Hooks for every event and the MCP server, for this state directory,
-    /// with an executable that exists.
     Current,
-    /// Partly installed, from an earlier version, or its executable is gone.
     Outdated,
-    /// Installed for another state directory: another coordinator's.
     OtherStateDir,
-    /// Its files could not be read.
     Unknown,
 }
 
-/// One host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HostReport {
     pub(crate) name: &'static str,
     pub(crate) config_dir: PathBuf,
-    /// `null` when the host's presence could not be established.
     pub(crate) present: Option<bool>,
     pub(crate) user_install: UserInstall,
-    /// The command that installs it, where one is proposed.
     pub(crate) next_step: Option<String>,
-    /// Why `present` or `user_install` is unknown.
     pub(crate) error: Option<String>,
 }
 
 impl HostReport {
-    /// Present with no user-level install at all.
     pub(crate) fn not_installed(&self) -> bool {
         self.present == Some(true) && self.user_install == UserInstall::None
     }
 }
 
-/// Looks for host-owned directories or an executable without running the host.
-/// A missing marker is normal. If none is found, preserve the first error so
-/// an unreadable directory does not become a claim that the host is absent.
 pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, crate::Error> {
     let mut error = None;
     let mut matches = |path: &Path, executable: bool| match std::fs::metadata(path) {
@@ -149,8 +120,6 @@ pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, cr
         }
     };
     if vendor == Vendor::Antigravity {
-        // Google names one data directory for each of the App, CLI and IDE.
-        // The parent .gemini and shared config directory also serve other tools.
         let gemini = home.home.join(".gemini");
         for dir in ["antigravity", "antigravity-cli", "antigravity-ide"] {
             if matches(&gemini.join(dir), false) {
@@ -177,8 +146,6 @@ pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, cr
     error.map_or(Ok(false), |reason| Err(reason.into()))
 }
 
-/// The user-level install of a present host, read from LangSpan's own
-/// entries in its hook and MCP files.
 fn user_install_of(
     vendor: Vendor,
     files: &user_install::HostFiles,
@@ -261,8 +228,6 @@ pub(crate) fn names_default_state_dir(vendor: Vendor, files: &user_install::Host
     hooks || user_install::mcp_names_default(vendor, &files.mcp)
 }
 
-/// The install command for `vendor` in `home` for `state_dir`, naming
-/// `--home` and `--state-dir` only where `install` would not choose them.
 pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path) -> String {
     scoped_install_command(vendor.name(), home, state_dir)
 }
@@ -285,7 +250,6 @@ pub(crate) fn scope(home: &UserHome, state_dir: &Path) -> String {
     scope
 }
 
-/// One host's report.
 pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> HostReport {
     let files = home.files(vendor);
     let native = native_present(vendor, home);
@@ -317,7 +281,6 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
     }
 }
 
-/// Every known host's report.
 pub fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
     Vendor::ALL
         .into_iter()
@@ -325,17 +288,12 @@ pub fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
         .collect()
 }
 
-/// One daemon check: the hosts to hold as not installed, and why any host
-/// could not be inspected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Observation {
     pub(crate) not_installed: Vec<String>,
     pub(crate) errors: Vec<String>,
 }
 
-/// What the daemon's check reports, given the hosts already `held` as not
-/// installed. A held host whose inspection is unknown stays held: neither
-/// an install nor a removal is established, so its notice is not cleared.
 pub(crate) fn observe(reports: &[HostReport], held: &[String]) -> Observation {
     let mut not_installed: Vec<String> = reports
         .iter()
@@ -364,11 +322,6 @@ pub(crate) fn observe(reports: &[HostReport], held: &[String]) -> Observation {
     }
 }
 
-/// The command that previews an install of `host` for the coordinator at
-/// `state_dir`. The state directory is always named: the shell it is run
-/// in may choose another by default, and hooks installed for another
-/// coordinator do not coordinate with this one. `host` is a name the core
-/// accepted: lower-case letters and hyphens, so it needs no quoting.
 pub(crate) fn preview_command(host: &str, state_dir: &Path) -> String {
     let state_dir = std::path::absolute(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
     format!(
@@ -377,8 +330,6 @@ pub(crate) fn preview_command(host: &str, state_dir: &Path) -> String {
     )
 }
 
-/// The line `status` shows for a host held as not installed by the
-/// coordinator at `state_dir`.
 pub(crate) fn status_line(host: &str, state_dir: &Path) -> String {
     format!(
         "hosts: detected {host} without LangSpan hooks; run `{}` to preview, then add --apply",

@@ -1,10 +1,3 @@
-//! The daemon's contract through a real socket (issue #327): every request
-//! type in every protocol version the daemon answers, the answer to a
-//! version it does not, the frame limits `serve_connection` reads to, the
-//! checks `prepare_move` makes before it hands a request on, and the answers `fit_frame` cuts to one
-//! frame. Replies that are the same on every run are pinned in
-//! `tests/golden/frames/`; to change one on purpose, see
-//! `tests/support/golden.rs`.
 #![cfg(unix)]
 
 use crate::support;
@@ -22,13 +15,8 @@ use std::process::{Child, Command as Process, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, net::Shutdown};
 
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(150);
 
-/// A daemon of its own, on a state directory and a workspace directory of
-/// the test's own.
 struct Daemon {
     base: PathBuf,
     child: Child,
@@ -71,8 +59,6 @@ impl Daemon {
         self.base.join("state")
     }
 
-    /// Write `bytes` to a new connection, close the writing half, and read
-    /// what the daemon answers until it closes the connection.
     fn exchange(&self, bytes: &[u8]) -> String {
         let socket = fs::canonicalize(self.state()).unwrap().join("daemon.sock");
         let mut stream = UnixStream::connect(socket).unwrap();
@@ -80,8 +66,6 @@ impl Daemon {
             .set_read_timeout(Some(Duration::from_secs(15)))
             .unwrap();
         stream.write_all(bytes).unwrap();
-        // The daemon may have answered and closed already; macOS then
-        // refuses the shutdown as not connected.
         let _ = stream.shutdown(Shutdown::Write);
         let mut reply = String::new();
         stream.read_to_string(&mut reply).unwrap();
@@ -94,7 +78,6 @@ impl Daemon {
             .outcome
     }
 
-    /// A Git checkout at `base/name` holding `files`, registered as `id`.
     fn checkout(&self, id: &str, name: &str, files: &[(String, String)]) -> PathBuf {
         let root = self.base.join(name);
         for (path, text) in files {
@@ -131,7 +114,6 @@ impl Daemon {
         root
     }
 
-    /// Ask `command` until its coverage says `files` are indexed whole.
     fn indexed(&self, command: &Command, files: u32) -> (String, Value) {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
@@ -163,9 +145,6 @@ fn frame(request: &Value) -> Vec<u8> {
     bytes
 }
 
-/// Pin one reply frame as `tests/golden/frames/NAME.json`, byte for byte
-/// but for its generation: that counts what the daemon recorded since it
-/// started, such as its first check of the agent hosts, so it is set to 0.
 fn pin(name: &str, reply: &str) {
     assert!(
         reply.len() <= MAX_FRAME_BYTES && reply.ends_with('\n'),
@@ -178,10 +157,6 @@ fn pin(name: &str, reply: &str) {
     golden::check(&format!("frames/{name}.json"), &pinned);
 }
 
-/// The length of `frame` with each number that differs between machines
-/// counted as the one digit `0`: the generation (see `pin`) and a partial
-/// file's `since_ms`, which is on the coordinator's boot-relative clock, so
-/// it has fewer digits on a machine that started more recently.
 fn steady_len(frame: &str) -> usize {
     let mut len = frame.len();
     for key in ["\"generation\":", "\"since_ms\":"] {
@@ -241,7 +216,6 @@ fn error_code(outcome: &Outcome) -> &str {
     }
 }
 
-/// `graph references NAME --limit LIMIT` in workspace `app`.
 fn references(name: &str, limit: u32) -> Command {
     Command::GraphReferences {
         workspace_id: "app".into(),
@@ -250,7 +224,6 @@ fn references(name: &str, limit: u32) -> Command {
     }
 }
 
-/// The request vectors of `command_vectors.rs`, one per wire request type.
 fn vectors() -> Vec<(String, Value)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut vectors: Vec<_> = fs::read_dir(dir)
@@ -495,8 +468,6 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
     );
 }
 
-/// Long paths, 210 definitions of `target` and 200 files with a syntax
-/// error: more than one frame holds of either.
 fn long_paths() -> Vec<(String, String)> {
     let deep = format!("{}/{}", "d".repeat(200), "e".repeat(200));
     let mut files: Vec<_> = (0..210)

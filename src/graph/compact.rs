@@ -1,18 +1,8 @@
-//! Keeping the index file as small as the checkouts it serves need.
-//!
-//! The index is derived and rebuildable, so `retain` drops rows for removed
-//! workspaces and compacts the file when freed pages reach a fifth of it.
-
 use super::{Failure, Index, write::WORKSPACE_TABLES};
 
-/// Compact when at least this share of the file's pages (a fifth) is free.
 const FREE_SHARE: i64 = 5;
 
 impl Index {
-    /// Forget every workspace not in `live`, then compact the file when much
-    /// of it is free. Without `live` entries nothing is forgotten, so a caller
-    /// that could not list registered workspaces cannot empty the index.
-    /// Returns how many workspaces were forgotten.
     pub(crate) fn retain(&mut self, live: &[String]) -> Result<u32, Failure> {
         if live.is_empty() {
             self.compact_pages()?;
@@ -21,8 +11,6 @@ impl Index {
         self.forget_those("NOT IN", live)
     }
 
-    /// Keeps what is known of the workspace, and claims none of it as current
-    /// until its next scan, as `Index::open` does for all.
     pub(crate) fn unlook(&mut self, workspace_id: &str) -> Result<(), Failure> {
         self.settled.remove(workspace_id);
         self.watched.remove(workspace_id);
@@ -91,8 +79,6 @@ impl Index {
         }
     }
 
-    /// Whether a reader still held the log. Another try at once waits for it,
-    /// but one after a failed checkpoint, as on a full disk, would spin.
     pub(crate) fn deferred(&self) -> bool {
         self.log_held
     }
@@ -133,7 +119,6 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    /// The bytes the index at `path` takes on disk: the file and its log.
     fn size_on_disk(path: &std::path::Path) -> u64 {
         let of = |suffix: &str| {
             let mut name = path.as_os_str().to_owned();
@@ -143,8 +128,6 @@ mod tests {
         of("") + of("-wal")
     }
 
-    /// A real index file and real source files: what is verified is how big
-    /// the file on disk gets, which only SQLite itself decides.
     #[test]
     fn the_file_stays_bounded_across_many_workspaces_added_and_removed() {
         let dir = std::env::temp_dir().join(format!("ls-graph-compact-{}", std::process::id()));

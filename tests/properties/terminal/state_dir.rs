@@ -1,11 +1,3 @@
-//! Properties of the state directory a user-level entry names (issue #1348).
-//! Compiled into the library's tests from `src/install.rs`.
-//!
-//! - An entry leaves the directory out exactly when it is the default under
-//!   HOME with no XDG_STATE_HOME, so a host started with LANGSPAN_STATE_DIR
-//!   reaches that coordinator; and what it leaves out is what a host started
-//!   without the variable resolves to. Every other directory stays named.
-
 use super::{
     UserRegistration, Vendor, default_state_dir_from, follows_state_dir_variable,
     names_state_dir_in,
@@ -30,7 +22,6 @@ fn vendor() -> impl Strategy<Value = Vendor> {
     prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex])
 }
 
-/// The directory given to setup, spelled as an owner may.
 fn chosen() -> impl Strategy<Value = PathBuf> {
     (
         prop::sample::select(vec![

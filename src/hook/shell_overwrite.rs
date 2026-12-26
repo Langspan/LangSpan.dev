@@ -1,29 +1,10 @@
-//! After a shell command, the lines it replaced that another live session
-//! wrote recently (issue #24, [ADR 0011](../../docs/adr/0011-shell-writes.md),
-//! [ADR 0028](../../docs/adr/0028-line-ownership.md)).
-//!
-//! A script (`python3 fix.py`, `./x.sh`) cannot be read before it runs, so
-//! nothing refuses it. Once it has run, the post-tool comparison knows each
-//! file's version before and after it. Of the lines it removed or replaced,
-//! those another live session's journaled write added within
-//! `LINE_HORIZON_MS` are named to the command's session in its tool result,
-//! once, at most `NOTICE_LIMIT` bytes, as coordination data. Nothing is
-//! undone. A file whose versions cannot both be read as text, a file another
-//! session's own edit changed while the command ran, or a coordinator that
-//! cannot say which sessions are live gives no notice.
-
 use super::{Reply, add_alert, deny::written_text};
 use langspan_core::{LINE_HORIZON_MS, WrittenLines};
 use std::collections::BTreeSet;
 
-/// The notice's opening words.
 pub(crate) const OVERWROTE: &str = "LangSpan replaced lines.";
-/// The whole notice, at most.
 pub(crate) const NOTICE_LIMIT: usize = 1_200;
 
-/// `reply` with the notice for `replaced` in the model's context, when the
-/// host's post-tool reply takes context (`context`), and a note of it in
-/// the diagnostic.
 pub(super) fn attach(
     mut reply: Reply,
     replaced: Option<Result<Vec<WrittenLines>, crate::Error>>,
@@ -47,7 +28,6 @@ pub(super) fn attach(
     reply
 }
 
-/// The notice for `found`, if any, within `NOTICE_LIMIT` bytes.
 pub(super) fn notice(found: &[WrittenLines]) -> Option<String> {
     if found.is_empty() {
         return None;

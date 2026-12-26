@@ -1,12 +1,6 @@
-//! The subset of JSON Schema (draft 2020-12) that the protocol schemas in
-//! `docs/protocol/schema/` use, checked without a dependency. A keyword
-//! outside the subset fails the check, so a schema cannot state a rule that
-//! nothing checks.
-
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-/// Keywords that describe and never constrain.
 const ANNOTATIONS: &[&str] = &[
     "$schema",
     "$id",
@@ -16,7 +10,6 @@ const ANNOTATIONS: &[&str] = &[
     "description",
 ];
 
-/// The schemas of one directory, which refer to each other by file name.
 pub struct Schemas {
     dir: PathBuf,
 }
@@ -26,8 +19,6 @@ impl Schemas {
         Self { dir: dir.into() }
     }
 
-    /// Whether `value` meets the schema at `reference` (`FILE#/$defs/NAME`,
-    /// or `FILE` for the whole file). Err names where it fails and why.
     pub fn check(&self, reference: &str, value: &Value) -> Result<(), String> {
         let (file, pointer) = reference.split_once('#').unwrap_or((reference, ""));
         let schema = self.resolve(file, pointer)?;
@@ -179,7 +170,6 @@ fn is_type(name: &str, value: &Value) -> bool {
     }
 }
 
-/// Why `value` breaks the bound `keyword` sets to `rule`, if it does.
 fn bound(keyword: &str, rule: &Value, value: &Value) -> Option<String> {
     let limit = rule.as_f64()?;
     let (size, what) = match (keyword, value) {

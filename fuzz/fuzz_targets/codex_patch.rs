@@ -1,5 +1,3 @@
-//! The Codex host's `apply_patch` parser, which reads the patch text an
-//! agent sends before admission.
 #![no_main]
 
 use langspan::regions::{patch_paths, unique_sections};

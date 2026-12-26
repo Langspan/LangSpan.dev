@@ -1,9 +1,5 @@
 use std::io::Write;
 
-/// Runs one `langspan hook VENDOR --state-dir STATE EXTRA` for the repository
-/// at ROOT, registered as WORKSPACE, with autostart off, a 4 s budget unless
-/// EXTRA sets one, and `event` as JSON on stdin, and returns its exit status,
-/// stdout and stderr.
 pub fn hook_call(
     state_dir: &std::path::Path,
     vendor: &str,
@@ -22,7 +18,6 @@ pub fn hook_call(
     )
 }
 
-/// Makes ROOT a repository and registers it as WORKSPACE, as far as neither is so yet.
 pub fn a_workspace(state_dir: &std::path::Path, workspace: &str, root: &std::path::Path) {
     let Ok(root) = root.canonicalize() else {
         return;
@@ -42,8 +37,6 @@ pub fn a_workspace(state_dir: &std::path::Path, workspace: &str, root: &std::pat
     let _ = langspan::ipc::client::call(state_dir, &request);
 }
 
-/// Puts the hooks that `langspan install` writes for HOST into the project
-/// ROOT alone, for a test that starts the real tool with the person's own home.
 pub fn hooks_of_the_install(state_dir: &std::path::Path, host: &str, root: &std::path::Path) {
     let home = state_dir.with_file_name("install-home");
     let mut install = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
@@ -63,8 +56,6 @@ pub fn hooks_of_the_install(state_dir: &std::path::Path, host: &str, root: &std:
     std::fs::copy(home.join(from), to).unwrap();
 }
 
-/// The command [`hook_call`] runs, for a test that changes its environment
-/// before [`hook_output`] runs it.
 pub fn hook_command(
     state_dir: &std::path::Path,
     vendor: &str,
@@ -87,8 +78,6 @@ pub fn hook_command(
     command
 }
 
-/// Runs a hook `command` with `event` as JSON on stdin and returns its exit
-/// status, stdout and stderr.
 pub fn hook_output(
     command: &mut std::process::Command,
     event: &serde_json::Value,
@@ -108,7 +97,6 @@ pub fn hook_output(
     child.wait_with_output().unwrap()
 }
 
-/// `told` hears each request to this coordinator and gives the reply to it.
 #[cfg(unix)]
 pub fn relayed(state: &std::path::Path, told: impl Fn(&str, String) -> String + Send + 'static) {
     use std::io::{BufRead as _, BufReader, Write as _};

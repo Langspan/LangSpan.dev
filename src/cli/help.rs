@@ -1,5 +1,3 @@
-//! `langspan --help`: the text it prints.
-
 pub(crate) const HELP: &str = r#"LangSpan — local cooperative coordination for AI coding agents
 
 Usage: langspan [--state-dir DIR] COMMAND [--json]
@@ -296,7 +294,6 @@ Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict,
 changed since the session read it), 5 inconclusive check.
 "#;
 
-/// Where the help's descriptions begin; a usage line that goes on begins before it.
 const DESCRIPTION: &str = "                                 ";
 
 pub(crate) struct Opt {
@@ -370,7 +367,6 @@ impl Entry {
     }
 }
 
-/// Every command form, read from [`HELP`]: the help is the parser's table.
 pub(crate) fn entries() -> Vec<Entry> {
     let mut entries: Vec<Vec<&'static str>> = Vec::new();
     for line in HELP.split("\n\n").nth(2).unwrap_or_default().lines() {

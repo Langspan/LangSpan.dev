@@ -1,7 +1,5 @@
 use super::*;
 
-/// Removed worktrees and unmounted volumes, on real directories: scans
-/// skip both, and only a removed worktree loses its source index.
 #[test]
 fn a_missing_root_is_not_scanned_and_only_a_removed_one_is_retired() {
     let base = std::env::temp_dir().join(format!("langspan-retire-{}", std::process::id()));

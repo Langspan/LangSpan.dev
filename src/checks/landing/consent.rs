@@ -61,7 +61,6 @@ pub(crate) enum Standing {
     Asks(Question),
 }
 
-/// The address without what is secret in it, if LangSpan can tell every part of it.
 fn told_apart(address: &str) -> Option<String> {
     let has = |text: &str, more: &str| {
         let is_plain = |c: char| c.is_ascii_alphanumeric() || more.contains(c);
@@ -262,7 +261,6 @@ impl Facts {
         ]
     }
 
-    /// Claude Code's dialog shows three lines of 78, and Grok Build's joins them.
     fn dialog(&self, root: &Path) -> Option<String> {
         let lines = self.lines(root);
         let is_seen = |line: &String| line.is_ascii() && line.len() <= DIALOG_LINE;

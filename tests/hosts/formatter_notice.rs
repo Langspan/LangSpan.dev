@@ -1,14 +1,4 @@
 #![cfg(unix)]
-//! A workspace-wide formatter or golden update run by one session while
-//! another live session in the same checkout has uncommitted changes in files
-//! it may rewrite (issues #126 and #689), through the real hook executable, a
-//! real daemon and a real Git repository: the hook's process, the daemon's
-//! record of live sessions and Git's view of uncommitted files are what is
-//! verified.
-//!
-//! The pre-tool hook holds the command once, naming the other sessions'
-//! uncommitted files it may rewrite and how to scope it to the session's own
-//! files. The same command again runs.
 
 use crate::support;
 use support::{HookRun, World, git};
@@ -33,16 +23,12 @@ impl Fixture {
         )
     }
 
-    /// `session` changes `file` to a text no other write gave it.
     fn write(&self, session: &str, file: &str) {
         let call = self.call_id();
         let content = format!("// {file}, changed by {session} in {call}\n");
         self.claude_writes(session, &call, file, &content);
     }
 
-    /// A shell call as Claude Code sends it: the pre hook, then (the command
-    /// itself is not run: only what LangSpan says before it matters here)
-    /// the post hook. Returns the pre hook's reply.
     fn bash(&self, session: &str, command: &str) -> HookRun {
         let call = self.call_id();
         let hook = |phase: &str| {
@@ -58,16 +44,12 @@ impl Fixture {
     }
 }
 
-/// The reply lets the command run: no permission decision, no denial, and
-/// nothing told.
 fn not_refused(run: &HookRun) {
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
     assert_eq!(run.decision(), None, "{run:?}");
     assert_eq!(run.context().unwrap_or_default(), "", "{run:?}");
 }
 
-/// The command is held: denied once, with a reason that names what it would
-/// rewrite. Returns the reason.
 fn held(run: &HookRun) -> String {
     assert_eq!(run.coverage, "denied_rewrite", "{run:?}");
     let reason = run.reason();
@@ -109,9 +91,6 @@ fn a_workspace_formatter_is_held_once_naming_another_sessions_uncommitted_files(
     not_refused(&fixture.bash(BOB, "npx prettier --write ."));
 }
 
-/// The hold asks about the sessions whose files the command may rewrite,
-/// not about a list made for display, which names the 16 seen last: with 17
-/// live sessions, Alice, seen longest ago, keeps her protection.
 #[test]
 fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_files_protected() {
     let fixture = Fixture::with_sources(&["src/lib.rs", "src/bob.rs", "notes.txt"]);
@@ -142,9 +121,6 @@ fn cargo_fmt_with_no_file_arguments_is_held() {
     assert!(reason.contains("\"src/lib.rs\""), "{run:?}");
 }
 
-/// Issue #689: a test run that rewrites every golden file whose test fails
-/// is held while another live session has uncommitted files; one scoped to
-/// the session's own tests is not.
 #[test]
 fn an_unscoped_golden_update_is_held_and_a_scoped_one_runs() {
     let fixture = Fixture::with_sources(&["tests/golden/alice.txt", "src/bob.rs"]);
@@ -222,11 +198,6 @@ fn committed_changes_are_not_named() {
     assert!(held(&run).contains("\"src/lib.rs\""), "{run:?}");
 }
 
-/// The review of #142: Alice's journaled write of a file is committed with
-/// plain Git (the journal keeps it; only `commit --mine` forgets it), then Bob
-/// changes the same file. The file differs from `HEAD` only by Bob's lines, so
-/// Alice is not named, and the once-only hold is not spent on her: her
-/// later uncommitted change of the file still holds it.
 #[test]
 fn a_session_whose_changes_of_a_dirty_file_were_committed_with_git_is_not_named() {
     let fixture = Fixture::with_sources(&["src/lib.rs"]);

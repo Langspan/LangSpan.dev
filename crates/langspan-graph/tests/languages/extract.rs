@@ -1,5 +1,3 @@
-//! What is extracted from each supported language, and what a change to an
-//! exported symbol looks like.
 use langspan_graph::{Change, FileGraph, Language, SymbolChange, SymbolKind, diff, extract};
 
 fn names(graph: &FileGraph) -> Vec<(&str, SymbolKind, bool)> {
@@ -10,9 +8,6 @@ fn names(graph: &FileGraph) -> Vec<(&str, SymbolKind, bool)> {
         .collect()
 }
 
-/// The graph of `source`, which must parse whole and define exactly what
-/// `expected` lists, a row each: first and last line, whether another file
-/// can reach it, kind, name and signature.
 fn defines(language: Language, source: &str, expected: &str) -> FileGraph {
     let graph = extract(language, source.as_bytes()).unwrap();
     assert!(!graph.partial, "{language:?}");
@@ -40,7 +35,6 @@ fn defines(language: Language, source: &str, expected: &str) -> FileGraph {
     graph
 }
 
-/// What `diff` says of two versions of one file.
 fn changed(language: Language, before: &str, after: &str) -> Vec<SymbolChange> {
     diff(
         &extract(language, before.as_bytes()).unwrap(),
@@ -48,7 +42,6 @@ fn changed(language: Language, before: &str, after: &str) -> Vec<SymbolChange> {
     )
 }
 
-/// The change of one signature, as `diff` reports it.
 fn resigned(name: &str, kind: SymbolKind, before: &str, after: &str) -> [SymbolChange; 1] {
     [SymbolChange {
         name: name.into(),
@@ -168,9 +161,6 @@ fn python_typescript_and_go_follow_their_own_export_rules() {
     assert!(Language::for_path("README.md").is_none() && Language::for_path("Makefile").is_none());
 }
 
-/// A Java source file as a Maven or Gradle project lays it out, with every
-/// kind of definition the language has. Java has no free functions: every
-/// method and constructor belongs to a type.
 const ORDERS_JAVA: &str = r#"package shop;
 
 import java.util.List;
@@ -234,9 +224,6 @@ public @interface Audited {
 }
 "#;
 
-/// Exported is what another package can reach: `protected` members, which
-/// subclasses elsewhere see, and annotation elements, which are public, but
-/// not package-private ones, and no member of an anonymous class.
 #[test]
 fn java_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
@@ -405,9 +392,6 @@ fn a_java_annotation_element_change_or_removal_is_an_interface_change() {
     assert!(matches!(changes[0].change, Change::Removed), "{changes:?}");
 }
 
-/// `langspan doctor` lists `Language::ALL`: each entry is chosen by its
-/// own extension and named once. The match makes a new variant name its
-/// extension here.
 #[test]
 fn every_listed_language_is_chosen_by_its_extension_and_named_once() {
     let extension = |language: Language| match language {
@@ -493,9 +477,6 @@ fn a_file_that_does_not_parse_is_indexed_as_far_as_it_parsed() {
     }
 }
 
-/// A C# source file as an SDK-style project lays it out, with every kind of
-/// definition the language has. C# has no free functions: every method,
-/// constructor and property belongs to a type.
 const ORDERS_CS: &str = r#"using System;
 using System.Collections.Generic;
 using static System.Math;
@@ -566,10 +547,6 @@ public struct Cart
 }
 "#;
 
-/// Exported is what another assembly can reach: `protected internal`, which
-/// subclasses elsewhere see, but not `private protected`, a top-level type
-/// (internal by default) or an explicit implementation, which is reached
-/// through its interface.
 #[test]
 fn csharp_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
@@ -692,9 +669,6 @@ fn a_csharp_rewrap_attribute_or_initializer_is_not_a_signature_change_and_a_type
     );
 }
 
-/// A C header as a library lays it out, with every kind of definition C
-/// has: functions (and function-like macros), types, constants. C has no
-/// methods, interfaces or modules.
 const ORDERS_H: &str = r#"#ifndef SHOP_ORDERS_H
 #define SHOP_ORDERS_H
 
@@ -728,7 +702,6 @@ static inline int is_open(const struct order *order)
 #endif
 "#;
 
-/// The source file that implements `ORDERS_H`.
 const ORDERS_C: &str = r#"#include "orders.h"
 
 #define LOCAL_LIMIT 4
@@ -761,8 +734,6 @@ int (*picker(void))(int)
 }
 "#;
 
-/// In a header everything is exported: every file that includes it can use
-/// it, `static inline` functions and macros included.
 #[test]
 fn c_header_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
@@ -801,10 +772,6 @@ fn c_header_definitions_of_each_kind_with_lines_signatures_and_references() {
     );
 }
 
-/// In a source file, C's own rule: a function or object is exported when it
-/// has external linkage, so another translation unit can call or read it:
-/// not `static`. Types, macros and enumerators have no linkage and reach no
-/// other file from a `.c` file.
 #[test]
 fn c_source_exports_what_another_translation_unit_can_reach() {
     let graph = defines(
@@ -1059,9 +1026,6 @@ fn a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_
     assert_eq!(changed(Language::Python, pair, pair_wrapped), []);
 }
 
-/// Review finding 4704176293: every name extracted is within the bound an
-/// import of the index accepts, including a TypeScript arrow-function or
-/// function-expression variable.
 #[test]
 fn an_over_long_function_variable_name_is_left_out_like_any_other() {
     let long = "a".repeat(langspan_graph::NAME_BYTES + 1);
@@ -1144,8 +1108,6 @@ fn ruby_definitions_of_each_kind_with_lines_signatures_and_references() {
     assert!(!refers(&graph, "helper"));
 }
 
-/// A rewrap with a new body is no change; each other version, with a type, a
-/// parameter or a label of its own, changes the signature of `place`.
 #[test]
 fn a_rewrap_is_not_a_signature_change_in_ruby_php_kotlin_or_swift_and_a_parameter_change_is() {
     let cases: [(Language, &str, &str, &[&str]); 4] = [
@@ -1263,8 +1225,6 @@ enum class Color { Red };
 }
 "#;
 
-/// In a C++ header everything is exported but a class's `private` and
-/// `protected` members: a `class` starts private, a `struct` public.
 #[test]
 fn cpp_header_definitions_of_each_kind_with_lines_signatures_and_references() {
     let graph = defines(
@@ -1314,10 +1274,6 @@ Order shop::Orders::place(Cart cart) const {
 int total(int a, int b) { return a + b; }
 "#;
 
-/// In a C++ source file, what has external linkage: not `static`, not in an
-/// anonymous namespace, and a constant only when `extern`, since a `const`
-/// object has internal linkage. A method defined under its class's name
-/// (`Orders::place`) is exported; a member of a class in the file is not.
 #[test]
 fn cpp_source_exports_what_another_translation_unit_can_reach() {
     let graph = defines(

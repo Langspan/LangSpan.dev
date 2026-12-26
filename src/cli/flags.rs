@@ -1,6 +1,3 @@
-//! The `langspan` command's option parsing. The help is its table: see
-//! [`crate::cli::help::entries`].
-
 use crate::cli::help::{Entry, entries};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -16,9 +13,6 @@ pub(crate) struct ParsedOptions {
     pub(crate) apply: bool,
 }
 
-/// A hook's words without each option `hook` does not take and the word
-/// after it: a setup of another version may have written it, and an error
-/// here would end every event unprotected. `doctor` names it.
 pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
     let entries = entries();
     let hook = entries
@@ -36,8 +30,6 @@ pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
     input
 }
 
-/// Refuses an option that no form of the command `words` name takes together
-/// with the others given.
 fn refuse(
     entries: &[Entry],
     words: &[&str],
@@ -285,8 +277,6 @@ mod option_tests {
             .map(|error| error.to_string())
     }
 
-    /// The help is the table: each form it shows parses with each of its
-    /// options, and with no option it does not show.
     #[test]
     fn each_command_takes_the_options_its_help_shows_and_no_other() {
         let entries = crate::cli::help::entries();

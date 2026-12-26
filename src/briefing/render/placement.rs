@@ -1,5 +1,3 @@
-/// `briefing` without the items `briefing_keys` keys: what a text that
-/// shows none of them placed.
 pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
     let mut placed = briefing.clone();
     placed.messages.clear();
@@ -24,7 +22,6 @@ pub(crate) fn messages_of(briefing: &langspan_core::Briefing) -> langspan_core::
     }
 }
 
-/// Keep the items of `items` whose entry in `placed` is true.
 pub(super) fn keep_placed<T>(items: &mut Vec<T>, placed: &[bool]) {
     let mut index = 0;
     items.retain(|_| {

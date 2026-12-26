@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Git's `pre-push` hook as LangSpan installs it (ADR 0007), run by real
-//! pushes to a local bare repository from a throwaway home. `git push -n` runs
-//! the hook too, so most cases change nothing. Git before 2.54 gets the hook
-//! as a file, and then the cases about Git's settings do not apply.
 
 use crate::{fixture_name, support};
 
@@ -39,10 +35,7 @@ fn said(output: &Output) -> String {
 }
 
 impl Fixture {
-    /// `work` on `feat`, a commit ahead of `origin/feat`; `old` is a commit
-    /// behind both, and `origin/HEAD` names `main`.
     fn without_hook() -> Self {
-        // Not the temporary folder: pushes there are not judged.
         Self::at(support::scratch_dir_in(
             Path::new("/var/tmp"),
             "ls-pushhook",
@@ -99,7 +92,6 @@ impl Fixture {
             .contains("hook \"langspan\"")
     }
 
-    /// Whether this Git runs hooks named in settings.
     fn runs_settings_hooks(&self) -> bool {
         let mut listed = Command::new("git");
         self.environment(&mut listed, By::Person);
@@ -142,7 +134,6 @@ impl Fixture {
             .unwrap()
     }
 
-    /// The hook's own command, as Git runs it, with `input` for the refs.
     fn judge(&self, by: By, path: &str, input: &str) -> Output {
         self.judge_remote(by, path, input, ("origin", "../origin.git"))
     }
@@ -193,7 +184,6 @@ impl Fixture {
         .to_owned()
     }
 
-    /// Someone else's commit on the remote's `main`, not fetched here.
     fn move_main(&self) {
         git(&self.base, &["clone", "-q", "origin.git", "other"]);
         let other = self.base.join("other");
@@ -205,7 +195,6 @@ impl Fixture {
         self.shell_hook_with(command, &std::env::var("PATH").unwrap())
     }
 
-    /// The shell hook's answer in a host whose own `PATH` is `path`.
     fn shell_hook_with(&self, command: &str, path: &str) -> String {
         let (mut hook, event) = self.shell_hook_run(command, path);
         String::from_utf8(support::hook_output(&mut hook, &event).stdout).unwrap()
@@ -230,8 +219,6 @@ impl Fixture {
     }
 }
 
-/// `PATH` with the system's Git first: on macOS an older one, which runs no
-/// hook named in settings.
 fn old_git_first() -> String {
     format!("/usr/bin:{}", std::env::var("PATH").unwrap())
 }
@@ -550,8 +537,6 @@ fn the_shell_hook_refuses_a_push_only_while_nothing_would_judge_it() {
     assert!(!f.shell_hook(push).contains("\"deny\""));
 }
 
-/// Installing changes nothing about a check that a setting turns off, and a
-/// file written anew would let the push through.
 #[test]
 fn a_check_turned_off_is_refused_by_the_name_of_its_setting() {
     for (value, file) in [("false", true), ("false", false), ("no", false)] {
@@ -573,7 +558,6 @@ fn a_check_turned_off_is_refused_by_the_name_of_its_setting() {
     }
 }
 
-/// The Gits a shell on this machine may find.
 fn gits() -> usize {
     let path = std::env::var_os("PATH").unwrap();
     let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from);
@@ -584,7 +568,6 @@ fn gits() -> usize {
     found.len()
 }
 
-/// The lines a refusal gives to put into an own hook.
 fn lines_to_add(text: &str) -> String {
     let lines = text.lines().filter_map(|line| line.strip_prefix("    "));
     lines.map(|line| format!("{line}\n")).collect()
@@ -594,8 +577,6 @@ fn printed(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// With several Gits, or an old one, an own hook has to call the check; the
-/// command says so each time and never reports success before that.
 #[test]
 fn an_own_hook_file_is_never_replaced_and_the_advice_ends_the_refusal() {
     let paths = [std::env::var("PATH").unwrap(), old_git_first()];
@@ -640,8 +621,6 @@ fn an_own_hook_file_is_never_replaced_and_the_advice_ends_the_refusal() {
     }
 }
 
-/// `core.hooksPath` may lead to a tracked folder, or one that many
-/// repositories share.
 #[test]
 fn the_hook_file_is_written_only_inside_the_git_directory() {
     for (setting, link, inside) in [
@@ -684,8 +663,6 @@ fn the_hook_file_is_written_only_inside_the_git_directory() {
     }
 }
 
-/// An own hook that reads Git's list and then calls the check leaves it
-/// nothing. That is not a push of nothing.
 #[test]
 fn a_check_whose_list_was_read_by_another_refuses_an_agent() {
     let f = Fixture::without_hook();
@@ -720,8 +697,6 @@ fn an_up_to_date_push_passes() {
     }
 }
 
-/// Git LFS adds its own `pre-push` only where there is none, so LangSpan's
-/// file runs it.
 #[test]
 fn git_lfs_still_sends_its_files_beside_the_hook_file() {
     let f = Fixture::new();
@@ -768,7 +743,6 @@ fn uninstall_finds_the_hook_file_it_wrote() {
     assert!(!file.exists());
 }
 
-/// Runs `command` as an agent's shell would, unless the shell hook refuses it.
 fn agent_runs(f: &Fixture, command: &str) -> bool {
     if f.shell_hook(command).contains("\"deny\"") {
         return false;
@@ -853,8 +827,6 @@ fn the_advised_command_ends_the_refusal_whichever_git_the_host_finds() {
     assert!(again.status.success(), "{}", said(&again));
 }
 
-/// Git applies `remote.NAME.push`, `push.default`, `remote.pushDefault` and
-/// `branch.NAME.pushRemote`; the hook is given what comes of them.
 #[test]
 fn a_push_that_settings_send_to_the_default_branch_is_routed() {
     let f = Fixture::new();
@@ -915,9 +887,6 @@ fn a_default_branch_that_changes_reach_by_pull_request_is_not_landed_on() {
     );
 }
 
-/// `alice@example:r.git` and `bob@example:r.git` may be two repositories: a
-/// named remote is judged by its own default branch, and a URL by that of each
-/// remote it may be.
 #[test]
 fn remotes_that_differ_only_by_login_are_told_apart() {
     let f = Fixture::new();
@@ -963,8 +932,6 @@ fn remotes_that_differ_only_by_login_are_told_apart() {
     }
 }
 
-/// Without `origin/HEAD` the remote's `main` or `master` counts as its default
-/// branch. A remote without either takes the first push of it, as before.
 #[test]
 fn a_main_or_master_is_kept_where_the_default_branch_is_not_recorded() {
     let f = Fixture::new();
@@ -1082,7 +1049,6 @@ fn an_agents_marker_counts_only_without_a_terminal() {
 
 const RUN_AS_HOST: &str = "LANGSPAN_TEST_RUN_AS_HOST";
 
-/// Not a test of its own: this binary under a host's name runs a command.
 #[test]
 fn stand_in_host() {
     if let Ok(command) = std::env::var(RUN_AS_HOST) {
@@ -1091,8 +1057,6 @@ fn stand_in_host() {
     }
 }
 
-/// No stand-in for the detection: a real process named for a host is among
-/// the push's ancestors, cut off from whatever runs this test.
 #[test]
 fn a_push_below_a_process_named_for_a_host_is_an_agents() {
     let f = Fixture::new();
@@ -1196,8 +1160,6 @@ fn two_hooks_answer_once_and_neither_leaves_it_to_a_command_that_took_the_others
     }
 }
 
-/// A script whose text holds `built.push(`, run on a line that also names
-/// `git`, was refused on 23 December 2026.
 #[test]
 fn a_command_that_writes_about_a_push_is_not_taken_for_one() {
     let f = Fixture::without_hook();
@@ -1235,8 +1197,6 @@ fn a_marker_at_a_terminal_changes_nothing_for_a_person_or_an_agent() {
     }
 }
 
-/// `count` branches with one new commit each, and the lines Git would give
-/// the hook for a push of them all.
 fn updated_branches(f: &Fixture, count: usize) -> String {
     let mut import = String::new();
     for n in 0..count {
@@ -1306,8 +1266,6 @@ fn the_git_processes_of_a_check_do_not_grow_with_the_branches() {
     assert_eq!([1, 100, 1100].map(started), [3, 4, 4]);
 }
 
-/// Where `langspan install` set the entry, LangSpan writes the file itself,
-/// at a session's start or at the first push, wherever that goes.
 #[test]
 fn a_missing_hook_file_is_written_where_setup_ran_and_no_push_waits_for_it() {
     let f = Fixture::new();
@@ -1397,8 +1355,6 @@ fn the_coordinator_writes_a_missing_hook_file_after_a_start_is_answered() {
     }
 }
 
-/// Copies of this project that share a build folder take each other's
-/// programs. Cargo names the copy it tests to every program it starts.
 #[test]
 fn a_program_built_from_another_copy_of_the_project_stops_the_test_run() {
     let run = |copy: &str| {
@@ -1411,7 +1367,6 @@ fn a_program_built_from_another_copy_of_the_project_stops_the_test_run() {
     assert!(!other.status.success() && said(&other).contains("/elsewhere"));
 }
 
-/// A sandbox keeps `/bin/ps` from running, so who pushes cannot be known.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_push_from_where_no_process_can_be_listed_is_not_taken_for_a_persons_in_silence() {

@@ -1,14 +1,3 @@
-//! The order of a name's definitions and of the files that mention it in a
-//! code briefing (roadmap C2). Fixed rules over core state, listed in
-//! `docs/adr/0008-derived-source-index.md`: no learned weight, no clock but
-//! the one passed in, and nothing recorded.
-//!
-//! A definition ranks first when it is in a file the asking session edited
-//! or read, then in a file a live peer is editing, then when it is
-//! exported, then when the prompt names its path or a qualifier of it, then
-//! in path order. A mentioning file ranks by the same rules (a file is not
-//! exported), then by how often it mentions the name, then by path.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -20,33 +9,18 @@ use crate::{
     work_paths,
 };
 
-/// Definitions, and mentioning files, read in path or count order before
-/// ranking, besides as many definitions in the session's own and its
-/// peers' files, taken in rank order, and every such mentioning file. One
-/// past these is counted, not ranked.
 pub const RANK_CANDIDATES: u32 = 256;
-/// The longest path or qualifier a prompt may name for ranking.
 pub(crate) const QUALIFIER_BYTES: usize = 128;
 
-/// Why a definition or a mentioning file ranks where it does. Listed in
-/// rank order; an empty list means path order alone.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "reason", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RankReason {
-    /// The asking session edited the file, or read it without editing it
-    /// (its recorded versions, ADR 0005).
     OwnFile { edited: bool },
-    /// A live peer holds the file or edited it within the briefing horizon.
     PeerEditing { session_id: String },
-    /// The definition is exported. Never given to a file.
     Exported,
-    /// The prompt names the file's path, its name or stem, or a directory
-    /// on its path, such as `store` in `store::upload`.
     QualifiedInPrompt,
 }
 
-/// A file that mentions a definition's name, with how often. A name match:
-/// the mention may be of another symbol of the same name.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Dependent {
@@ -56,14 +30,10 @@ pub struct Dependent {
     pub rank_reasons: Vec<RankReason>,
 }
 
-/// What ranking reads: the asking session's files, its live peers' files
-/// and what the prompt named. Paths are workspace-relative.
 #[derive(Debug, Clone, Default)]
 pub struct RankInputs<'a> {
     pub edited: BTreeSet<String>,
     pub read: Option<&'a KnownVersions>,
-    /// Files a live peer is editing, with that peer's session ID: the most
-    /// recent editor when several are.
     pub peers: BTreeMap<String, String>,
     pub qualifiers: Vec<String>,
 }
@@ -114,8 +84,6 @@ impl<'a> RankInputs<'a> {
     }
 }
 
-/// The rank of a list of reasons: lower first. Each rule outranks every
-/// rule after it.
 fn class(reasons: &[RankReason]) -> [bool; 4] {
     let absent = |wanted: fn(&RankReason) -> bool| !reasons.iter().any(wanted);
     [
@@ -126,9 +94,6 @@ fn class(reasons: &[RankReason]) -> [bool; 4] {
     ]
 }
 
-/// Bounds of what ranks a code-context query: at most `CONTEXT_NAMES` distinct
-/// relative paths or qualifiers of 1 to `QUALIFIER_BYTES` letters, digits,
-/// `_`, `-`, `.` and `/`.
 pub fn validate_rank(qualifiers: &[String]) -> Result<(), CoreError> {
     let invalid = || {
         error(
@@ -146,9 +111,6 @@ pub fn validate_rank(qualifiers: &[String]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// A relative path or a name a prompt can qualify a definition with: 1 to
-/// `QUALIFIER_BYTES` ASCII letters, digits, `_`, `-`, `.` and `/`, with no
-/// empty or `..` component.
 pub fn is_qualifier(qualifier: &str) -> bool {
     (1..=QUALIFIER_BYTES).contains(&qualifier.len())
         && qualifier
@@ -159,10 +121,6 @@ pub fn is_qualifier(qualifier: &str) -> bool {
             .any(|part| part.is_empty() || part == "..")
 }
 
-/// What ranks the definitions of names in `workspace_id` for `session_id`.
-/// A peer is live as in a briefing: registered in this
-/// generation in the same workspace or a linked worktree of its repository,
-/// not exited, not ended, and not the asking session's parent.
 pub fn rank_inputs<'a>(
     state: &'a State,
     workspace_id: &str,
@@ -216,8 +174,6 @@ pub fn rank_inputs<'a>(
     inputs
 }
 
-/// Give each definition its reasons and sort the list by them, then by path
-/// and line.
 pub fn rank_definitions(inputs: &RankInputs, definitions: &mut [SymbolRef]) {
     for symbol in definitions.iter_mut() {
         symbol.rank_reasons = Some(inputs.reasons(&symbol.path, symbol.exported));
@@ -231,8 +187,6 @@ pub fn rank_definitions(inputs: &RankInputs, definitions: &mut [SymbolRef]) {
     });
 }
 
-/// Mentioning files, each `(path, mentions)`, ranked: by the rules, then
-/// most mentions first, then by path.
 pub fn rank_dependents(inputs: &RankInputs, files: &[(String, u32)]) -> Vec<Dependent> {
     let mut ranked: Vec<Dependent> = files
         .iter()

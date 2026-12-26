@@ -1,8 +1,3 @@
-//! C (`.c` and `.h`) and C++ (`.cpp`, `.hpp` and the rest; roadmap D6):
-//! definitions, the export rule, signatures and parameter counts. C++ is C's
-//! grammar grown, so one walk serves both. Call sites
-//! need no rule of their own.
-
 use crate::calls::{has_child_text, is_field_child, make_symbol, valid_name};
 use crate::{
     Arity, FileGraph, Language, SIGNATURE_BYTES, SymbolKind, between, one_line, signature, text,
@@ -11,8 +6,6 @@ use tree_sitter::Node;
 
 type Found<'a> = (Node<'a>, SymbolKind, Node<'a>, String, Option<Node<'a>>);
 
-/// C and C++ definitions. `None` when `node` is none, so the caller looks at
-/// it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(
     language: Language,
     node: Node,
@@ -148,8 +141,6 @@ fn anonymous(node: Node) -> bool {
         .any(|s| s.kind() == "namespace_definition" && s.child_by_field_name("name").is_none())
 }
 
-/// A declarator of a file-scope declaration or `typedef`: a prototype,
-/// constant or type name. `None` for variables and C++ data members.
 fn declarator<'a>(cpp: bool, node: Node<'a>, source: &[u8]) -> Option<Found<'a>> {
     let parent = node.parent()?;
     let typedef = match parent.kind() {
@@ -214,9 +205,6 @@ fn declarator<'a>(cpp: bool, node: Node<'a>, source: &[u8]) -> Option<Found<'a>>
     ))
 }
 
-/// The name a declarator declares and the function declarator nearest it
-/// (ignoring parentheses), so `int (*f)(int)` is a pointer and
-/// `int (*f(void))(int)` is a function.
 fn declared(declarator: Node) -> Option<(Node, Option<Node>)> {
     let mut node = declarator;
     let mut function = None;
@@ -243,8 +231,6 @@ fn declared(declarator: Node) -> Option<(Node, Option<Node>)> {
     }
 }
 
-/// An object is a constant when it is itself `const` or `constexpr` (for a
-/// pointer, the qualifier on the pointer nearest the name).
 fn constant(declaration: Node, object: Node, source: &[u8]) -> bool {
     let (mut owner, mut node) = (declaration, Some(object));
     while let Some(pointer) = node.filter(|n| n.kind() == "pointer_declarator") {
@@ -254,7 +240,6 @@ fn constant(declaration: Node, object: Node, source: &[u8]) -> bool {
     has_child_text(owner, "type_qualifier", &["const", "constexpr"], source)
 }
 
-/// The last line of `node`. A preprocessor line ends after its newline, at column 0.
 fn last_line(node: Node) -> u32 {
     let end = node.end_position();
     let row = if end.column == 0 && end.row > node.start_position().row {
@@ -265,8 +250,6 @@ fn last_line(node: Node) -> u32 {
     u32::try_from(row).unwrap_or(u32::MAX)
 }
 
-/// A C or C++ function's parameter count. `(void)` takes none; `()` takes
-/// none in C++ and has no count in C; `...` and parameter packs are variadic.
 pub(crate) fn arity(cpp: bool, function: Node, source: &[u8]) -> Option<Arity> {
     let list = declared(function.child_by_field_name("declarator")?)?
         .1?

@@ -1,11 +1,6 @@
-//! Byte budget and selection for grouped in-flight notices (issue #952, ADR 0008).
-
 use crate::{INFLIGHT_BYTES, INFLIGHT_LINES, INFLIGHT_MENTIONS, InflightNotice};
 use std::collections::BTreeSet;
 
-/// What a symbol's in-flight line costs of `INFLIGHT_BYTES`: at least what
-/// an adapter renders for it, quoting included, and never more than the
-/// whole share, so the first line always fits.
 pub fn inflight_cost(notice: &InflightNotice) -> usize {
     let quoted = |text: &str| text.len() + text.matches(['"', '\\']).count() + 4;
     let raw = [
@@ -31,9 +26,6 @@ pub fn inflight_cost(notice: &InflightNotice) -> usize {
     (200 + raw).min(INFLIGHT_BYTES)
 }
 
-/// Select the leading owed in-flight notices that fit `INFLIGHT_LINES` and
-/// `INFLIGHT_BYTES` once notices from the same worktree are grouped into one
-/// rendered line (issue #952).
 pub(crate) fn select_inflight(
     owed: &[(String, InflightNotice)],
 ) -> (Vec<String>, Vec<InflightNotice>) {
@@ -53,8 +45,6 @@ pub(crate) fn select_inflight(
     (keys, notices)
 }
 
-/// Byte cost of `notices` against `INFLIGHT_BYTES` once notices from the same
-/// worktree are grouped into one line (issue #952).
 pub(crate) fn inflight_notices_cost(notices: &[InflightNotice]) -> usize {
     let mut groups: Vec<(&str, Vec<&InflightNotice>)> = Vec::new();
     for notice in notices {

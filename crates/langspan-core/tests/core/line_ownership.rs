@@ -1,7 +1,3 @@
-//! The admission rule for lines other sessions wrote recently (ADR 0028):
-//! the hook supplies them from the line journal; the core refuses once, and
-//! only a session with no recorded version of the file, and only for a live
-//! writer within the horizon.
 use crate::records;
 
 use langspan_core::{

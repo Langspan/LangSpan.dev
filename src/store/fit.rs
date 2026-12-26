@@ -1,10 +1,6 @@
-//! Whether an answer fits its byte budget, decided without encoding what is
-//! past the budget: shrinking an answer asks this after every part it drops.
-
 use serde::Serialize;
 use std::io::{Error, ErrorKind, Write};
 
-/// The bytes that may still be written.
 struct Budget(usize);
 
 impl Write for Budget {
@@ -21,7 +17,6 @@ impl Write for Budget {
     }
 }
 
-/// Whether `value` encodes as JSON in at most `budget` bytes.
 pub(super) fn fits<T: Serialize>(value: &T, budget: usize) -> bool {
     serde_json::to_writer(Budget(budget), value).is_ok()
 }

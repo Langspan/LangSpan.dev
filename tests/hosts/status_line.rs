@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! `langspan statusline` (roadmap H2) against a real daemon and real hook
-//! executables, fed the status-line input Claude Code sends on stdin; without
-//! a daemon, and with one that never answers; and its `install` entry in a
-//! temporary home.
 
 use langspan::{ipc::client, protocol::Request};
 use langspan_core::{Command, Event, Outcome, RefusalKind};
@@ -24,14 +20,12 @@ const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
-/// Claude Code's status-line input, constructed from its documentation.
 const INPUT: &str = include_str!("../../fixtures/claude-code-statusline-constructed.json");
 
 fn base(name: &str) -> PathBuf {
     support::scratch_dir(&format!("ls-{name}"))
 }
 
-/// `langspan statusline` with `input` on stdin, and how long it took.
 fn status_line(state: &Path, args: &[&str], input: Option<&str>) -> (Output, Duration) {
     let started = Instant::now();
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -62,7 +56,6 @@ fn text(output: &Output) -> String {
         .to_owned()
 }
 
-/// Every file under `dir` with its size and modification time.
 fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
     let mut found = BTreeMap::new();
     let Ok(entries) = fs::read_dir(dir) else {
@@ -89,7 +82,6 @@ impl Fixture {
         let text = "line 1\nline 2\nline 3\n";
         Fixture(World::files("ls-statusline", &[("a.txt", text)]).started(&[]))
     }
-    /// The recorded input as Claude Code would send it from this checkout.
     fn input(&self) -> String {
         INPUT.replace("__CWD__", &self.work().to_string_lossy())
     }
@@ -97,14 +89,12 @@ impl Fixture {
         let (output, _) = status_line(&self.state_dir(), &[], Some(&self.input()));
         text(&output)
     }
-    /// What the hook made of `event`.
     fn coverage(&self, event: &Value) -> String {
         self.hook("claude-code", event).coverage
     }
     fn prompt(&self, session: &str) {
         self.claude_prompts(session, "work on the api");
     }
-    /// A pre-tool Edit of the second line, with its own tool-use ID.
     fn edit(&self, session: &str) -> (Value, String) {
         self.edit_line(session, "line 2")
     }
@@ -124,7 +114,6 @@ impl Fixture {
     }
 }
 
-/// The day starts in the reader's own time zone, read without starting `date`.
 #[test]
 fn the_line_reads_the_zone_without_starting_date() {
     let fixture = Fixture::new();
@@ -243,9 +232,6 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     assert!(!fixture.line().contains("a.txt"));
 }
 
-/// A client may name the folder through a symbolic link (on macOS the
-/// temporary directory is one): the daemon resolves it before matching the
-/// registered root, so the session there still counts.
 #[test]
 fn a_session_reached_through_a_symlinked_folder_counts_as_here() {
     let fixture = Fixture::new();
@@ -635,7 +621,6 @@ fn the_line_drops_the_refusals_before_the_waiting_sessions() {
     }
 }
 
-/// Another repository's sessions and refusals are not this one's.
 #[test]
 fn the_line_counts_this_repository_only() {
     let fixture = Fixture::new();

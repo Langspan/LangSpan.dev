@@ -1,6 +1,3 @@
-//! A real coordinator and a client of its owner-only socket (issue #628).
-//! The tests that use it verify the operating system's sockets and the
-//! coordinator's processes, so nothing here is mocked.
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
@@ -11,14 +8,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// How long a test waits for one frame it expects.
 pub const FRAME_WAIT: Duration = Duration::from_secs(10);
 
 pub struct Coordinator {
     pub base: PathBuf,
     pub state: PathBuf,
     child: Child,
-    /// The last seq `edit` found: the next looks after it.
     seen: std::cell::Cell<u64>,
 }
 
@@ -36,8 +31,6 @@ fn private_dir(path: &Path) {
 }
 
 impl Coordinator {
-    /// A coordinator of its own with `config` as its `config.json`, once it
-    /// is ready; its stderr when it stops before that.
     pub fn try_start(config: Value) -> Result<Self, String> {
         let base = super::support::scratch_dir("ls-tr");
         let state = base.join("state");
@@ -55,8 +48,6 @@ impl Coordinator {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // Read on a thread of its own until the end, so the coordinator never
-        // blocks on a full pipe.
         let stderr = child.stderr.take().unwrap();
         let (lines, read) = mpsc::channel();
         std::thread::spawn(move || {
@@ -94,7 +85,6 @@ impl Coordinator {
             .unwrap_or_else(|stderr| panic!("the coordinator did not start: {stderr}"))
     }
 
-    /// Moves the coordinator's clock to `ms` ahead of the machine's.
     pub fn set_clock_ahead(&self, ms: u64) {
         std::fs::write(self.base.join("clock-ahead"), ms.to_string()).unwrap();
     }
@@ -105,7 +95,6 @@ impl Coordinator {
             .join("daemon.sock")
     }
 
-    /// One request on a connection of its own, as a hook sends it.
     pub fn call(&self, request: &Value) -> Value {
         let mut stream = UnixStream::connect(self.socket_path()).unwrap();
         stream.set_read_timeout(Some(FRAME_WAIT)).unwrap();
@@ -115,13 +104,11 @@ impl Coordinator {
         serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{e}: {reply:?}"))
     }
 
-    /// A Git checkout holding `files`, registered as `id`.
     pub fn workspace(&self, id: &str, files: &[&str]) -> PathBuf {
         let texts: Vec<(&str, &str)> = files.iter().map(|file| (*file, "fn f() {}\n")).collect();
         self.workspace_of(id, &texts)
     }
 
-    /// A Git checkout holding each path with its text, registered as `id`.
     pub fn workspace_of(&self, id: &str, files: &[(&str, &str)]) -> PathBuf {
         let root = self.base.join(id);
         for (file, text) in files {
@@ -163,8 +150,6 @@ impl Coordinator {
         assert_eq!(reply["outcome"]["type"], "session", "{reply}");
     }
 
-    /// Admits `path` for `session` and completes the lease: the seq of the
-    /// `lease_granted` event.
     pub fn edit(&self, id: &str, session: &str, path: &str) -> u64 {
         let admitted = self.call(&request(
             id,
@@ -202,7 +187,6 @@ pub fn request(id: &str, command: Value) -> Value {
     json!({"version":12,"request_id":id,"command":command})
 }
 
-/// A client holding one connection open.
 pub struct Client(pub BufReader<UnixStream>);
 
 impl Client {
@@ -216,7 +200,6 @@ impl Client {
         writeln!(self.0.get_mut(), "{frame}").unwrap();
     }
 
-    /// The next frame, or `None` once the coordinator closed the connection.
     pub fn next(&mut self) -> Option<Value> {
         let mut line = String::new();
         match self.0.read_line(&mut line) {
@@ -227,7 +210,6 @@ impl Client {
         }
     }
 
-    /// The next frame, which must exist.
     pub fn frame(&mut self) -> Value {
         self.next().expect("the coordinator closed the connection")
     }

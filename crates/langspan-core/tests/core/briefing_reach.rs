@@ -1,4 +1,3 @@
-//! What touches an agent's files reaches it, however many agents there are.
 use crate::records;
 
 use langspan_core::{
@@ -37,8 +36,6 @@ fn mentioned() -> Mentioned {
         .collect()
 }
 
-/// A hook's briefing: `keep` cuts it to what the hook's text had room for,
-/// and only that is confirmed as told.
 fn told(state: &mut State, now: u64, start: bool, keep: impl Fn(&mut Briefing)) -> Briefing {
     let asked = BriefPrepared {
         max_peers: 6,
@@ -88,7 +85,6 @@ fn write(session: &str, path: &str, id: &str, ttl_ms: u64) -> Command {
     }
 }
 
-/// `me` and a hundred agents in one checkout.
 fn crowd() -> (State, Vec<String>) {
     let peers: Vec<String> = changed_by_peers().collect();
     let mut all: Vec<&str> = peers.iter().map(String::as_str).collect();
@@ -318,7 +314,6 @@ fn a_crowd_that_shares_nothing_is_a_number_after_the_start() {
     }
 }
 
-/// `count` agents each change one function that `src/mine.rs` calls.
 fn changed_by_all(state: &mut State, peers: &[String], now: u64) -> Vec<String> {
     let changed = peers.iter().enumerate().map(|(n, peer)| {
         let path = format!("src/{peer}.rs");

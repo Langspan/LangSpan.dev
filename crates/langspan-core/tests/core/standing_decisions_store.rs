@@ -1,6 +1,3 @@
-//! Recording, listing and forgetting standing decisions (roadmap B11): the
-//! stored half of issue #30. The rules a write is checked against are in
-//! `decisions.rs`; these are the commands and events around them.
 use crate::records;
 
 use langspan_core::{Command, Outcome, State};

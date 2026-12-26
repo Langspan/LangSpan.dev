@@ -1,7 +1,3 @@
-//! The commands answered on this machine without a daemon request:
-//! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify` and `replay`.
-
 use crate::cli::check::unique;
 use crate::cli::flags::number;
 use crate::ownership::commit::running_session;
@@ -29,9 +25,6 @@ fn print_output<T: serde::Serialize>(
     Ok(())
 }
 
-/// `commit --shared PATH...`: commit the named files whole, other sessions'
-/// lines in them included and credited, once the declared gate passes on
-/// exactly the commit.
 fn commit_shared(
     state_dir: &Path,
     paths: &[&str],
@@ -85,8 +78,6 @@ fn commit_shared(
     Ok(report.exit_code())
 }
 
-/// `commit --mine [PATH...]`: commit only this session's own changes (ADR
-/// 0026), or only those of the named files (issue #685).
 fn commit_mine(
     state_dir: &Path,
     paths: &[&str],
@@ -169,7 +160,6 @@ fn commit_mine(
     Ok(report.exit_code())
 }
 
-/// `commit --mine` and `git-hook`: the commands about commits in a shared checkout.
 pub(crate) fn git(
     state_dir: &Path,
     words: &[&str],
@@ -184,9 +174,6 @@ pub(crate) fn git(
     }
 }
 
-/// `git-hook install|remove [pre-commit|pre-push] [--apply]` and `git-hook run`:
-/// the Git hooks that hold a commit made outside an agent shell once (roadmap
-/// B8) and judge an agent's push (ADR 0007).
 fn git_hook(
     state_dir: &Path,
     words: &[&str],
@@ -255,8 +242,6 @@ fn git_hook(
     Ok(u8::from(change.advice.is_some()))
 }
 
-/// `statusline`: sessions here and refusals today, for the person (H2).
-/// Exits 0 with the unavailable line when the coordinator cannot answer.
 pub(crate) fn status_line(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,
@@ -295,8 +280,6 @@ pub(crate) fn status_line(
     Ok(0)
 }
 
-/// `events verify`: recompute the event log's hash chain, read-only, without
-/// the coordinator (J9). Exits 1 when the chain is broken or a receipt is not read.
 pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, crate::Error> {
     let verdict = crate::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
@@ -304,8 +287,6 @@ pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, crate::E
     Ok(u8::from(!verdict.ok || verdict.unread_receipts > 0))
 }
 
-/// `replay [--at SEQ] [--session ID]`: what the coordinator held at an
-/// event, rebuilt read-only from the log without the coordinator (J9).
 pub(crate) fn replay(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,
@@ -326,9 +307,6 @@ pub(crate) fn replay(
     Ok(0)
 }
 
-/// `adopt SESSION`: take over an ended session's uncommitted lines (issue
-/// #161). The adopting session is `--session`, or the one running this
-/// command through its shell tool.
 pub(crate) fn adopt(
     state_dir: &Path,
     from: &str,
@@ -347,7 +325,6 @@ pub(crate) fn adopt(
     Ok(0)
 }
 
-/// `status --mine`: this session's uncommitted lines, read-only (issue #40).
 pub(crate) fn status_mine(
     state_dir: &Path,
     options: &mut BTreeMap<String, String>,

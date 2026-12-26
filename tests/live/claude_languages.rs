@@ -1,23 +1,4 @@
 #![cfg(unix)]
-//! Issues #801 and #802 (roadmap D6), against the real Claude Code CLI, once per
-//! language: session B reads a file that calls a function, session A edits
-//! the function's definition in another file to add a parameter, and B,
-//! resumed, is told of the interface change by its hook context. B's next
-//! tool action is recorded.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_languages::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. Both sessions run with
-//! `--permission-mode default`. B only reads (Read needs no grant); A's
-//! allowed-tools list names `Edit` for the one definition file. No mode that
-//! skips prompts is used and no prompt is answered. Both sessions are real
-//! Claude Code sessions; LangSpan's project hooks come from
-//! `support::hooks_of_the_install` in a throwaway repository.
 
 use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::Duration};
@@ -26,7 +7,6 @@ use crate::support;
 
 use support::git;
 
-/// One language: the definition file X, the caller file Y, and the symbol.
 struct Fixture {
     name: &'static str,
     definition: (&'static str, &'static str),
@@ -118,8 +98,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// One headless Claude Code prompt, new or resumed: the raw stream, the
-/// session ID, the tools it called and its answer.
 fn claude(root: &Path, state: &Path, prompt: &str, extra: &[&str]) -> Claude {
     let mut command = Command::new("claude");
     command
@@ -176,7 +154,6 @@ struct Claude {
 }
 
 impl Claude {
-    /// The `Interface change in` line the hook delivered, from the stream.
     fn notice(&self, definition: &str) -> Option<String> {
         self.raw.lines().find_map(|line| {
             let value: Value = serde_json::from_str(line).ok()?;

@@ -1,12 +1,5 @@
-//! The wire error codes are a committed list: removing, renaming or adding
-//! one changes `tests/golden/error_codes.txt` and the usage guide's table.
-//! In-process: reads two committed files, starts nothing.
-
 use langspan_core::ErrorCode;
 
-/// Temporary refusals the core decides for a stored command, so the store
-/// keeps them as the request's receipt (`tests/quick/store.rs` checks the replay
-/// for `workspace_busy`).
 const RECORDED: &[&str] = &["session_live", "workspace_busy", "workspace_in_use"];
 
 fn committed() -> Vec<String> {

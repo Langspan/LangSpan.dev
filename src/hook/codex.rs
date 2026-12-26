@@ -1,6 +1,3 @@
-//! Native Codex apply_patch hook adapter. Protocol fixtures are source-derived;
-//! see fixtures/codex-contract/README.md for the live-host evidence boundary.
-
 use crate::hook::{self, LifecycleEvent, Operation, TurnKind, TurnNews};
 use crate::hosts::port::{Config, Phase, Reply};
 use crate::ids::{file_key, valid_host_id};
@@ -163,7 +160,6 @@ fn parse_event(
             },
             phase,
             parent,
-            // Codex reads through shell commands, which no hook reports.
             snapshot_unknown: true,
             shell: None,
             contents,
@@ -173,8 +169,6 @@ fn parse_event(
     ))
 }
 
-/// Parses a Codex `Bash` tool hook event (`exec_command`/`write_stdin` in Codex 0.171.0).
-/// PostToolUse fires once the process has exited; workspace changes are found by comparison.
 fn parse_shell(
     event: &HostEvent,
     id: (String, Option<String>),
@@ -210,7 +204,6 @@ fn parse_shell(
         command,
         cwd,
         is_pre,
-        // Codex 0.172.0 sends identical Bash output for exit 0 and exit 2.
         false,
         &config.root,
         hook::ShellContext {
@@ -224,7 +217,6 @@ fn parse_shell(
     Ok((operation, config))
 }
 
-/// Parses Codex 0.171.0's wrapped tool output (`Exit code: N\n...Output:\n...`).
 fn wrapped_exit(text: &str) -> Option<(i64, &str)> {
     let code = text
         .strip_prefix("Exit code: ")?
@@ -237,8 +229,6 @@ fn wrapped_exit(text: &str) -> Option<(i64, &str)> {
     Some((code, output))
 }
 
-/// Reads the outcome of an `apply_patch` call from its post-tool response: bare success text
-/// or Codex 0.171.0's wrapped form (`fixtures/codex-0.171.0`). Anything else is unknown.
 fn patch_result(text: &str) -> Option<ToolResult> {
     if text.starts_with(PATCH_SUCCESS) {
         return Some(ToolResult::Succeeded);
@@ -261,7 +251,6 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     }
 }
 
-/// Runs the Codex hook adapter with the caller's remaining deadline.
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let mut reply = dispatch(input, config, deadline);
     let settled = hook::settle_ended_workers(config, deadline);

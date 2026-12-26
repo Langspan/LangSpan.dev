@@ -12,9 +12,6 @@ pub const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 pub const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 pub const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
 
-/// One session of one host at work in a checkout of a [`World`]. `edits`,
-/// `writes` and `runs` are the host's whole call: the hook before it, the
-/// change on disk unless the hook refused it, and the hook after it.
 #[derive(Clone)]
 pub struct Agent<'w> {
     world: &'w World,
@@ -45,7 +42,6 @@ impl World {
 }
 
 impl<'w> Agent<'w> {
-    /// The subagent `name` this session started.
     pub fn subagent(&self, name: &str) -> Agent<'w> {
         let below = Some(name.into());
         Agent {
@@ -53,7 +49,6 @@ impl<'w> Agent<'w> {
             ..self.clone()
         }
     }
-    /// The same session in the checkout `name` beside `work`.
     pub fn at(&self, name: &str) -> Agent<'w> {
         let checkout = name.into();
         Agent {
@@ -61,7 +56,6 @@ impl<'w> Agent<'w> {
             ..self.clone()
         }
     }
-    /// The same session with process `pid` as its host.
     pub fn hosted_by(&self, pid: u32) -> Agent<'w> {
         let host = Some(pid);
         Agent {
@@ -69,7 +63,6 @@ impl<'w> Agent<'w> {
             ..self.clone()
         }
     }
-    /// The session ID the coordinator knows it by.
     pub fn id(&self) -> String {
         match &self.below {
             Some(below) => format!("{}.{}.{below}", self.vendor, self.session),
@@ -85,7 +78,6 @@ impl<'w> Agent<'w> {
     pub fn text(&self, file: &str) -> String {
         std::fs::read_to_string(self.path(file)).unwrap()
     }
-    /// One hook run on the event `name` with `fields` added to it.
     #[track_caller]
     pub fn hook(&self, name: &str, fields: Value) -> HookRun {
         let root = self.root();
@@ -121,7 +113,6 @@ impl<'w> Agent<'w> {
         let run = self.hook("SessionEnd", json!({"reason": "other"}));
         assert_eq!(run.coverage, "session_ended", "{run:?}");
     }
-    /// The hook before (`PreToolUse`) or after a tool call.
     #[track_caller]
     pub fn tool(&self, phase: &str, call: &str, tool: &str, input: &Value) -> HookRun {
         let mut fields = json!({"tool_name": tool, "tool_use_id": call, "tool_input": input});
@@ -142,7 +133,6 @@ impl<'w> Agent<'w> {
         assert_eq!(run.coverage, "read_recorded", "{run:?}");
         run
     }
-    /// The tool call that turns `old` in `file`, or all of it, into `new`.
     pub fn change(&self, file: &str, old: Option<&str>, new: &str) -> (&'static str, Value) {
         let path = self.path(file);
         if self.vendor != "codex" {
@@ -168,15 +158,11 @@ impl<'w> Agent<'w> {
         let patch = format!("*** Begin Patch\n{body}*** End Patch");
         ("apply_patch", json!({"command": patch}))
     }
-    /// The hook before a write of all of `file`. Admitted, the session holds
-    /// the file; nothing is written.
     #[track_caller]
     pub fn asks_to_write(&self, file: &str) -> HookRun {
         let (tool, input) = self.change(file, None, "never written\n");
         self.tool("PreToolUse", &self.world.call_id(), tool, &input)
     }
-    /// Replaces the first `old` in `file` and returns the answer of the hook
-    /// before it.
     #[track_caller]
     pub fn edits(&self, file: &str, old: &str, new: &str) -> HookRun {
         let after = |text: &str| {
@@ -185,14 +171,11 @@ impl<'w> Agent<'w> {
         };
         self.changes(file, self.change(file, Some(old), new), after)
     }
-    /// Writes all of `file` and returns the answer of the hook before it.
     #[track_caller]
     pub fn writes(&self, file: &str, content: &str) -> HookRun {
         let after = |_: &str| content.to_owned();
         self.changes(file, self.change(file, None, content), after)
     }
-    /// [`Self::writes`] after a read, so that a file the session has never
-    /// seen does not get its one refusal; it must be admitted.
     #[track_caller]
     pub fn reads_and_writes(&self, file: &str, content: &str) {
         if self.path(file).is_file() {
@@ -224,7 +207,6 @@ impl<'w> Agent<'w> {
         let input = json!({"command": command, "description": "test command"});
         self.tool(phase, call, "Bash", &input)
     }
-    /// A shell call that really runs `command`; refused, it does not run.
     #[track_caller]
     pub fn runs(&self, command: &str) -> ShellRun {
         self.runs_with(command, &[])
@@ -247,21 +229,16 @@ impl<'w> Agent<'w> {
         let ran = Some((output, post));
         ShellRun { pre, ran }
     }
-    /// `langspan ARGS`, `args` as shell words, in the session's own shell
-    /// call; the call must not be refused.
     #[track_caller]
     pub fn langspan(&self, args: &str) -> Output {
         self.runs(&self.world.command(args)).output()
     }
-    /// `langspan commit --mine -m MESSAGE ARGS`.
     #[track_caller]
     pub fn commits_mine(&self, message: &str, args: &str) -> Output {
         self.langspan(&format!("commit --mine -m '{message}' {args}"))
     }
 }
 
-/// A shell call: the hook before it, and its output with the hook after it
-/// unless it was refused.
 #[derive(Debug)]
 pub struct ShellRun {
     pub pre: HookRun,
@@ -274,7 +251,6 @@ impl ShellRun {
         let Self { pre, ran } = self;
         ran.unwrap_or_else(|| panic!("refused: {pre:?}")).0
     }
-    /// The hook after the command, which must have run and succeeded.
     #[track_caller]
     pub fn after(self) -> HookRun {
         let Self { pre, ran } = self;
@@ -282,7 +258,6 @@ impl ShellRun {
         assert!(output.status.success(), "{output:?}");
         post
     }
-    /// The reason it was refused; it must not have run.
     #[track_caller]
     pub fn refused(self) -> String {
         assert!(self.ran.is_none(), "it ran: {self:?}");
@@ -290,20 +265,17 @@ impl ShellRun {
     }
 }
 
-/// Standard output followed by standard error.
 pub fn said(output: &Output) -> String {
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     text(&output.stdout) + &text(&output.stderr)
 }
 
-/// The JSON a command printed; it must have succeeded.
 #[track_caller]
 pub fn json_of(output: &Output) -> Value {
     assert!(output.status.success(), "{}", said(output));
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// Fails unless `text` holds each of `parts`.
 #[track_caller]
 pub fn has(text: &str, parts: &[&str]) {
     for part in parts {
@@ -311,7 +283,6 @@ pub fn has(text: &str, parts: &[&str]) {
     }
 }
 
-/// Fails if `text` holds any of `parts`.
 #[track_caller]
 pub fn lacks(text: &str, parts: &[&str]) {
     for part in parts {

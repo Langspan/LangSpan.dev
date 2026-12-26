@@ -1,14 +1,5 @@
-//! Golden files: output a test pins byte for byte, kept under
-//! `tests/golden/`. To change one on purpose, run the test with
-//! `LANGSPAN_UPDATE_GOLDEN=1`, which rewrites the file from what the code
-//! prints now, then read `git diff tests/golden` before committing it: the
-//! diff is the change users will see. A mismatch also writes the whole
-//! output to `target/golden-actual/`, to diff or copy over the golden file.
-
 use std::path::{Path, PathBuf};
 
-/// The environment variable that rewrites golden files instead of
-/// comparing them.
 pub const UPDATE: &str = "LANGSPAN_UPDATE_GOLDEN";
 
 fn path_of(name: &str) -> PathBuf {
@@ -17,8 +8,6 @@ fn path_of(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Compares `actual` with the golden file `name`, byte for byte. A
-/// mismatch names the first line that differs and how to refresh the file.
 pub fn check(name: &str, actual: &str) {
     let path = path_of(name);
     if std::env::var_os(UPDATE).is_some() {

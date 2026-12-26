@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Session lifecycle hooks as real child processes against a real daemon and
-//! real Git worktrees: who is told about whose work, and when.
 
 use langspan::{
     ipc::client,
@@ -98,8 +96,6 @@ impl Fixture {
             other => panic!("{other:?}"),
         }
     }
-    /// The background observer learns each workspace's repository on its own
-    /// schedule; a worktree briefing needs that fact for both sides.
     fn wait_for_repositories(&self, count: usize) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while self.state().workspace_git().len() < count {
@@ -107,9 +103,6 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    /// One hook run. A hook that runs out of its budget fails open with
-    /// coverage "timeout" and says to deliver the same event again; a busy
-    /// machine causes that, so deliver it again, as the host would.
     fn run(&self, vendor: &str, anchor: &Path, extra: &[&str], event: &Value) -> Run {
         let mut run = self.run_once(vendor, anchor, extra, event);
         for _ in 0..4 {
@@ -159,7 +152,6 @@ impl Fixture {
         let event = lifecycle("UserPromptSubmit", session, &self.root(), Some(text));
         self.run(vendor, &self.root(), extra, &event)
     }
-    /// A Codex `apply_patch` that is admitted and, with `finish`, completed.
     fn codex_edit(&self, session: &str, call: &str, cwd: &Path, file: &str, finish: bool) {
         let mut event = json!({
             "session_id": session, "turn_id": "turn", "transcript_path": null, "cwd": cwd,
@@ -272,7 +264,6 @@ fn a_starting_session_is_told_who_is_editing_what_and_only_again_when_it_changes
     assert!(!context.contains("TOKEN"), "only the first line is shared");
 }
 
-/// Issue #944: the host submits a prompt of its own when a background task ends.
 #[test]
 fn a_background_tasks_notification_leaves_the_sessions_task_as_it_was() {
     let mut f = Fixture::new();
@@ -338,10 +329,6 @@ fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_wo
     );
 }
 
-/// Issue #129: a Codex session resumed under another path for the same
-/// directory runs none of LangSpan's hooks. The daemon's own scan sees the
-/// change no hook reported, and the next briefing to the checkout's other
-/// session says so once, naming the Codex session and the likely cause.
 #[test]
 fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() {
     let mut f = Fixture::new();
@@ -389,7 +376,6 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     );
 }
 
-/// The prompt every agent in a swarm starts from, with its own task line.
 fn from_template(task: &str) -> String {
     format!(
         "You are a coding agent working on this repository.\n\
@@ -649,9 +635,6 @@ fn news_after_a_failed_bash_call_answers_the_failure_event_claude_code_sent() {
     assert_eq!(post.event_name.as_deref(), Some("PostToolUseFailure"));
 }
 
-/// Issue #686: in one checkout, a peer's finished edit to a file this
-/// session created arrives at this session's next tool call. A real daemon
-/// and real hooks: the order of the two sessions' calls is what is verified.
 #[test]
 fn a_peers_edit_to_a_file_this_session_created_reaches_it_at_its_next_tool_call() {
     let mut f = Fixture::new();
@@ -705,7 +688,6 @@ fn multi_edit_and_notebook_edit_are_coordinated_like_edit() {
     assert_eq!(other.coverage, "unsupported");
 }
 
-/// A linked worktree `tree` of the fixture's checkout, on branch `feature`.
 fn linked_tree(f: &Fixture) -> PathBuf {
     let tree = f.base.join("tree");
     git(
@@ -722,9 +704,6 @@ fn linked_tree(f: &Fixture) -> PathBuf {
     fs::canonicalize(tree).unwrap()
 }
 
-/// Roadmap C7 across hosts: Claude Code adds a function in a linked
-/// worktree's uncommitted file, and a Codex session in the main checkout
-/// whose edited file calls it is told at its next prompt, once.
 #[test]
 fn a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_worktree() {
     let mut f = Fixture::new();
@@ -806,9 +785,6 @@ fn a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_wor
 const DAVE: &str = "00000000-0000-4000-8000-00000000000d";
 const ALSO_CHANGED: &str = "Also changed in the last 4 hours:";
 
-/// A Claude Code `Write` of `file` that is admitted, written and observed.
-/// A present file is read first, so this helper is the write itself and not
-/// the one-time refusal of a file the session has never seen.
 fn claude_writes(f: &Fixture, session: &str, call: &str, file: &str, content: &str) {
     let path = f.root().join(file);
     let input = json!({"file_path": path, "content": content});
@@ -881,7 +857,6 @@ fn a_session_starting_on_each_host_hears_how_much_a_killed_session_changed() {
     assert!(look.contains(&named), "{look}");
 }
 
-/// What `langspan` prints for `args` against the fixture's coordinator.
 fn cli(f: &Fixture, args: &[&str]) -> String {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
@@ -894,8 +869,6 @@ fn cli(f: &Fixture, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Wait until every source file is indexed at its current content and the
-/// index holds an exported `name` in `path`.
 fn indexed(f: &Fixture, name: &str, path: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -931,9 +904,6 @@ fn indexed(f: &Fixture, name: &str, path: &str) {
     }
 }
 
-/// Roadmap D7, the issue's example: a Claude Code session renames
-/// `fetch_user` to `load_user` with an unchanged body, and a Codex session
-/// whose file calls the old name is told both names at its next prompt.
 #[test]
 fn a_codex_session_is_told_both_names_of_a_rename_a_claude_session_made() {
     let mut f = Fixture::new();

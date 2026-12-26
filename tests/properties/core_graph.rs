@@ -1,7 +1,3 @@
-//! What the source index claims after a restart (issue #829) and what it
-//! keeps of removed workspaces (issue #706). Compiled into the library's
-//! tests from `src/graph.rs`, as the index is private to the crate.
-
 use super::*;
 use crate::fs::core_scratch;
 use proptest::prelude::*;
@@ -18,8 +14,6 @@ fn config(cases: u32) -> ProptestConfig {
     )
 }
 
-/// Write `files` under `root` and hand their scan to the index, which parses
-/// them only when `parse`.
 fn scan(
     index: &mut Index,
     root: &std::path::Path,
@@ -52,8 +46,6 @@ fn scan(
 #[derive(Debug, Clone)]
 enum Step {
     Restart,
-    /// Each file's version, if it exists, and whether the pass has time to
-    /// parse.
     Scan([Option<u8>; 3], bool),
 }
 
@@ -68,8 +60,6 @@ fn step() -> impl Strategy<Value = Step> {
 
 const PATHS: [&str; 4] = ["a.rs", "b.rs", "c.ts", "c.tsx"];
 
-/// The files of a checkout that has these versions of `PATHS`. Equal
-/// versions are equal bytes, except that Rust and TypeScript differ.
 fn checkout(versions: &[Option<u8>; 4]) -> BTreeMap<String, String> {
     let text = |path: &str, v: u8| {
         let (next, export) = (
@@ -90,7 +80,6 @@ fn checkout(versions: &[Option<u8>; 4]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Bring `workspace`, a folder of its own under `root`, to `versions`.
 fn index_checkout(
     index: &mut Index,
     root: &std::path::Path,
@@ -102,7 +91,6 @@ fn index_checkout(
     scan(index, &folder, workspace, &checkout(versions), true);
 }
 
-/// Every answer that reads mentions, for every name and path.
 fn answers(index: &Index, workspace: &str) -> Vec<String> {
     let mut all = Vec::new();
     let sql = "SELECT root FROM roots WHERE workspace_id = ?1";
@@ -160,8 +148,6 @@ fn number(index: &Index, sql: &str) -> i64 {
         .unwrap()
 }
 
-/// Contents no file has, files whose content is missing, mentions of a
-/// missing content and totals that a recount does not give.
 fn astray(index: &Index) -> i64 {
     number(
         index,
@@ -280,8 +266,6 @@ fn the_same_bytes_in_two_languages_are_two_contents() {
     assert_eq!(sizes(&index).0, 2);
 }
 
-/// The new content is written and the old one dropped in one transaction:
-/// a stop between the two leaves the index as it was.
 #[test]
 fn an_edit_cut_short_changes_nothing() {
     let (scratch, mut index) = opened();
@@ -326,7 +310,6 @@ fn an_edit_cut_short_changes_nothing() {
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
 }
 
-/// An index of 0.70.0 and of any build since: other tables, other version.
 #[test]
 fn an_index_of_another_version_is_replaced_and_read_again() {
     use std::os::unix::fs::PermissionsExt;
@@ -412,9 +395,6 @@ fn change() -> impl Strategy<Value = Change> {
 proptest! {
     #![proptest_config(config(24))]
 
-    /// Files edited, copied and deleted, branches switched, checkouts added
-    /// and removed: each checkout is answered as by an index that never held
-    /// another one, and no row is left of a content nobody has.
     #[test]
     fn any_history_answers_as_an_index_of_that_checkout_alone(
         changes in prop::collection::vec(change(), 1..14),
@@ -461,8 +441,6 @@ proptest! {
 proptest! {
     #![proptest_config(config(24))]
 
-    /// A file counts as current only after a scan of this run read it at the
-    /// version the index holds; before that the scan is named as running.
     #[test]
     fn coverage_counts_only_files_a_scan_of_this_run_found_indexed(
         steps in prop::collection::vec(step(), 1..8),
@@ -522,8 +500,6 @@ proptest! {
         }
     }
 
-    /// Whichever workspaces are removed, no table keeps a row of them, the
-    /// live ones' rows are untouched and the file gives back its free pages.
     #[test]
     fn removed_workspaces_leave_no_row_and_no_free_space(
         kept in prop::collection::vec(any::<bool>(), 1..6),

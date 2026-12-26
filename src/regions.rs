@@ -1,13 +1,3 @@
-//! Where in a file an edit falls, for region admission ([ADR 0012]).
-//!
-//! Pure: the caller reads the file once and passes its bytes; nothing here
-//! touches the disk. Every answer is `None`, meaning "hold the whole file",
-//! unless the edit can be placed exactly and every line it touches belongs to
-//! a known definition (parsed languages) or the language is not parsed (line
-//! ranges with a margin). Ambiguity always falls back to the whole file.
-//!
-//! [ADR 0012]: ../docs/adr/0012-region-admission.md
-
 pub(crate) mod breaks;
 pub(crate) mod line_diff;
 pub(crate) mod line_keys;
@@ -18,22 +8,14 @@ use crate::ids::sha256;
 use langspan_core::{MAX_KEY_DEPTH, MAX_REGIONS, PathRegions, Region};
 use langspan_graph::{Language, Symbol};
 
-/// Larger files are held whole: the parser's own bound.
 pub(crate) const MAX_LOCATED_BYTES: usize = langspan_graph::MAX_SOURCE_BYTES;
-/// Lines added on each side of a range in a file whose language is not parsed.
 const LINE_MARGIN: u32 = 3;
-/// Lines of a hunk or replacement times definitions examined, at most.
 const MAX_WORK: usize = 4_000_000;
 
-/// What a tool call will change in one file, as the host's input states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
-    /// Claude Code string replacements, applied in order (`Edit`, `MultiEdit`).
     Replace(Vec<Replacement>),
-    /// Codex `apply_patch` hunks of one `Update File` section.
     Hunks(Vec<Hunk>),
-    /// Claude Code `Write`: the file's whole new content. Never placed in a
-    /// region; its changed lines are found by comparison.
     Write(String),
     CutWrite,
 }
@@ -78,14 +60,11 @@ pub enum HunkLine {
     Added,
 }
 
-/// One hunk: its lines in order, each with its kind and text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hunk {
     pub lines: Vec<(HunkLine, String)>,
 }
 
-/// The regions of `path` that `edit` touches in `bytes`, or `None` for the
-/// whole file.
 pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegions> {
     if bytes.len() > MAX_LOCATED_BYTES {
         return None;
@@ -131,8 +110,6 @@ pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegion
     })
 }
 
-/// Lines as `apply_patch` sees them: split on `\n`, without the empty piece
-/// after a final newline.
 pub(crate) fn file_lines(content: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = content.split('\n').collect();
     if lines.last() == Some(&"") {
@@ -151,11 +128,6 @@ fn line_of(content: &str, offset: usize) -> Option<u32> {
     u32::try_from(newlines + 1).ok()
 }
 
-/// One-based inclusive line ranges, in the original content, of the text the
-/// replacements remove. Each replacement must match exactly once in the text
-/// as the earlier ones left it, and must not touch text an earlier one wrote:
-/// otherwise its place in the original cannot be stated, and the answer is
-/// the whole file. `replace_all` and an empty `old` are the whole file.
 fn replacement_ranges(
     content: &str,
     replacements: &[Replacement],
@@ -204,10 +176,6 @@ fn replacement_ranges(
     Some(ranges)
 }
 
-/// A comparison deliberately looser than any `apply_patch` applies: ends
-/// trimmed, and every character that is not an ASCII letter or digit
-/// treated as the same character. A hunk that matches this way in exactly
-/// one place can only be applied there.
 pub(crate) fn loose(line: &str) -> String {
     line.trim()
         .chars()
@@ -215,11 +183,6 @@ pub(crate) fn loose(line: &str) -> String {
         .collect()
 }
 
-/// One-based inclusive line ranges of what each hunk changes: its removed
-/// lines, and for an insertion the lines on either side of it. Context lines
-/// are not part of the range: the host refuses a hunk whose context no longer
-/// matches. Each hunk's context and removed lines must match exactly one place
-/// in the file; a hunk with nothing to match is the whole file.
 fn hunk_ranges(content: &str, hunks: &[Hunk]) -> Option<Vec<(u32, u32)>> {
     let mut ranges = Vec::new();
     for (hunk, (at, old_len)) in hunks.iter().zip(hunk_places(content, hunks)?) {
@@ -296,9 +259,6 @@ pub(crate) fn survives_wait(before: &str, after: &str, edit: &Edit) -> bool {
     })
 }
 
-/// Where each hunk applies: the zero-based line its context and removed
-/// lines start at, and how many lines they are, when they match exactly one
-/// place in the file under `loose`. `None` if any hunk does not.
 pub(crate) fn hunk_places(content: &str, hunks: &[Hunk]) -> Option<Vec<(usize, usize)>> {
     if hunks.is_empty() || hunks.len() > MAX_REGIONS {
         return None;
@@ -312,8 +272,6 @@ pub(crate) fn hunk_places(content: &str, hunks: &[Hunk]) -> Option<Vec<(usize, u
             .filter(|(kind, _)| *kind != HunkLine::Added)
             .map(|(_, text)| loose(text))
             .collect();
-        // The host retries a hunk without its trailing empty lines; a match of
-        // the shorter form is the one that must be unique.
         while old.last().is_some_and(String::is_empty) {
             old.pop();
         }
@@ -335,10 +293,6 @@ pub(crate) fn hunk_places(content: &str, hunks: &[Hunk]) -> Option<Vec<(usize, u
     Some(places)
 }
 
-/// Lines directly above a definition that belong to it: attributes,
-/// decorators and comments, with no blank line between. A C# attribute
-/// (`[Obsolete]`) is a whole line in brackets, so a statement such as
-/// JavaScript's `[a, b] = f();` is not one.
 fn leading(line: &str) -> bool {
     let line = line.trim();
     ["#", "@", "//", "/*", "*"]
@@ -349,15 +303,9 @@ fn leading(line: &str) -> bool {
 
 struct Definition<'a> {
     symbol: &'a Symbol,
-    /// First line including attributes, decorators and leading comments.
     start: u32,
 }
 
-/// The definitions the ranges fall in, keyed by name below the enclosing
-/// definitions, so that two methods of one type are different symbols while
-/// an edit anywhere in one function is the same symbol. A non-blank line in
-/// no definition (an import, a top-level statement, an `impl` header) makes
-/// the answer the whole file.
 fn symbol_regions(
     lines: &[&str],
     symbols: &[Symbol],
@@ -436,9 +384,6 @@ fn symbol_regions(
     )
 }
 
-/// The definition's name below the names of the definitions enclosing it,
-/// outermost first. A key cut at the depth bound is a prefix, so it can
-/// only conflict more.
 fn key(definitions: &[Definition], definition: &Definition) -> Vec<String> {
     let inner = definition.symbol;
     let mut enclosing: Vec<&Symbol> = definitions
@@ -457,8 +402,6 @@ fn key(definitions: &[Definition], definition: &Definition) -> Vec<String> {
     key
 }
 
-/// SHA-256 of the definition's lines, each without trailing whitespace (and
-/// so without a carriage return), joined by newlines.
 fn symbol_digest(lines: &[&str], definition: &Definition) -> String {
     let first = definition.start as usize - 1;
     let last = (definition.symbol.end_line as usize).min(lines.len());
@@ -683,8 +626,6 @@ public class Orders
         );
     }
 
-    /// A C function holds its comment; a macro directly above it is a
-    /// definition of its own, and an `#include` is in none.
     #[test]
     fn a_c_function_holds_its_comment_and_a_macro_above_it_is_its_own() {
         const C: &str = "#include \"orders.h\"

@@ -1,12 +1,5 @@
-//! Each ADR in `docs/adr/` has a number of its own, and its title
-//! (`# ADR NNNN: ...`) repeats its file name's number. A file whose title
-//! starts `# Moved:` only points to an ADR's new number, so an old link keeps
-//! working, and holds no number (issue #633). The index, `README.md`, links
-//! every ADR and names the one that decides delivery.
-
 use std::{collections::BTreeMap, fs, path::Path};
 
-/// What is wrong with the index and the ADRs, given as (file name, text).
 fn problems(index: &str, adrs: &[(&str, &str)]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut owners: BTreeMap<&str, &str> = BTreeMap::new();

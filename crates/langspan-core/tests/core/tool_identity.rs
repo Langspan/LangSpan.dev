@@ -7,7 +7,6 @@ use langspan_core::{
 use records::run;
 use serde_json::{Value, json};
 
-/// `state` as the stored snapshot holds it, without the named derived fields.
 fn without(state: &State, derived: &[&str]) -> Value {
     let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
     for field in derived {

@@ -11,8 +11,6 @@ pub(crate) fn known_version<'a>(
     state.activity.get(session_id)?.known.get(path)
 }
 
-/// The other session in `workspace_id` that most recently reported a
-/// successful edit of `path` after `after_ms`, with the time it did.
 pub(crate) fn last_peer_edit<'a>(
     state: &'a State,
     session_id: &SessionId,
@@ -52,9 +50,6 @@ pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String>
         .collect()
 }
 
-/// What session `id` works on: the paths its live leases hold, the files it
-/// touched within the briefing horizon (with their ages), and those with the
-/// paths of its declared intent.
 pub(crate) fn work_paths(
     state: &State,
     id: &str,
@@ -90,11 +85,6 @@ pub(crate) fn work_paths(
     (editing, recent, all)
 }
 
-/// What session `me` works on, seen from its own side: its `work_paths`
-/// and every file it wrote in this generation
-/// however long ago. In a shared checkout those writes stay uncommitted in
-/// its tree, so a peer's later edit of one is news to it (issue #686); a
-/// peer is still shown only what it did within the horizon.
 pub(crate) fn own_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<String> {
     let (_, _, mut own) = work_paths(state, &me.session_id, now_ms);
     own.extend(
@@ -108,7 +98,6 @@ pub(crate) fn own_paths(state: &State, me: &Session, now_ms: u64) -> BTreeSet<St
     own
 }
 
-/// The files a session works on or has read: a changed interface could break them.
 #[derive(Debug, Default)]
 pub struct Concern<'a> {
     pub(crate) own: BTreeSet<String>,
@@ -120,7 +109,6 @@ impl Concern<'_> {
         self.own.contains(path) || self.read.is_some_and(|read| read.get(path).is_some())
     }
 
-    /// Every path once, in order.
     pub fn paths(&self) -> impl Iterator<Item = &String> {
         let read = self.read.into_iter().flat_map(KnownVersions::iter);
         let mut read = read.map(|version| &version.path).peekable();

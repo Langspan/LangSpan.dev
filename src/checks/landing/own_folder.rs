@@ -225,7 +225,6 @@ fn is_in_a_sandbox() -> bool {
     sandbox.iter().any(|name| std::env::var_os(name).is_some())
 }
 
-/// Reads only: nothing else is allowed there.
 fn seen_from_a_sandbox(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     let own = agents::of(cwd)?.ok_or("not a folder of an agent")?;
     let head = own.head()?;
@@ -615,7 +614,6 @@ impl Folder {
         )))
     }
 
-    /// Guards against accidents, not against an agent that writes the log itself.
     fn made_here(&self) -> Result<BTreeSet<String>, Error> {
         let log = String::from_utf8_lossy(&head_log(self.agents()?)).into_owned();
         let (mut own, mut rebased) = (BTreeSet::new(), BTreeSet::new());

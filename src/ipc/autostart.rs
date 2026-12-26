@@ -1,16 +1,3 @@
-//! Starting a coordinator on demand (issue #159). A hook or `langspan mcp`
-//! that finds no coordinator for its state directory starts `langspan daemon`
-//! detached in the background and goes on within its own budget.
-//!
-//! Exactly one coordinator per state directory: the daemon's own lock on
-//! `daemon.lock` already makes a second one exit before it touches the
-//! socket. This module also keeps concurrent callers from starting more than
-//! one process: a caller starts one only while it holds `autostart.lock`,
-//! after checking again under that lock, and records when it did. Another
-//! caller waits for a start still under way, and within `RETRY_AFTER_MS` of one
-//! that ended without becoming ready starts none, so a coordinator that
-//! cannot start (a damaged store, a full disk) costs each hook a lock and a file read, not a process and a wait.
-
 use crate::{
     fs::local,
     ipc::client::{held, inside_sandbox, open_lock},
@@ -25,17 +12,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 const LOCK: &str = "autostart.lock";
 const REPLACES: &str = "LANGSPAN_REPLACES_AN_OLDER_BUILD";
 const STARTED: &str = "coordinator_started_on_demand";
-/// How long after a start that never became ready no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
-/// A log larger than this is moved to `daemon.log.1` before a start.
 const LOG_LIMIT: u64 = 8 << 20;
-/// The variables the started coordinator keeps from its caller's
-/// environment. Everything else, such as a host's API keys, is dropped.
 const KEPT_ENV: [&str; 19] = [
     "HOME",
     "CLAUDE_CONFIG_DIR",
@@ -57,8 +39,6 @@ const KEPT_ENV: [&str; 19] = [
     "DBUS_SESSION_BUS_ADDRESS",
     "LANGSPAN_STATE_DIR",
 ];
-/// The variables `UserHome` reads to find directories in a home. An
-/// explicit home ignores them, so a coordinator started for one gets none.
 const HOME_OVERRIDES: [&str; 5] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
@@ -67,13 +47,6 @@ const HOME_OVERRIDES: [&str; 5] = [
     "XDG_CONFIG_HOME",
 ];
 
-/// The environment the started coordinator gets from `vars`, its caller's:
-/// the variables in `KEPT_ENV` and every `XDG_*` and `LC_*`. With
-/// `home`, an explicit `--home`, `HOME` is that directory and the variables
-/// in `HOME_OVERRIDES` are dropped, so the coordinator's
-/// `UserHome::new(None)` finds the same directories as `UserHome::new(home)`.
-/// A relative override in `hosts::HOST_DIRS` is made absolute against this
-/// process's working directory, since the coordinator runs in `/`.
 pub fn child_environment(
     vars: impl IntoIterator<Item = (OsString, OsString)>,
     home: Option<&Path>,
@@ -153,17 +126,11 @@ fn environment(directory: &Path, home: Option<&Path>) -> Vec<(OsString, OsString
     environment
 }
 
-/// What `ensure` found or did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// A coordinator accepts connections.
     Running,
-    /// This call started one, with this process ID; `ready` says whether it
-    /// accepted connections before the wait ended.
     Started { pid: u32, ready: bool },
-    /// Not started: the reason.
     Skipped(&'static str),
-    /// Starting failed: why.
     Failed(String),
 }
 
@@ -175,7 +142,6 @@ impl Outcome {
         )
     }
 
-    /// One structured log line for stderr, or none when nothing happened.
     pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
             Outcome::Running | Outcome::Skipped("disabled") => return None,
@@ -205,16 +171,10 @@ impl Outcome {
     }
 }
 
-/// Whether `LANGSPAN_AUTOSTART` turns the on-demand start off.
 pub fn disabled() -> bool {
     std::env::var_os(ENV).is_some_and(|value| value == "off")
 }
 
-/// Makes sure a coordinator runs for `state_dir`, starting one if none
-/// accepts connections. Waits at most until `deadline`, and returns at once
-/// when another caller holds the start lock past it. `executable` is the `langspan` binary to start; `home` is an
-/// explicit `--home`, which the coordinator's host checks then read instead
-/// of `HOME`.
 pub fn ensure(
     state_dir: &Path,
     executable: &Path,
@@ -236,12 +196,6 @@ pub fn ensure(
     }
 }
 
-/// Stops the coordinator for `state_dir`, for `uninstall` (issue #292):
-/// while one holds `daemon.lock`, waits until `deadline` for it to answer,
-/// asks it for its process id, sends that process SIGTERM, and waits for it
-/// to free the lock. Returns false when none was running, or when the lock
-/// came free before any signal; an error when one holds the lock but does
-/// not answer in time.
 pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     let mut stopped = false;
     loop {
@@ -307,8 +261,6 @@ pub(crate) fn take_or_replace(state_dir: &Path, lock: &fs::File) -> Result<(), c
     }
 }
 
-/// Starts a coordinator that ends the older one by itself (`take_or_replace`).
-/// `false`: it may start none here.
 pub(crate) fn replace_an_older_build(
     state_dir: &Path,
     executable: &Path,
@@ -386,8 +338,6 @@ fn stop_if(
 }
 
 fn stop_answered(lock: &fs::File, pid: u32, deadline: Instant) -> Result<bool, crate::Error> {
-    // Checked again after the answer: a free lock means the coordinator
-    // ended meanwhile, and the id may now name another process: send nothing.
     if !held(lock)? {
         return Ok(false);
     }
@@ -433,7 +383,6 @@ fn check_that_it_is_a_daemon_of_this_user(
     .into())
 }
 
-/// Stops process `pid` with SIGTERM.
 fn terminate(pid: u32) -> std::io::Result<()> {
     let process = i32::try_from(pid)
         .ok()
@@ -445,9 +394,6 @@ fn terminate(pid: u32) -> std::io::Result<()> {
     }
 }
 
-/// Waits until `deadline` for the coordinator, process `pid`, to end. It
-/// holds `daemon.lock` until then; the next one may take the lock at once. A
-/// connect that fails is no proof: one bounded by a past deadline fails too.
 fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), crate::Error> {
     loop {
         let soon = deadline.min(Instant::now() + Duration::from_millis(50));
@@ -497,12 +443,10 @@ pub(crate) fn forget_the_last_start(directory: &Path) {
         .open(directory.join(LOCK));
 }
 
-/// A connect bounded to a small part of the caller's wait.
 fn probe_deadline(deadline: Instant) -> Instant {
     deadline.min(Instant::now() + Duration::from_millis(100))
 }
 
-/// Only bash reads a descriptor of two digits here.
 const WITHOUT_OTHER_FILES: &str = r#"for f in /dev/fd/*; do f=${f##*/}
 case $f in [0-2] | *[!0-9]*) ;; ?) eval "exec $f>&-" ;; *) [ -z "$BASH_VERSION" ] || eval "exec $f>&-" ;; esac; done
 "#;
@@ -569,7 +513,6 @@ fn spawn_daemon(
     let protocol = crate::protocol::PROTOCOL_VERSION;
     lock.write_all(format!(" {pid} {protocol}").as_bytes())?;
     let child = child.map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
-    // It may outlive this process, which then leaves it to init.
     let _ = std::thread::Builder::new().spawn(move || {
         let mut child = child;
         child.wait()
@@ -664,9 +607,6 @@ pub(crate) fn why_the_last_start_ended(directory: &Path) -> Option<String> {
     error.message.or(error.detail)
 }
 
-/// `daemon.log` in `directory`, owner-only, opened to append. One that has
-/// grown past `LOG_LIMIT` is moved aside first, so it stays bounded across
-/// starts.
 pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
     let path = crate::ipc::client::log_path(directory);
     if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.len() > LOG_LIMIT) {
@@ -675,14 +615,10 @@ pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
     local::open_to_append(&path)
 }
 
-/// Refuses a state directory too long for the coordinator's socket, before
-/// anything is changed for it.
 pub(crate) fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::check_socket_fits(state_dir)
 }
 
-/// Creates `state_dir` owner-only if it is missing, and refuses one that is
-/// not owner-only.
 pub fn prepare_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::private_directory(state_dir)
 }
@@ -777,10 +713,6 @@ mod tests {
             .and_then(|(_, value)| value.to_str())
     }
 
-    /// Issue #292: a coordinator that outlives the wait, here one that still
-    /// holds `daemon.lock`, is reported as not stopped; a wait whose
-    /// deadline passed before it started reports the same, never success.
-    /// A free lock means it stopped.
     #[test]
     fn the_wait_for_the_coordinator_to_stop_ends_in_an_error_at_its_deadline() {
         let directory = std::env::temp_dir().join(format!("ls-stop-wait-{}", std::process::id()));

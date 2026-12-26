@@ -1,8 +1,3 @@
-//! Typed MCP tools that forward to the same daemon client as the CLI.
-//!
-//! The adapter owns no coordination state. The daemon remains responsible for
-//! validation, canonical paths, admission, idempotency, and persistent events.
-
 use std::{path::PathBuf, sync::Arc};
 
 use langspan_core::{Command, Outcome};
@@ -33,7 +28,6 @@ pub use tool_list::compare_tool_names;
 struct McpAdapter {
     state_dir: PathBuf,
     started: std::time::SystemTime,
-    /// The directory the host started the server in, canonical, when known.
     cwd: Option<PathBuf>,
     asked: Arc<landing::Asked>,
 }
@@ -51,7 +45,6 @@ impl McpAdapter {
         }
     }
 
-    /// The daemon's response, or the adapter error saying why there is none.
     async fn ask(
         &self,
         request_id: String,
@@ -59,8 +52,6 @@ impl McpAdapter {
     ) -> Result<Response, serde_json::Value> {
         let state_dir = self.state_dir.clone();
         let mut request = Request::new(request_id.clone(), command);
-        // IPC has bounded read/write deadlines. Keep its synchronous work off
-        // the async protocol loop; the daemon alone serializes state changes.
         let call = move || {
             crate::shell::sender::sign(&state_dir, None, &mut request)?;
             Ok::<_, crate::Error>(client::call(&state_dir, &request)?)
@@ -88,11 +79,6 @@ impl McpAdapter {
         }
     }
 
-    /// One page of every state record after `after`, in one frame. The
-    /// daemon's page fills 48 KiB, which this result carries twice; when it
-    /// does not fit, the page is asked for again, smaller in proportion to
-    /// how much too large it was, until it fits. `next` then resumes where
-    /// the shorter page ends.
     async fn status_records(&self, after: Option<String>) -> Result<CallToolResult, ErrorData> {
         let mut page_bytes: Option<usize> = None;
         loop {
@@ -130,9 +116,6 @@ impl McpAdapter {
 }
 
 impl McpAdapter {
-    /// Run `work` in the adapter process, not in the daemon, which answers
-    /// each request within seconds; `code` names the error, and the note is
-    /// added to it.
     async fn locally_as<T: serde::Serialize + Send + 'static>(
         &self,
         request_id: String,
@@ -267,9 +250,6 @@ mod tests {
         );
     }
 
-    /// A result too large for a frame, from a tool no page rule covers (a
-    /// landing's report here), becomes an error that fits, keeps how the
-    /// operation ended, and says how to read the whole answer.
     #[test]
     fn a_reply_no_rule_can_cut_becomes_an_error_within_one_frame() {
         use rmcp::model::CallToolResult;

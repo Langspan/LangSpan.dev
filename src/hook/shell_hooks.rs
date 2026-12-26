@@ -1,5 +1,3 @@
-//! The shell hooks: a shell tool call's operation, and the session's steps
-//! before and after the command runs (what it may write, what it changed).
 use super::{
     BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, TurnNews,
     add_alert, failure_reply, file_key, file_state, input_fingerprint,
@@ -15,8 +13,6 @@ use std::{path::Path, time::Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellContext {
     pub(crate) turn_news: TurnNews,
-    /// The host gives the model context from the pre-tool reply, so a break
-    /// alert can reach it (ADR 0029).
     pub(crate) pre_tool_context: bool,
 }
 
@@ -27,10 +23,6 @@ impl ShellContext {
     };
 }
 
-/// The operation for a shell tool call (`Bash` on both hosts). Before it
-/// runs, the files it will write are named only when the whole command
-/// parsed and every target is a file inside this workspace; otherwise there
-/// is no decision before it, and what it changed is compared after.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shell_operation(
     source: &str,
@@ -91,14 +83,8 @@ pub(crate) fn shell_operation(
     }
 }
 
-/// The hook-facing name of a shell call on both hosts.
 pub const SHELL_TOOL: &str = langspan_core::SHELL_TOOL;
 
-/// The deny reply for a held rewrite, the same on every host (as a held
-/// commit's is).
-/// The reply when a finished run's changes could not be recorded with the
-/// coordinator, saying whether they were kept for a redelivered hook
-/// (`not_kept`: why they were not).
 fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
     let mut reply = failure_reply(failure);
     reply.detail = match not_kept {
@@ -160,9 +146,6 @@ fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<Strin
     Ok(keys.into_iter().collect())
 }
 
-/// What another session's open or background run is (issue #1903), read
-/// from this user's processes and the coordinator's registered sessions
-/// once, on first use. Either unreadable, every such run counts as writing.
 fn live_runs(
     state_dir: &Path,
     deadline: Instant,
@@ -254,9 +237,6 @@ impl Session<'_> {
         taken
     }
 
-    /// The admission of a shell command's literal targets `keys`. A quoted
-    /// heredoc states its file's whole new content, so a standing decision
-    /// is checked against it (issue #863).
     fn shell_admit(
         &mut self,
         ids: &Identities,
@@ -463,8 +443,6 @@ impl Session<'_> {
         }
     }
 
-    /// `context`: the host's post-tool reply takes context, so the notice of
-    /// replaced lines (issue #24) can reach the model.
     pub(crate) fn shell_post(
         &mut self,
         ids: &Identities,
@@ -648,10 +626,6 @@ impl Session<'_> {
         (missed > 0).then(|| format!("{some} of the {} files", paths.len()))
     }
 
-    /// Note, on this machine, that this run's command made each of `paths`
-    /// the version on disk now, so that another session's refusal for one of
-    /// them can name the command (issue #107). A file that cannot be read
-    /// within the deadline is not noted; a failure is logged, not fatal.
     fn note_shell_changes(&self, run: &crate::shell::Record, paths: &[String]) {
         let files: Vec<(String, langspan_core::FileState)> = paths
             .iter()
@@ -672,9 +646,6 @@ impl Session<'_> {
         }
     }
 
-    /// Record a finished run's outcome with the daemon and complete its
-    /// admission. Every step has a request ID derived from the tool call, so
-    /// a retry after a failure repeats it without recording twice.
     fn publish_shell(
         &self,
         ids: &Identities,
@@ -831,9 +802,6 @@ impl Session<'_> {
         })
     }
 
-    /// The command has finished, so an admission made for it is over. A
-    /// daemon that cannot be reached is a failure to retry; a refusal (the
-    /// admission already ended) is not.
     fn release(&self, ids: &Identities, record: &crate::shell::Record) -> Result<(), Failure> {
         if record.admitted {
             self.attach(ids)?;

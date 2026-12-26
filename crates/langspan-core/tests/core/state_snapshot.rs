@@ -1,8 +1,3 @@
-//! `SnapshotRecord`, the stored form of a `State` (ADR 0025): the state and
-//! every field it leaves out of its replies. In-process, against the replay
-//! fixture; the store's own round trip is in the root crate's
-//! `tests/coordinator/retention.rs`.
-
 use langspan_core::{Event, SnapshotRecord, State, apply};
 use serde_json::{Value, json};
 use std::path::Path;

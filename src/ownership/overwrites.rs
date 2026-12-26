@@ -3,10 +3,6 @@ use crate::regions::line_diff::joined;
 use langspan_core::{LINE_HORIZON_MS, LineRange, WrittenLines};
 use std::collections::BTreeMap;
 
-/// Lines of `base` that `changed` (`None`: any) removes/replaces and another
-/// session's journaled write added within `LINE_HORIZON_MS` of `now_ms`,
-/// newest writer first. A writer with unknown lines is named empty if any
-/// line changes.
 pub(crate) fn overwritten(
     entries: &[Entry],
     session_id: &str,

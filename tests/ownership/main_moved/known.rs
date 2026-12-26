@@ -27,7 +27,6 @@ fn settled_in(f: &Fixture, root: &Path, rest: usize) {
     support::wait_until(quiet, WAIT, || counted(f, root).1 == rest);
 }
 
-/// What the prompts say until `all` is told and one had nothing left to ask Git.
 pub(super) fn all_told(f: &Fixture, all: &[String]) -> String {
     let mut told = String::new();
     support::wait_for("everything to be told once", WAIT, || {

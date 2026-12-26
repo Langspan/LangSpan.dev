@@ -1,5 +1,3 @@
-//! Off-owner liveness worker: request jobs re-enter via `job.probed` (re-probed if prior changed) and `periodic_pending` caps periodic batches at one in flight.
-
 use super::unix::{self, LIVENESS_COALESCE_MS, now_ms};
 use crate::process::ProcessTable;
 use crate::store::{Execution, Store};
@@ -32,9 +30,6 @@ pub(super) struct Worker {
     confirmed: Confirmed,
 }
 
-/// When each session's process was last seen alive, kept in memory only: an
-/// unchanged reading is not a durable event, so this is what spares a hook
-/// a second probe within `LIVENESS_COALESCE_MS`.
 type Confirmed = std::cell::RefCell<std::collections::HashMap<String, (ProcessIdentity, u64)>>;
 
 impl Worker {
@@ -64,17 +59,10 @@ impl Worker {
         if matches!(job.request.command, Command::Adopt { .. })
             && let Some(done) = job.probed.take()
         {
-            // The adopted session's process, probed for this request: its
-            // exit is recorded before the adoption is decided (no lag behind
-            // the periodic rotation), and the adoption is decided once only.
             if let (Some(prior), Command::ObserveSessionLiveness { status, .. }) =
                 (done.prior, done.prepared)
             {
-                // The binding may have been observed again meanwhile; the
-                // probe still holds for the same process.
                 let current = store.state().session_liveness().get(&prior.session_id);
-                // An exit seen meanwhile stands: an older running reading
-                // never overwrites it.
                 if let Some(current) = current
                     .filter(|c| c.process == prior.process && c.status != LivenessStatus::Exited)
                     .cloned()
@@ -187,9 +175,6 @@ impl Worker {
     }
 }
 
-/// Whether an adoption from `from` is decided only after its bound process
-/// is probed: a session neither ended nor seen to exit, with a bound
-/// process, as the periodic probe would read it.
 fn probes_on_adopt(state: &State, from: &str) -> bool {
     !state
         .activity()
@@ -366,9 +351,6 @@ fn record_batch(
     }
 }
 
-/// Record one probe of `prior`'s process, unless the binding changed since
-/// or the observation adds nothing: an unchanged reading is only noted in
-/// `confirmed`, never written as an event.
 fn record(
     store: &mut Store,
     confirmed: &Confirmed,
@@ -483,8 +465,6 @@ mod tests {
         }
     }
 
-    /// A probe that finds the process still alive writes nothing, however
-    /// long since the last event, and still spares a hook its own probe.
     #[test]
     fn an_unchanged_alive_probe_writes_nothing_and_coalesces_in_memory() {
         let mut fixture = TempStore::new("unchanged-alive");

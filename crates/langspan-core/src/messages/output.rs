@@ -1,5 +1,3 @@
-//! A hook's chosen handoff recipient survives a lost reply. Only a confirmed
-//! output records delivery of the messages that reply actually carried.
 use crate::messages::mail;
 use crate::*;
 

@@ -1,36 +1,12 @@
-//! Redaction of likely secrets from owner and agent text before it is
-//! recorded. Clients apply `redact_command` before sending, and the daemon
-//! applies it again on receipt; bounded fields stay within their bound after
-//! redaction.
-//!
-//! Replaced with `[redacted]`:
-//! - provider key shapes (`sk-`, `sk_live_`, `sk_test_`, `gh?_`,
-//!   `github_pat_`, `xox[abpr]-`, AWS `AKIA`/`ASIA` + 16 chars, Google `AIza`);
-//! - JWTs (three base64url segments starting `eyJ`);
-//! - PEM blocks (`-----BEGIN ` through `-----END ...-----`, or end of text);
-//! - URL `user:pass`;
-//! - assignment or query values whose name suggests a secret (`password`,
-//!   `passwd`, `secret`, `token`, `apikey`, `credential(s)`, or final `key`);
-//! - CLI values after `--password`, `--passwd`, `--token`, `--secret`,
-//!   `--api-key` and `--api_key`;
-//! - conservative high-entropy tokens (at least 32 `[A-Za-z0-9_+-]` chars plus
-//!   `=` padding, upper + lower + digit, <= 5 consecutive lowercase, Shannon
-//!   entropy >= 4.0 bits/byte).
-//!
-//! The owner's home directory at the start of a path becomes `~`.
-//! Redaction is a safety net, not a guarantee, and is idempotent.
-
 use langspan_core::Command;
 
 const MARK: &str = "[redacted]";
 
-/// `text` with likely secrets replaced and the owner's home shortened.
 pub(crate) fn redact(text: &str) -> String {
     let home = std::env::var("HOME").ok();
     redact_with_home(text, home.as_deref())
 }
 
-/// Redact every field of `command` that carries owner or agent text.
 pub fn redact_command(command: &mut Command) {
     match command {
         Command::SessionPrompt { summary, .. } => {
@@ -142,7 +118,6 @@ fn fixed_point(mut text: String, fallback: &str, step: impl Fn(&str) -> String) 
     fallback.to_owned()
 }
 
-/// `text` redacted and kept within `limit` bytes, as a fixed point.
 pub(crate) fn bounded(text: &str, limit: usize, home: Option<&str>) -> String {
     let mark_within = |n: usize| MARK.get(..MARK.len().min(n)).unwrap_or(MARK);
     fixed_point(text.to_owned(), mark_within(limit), |current| {
@@ -159,8 +134,6 @@ pub(crate) fn bounded(text: &str, limit: usize, home: Option<&str>) -> String {
     })
 }
 
-/// Repeat redaction until a fixed point (e.g. a PEM block ending inside a
-/// secret value can merge with what follows on a second pass).
 fn redact_with_home(text: &str, home: Option<&str>) -> String {
     fixed_point(redact_once(text, home), MARK, |t| redact_once(t, home))
 }
@@ -254,7 +227,6 @@ fn url_userinfo(text: &str, spans: &mut Spans) {
     }
 }
 
-/// Whether an assignment or parameter name suggests its value is a secret.
 fn secret_name(name: &str) -> bool {
     let (mut word, mut after_lower, mut last_is_key) = (String::new(), false, false);
     for c in name.chars().chain(std::iter::once('\0')) {
@@ -434,7 +406,6 @@ fn high_entropy(text: &str, spans: &mut Spans) {
     }
 }
 
-/// Shannon entropy in bits per byte.
 fn entropy(run: &[u8]) -> f64 {
     let mut counts = [0_u32; 256];
     for &byte in run {
@@ -453,7 +424,6 @@ fn entropy(run: &[u8]) -> f64 {
         .sum()
 }
 
-/// Replace the home directory with `~` where it begins a path.
 fn tilde(text: String, home: Option<&str>) -> String {
     let Some(home) = home
         .map(|home| home.trim_end_matches('/'))

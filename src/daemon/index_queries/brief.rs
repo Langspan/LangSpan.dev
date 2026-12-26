@@ -1,10 +1,8 @@
-//! Prepare what the index adds to a briefing and to an admission.
 use super::brief_inflight;
 use crate::daemon::{Registration, unix::now_ms};
 use langspan_core::{Command, Concern, Mentioned, State};
 use std::collections::BTreeSet;
 
-/// Which of `files` mention which of `names`, empty when the index cannot say.
 fn mentioned(
     state: &State,
     graph: Option<&crate::graph::Index>,
@@ -29,7 +27,6 @@ fn mentioned(
         .unwrap_or_default()
 }
 
-/// `AdmitTool` naming also the changed names the index finds in its files.
 pub(in crate::daemon) fn prepare_admit(
     state: &State,
     graph: Option<&crate::graph::Index>,
@@ -52,8 +49,6 @@ pub(in crate::daemon) fn prepare_admit(
     called.extend(mentioned(state, graph, &session.workspace_id, &names, &files).into_keys());
 }
 
-/// `Brief` with what the index finds in flight in other worktrees for
-/// the session's own files. An index that cannot be read leaves it out.
 pub(in crate::daemon) fn prepare_brief(
     state_dir: &std::path::Path,
     state: &State,

@@ -1,7 +1,3 @@
-//! The reply to a command: one `Outcome` per request. One flat enum,
-//! because the wire depends on its serde shape; the banners group its
-//! variants by domain, in their order.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -15,8 +11,6 @@ use crate::{
 
 use crate::RecordedDecision;
 
-// One reply per request, built and sent once: its size does not matter, and
-// boxing `Status`'s state would only add an allocation to every status read.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -26,7 +20,6 @@ pub enum Outcome {
     },
     Workspaces {
         workspaces: Vec<WorkspaceSummary>,
-        /// The cursor for the next page (`after`), when more remain.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
@@ -35,7 +28,6 @@ pub enum Outcome {
         from_root: String,
         kept: WorkspaceKept,
     },
-    /// `applied` is false for a dry run: nothing ended.
     WorkspaceRemoval {
         workspace_id: String,
         applied: bool,
@@ -47,30 +39,22 @@ pub enum Outcome {
     SessionLiveness {
         liveness: SessionLiveness,
     },
-    /// The session's last recorded hook run, this one or one less than
-    /// `SESSION_SEEN_INTERVAL_MS` earlier.
     SessionSeen {
         session_id: String,
         last_hook_ms: u64,
     },
-    /// What the session's hooks have added to its context so far.
     ContextRecorded {
         session_id: String,
         context: ContextUse,
     },
-    /// How many of the named items the hook placed are told now; zero when
-    /// all were already, and nothing is recorded (issue #531).
     ToldConfirmed {
         session_id: String,
         confirmed: u32,
     },
-    /// Local messages acknowledged after a successful hook output write.
     MessageOutputConfirmed {
         session_id: String,
         confirmed: u32,
     },
-    /// The intent, and the other running sessions' work that shares a path
-    /// with it (capability `intent_overlaps`, issue #715).
     Intent {
         intent: Intent,
         #[serde(default, skip_serializing_if = "IntentOverlaps::is_empty")]
@@ -97,16 +81,11 @@ pub enum Outcome {
     BranchObserved {
         observation: BranchObservation,
     },
-    /// `state` is the bounded view of what matters now; `summary` says what
-    /// it counts instead of listing and what it left out to fit one frame.
-    /// An answer from a build before the summary has none.
     Status {
         state: State,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<StatusSummary>,
     },
-    /// One page of state records in a fixed order. `next` resumes after the
-    /// last of them; it is absent on the last page.
     StatusRecords {
         records: Vec<StatusRecord>,
         next: Option<String>,
@@ -119,8 +98,6 @@ pub enum Outcome {
     },
     SessionPrompted {
         session_id: String,
-        /// Leading prompt lines a live peer's latest prompt in the same
-        /// repository shares with this one, by digest.
         #[serde(default, skip_serializing_if = "is_zero")]
         shared_lines: u32,
     },
@@ -131,16 +108,6 @@ pub enum Outcome {
     SessionEnded {
         session_id: String,
     },
-    /// `recorded` is false when this session had already adopted `from`:
-    /// nothing new was recorded, and the adapter may finish crediting the
-    /// lines. `root` is the workspace's, whose line journal holds them.
-    /// `live` names `from`'s subagents that have not ended: their lines
-    /// (and their own subagents') stay theirs. `earlier` names the sessions
-    /// whose adoptions lead to `from`: an adopter that ended before its
-    /// lines were credited left them there, and they are credited too.
-    /// `kept` names subagents of `from` (or of an `earlier` session) that
-    /// another session adopted: their lines (and their own subagents') are
-    /// that session's to credit, so they stay where they are.
     Adopted {
         adoption: Adoption,
         root: String,
@@ -163,19 +130,12 @@ pub enum Outcome {
     Briefing {
         briefing: Briefing,
     },
-    /// Nothing was admitted: the session's view of these files is out of date.
     StaleBase {
         stale: Vec<StaleFile>,
     },
-    /// Nothing was admitted: the edit would change lines other live
-    /// sessions wrote recently, and this session has not read the file.
     UnreadLines {
         lines: Vec<WrittenLines>,
     },
-    /// Nothing was admitted: the write is to a file that mentions a name
-    /// another session changed, and this session had not been told. These
-    /// notices are now told, so the retry is admitted (issue #881;
-    /// capability `interface_held`).
     InterfaceHeld {
         changes: Vec<InterfaceImpact>,
     },
@@ -189,7 +149,6 @@ pub enum Outcome {
     Remembered {
         note: Note,
     },
-    /// How many anchored notes an index pass moved to a new state.
     NoteAnchorsObserved {
         changed: u32,
     },
@@ -203,13 +162,10 @@ pub enum Outcome {
     },
     Forgotten {
         note_id: String,
-        /// False when no such note existed.
         removed: bool,
     },
     MessageSent {
         message: Message,
-        /// For a message to files or a name: the other sessions that would
-        /// receive it at a briefing now (roadmap E4). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         now_concerned: Option<Vec<String>>,
     },
@@ -220,7 +176,6 @@ pub enum Outcome {
         workspace_id: String,
         failed: bool,
     },
-    /// The hosts held as not installed after a host check.
     HostsObserved {
         not_installed: Vec<String>,
     },
@@ -230,8 +185,6 @@ pub enum Outcome {
     CheckoutRunObserved {
         run: CheckoutRun,
     },
-    /// The Codex sessions named and the files kept; both empty when every
-    /// change was explained or nothing new was recorded.
     UncoordinatedObserved {
         sessions: Vec<String>,
         paths: Vec<String>,
@@ -258,34 +211,24 @@ pub enum Outcome {
     WaitRecorded {
         session_id: String,
     },
-    /// The answer to `Command::Version`.
     Version {
         version: String,
         pid: u32,
     },
-    /// Every list is a name match bounded by the request's limit. `coverage`
-    /// says how much of the workspace was indexed when it was answered.
     Graph {
         symbols: Vec<SymbolRef>,
         references: Vec<NameRef>,
         coverage: GraphCoverage,
         truncated: bool,
     },
-    /// Only names with at least one definition, in the order asked.
     GraphContext {
         matches: Vec<NameContext>,
         coverage: GraphCoverage,
     },
-    /// `ready` is false when the index has no complete scan of the
-    /// workspace: nothing was checked.
     CallBreaks {
         breaks: Vec<CallBreak>,
         coverage: GraphCoverage,
         ready: bool,
-        /// The request's `renamed` names that other worktrees' uncommitted
-        /// files mention (capability `rename_holds`, issue #213). Asked
-        /// about renamed names alone, `ready` says only that the index was
-        /// read, and `coverage` whether another worktree's scan is to come.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]

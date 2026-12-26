@@ -2,7 +2,6 @@ use langspan::protocol::{Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
 use std::path::Path;
 
-/// A committed vector: its text, exactly as it is on the wire.
 fn wire(name: &str) -> String {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     std::fs::read_to_string(fixtures.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -27,15 +26,12 @@ fn briefing(name: &str) -> Briefing {
     }
 }
 
-/// The vector `name` with `found`, which it has, written as `instead`.
 fn edited(name: &str, found: &str, instead: &str) -> String {
     let text = wire(name);
     assert!(text.contains(found), "{name} has no {found}");
     text.replace(found, instead)
 }
 
-/// The vector `name` as a build without `field` writes it. This build
-/// encodes what it reads from that without the field too.
 fn before<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, field: &str) -> T {
     let text = edited(name, field, "");
     let read: T = read(&text);
@@ -44,8 +40,6 @@ fn before<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, field: 
     read
 }
 
-/// Every request and response vector reads as the version its name says and
-/// encodes to its own bytes.
 #[test]
 fn every_vector_encodes_to_the_bytes_it_was_read_from() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
@@ -72,8 +66,6 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
     assert_eq!(walked, 47, "vectors");
 }
 
-/// A table of vectors to edit: on each line, a vector's name, some of its
-/// text, and a field this build does not know to add after that text.
 fn with_unknown_fields(table: &str) -> Vec<(String, String)> {
     assert!(
         !table.trim().is_empty(),
@@ -89,8 +81,6 @@ fn with_unknown_fields(table: &str) -> Vec<(String, String)> {
     table.trim().lines().map(row).collect()
 }
 
-/// A request, and the parts of a response that ask for something, refuse a
-/// field this build does not know.
 #[test]
 fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
     let rows = with_unknown_fields(
@@ -115,7 +105,6 @@ message-briefing-response-v12.json   "kind":"next_session"   ,"all":true
     }
 }
 
-/// Any other part of a response reads as it does without the field.
 #[test]
 fn an_unknown_field_in_an_answer_is_ignored() {
     let rows = with_unknown_fields(
@@ -132,7 +121,6 @@ state-summary-outcome-v12.json        "refusals_today":5   ,"paths":["src/api.rs
     }
 }
 
-/// A read and a refusal grant nothing: neither answer has a lease.
 #[test]
 fn the_answers_to_reads_and_refusals_hold_no_lease() {
     for name in [
@@ -146,8 +134,6 @@ fn the_answers_to_reads_and_refusals_hold_no_lease() {
     }
 }
 
-/// A lease in an answer says separately whether it was replayed and
-/// whether it is still valid.
 #[test]
 fn the_oldest_vectors_keep_their_meaning() {
     assert_eq!(
@@ -180,7 +166,6 @@ fn the_oldest_vectors_keep_their_meaning() {
     ));
 }
 
-/// Each field `admit_tool` gained is empty in the vectors from before it.
 #[test]
 fn the_admission_vectors_keep_their_meaning() {
     assert!(
@@ -251,8 +236,6 @@ fn the_adoption_vectors_keep_their_meaning() {
     );
 }
 
-/// What a request for a briefing asks beyond the plain one is absent from
-/// the plain one, and off.
 #[test]
 fn the_briefing_request_vectors_keep_their_meaning() {
     assert!(matches!(
@@ -320,9 +303,6 @@ fn the_briefing_vectors_keep_their_meaning() {
     assert!(briefing("place-told-briefing-response-v12.json").peers[0].place_told);
 }
 
-/// Issue #624: what a briefing says of a peer is additive. From a
-/// daemon or stored receipt without the field, the peer reads as having
-/// none: its place untold, so it is said again.
 #[test]
 fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let peer = |name: &str, field: &str| match before::<Response>(name, field).outcome {
@@ -418,7 +398,6 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(coverage.blind_in_scope, 0, "absent when none");
 }
 
-/// Each refusal event is stored as its own line of JSON.
 #[test]
 fn the_refusal_event_vectors_keep_their_meaning() {
     use langspan_core::{Event, RefusalKind};
@@ -520,8 +499,6 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-/// Issue #214: a hook's report of the notices it showed, and the prompt a
-/// stop ended, which an older hook leaves out.
 #[test]
 fn a_shown_report_and_a_stop_keep_their_meaning() {
     let asked = |command: &str| {
@@ -555,11 +532,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
     ));
 }
 
-/// Issue #332: the current client reads a response tolerantly. Every
-/// response vector, with a field this build does not know added to the
-/// frame and to its outcome, reads as it did without it; so does one
-/// added to an object only responses carry. Requests and events stay
-/// strict.
 #[test]
 fn the_client_ignores_response_fields_it_does_not_know() {
     use serde_json::{Value, json};
@@ -610,8 +582,6 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     }
 }
 
-/// A retried checkout report is the same request when only one of the two
-/// says when the command finished on the clock.
 #[test]
 fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     let name = "observe-checkout-run-command-v12.json";
@@ -627,7 +597,6 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a recall tells beyond its first form.
 #[test]
 fn the_recall_vector_keeps_its_meaning() {
     use langspan_core::AnchorState;

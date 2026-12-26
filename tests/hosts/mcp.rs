@@ -18,9 +18,6 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Instant, sleep, timeout};
 
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
 const START_HANG: Duration = Duration::from_secs(150);
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -487,10 +484,6 @@ async fn stdio_rejects_oversized_frames_and_recovers_for_the_next_request() {
     .expect("oversized frame write timed out")
     .expect("oversized frame write");
 
-    // The SDK drops an oversized line without a reply. Its startup lifecycle
-    // is sequential: accepting the oversized initialize would answer id 1,
-    // while discarding it must make this next initialize the first response.
-    // This avoids relying on a timing-based absence-of-response assertion.
     let initialize = json!({
         "jsonrpc":"2.0", "id":2, "method":"initialize",
         "params":{"protocolVersion":"2025-11-25", "capabilities":{},
@@ -652,8 +645,6 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
     disconnect(client).await;
 }
 
-/// Roadmap E12: a sender asks who received a message. Delivery through
-/// `langspan_brief` is recorded `via: "mcp_brief"`.
 #[tokio::test]
 async fn the_brief_tool_delivers_a_message_and_records_how() {
     let directory = TestDirectory::new();

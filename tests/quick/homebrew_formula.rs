@@ -1,9 +1,4 @@
 #![cfg(unix)]
-//! The Homebrew formula (issue #84). scripts/homebrew-formula.sh runs here
-//! under sh, because the release workflow runs that script to write the
-//! tap's formula: each platform's archive URL and SHA-256 come from the
-//! release's SHA256SUMS, and an incomplete file writes no formula. The
-//! release job that commits it is checked for its order and token scope.
 
 use crate::support;
 
@@ -24,12 +19,10 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A distinct SHA-256 for each target, so a swapped pair is caught.
 fn digest(index: usize) -> String {
     format!("{index:x}").repeat(64)
 }
 
-/// A SHA256SUMS file for `tag` with the archives of `targets` and an SBOM.
 fn sums(name: &str, tag: &str, targets: &[&str]) -> PathBuf {
     let dir = support::scratch_dir(&format!("brew-{name}"));
     fs::create_dir_all(&dir).unwrap();
@@ -151,7 +144,6 @@ fn only_a_release_tag_is_accepted() {
     }
 }
 
-/// The text of one job in release.yml: from `  id:` to the next job.
 fn job(id: &str) -> String {
     let text = fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
     let header = format!("  {id}:");

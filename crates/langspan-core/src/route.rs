@@ -1,29 +1,14 @@
-//! Where each command is answered (issue #371).
-//!
-//! The core decides most commands; the daemon answers the rest from its
-//! stores, its source index or itself. The core's refusal, the store's
-//! receipts and the daemon's dispatch all follow this one table. The match
-//! below names every variant and has no wildcard, so a new `Command` does not
-//! compile until it is given a route here.
-
 use crate::{Command, CoreError, error};
 
-/// Which part of the coordinator answers a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
-    /// Decided by the core; its events and receipt are recorded.
     Decide,
-    /// Decided by the core from current state; nothing is recorded.
     Read,
-    /// Answered by the daemon's store from the event log; the core refuses it.
     Store,
-    /// Answered by the daemon with its source index; the core refuses it.
     Index,
-    /// Answered by the coordinator about itself; the core refuses it.
     Internal,
 }
 
-/// The core's refusal of a command routed to the daemon's stores or itself.
 pub(crate) fn answered_elsewhere() -> CoreError {
     error(
         "storage_operation",
@@ -39,7 +24,6 @@ impl Command {
         }
     }
 
-    /// The route of this command.
     pub fn route(&self) -> Route {
         match self {
             Command::Version => Route::Internal,

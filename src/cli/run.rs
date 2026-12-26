@@ -1,5 +1,3 @@
-//! `langspan COMMAND`: which driver each command line goes to.
-
 use crate::cli::doctor::doctor;
 use crate::cli::flags::{ParsedOptions, parse_options, state_dir};
 use crate::cli::help::HELP;
@@ -69,7 +67,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, crate::Error> {
     Ok(None)
 }
 
-/// `langspan` alone in a terminal.
 fn bare(input: &[String]) -> bool {
     use std::io::IsTerminal;
     (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))

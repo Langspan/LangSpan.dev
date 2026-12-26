@@ -22,7 +22,6 @@ pub enum Answers {
     ButNotWhoItIs,
 }
 
-/// A coordinator that speaks the protocol before this build's.
 pub struct Older {
     pub pid: u32,
     ended: JoinHandle<ExitStatus>,
@@ -99,7 +98,6 @@ impl Older {
         !self.ended.is_finished()
     }
 
-    /// The signal that ended it: this one's, if nobody else sent any.
     pub fn ended_by(self) -> Option<i32> {
         if self.runs() {
             let pid = rustix::process::Pid::from_raw(i32::try_from(self.pid).unwrap()).unwrap();
@@ -147,7 +145,6 @@ pub fn started_on_demand_just_now(state: &Path, by_whom: &str) {
     fs::set_permissions(&autostart, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-/// The version and process of the coordinator, once it is of this build.
 #[track_caller]
 pub fn replaced(state: &Path) -> (String, u32) {
     let mut answer = None;

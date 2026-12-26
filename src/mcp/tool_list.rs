@@ -1,11 +1,5 @@
-//! How the served tools are compared with the list they are documented by.
-
 use crate::hosts::tool_names::TOOL_NAMES;
 
-/// How the tools a server lists differ from [`TOOL_NAMES`], naming each tool:
-/// `Ok` when they are the same set, otherwise an error saying which tools are
-/// missing from the server, which are not in the list, and whether the list
-/// itself is out of order or repeats a name.
 pub fn compare_tool_names<'a>(served: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
     use std::collections::BTreeSet;
     let mut problems = Vec::new();

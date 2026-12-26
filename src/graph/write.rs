@@ -1,6 +1,3 @@
-//! The write side of the index: opening it, interface notices and the scan
-//! the indexer reads.
-
 use super::compact::delete_workspaces;
 use super::*;
 use crate::git::observer::{BLOB, FileKind, Unread, Version};
@@ -18,7 +15,6 @@ const PAGE_BYTES: i64 = 8192;
 const CACHE_KIB: i64 = 32 * 1024;
 const MANY_FILES: usize = 100;
 
-/// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
     "totals",
@@ -57,7 +53,6 @@ const CARRIED: [(&str, &str); 3] = [
     ),
 ];
 
-/// A workspace ID has no blank, so nobody can ask for this one.
 pub(super) fn aside(workspace_id: &str) -> String {
     format!("{workspace_id} gone")
 }
@@ -79,7 +74,6 @@ fn carry(tx: &Transaction<'_>, from: &str, to: &str, paths: &str) -> Result<(), 
     Ok(())
 }
 
-/// No scan digest: it had a twin, and after a restart nobody knows what came since.
 pub(super) fn put_aside(
     tx: &Transaction<'_>,
     workspace_id: &str,
@@ -103,9 +97,6 @@ pub(super) fn put_aside(
     Ok(())
 }
 
-/// The name a file with no definitions is recorded by when it moves whole
-/// (roadmap D7): its file name, cut at a character boundary to 128 bytes,
-/// or `file` for a name the core would refuse (control characters).
 fn moved_file_name(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     if name.is_empty() || name.chars().any(char::is_control) {
@@ -115,8 +106,6 @@ fn moved_file_name(path: &str) -> String {
     name.get(..end).unwrap_or(name).to_owned()
 }
 
-/// The exported signatures a version gives one name and kind, joined by
-/// `" | "` within a notice's 256-byte limit.
 fn written(graph: &FileGraph, name: &str, kind: SymbolKind) -> Option<String> {
     let mut signatures: Vec<&str> = graph
         .symbols
@@ -298,8 +287,6 @@ pub(super) fn add_file_and_say_if_known(
     Ok(known.is_some())
 }
 
-/// The row of `contents` for these bytes read as this language, written with
-/// its definitions and mentions when no checkout of the project had it yet.
 fn content_of(
     tx: &Connection,
     project: i64,
@@ -385,8 +372,6 @@ impl Index {
             .optional()?)
     }
 
-    /// The single writer. A file from another schema version is discarded
-    /// and rebuilt: it holds nothing that cannot be derived again.
     pub fn open(path: &Path) -> Result<Self, Failure> {
         let mut connection = writer(path)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -445,12 +430,10 @@ impl Index {
         Ok(())
     }
 
-    /// Parse at most `files` per pass from now on. Only tests set it.
     pub(crate) fn set_files_per_pass(&mut self, files: usize) {
         self.files_per_pass = files;
     }
 
-    /// A reader for the request path. It never creates or changes the file.
     pub fn open_reader(path: &Path) -> Result<Self, Failure> {
         let connection = Connection::open_with_flags(
             path,
@@ -460,9 +443,6 @@ impl Index {
         Ok(Self::on(connection))
     }
 
-    /// The exported symbols of the last version of `path` that parsed
-    /// cleanly, and that version's digest. Interface comparisons start from
-    /// here, so a partial parse in between cannot hide a removal.
     pub(super) fn baseline(
         &self,
         workspace_id: &str,
@@ -602,7 +582,6 @@ impl Index {
         }))
     }
 
-    /// Names of `path` that `HEAD` has no export of, from the last in-flight comparison.
     fn unreleased(
         &self,
         workspace_id: &str,
@@ -657,7 +636,6 @@ impl Index {
         Ok(found)
     }
 
-    /// It moved whole (roadmap D7) if no other file with its content is gone or came.
     pub(super) fn tell_gone(
         &self,
         workspace_id: &str,
@@ -706,9 +684,6 @@ impl Index {
         Ok(notices)
     }
 
-    /// The notice for a file moved whole from `from` to `to`: exported
-    /// definitions, or a private one when none are exported, or the file
-    /// itself when it defines nothing.
     pub(super) fn moved_notice(
         &self,
         workspace_id: &str,
@@ -774,8 +749,6 @@ impl Index {
         }))
     }
 
-    /// Forget what was indexed for `workspace_id` when its root, registration
-    /// revision or repository changed.
     pub(super) fn start_again_at(
         &mut self,
         workspace_id: &str,
@@ -805,8 +778,6 @@ impl Index {
         Ok(())
     }
 
-    /// Whether what the index holds for `workspace_id` was indexed at `root`
-    /// and `revision`.
     pub(super) fn indexed_as(
         &self,
         workspace_id: &str,
@@ -822,7 +793,6 @@ impl Index {
             .is_some_and(|(at, rev)| at == root.to_string_lossy().as_ref() && rev == revision))
     }
 
-    /// Count one more indexing pass of the workspace and return its number.
     pub(super) fn next_pass(&self, workspace_id: &str) -> Result<i64, Failure> {
         self.query_one(
             "INSERT INTO passes(workspace_id, count) VALUES (?1, 1)
@@ -833,7 +803,6 @@ impl Index {
     }
 }
 
-/// Replace what the index holds of `path` with `file`, its version `digest`.
 pub(super) fn write_file(
     tx: &Connection,
     workspace_id: &str,
@@ -862,8 +831,6 @@ pub(super) fn write_file(
     Ok(())
 }
 
-/// The file's bytes, only if they are still exactly the scanned version and
-/// at most `max` long.
 pub(super) fn read_exact_version(
     root: &Path,
     path: &str,
@@ -894,32 +861,22 @@ fn indexable<'a>(files: impl Iterator<Item = (&'a str, Version)>) -> BTreeMap<St
         .collect()
 }
 
-/// Unread files kept by path, per workspace. Past this the scan's counts
-/// still hold, but those paths are not named.
 const MAX_UNREAD: usize = 4096;
 
-/// What the last complete scan listed but the index cannot read.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanBlind {
-    /// Supported-language files the scan did not read, the first `MAX_UNREAD`
-    /// in path order.
     pub unread: BTreeSet<String>,
     pub count: u32,
     pub changed_and_to_be_read: bool,
 }
 
-/// One complete scan as the indexer needs it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanView {
-    /// The repository's common directory: its worktrees share one index of
-    /// names, and no other project's names are read for them.
     pub common_dir: String,
     pub files: BTreeMap<String, String>,
     pub unobserved: BTreeSet<String>,
     pub blind: ScanBlind,
-    /// Indexable files differing from `HEAD`, each with its `HEAD` blob if any.
     pub dirty: BTreeMap<String, Option<String>>,
-    /// Paths gone from the worktree but still in `HEAD` or the Git index.
     pub missing: BTreeSet<String>,
     pub reads_on: bool,
 }
@@ -981,8 +938,6 @@ impl ScanView {
     }
 }
 
-/// Replace the workspace's record of the files its last scan did not read, rewriting
-/// unread rows only when they changed.
 pub(super) fn write_scan_blind(
     tx: &Transaction<'_>,
     workspace_id: &str,

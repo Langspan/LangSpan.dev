@@ -77,8 +77,6 @@ args_structs! {
     }
 }
 
-/// The versions an agent names, as the core reads them. A digest that is
-/// not 64 lowercase hex digits is an adapter error, not a stale file.
 fn observed(
     files: &[ExpectedVersion],
 ) -> Result<Vec<langspan_core::ObservedFile>, serde_json::Value> {

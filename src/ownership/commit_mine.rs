@@ -1,5 +1,3 @@
-//! `commit --mine`: this session's lines staged in a private index and committed with the owner's hooks.
-
 use super::attribution::{Owner, Reading, file_owners, lines_of};
 use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, live_at, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
@@ -21,15 +19,12 @@ use std::{
 #[cfg(all(test, unix))]
 mod hook_tests;
 
-/// A file left out of the commit, and whose its changes are.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Left {
     pub path: String,
-    /// Empty when no session wrote them.
     pub sessions: Vec<String>,
 }
 
-/// A change `commit --mine` cannot attribute.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Refusal {
     pub path: String,
@@ -67,46 +62,27 @@ impl Refusal {
     }
 }
 
-/// What to do with a change `commit --mine` cannot attribute.
 const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git commit -m \"...\" -- PATH...) once you know they are yours, or ask the owner.";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
-    /// `committed`, `partial` (committed, with `refused` or `running` left out),
-    /// `nothing_to_commit` or `refused`.
     pub result: &'static str,
     pub session_id: String,
     pub commit: Option<String>,
-    /// The files the commit took this session's changes of.
     pub paths: Vec<String>,
-    /// Of `paths`, those holding lines no session wrote (a command's output,
-    /// say), taken because they were named and no other session has
-    /// uncommitted changes in them (issue #685).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claimed: Vec<String>,
     pub left: Vec<Left>,
-    /// The files a subagent of this session that may still run changed too,
-    /// with those subagents: left out whole unless they were named.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) running: BTreeMap<String, BTreeSet<String>>,
     pub refused: Vec<Refusal>,
-    /// Lines a live peer added recently that the commit would remove: it is
-    /// held once (result `refused`), and goes through when made again
-    /// (issue #737).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) reverts: Vec<Revert>,
-    /// Why the check for `reverts` did not run, when it did not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reverts_unchecked: Option<String>,
-    /// When the commit was made but the shared index could not be brought
-    /// up to date with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub index: Option<String>,
-    /// Another commit landed on the branch while this one was being made:
-    /// this session's changes were planned again on top of it.
     pub moved: bool,
-    /// Journal entries a newer LangSpan wrote, skipped: their lines count as
-    /// no session's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) unread: Vec<journal::Unread>,
 }
@@ -126,7 +102,6 @@ impl MineReport {
         }
     }
 
-    /// What happened, for a person.
     pub fn text(&self) -> String {
         let mut out = Vec::new();
         match self.result {
@@ -233,19 +208,13 @@ impl MineReport {
     }
 }
 
-/// What to stage of one file.
 pub(crate) enum Choice {
-    /// Every change: stage the working-tree file.
     Whole,
-    /// These hunks of the diff from `HEAD`.
     Hunks(Vec<usize>),
 }
 
-/// Why a file that holds this session's changes and others' is refused when
-/// it can be committed only whole.
 pub(super) const ONLY_WHOLE: &str = "a new or removed file holds this session's changes and others'; it can be committed only whole";
 
-/// Whether a file can be committed only whole, not hunk by hunk.
 pub(super) fn splits_only_whole(file: &FileDiff) -> bool {
     file.created || file.deleted || file.whole
 }
@@ -387,10 +356,6 @@ pub(super) fn plan(
     planned
 }
 
-/// In a named file no other session changed: its hunks no session wrote,
-/// and those of this session's lines and no session's (review of #695), as
-/// this session's; whether any was taken. A hunk with a line another session
-/// wrote too, even shared with this one, is not.
 fn take_unwritten(
     me: &str,
     file: &FileDiff,
@@ -413,8 +378,6 @@ fn take_unwritten(
     taken
 }
 
-/// Whether no line of `hunk` is another session's, even shared with this
-/// one: its lines are this session's or no session's.
 fn only_mine(me: &str, hunk: Option<&Hunk>, lines: Option<&journal::FileLines<'_>>) -> bool {
     let (Some(hunk), Some(lines)) = (hunk, lines) else {
         return hunk.is_some();
@@ -437,12 +400,8 @@ pub(super) fn git_in(
     git_bounded(root, args, index, deadline, MAX_DIFF_BYTES)
 }
 
-/// The most characters of a Git command line named in an error.
 const SHOWN_COMMAND: usize = 160;
 
-/// One Git step of the commit or of the guard. A failure names the step,
-/// its exit status and Git's own words (redacted and capped by
-/// `git::said`), with the usual fix when Git could not write.
 pub(super) fn git_bounded(
     root: &Path,
     args: &[&str],
@@ -488,12 +447,8 @@ pub(super) fn git_bounded(
     Err(error)
 }
 
-/// The usual cause and fix when Git, or LangSpan in the Git directory,
-/// cannot write.
 const READ_ONLY: &str = "The Git directory is read-only for this process, as it is inside some agents' workspace sandboxes: run `langspan commit --mine` outside the agent's sandbox (for example from a terminal, or with the host's permission to run it unsandboxed), or make the Git directory writable, then run it again";
 
-/// A file LangSpan writes in the Git directory could not be written: what,
-/// why, and the usual fix when the cause is a read-only directory.
 fn write_failed(what: &str, error: &std::io::Error) -> String {
     match error.kind() {
         std::io::ErrorKind::ReadOnlyFilesystem | std::io::ErrorKind::PermissionDenied => {
@@ -503,8 +458,6 @@ fn write_failed(what: &str, error: &std::io::Error) -> String {
     }
 }
 
-/// The version of `path` in the index at `index` (the shared one when
-/// `None`).
 #[cfg(test)]
 pub(super) fn index_blob(
     root: &Path,
@@ -520,10 +473,6 @@ pub(super) fn index_blob(
     )
 }
 
-/// Stage `staged` into the index at `private`, just read from the commit named
-/// with it, or into the shared one. Each file's hunks must apply exactly, and
-/// the index must then hold exactly what they make of it (issue #106). If not,
-/// an error, for the shared index before anything is staged.
 pub(super) fn stage(
     root: &Path,
     git_dir: &Path,
@@ -735,10 +684,6 @@ impl Hooks {
         Ok(hooks)
     }
 
-    /// Run hook `name` as `git commit` would, with the index being
-    /// committed. `Ok(true)` when it is absent or succeeded. With `gated`, it is told
-    /// (`LANGSPAN_COMMIT_GATE=declared`) that the repository's declared gate
-    /// runs on this commit afterwards, so a hook that gates can leave it to.
     fn run(
         &self,
         root: &Path,
@@ -839,9 +784,6 @@ impl Hooks {
     }
 }
 
-/// `git commit -m`'s default clean-up of a message given on the command
-/// line: trailing whitespace off each line, runs of blank lines made one,
-/// no blank lines at either end, one final newline.
 pub(crate) fn clean_message(message: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     for line in message.lines().map(str::trim_end) {
@@ -860,31 +802,22 @@ pub(crate) fn clean_message(message: &str) -> String {
     }
 }
 
-/// Why one attempt made no commit.
 #[derive(Debug)]
 pub(super) enum Attempt {
-    /// HEAD moved after it was read: nothing was changed.
     Moved,
     WrittenAfterItWasJudged(String),
     Failed(String),
     Uncertain(String),
 }
 
-/// The reflog message of the branch move a commit by `session_id` makes:
-/// Git's own record of which session made which commit, which `land` with
-/// no commits named reads (issue #725).
 pub(crate) fn mine_reflog(session_id: &str) -> String {
     format!("langspan commit --mine {session_id}")
 }
 
-/// The reflog message of a `commit --shared` move: it names the session
-/// that made it, not whose its lines are, so the revert hold does not read
-/// it as that session's lines.
 pub(crate) fn shared_reflog(session_id: &str) -> String {
     format!("langspan commit --shared {session_id}")
 }
 
-/// Session named by either an interactive move or a request-bound worker move.
 pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
     let action = match message.strip_prefix("langspan worker-request ") {
         Some(tagged) => {
@@ -899,10 +832,6 @@ pub(crate) fn mine_session_from_reflog(message: &str) -> Option<&str> {
     action.strip_prefix("langspan commit --mine ")
 }
 
-/// Make the commit of `staged` on `head`, atomically: a private index built
-/// from `head`, the owner's commit hooks, `write-tree` and `commit-tree`,
-/// `check` on the commit and its tree, and the branch moved only if it still
-/// points at `head`, with the reflog message `reflog`.
 pub(super) fn commit_on(
     root: &Path,
     git_dir: &Path,
@@ -957,8 +886,6 @@ pub(super) fn commit_on(
         let commit = git_in(root, &args, None, deadline).map_err(failed)?;
         let commit = String::from_utf8_lossy(&commit).trim().to_owned();
         check(&commit, &tree).map_err(|e| failed(e.to_string()))?;
-        // The check can run for as long as its own limit: the branch update
-        // after it gets a budget of its own.
         let deadline = Instant::now() + step_budget();
         publish_commit(root, &commit, head, reflog, deadline)?;
         let _ = hooks.run(root, ("post-commit", &[]), &index, gated, COMMIT_TIMEOUT);
@@ -969,9 +896,6 @@ pub(super) fn commit_on(
     result
 }
 
-/// The Git budget of each step of `commit_on` after the hooks. A test can
-/// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
-/// the branch update its own.
 pub(super) fn step_budget() -> Duration {
     crate::text::test_setting::var("LANGSPAN_TEST_COMMIT_STEP_MS")
         .ok()
@@ -1034,7 +958,6 @@ fn publish_commit(
     )))
 }
 
-/// The session a command that only a session can run acts for.
 pub fn running_session(
     state_dir: &Path,
     root: &Path,
@@ -1047,7 +970,6 @@ pub fn running_session(
     }
 }
 
-/// Why no running session was found, naming the state directory looked in.
 fn no_running_session(state_dir: &Path) -> String {
     let looked = crate::hosts::vendor::quote(&state_dir.to_string_lossy());
     format!(
@@ -1055,8 +977,6 @@ fn no_running_session(state_dir: &Path) -> String {
     )
 }
 
-/// The canonical working tree top and the Git directory of the checkout
-/// that holds `root`.
 pub(super) fn checkout_paths(
     root: &Path,
     deadline: Instant,
@@ -1083,8 +1003,6 @@ pub(super) fn checkout_paths(
     Ok((fs::canonicalize(top)?, PathBuf::from(git_dir)))
 }
 
-/// Each of `names` (relative to `base`, or absolute) as the checkout at
-/// `top` names it, or why one is not a path in it.
 pub(super) fn named_paths(
     base: &Path,
     top: &Path,
@@ -1127,8 +1045,6 @@ pub(super) fn named_paths(
     Ok(out)
 }
 
-/// Refuses while a merge, rebase, cherry-pick or revert is under way in
-/// `git_dir`.
 pub(crate) fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error> {
     for marker in [
         "MERGE_HEAD",
@@ -1190,10 +1106,6 @@ fn running_below(
     files
 }
 
-/// Commit only the `sender`'s changes in the checkout at `root`. With
-/// `names` (relative to `root`), only those files' changes, and lines no
-/// session wrote in them as this session's where no other session has
-/// uncommitted changes (issue #685).
 pub fn commit_mine(
     state_dir: &Path,
     root: &Path,
@@ -1427,10 +1339,8 @@ fn finalize_committed(
     report
 }
 
-/// Each committed file, with the lines of its hunks the commit left out.
 pub(crate) type Committed = BTreeMap<String, BTreeSet<String>>;
 
-/// The lines the commit took of each file it took only some hunks of.
 pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, Lines> {
     staged
         .iter()
@@ -1449,9 +1359,6 @@ pub(crate) fn taken_lines(staged: &[(FileDiff, Choice)]) -> BTreeMap<String, Lin
         .collect()
 }
 
-/// After the commit: stage the committed changes in the shared index too,
-/// leaving everything else in it as it was. The hunks left out are refused
-/// again there and stay unstaged.
 fn update_shared_index(
     root: &Path,
     git_dir: &Path,
@@ -1488,8 +1395,6 @@ fn update_shared_index(
 mod tests {
     use super::*;
 
-    /// Named paths resolve against where the command runs, through `.`,
-    /// `..` and a symlinked directory, and stay within the checkout.
     #[test]
     fn named_paths_are_relative_to_the_command_and_inside_the_checkout() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
@@ -1516,8 +1421,6 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
-    /// A named file's hunk is taken only when none of its lines is another
-    /// session's, alone or shared with this one (review of #695).
     #[test]
     fn only_mine_refuses_a_line_another_session_wrote_too() {
         let hunk = Hunk {
@@ -1543,8 +1446,6 @@ mod tests {
         assert!(!only_mine("me", Some(&hunk), Some(&lines)));
     }
 
-    /// `..` after a symlinked directory leaves the directory the link points
-    /// to (review of #692). Filesystem behavior is what is verified.
     #[test]
     fn parent_after_a_symlinked_directory_follows_the_link_target() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));

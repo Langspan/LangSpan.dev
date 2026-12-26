@@ -1,11 +1,5 @@
-//! Whether `session_id` may adopt `from`'s uncommitted work (issues #161 and
-//! #729): the checks an adoption passes before anything else is decided.
-
 use crate::{CoreError, Session, SessionId, State, error, known_session};
 
-/// The adopter's session, once `from` is another registered session of its
-/// workspace that has ended, and the adopter has not; with `same_task`, also
-/// one with the adopter's task line.
 pub(super) fn adoptable<'a>(
     state: &'a State,
     session_id: &SessionId,
@@ -67,7 +61,6 @@ pub(super) fn adoptable<'a>(
     Ok(me)
 }
 
-/// Whether both sessions have a task line, and the same one.
 pub(super) fn same_task_line(state: &State, one: &str, other: &str) -> bool {
     let task = |id: &str| {
         state

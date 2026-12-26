@@ -1,6 +1,3 @@
-//! Observations record what a host reported after a tool ran. They never grant,
-//! renew, complete, expire or reactivate admission.
-
 use crate::records;
 
 use langspan_core::{
@@ -8,9 +5,6 @@ use langspan_core::{
     ToolResult, apply, decide, expiry_events,
 };
 
-/// Everything that decides admission, as the stored snapshot holds it. An
-/// observation may update the advisory record of what a session last
-/// touched; it may change nothing else.
 fn authority(state: &State) -> serde_json::Value {
     let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
     let top = record.as_object_mut().unwrap();
@@ -73,8 +67,6 @@ fn observed(decision: &Decision) -> &langspan_core::Observation {
     }
 }
 
-/// The activity counts an edit no admission covers once, however many files
-/// it wrote; a failed one, one that changed no file and a shell's are not.
 #[test]
 fn only_a_successful_edit_without_admission_counts_as_unadmitted() {
     for (edit, lease, files, result, expected) in [
@@ -429,8 +421,6 @@ fn historical_observation_attribution_remains_replayable() {
     let Event::OperationObserved { mut observation } = decision.events[0].clone() else {
         unreachable!()
     };
-    // M2 wrote Current for this mismatch and omitted same-session holders.
-    // New classification must not make those already committed events unreadable.
     observation.lease_relation = LeaseRelation::Current;
     observation.concurrent_holders.clear();
     let before = state.clone();

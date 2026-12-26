@@ -1,9 +1,5 @@
-//! Workspaces and sessions.
-
 use langspan_core::{WorkspaceEnding, WorkspaceSummary};
 
-/// The context a session's hooks added, in bytes and estimated tokens
-/// (issue #222).
 pub(super) fn context_line(context: &langspan_core::ContextUse) -> String {
     let per_turn = context.bytes_per_turn();
     let tokens = langspan_core::ContextUse::estimated_tokens;

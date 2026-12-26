@@ -1,5 +1,3 @@
-//! `identity_if_repository` against what Git itself answers for each layout.
-
 use super::{Identity, identity, identity_if_repository};
 use std::{
     fs,
@@ -68,7 +66,6 @@ impl Drop for Scratch {
     }
 }
 
-/// Git's own answer, one path at a time; `None` when it refuses either.
 fn asked(cwd: &Path) -> Option<Identity> {
     let ask = |args: &[&str]| {
         let out = Command::new("git")
@@ -89,7 +86,6 @@ fn asked(cwd: &Path) -> Option<Identity> {
     })
 }
 
-/// Whether the answer needs no Git process.
 fn without_git(cwd: &Path) -> bool {
     let found = super::own_checkout::identity(cwd, Instant::now() + Duration::from_secs(20));
     found.is_some()
@@ -289,8 +285,6 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
     assert!(without_git(&odd.join("src")), "unset GIT_ variables");
 }
 
-/// Run by `git_variables_in_the_environment_are_followed` in a process of
-/// its own, since a test cannot set this process's environment.
 #[test]
 fn answers_as_git_does_in_this_environment() {
     if let Some(cwd) = std::env::var_os(CHILD_CWD) {

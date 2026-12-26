@@ -1,7 +1,3 @@
-//! The coordinator's socket is absent or owner-only at every moment (issue
-//! #205). Compiled into the library's tests from `src/daemon/endpoint.rs`,
-//! as binding is private to the coordinator.
-
 use super::*;
 use crate::fs::core_scratch;
 use proptest::prelude::*;
@@ -17,8 +13,6 @@ proptest! {
         32,
     ))]
 
-    /// A client watching from before the bind never sees a wider mode, and
-    /// the first socket it sees takes its connection.
     #[test]
     fn a_client_never_sees_the_socket_wider_than_its_owner(
         left_behind in prop::sample::subsequence(vec!["daemon.sock", "daemon.bind"], 0..=2),

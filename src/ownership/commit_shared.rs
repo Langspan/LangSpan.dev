@@ -1,8 +1,3 @@
-//! `commit --shared PATH...`: the named files committed whole, as they are
-//! on disk, other sessions' uncommitted lines in them included. Each of
-//! those sessions is credited in a trailer and told; the repository's
-//! declared gate runs on exactly the commit before the branch moves to it.
-
 use super::attribution::{Owner, Reading, file_owners, lines_of};
 use super::commit::workspace_at;
 use super::commit_diff::FileDiff;
@@ -23,34 +18,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How the repository's declared gate ended on the commit, with its log.
 pub enum GateRun {
     NotDeclared,
     NotAgreed,
     Passed(PathBuf),
     Failed(PathBuf),
-    /// It ran out of time, or could not be waited for.
     Unfinished(PathBuf),
 }
 
-/// Runs the gate the workspace declares at `base` on `commit`, whose tree
-/// is `tree`: `[checkout, base, commit, tree]`, the checkout's
-/// top directory first.
 type Gate<'a> = &'a mut dyn FnMut([&str; 4]) -> Result<GateRun, crate::Error>;
 type Agrees<'a> = &'a dyn Fn(&Path, &str) -> bool;
 
-/// The trailer naming each other session whose lines a shared commit took.
 pub const TRAILER: &str = "LangSpan-Co-author";
 
-/// Another session's uncommitted lines the commit took.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct CoAuthor {
     pub session_id: String,
-    /// `path (lines)` for each of its hunks.
     pub hunks: Vec<String>,
 }
 
-/// A named file another session is writing right now.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Held {
     pub path: String,
@@ -59,19 +45,16 @@ pub struct Held {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SharedReport {
-    /// `committed`, `held` (a named file is being written) or `gate_failed`.
     pub result: &'static str,
     pub session_id: String,
     pub commit: Option<String>,
     pub paths: Vec<String>,
     pub co_authors: Vec<CoAuthor>,
     pub held: Vec<Held>,
-    /// `passed`, `not_declared`, `not_agreed`, `failed` or `unfinished`, when it ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gate: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gate_log: Option<String>,
-    /// What became of the notice to each co-author.
     pub notices: Vec<String>,
 }
 
@@ -149,9 +132,6 @@ fn plural(count: usize) -> String {
     }
 }
 
-/// Commit the files `names` whole as they are on disk, for `sender`,
-/// once no other session is writing one of them (waiting up to `wait`), and
-/// only if `gate` passes on exactly the commit.
 pub fn commit_shared(
     state_dir: &Path,
     root: &Path,
@@ -290,8 +270,6 @@ pub fn commit_shared(
 
 const GATE_REFUSED: &str = "the declared gate refused the commit";
 
-/// The named files other sessions are writing now: the holders an
-/// admission of them would meet.
 fn writing(
     state_dir: &Path,
     me: &str,
@@ -325,7 +303,6 @@ fn writing(
         .collect())
 }
 
-/// The other sessions whose uncommitted lines `files` hold, with where.
 fn credit(
     me: &str,
     root: &Path,
@@ -387,8 +364,6 @@ fn with_trailers(message: &str, co_authors: &[CoAuthor]) -> String {
     format!("{}\n\n{}", message.trim_end(), trailers.join("\n"))
 }
 
-/// After the commit: the shared index takes the committed files, and the
-/// journal forgets every session's lines in them, now committed.
 fn finish(
     state_dir: &Path,
     root: &Path,
@@ -421,14 +396,10 @@ fn finish(
         .filter(|entry| paths.contains(&entry.path))
         .collect();
     let sessions: BTreeSet<String> = read.iter().map(|entry| entry.session_id.clone()).collect();
-    // Only the writes this commit read: one made while the gate ran is a
-    // co-author's newer change, still its own.
     let until = read.iter().map(|entry| entry.at_ms).max().unwrap_or(0);
     journal::forget_until(state_dir, root, &sessions, &paths, until);
 }
 
-/// Tell each live co-author its lines are committed, so it does not commit
-/// them again.
 fn tell(
     state_dir: &Path,
     workspace: &str,

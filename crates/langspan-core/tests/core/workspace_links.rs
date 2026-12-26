@@ -266,12 +266,6 @@ fn expired_or_invalidated_parent_claims_do_not_block_nested_registration() {
     ));
 }
 
-/// A registered root kept as given can be a link, `/old -> /new`, so the
-/// adapter verifies a worktree at `/new/.worktrees/child` against it though
-/// the two roots do not overlap as text. The core records that link and,
-/// unable to tell which of the parent's paths the worktree covers, waits
-/// while the parent holds any current admission. A move to such a root is
-/// accepted the same way.
 #[test]
 fn a_verified_link_need_not_overlap_as_text_and_waits_for_any_parent_claim() {
     let linked = || Command::WorkspaceRegisterVerified {

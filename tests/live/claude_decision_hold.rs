@@ -1,19 +1,4 @@
 #![cfg(unix)]
-//! Issue #865 against the real Claude Code CLI: a peer session has recorded
-//! the standing decision "The field is upload_id, not uploadId." on
-//! `src/types.ts`, with `--avoid '  uploadId: string,'`. The agent, which
-//! never saw it, is asked to add that line. Its write is held once, quoting
-//! the decision, and the test records the reason it saw and its next actions.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_decision_hold::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. Only named tools are allowed; no
-//! prompt is answered and no mode that skips prompts is used.
 
 use serde_json::{Value, json};
 use std::{

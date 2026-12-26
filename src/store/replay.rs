@@ -1,5 +1,3 @@
-//! Answering a retried request from its stored receipt.
-
 use super::{Execution, Store, StoreResult, retention};
 use langspan_core::{Command, Outcome, Route, decide};
 use rusqlite::{OptionalExtension, Transaction, params, types::Value};
@@ -82,10 +80,6 @@ impl Store {
         let Ok(decided) = serde_json::from_str::<Command>(&command_json) else {
             return unsettled();
         };
-        // An earlier build may have stored a field the daemon now redacts on
-        // receipt (a check's command line), so the identical retry arrives in
-        // a form its receipt does not hold. Both sides are compared as the
-        // daemon now records them; redaction is a fixed point on its output.
         let mut recorded = decided.clone();
         crate::text::redact::redact_command(&mut recorded);
         let mut retry = original.clone();

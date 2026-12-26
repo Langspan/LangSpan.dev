@@ -1,12 +1,8 @@
-//! A peer's task line: told once, for as long as the peer runs.
-
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
 use crate::{LivenessStatus, PeerWork, State};
 
-/// A peer's task line: its declared intent, or else the line taken from its
-/// prompt.
 fn task<'a>(intent: Option<&'a str>, summary: Option<&'a str>) -> Option<&'a str> {
     intent
         .filter(|task| !task.is_empty())
@@ -34,16 +30,11 @@ fn peer_task_key(session: &(impl Borrow<str> + ?Sized), line: &str) -> u64 {
     super::peer_item_key(session, "task", line)
 }
 
-/// The key of `peer`'s task line, apart from the peer's own line (issue
-/// #880), so a change in whether the peer runs is told without its task.
 pub(super) fn task_key(peer: &PeerWork) -> Option<u64> {
     let line = task(peer.intent.as_deref(), peer.summary.as_deref());
     line.map(|line| peer_task_key(&peer.session_id, line))
 }
 
-/// `keys`, with each task-line key in `told` of a peer still running. Told
-/// once per peer, it outlasts a briefing that leaves the peer out and goes
-/// when the peer ends; a changed task has a key of its own.
 pub(super) fn keep_told(
     state: &State,
     now_ms: u64,

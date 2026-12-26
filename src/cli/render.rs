@@ -1,5 +1,3 @@
-//! What the `langspan` command prints.
-
 mod at_work;
 mod decisions;
 mod graph;
@@ -19,7 +17,6 @@ use state::print_status;
 use std::path::Path;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
-/// How long ago, for a person: seconds, minutes, hours or days.
 fn ago(ms: u64) -> String {
     match ms / 1000 {
         seconds @ 0..=89 => format!("{seconds}s ago"),
@@ -29,7 +26,6 @@ fn ago(ms: u64) -> String {
     }
 }
 
-/// A write held until its session is told of these changes (issue #881).
 fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
     println!("Interface change not told before; no files admitted. Told now:");
     for impact in changes {

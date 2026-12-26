@@ -1,4 +1,3 @@
-//! Process-incarnation observations; no credentials or process arguments are read.
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
@@ -11,7 +10,6 @@ pub(crate) mod terminal_scratch;
 
 use std::time::Duration;
 
-/// A process listing that has not finished by then is stopped.
 pub(crate) const LISTING_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const STOP_LISTING_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -82,11 +80,6 @@ mod linux {
     }
 }
 
-/// macOS: the kernel's process table (`sysctl` `KERN_PROC`) as `/bin/ps`
-/// reports it, since LangSpan's own code stays free of `unsafe` and so
-/// cannot call `proc_pidinfo` itself. Only the ID, parent, owner, state,
-/// start time and accounting name are asked for; never arguments or
-/// environment. The child has a clean environment, no input and a deadline.
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
@@ -102,7 +95,6 @@ mod macos {
         pub name: String,
         pub zombie: bool,
     }
-    /// One `ps` run's output is at most this; a longer one is an error.
     const OUTPUT_LIMIT: usize = 1024 * 1024;
     fn ps(select: &[&str], timeout: Duration) -> io::Result<String> {
         let mut args = select.to_vec();
@@ -110,7 +102,6 @@ mod macos {
         listing("/bin/ps", &args, timeout)
     }
 
-    /// Runs one listing program, stopped after `timeout`, and returns its whole output.
     pub(super) fn listing(program: &str, args: &[&str], timeout: Duration) -> io::Result<String> {
         use super::bounded::{self, BoundedOutput, Capture, Environment, RunError};
         let output = bounded::run_program(
@@ -141,9 +132,6 @@ mod macos {
                 "process listing timed out",
             ));
         };
-        // `ps -p` exits 1, listing nothing, when none of the processes
-        // exists; any other failure, or a signal, leaves the table
-        // incomplete, and a process missing from it would read as exited.
         let none_found = status.code() == Some(1) && bytes.is_empty();
         if !status.success() && !none_found {
             return Err(io::Error::other(format!(
@@ -154,8 +142,6 @@ mod macos {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "process listing not UTF-8"))
     }
 
-    /// One line: `PID PPID UID STATE Www Mmm dd hh:mm:ss yyyy NAME`, the
-    /// name last because it may hold spaces.
     pub(crate) fn parse(line: &str) -> Option<Sample> {
         let mut rest = line.trim();
         let mut fields = Vec::with_capacity(9);
@@ -183,7 +169,6 @@ mod macos {
         })
     }
 
-    /// The listed processes, by ID. A process that is gone is absent.
     pub(crate) fn samples(pids: &[u32]) -> io::Result<BTreeMap<u32, Sample>> {
         let list: Vec<String> = pids
             .iter()
@@ -214,8 +199,6 @@ mod macos {
         own(sample)
     }
 
-    /// This user's processes only: an ancestor owned by anyone else ends
-    /// the walk.
     pub(crate) fn own_processes(timeout: Duration) -> io::Result<BTreeMap<u32, Sample>> {
         let uid = rustix::process::geteuid().as_raw().to_string();
         let text = ps(&["-x", "-U", &uid], timeout)?;
@@ -274,9 +257,6 @@ pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
     }
 }
 
-/// What one sample says of the incarnation `process`: a different
-/// incarnation in its PID, or a zombie, is the one that exited; a sample that
-/// could not be read, or of another user's process, says nothing.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn status_of(
     process: &ProcessIdentity,
@@ -297,8 +277,6 @@ pub fn probe(process: &ProcessIdentity) -> LivenessStatus {
         .unwrap_or(LivenessStatus::Unknown)
 }
 
-/// Each process's status, in order. On macOS one process listing answers
-/// for all of them; its failure leaves every one `Unknown`, never `Exited`.
 pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
     #[cfg(target_os = "linux")]
     {
@@ -423,12 +401,6 @@ mod host_name_tests {
     }
 }
 
-/// Only accept a recognized native host ancestor, never the short-lived hook or
-/// shell itself. Ambiguous process trees remain unknown and can be attached
-/// explicitly through the CLI. Other processes' arguments and environment are
-/// never inspected. A test names the host it simulates in
-/// `LANGSPAN_TEST_HOST_PID`, or none with an empty value, so a suite run inside
-/// a real host's session does not find that host (issue #1145). `None`: no table.
 pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         let Ok(pid) = pid.parse() else {
@@ -447,7 +419,6 @@ pub(crate) fn host_parent(source: &str) -> Option<Option<ProcessIdentity>> {
     Some(above.find_map(|(process, name)| is_host(source, &name).then_some(process)))
 }
 
-/// What an agent's host sets for every command it runs.
 const HOSTS: [(&str, &[&str]); 4] = [
     ("claude-code", &["CLAUDECODE", "AI_AGENT"]),
     ("codex", &["CODEX_THREAD_ID"]),
@@ -467,7 +438,6 @@ pub(crate) fn is_agent(name: &str) -> bool {
     HOSTS.iter().any(|(host, _)| is_host(host, name))
 }
 
-/// Whether an agent's host is among this process's ancestors, if known.
 pub(crate) fn started_by_agent() -> Option<bool> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return Some(!pid.is_empty());
@@ -476,16 +446,11 @@ pub(crate) fn started_by_agent() -> Option<bool> {
     Some(above.iter().any(|(_, name)| is_agent(name)))
 }
 
-/// Whether a host's marker is set and there is no terminal, as in a process
-/// that left its host. A person's program has both when an agent started it,
-/// such as an editor that pushes later.
 pub(crate) fn marked() -> bool {
     use std::io::IsTerminal;
     marker() && !std::io::stderr().is_terminal()
 }
 
-/// Whether what a person has to agree to must be refused: an agent started
-/// this, or nobody can tell who did, as for a command that outlived its shell.
 pub(crate) fn may_be_an_agents() -> bool {
     if marker() || crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID").is_ok() {
         return marker() || started_by_agent() != Some(false);
@@ -545,10 +510,6 @@ fn select_caller_host(
     (!parent_zombie).then_some(parent_identity)
 }
 
-/// The ancestor process that launched this hook: the immediate parent, or its
-/// parent when the hook was invoked through a one-shot shell wrapper (`sh -c`).
-/// Used to tell whether a later CLI call runs under the same host process tree
-/// (issue #1013). Returns `None` when the process table cannot be read.
 pub(crate) fn caller_host() -> Option<ProcessIdentity> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -577,9 +538,6 @@ pub(crate) fn caller_host() -> Option<ProcessIdentity> {
     }
 }
 
-/// This user's processes as (`pid`, `parent`, arguments joined by
-/// spaces), or `None` when the whole table cannot be read: a process left
-/// out would read as one that ended.
 pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, String)>> {
     #[cfg(target_os = "macos")]
     {
@@ -644,10 +602,6 @@ pub(crate) fn own_command_lines(timeout: Duration) -> Option<Vec<(u32, u32, Stri
     }
 }
 
-/// Up to `max_depth` live ancestors of the current process, nearest first,
-/// and the parent of the last one.
-/// Returns `None` when the process table cannot be read (for example, a sandbox
-/// that blocks `/bin/ps` on macOS).
 pub(crate) fn ancestors(
     max_depth: usize,
     timeout: Duration,
@@ -729,8 +683,6 @@ mod macos_tests {
         assert_eq!(error.to_string(), "process listing exceeds bound");
     }
 
-    /// A listing that fails or is killed part-way is no listing: its
-    /// partial output must never read as "these processes are gone".
     #[test]
     fn a_failed_or_killed_listing_is_an_error_not_an_empty_table() {
         for script in [
@@ -758,8 +710,6 @@ mod macos_tests {
         );
     }
 
-    /// The real `ps` really does exit 1 for a process that is not there,
-    /// and that probe still says `exited`.
     #[test]
     fn a_listing_of_only_missing_processes_is_empty() {
         assert!(macos::samples(&[u32::MAX - 1]).unwrap().is_empty());
@@ -802,7 +752,6 @@ mod tests {
         assert!(identify(0).is_err());
     }
 
-    /// Process 1 belongs to the superuser.
     #[test]
     fn another_users_process_is_refused_and_unknown_and_a_reused_pid_exited() {
         if rustix::process::geteuid().is_root() {
@@ -822,7 +771,6 @@ mod tests {
         assert_eq!(probe(&theirs), LivenessStatus::Unknown);
     }
 
-    /// One listing answers for several processes, each in order.
     #[test]
     fn several_processes_are_probed_at_once() {
         let mut child = Command::new("sleep")

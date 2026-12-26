@@ -1,10 +1,8 @@
-//! Issue #97. The same oracle can run against revisions on both sides of the fix.
 use super::records;
 use langspan_core::{Command, Event, State, apply, decide};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Each pair names a session and the final disposition of one distinct admission.
 pub(super) fn check(rows: &[(u8, &str)]) {
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
@@ -27,7 +25,6 @@ pub(super) fn check(rows: &[(u8, &str)]) {
             .apply(&mut state)
             .unwrap();
         }
-        // Read the stable wire fields so older records exercise their defaults.
         let lease = serde_json::from_value(json!({
             "generation": 1, "lease_id": id, "session_id": session, "workspace_id": "w",
             "expires_at_ms": if disposition == "expired" { 10 } else { 1000 },

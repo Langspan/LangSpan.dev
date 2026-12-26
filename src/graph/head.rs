@@ -1,7 +1,3 @@
-//! The head graph: each changed file's exported symbols compared with
-//! its version at `HEAD` (roadmap C7), and the bounded retries of reads
-//! that may pass later.
-
 use super::write::delete_for_path;
 use super::*;
 use crate::git::oid::Oid;
@@ -18,12 +14,6 @@ const BLOBS_PER_PASS: usize = 200;
 type InflightEntry = (String, &'static str, String, Option<String>, bool);
 
 impl Index {
-    /// Bring the workspace's in-flight set up to the scan (roadmap C7): for
-    /// each file that differs from `HEAD` and is indexed at its scanned
-    /// content, the exported symbols that `HEAD` lacks or has with another
-    /// signature. Reads at most `BLOBS_PER_PASS` blobs from Git and stops when
-    /// `time` is up. Returns whether nothing was left to compare or retry when
-    /// it began.
     pub(super) fn update_inflight(
         &mut self,
         workspace_id: &str,
@@ -143,9 +133,6 @@ impl Index {
         Ok(settled)
     }
 
-    /// Exported symbols indexed for `path` that `head` lacks or exports with a
-    /// different token signature, paired with any rename source from `head`
-    /// and whether `(name, kind)` is new to `head`.
     fn diff_head(
         &self,
         workspace_id: &str,
@@ -190,8 +177,6 @@ impl Index {
             .collect())
     }
 
-    /// The workspace's in-flight symbols after `after`, in path, name, kind and
-    /// signature order, at most `limit`.
     pub(crate) fn inflight_after(
         &self,
         workspace_id: &str,
@@ -210,8 +195,6 @@ impl Index {
         )
     }
 
-    /// Whether `name` is defined or mentioned in more than `max_files` distinct
-    /// files of `workspace_id` (issue #952, matching #945's prompt-target bound).
     pub(crate) fn name_in_more_than(
         &self,
         workspace_id: &str,
@@ -229,9 +212,6 @@ impl Index {
     }
 }
 
-/// The structure of `path`'s blob `object` at `HEAD`, read raw from Git within
-/// the parse bound. `None` is terminal for this blob (oversized or partial);
-/// `HeadUnread` is retried within `Retries`' bound.
 fn head_graph(
     root: &Path,
     path: &str,
@@ -269,8 +249,6 @@ fn head_graph(
         .filter(|g| !g.partial))
 }
 
-/// Tokenize a signature of `path`'s language so whitespace between tokens never
-/// counts and never joins adjacent words (review comment 4704678366).
 pub(super) fn signature_tokens(path: &str, signature: &str) -> Vec<Vec<u8>> {
     use crate::text::source_tokens::{self, Language as Tokens};
     let language = match Language::for_path(path) {
@@ -285,16 +263,10 @@ pub(super) fn signature_tokens(path: &str, signature: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// One in-flight symbol as the index holds it: `(path, name, kind, signature,
-/// renamed_from)`.
 pub type InflightRow = (String, String, String, String, Option<String>);
 
-/// Git did not give `head_graph` the blob; retried within `Retries`' bound.
 struct HeadUnread;
 
-/// Per-stage transient read failures for one workspace, retried with
-/// exponential backoff in passes up to `ATTEMPTS` and ordered after untried
-/// versions so failing files never starve healthy ones.
 pub(super) struct Retries {
     workspace_id: String,
     stage: &'static str,
@@ -305,7 +277,6 @@ pub(super) struct Retries {
 impl Retries {
     pub(super) const INDEX: &'static str = "index";
     pub(super) const COMPARE: &'static str = "compare";
-    /// Failures after which a version is given up on until it changes (~160 passes).
     pub(super) const ATTEMPTS: u32 = 10;
     const MAX_WAIT: i64 = 32;
 
@@ -332,8 +303,6 @@ impl Retries {
         })
     }
 
-    /// Whether every one of `items` was given up on at its present version, so
-    /// no later pass will try one again.
     pub(super) fn exhausted<T>(&self, items: &[(T, &str, String)]) -> bool {
         items.iter().all(|(_, path, version)| {
             self.by_path
@@ -344,8 +313,6 @@ impl Retries {
         })
     }
 
-    /// Untried items first in input order, then due retries with fewest
-    /// failures first; waiting or exhausted versions are omitted.
     pub(super) fn order<'a, T>(
         &self,
         items: impl IntoIterator<Item = (T, &'a str, String)>,
@@ -363,7 +330,6 @@ impl Retries {
         due
     }
 
-    /// Record one more failure of `version`; returns whether `ATTEMPTS` was reached.
     pub(super) fn failed(
         &self,
         connection: &Connection,
@@ -377,7 +343,6 @@ impl Retries {
         Ok(failures >= Self::ATTEMPTS)
     }
 
-    /// Mark `version` unreadable until it changes.
     pub(super) fn give_up(
         &self,
         connection: &Connection,
@@ -411,7 +376,6 @@ impl Retries {
         Ok(())
     }
 
-    /// Clear any retry entry for `path` after a successful read.
     pub(super) fn clear(&self, connection: &Connection, path: &str) -> Result<(), Failure> {
         if self.by_path.contains_key(path) {
             connection.execute(

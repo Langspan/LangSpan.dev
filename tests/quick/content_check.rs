@@ -1,9 +1,4 @@
 #![cfg(unix)]
-//! `gate-checks content` refuses a symbolic link to an absolute path: it
-//! names one machine's files, and v0.16.0 shipped one.
-//!
-//! The check runs on a real temporary tree, since what it reads is the file
-//! system's own links.
 
 use crate::support;
 
@@ -22,8 +17,6 @@ impl Drop for Tree {
     }
 }
 
-/// A tree that passes the check: the licence it requires and a relative
-/// link, which stays inside the tree.
 fn tree(name: &str) -> Tree {
     let dir = std::env::temp_dir().join(format!("content-check-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

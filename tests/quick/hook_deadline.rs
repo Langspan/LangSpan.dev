@@ -38,10 +38,6 @@ fn stalled_host_input_consumes_the_same_hook_budget() {
     assert_eq!(diagnostic["coverage"], "timeout");
 }
 
-/// Review finding on PR #30: with the observation spool present, a tool hook
-/// first asks whether the coordinator accepts a connection. A coordinator
-/// that stopped accepting, with its listen backlog full, must not hold the
-/// hook past its budget: on Linux a blocking connect waits there forever.
 #[test]
 fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
     use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};

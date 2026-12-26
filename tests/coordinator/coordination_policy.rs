@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Coordination policies (roadmap B28, ADR 0036) through the real hook
-//! executable, a real daemon and a real Git checkout: a wait for a current
-//! holder, and the refusals no setting makes anything else.
 
 use serde_json::{Value, json};
 use std::{
@@ -142,8 +139,6 @@ impl Fixture {
     fn write_input(&self, file: &str, content: &str) -> Value {
         json!({"file_path": self.work().join(file), "content": content})
     }
-    /// Alice's Claude Code write of `a.txt`, admitted and still open, as at
-    /// a permission prompt.
     fn alice_holds(&self, call: &str) {
         let path = self.work().join("a.txt");
         assert_eq!(
@@ -169,7 +164,6 @@ impl Fixture {
         );
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
     }
-    /// Alice's held write ends: written and reported, or failed and reported.
     fn alice_ends(&self, call: &str, written: bool) {
         let input = self.write_input("a.txt", "alice\n");
         let phase = if written {
@@ -197,8 +191,6 @@ impl Fixture {
         }
         self.hook("codex", budget, &event)
     }
-    /// A Claude Code `Write` PreToolUse (no automatic Read: callers that
-    /// need an admitted write of a present file record a Read themselves).
     fn claude_write(
         &self,
         session: &str,
@@ -214,7 +206,6 @@ impl Fixture {
             &self.claude_event(session, call, "PreToolUse", "Write", input),
         )
     }
-    /// A complete Claude Code edit: admitted, written, reported.
     fn claude_edit(&self, session: &str, file: &str, old: &str, new: &str) -> Run {
         let call = self.call();
         let path = self.work().join(file);
@@ -270,10 +261,6 @@ impl Fixture {
             ),
         )
     }
-    /// Returns once the hook run `run` of `session` (`vendor.id`) has
-    /// reached the coordinator and then gone on waiting for 400 ms, twice
-    /// the 200 ms a test finds recorded as waited. Its session is registered
-    /// before it asks for the admission it waits on.
     fn waits(&self, session: &str, run: &std::thread::ScopedJoinHandle<'_, Run>) {
         support::event_recorded(
             &self.base.join("state"),
@@ -300,8 +287,6 @@ impl Fixture {
         );
         assert_eq!(code, 0, "{text}");
     }
-    /// Every recorded event of the given types, as `langspan events --json`
-    /// prints them.
     fn events(&self, types: &[&str]) -> Vec<Value> {
         let (code, text) = self.cli(&["events", "--limit", "1000", "--json"]);
         assert_eq!(code, 0, "{text}");
@@ -322,9 +307,6 @@ impl Drop for Fixture {
     }
 }
 
-/// The issue's example: Bob's Codex edit waits while Alice's held write sits
-/// at a permission prompt; her write fails without changing the file, so his
-/// edit is admitted and his post-tool run completes that admission.
 #[test]
 fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_unchanged() {
     let f = Fixture::with_long_wait();
@@ -360,9 +342,6 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
     assert!(f.events(&["write_refused"]).is_empty());
 }
 
-/// Review follow-up #244: the host delivers Bob's pre-tool event again
-/// after his wait admitted it, and gets the same admission, not a
-/// historical conflict.
 #[test]
 fn a_pre_tool_event_delivered_again_after_a_wait_keeps_its_admission() {
     let f = Fixture::with_long_wait();
@@ -380,13 +359,6 @@ fn a_pre_tool_event_delivered_again_after_a_wait_keeps_its_admission() {
     assert_eq!(f.events(&["write_waited"]).len(), 1);
 }
 
-/// Review follow-up #244: while Bob waits, `a.txt` stops being the version
-/// his edit was planned against: it becomes a directory or a symlink, grows
-/// past the 4 MiB version bound, or is removed. Each is refused as a stale
-/// base naming the file, never admitted as unchanged; the same call
-/// delivered again gets the same refusal, and a retry is not refused for it
-/// again. A real daemon, hook and files: what is verified is the file read
-/// after a concurrent holder lets go.
 #[test]
 fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
     for (reason, result) in [
@@ -398,8 +370,6 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
         let f = Fixture::with_long_wait();
         f.wait_policy(&["--wait-ms", "2000"]);
         f.alice_holds("alice-1");
-        // Prepare auxiliary files before Bob starts waiting so disk writes do
-        // not consume Bob's 2 s conflict wait window.
         if reason == "symlink" {
             fs::write(f.work().join("elsewhere.txt"), "other\n").unwrap();
         }
@@ -499,8 +469,6 @@ fn two_hooks_at_once_wait_together_and_give_one_answer() {
     }
 }
 
-/// A holder that never lets go: the wait ends with today's conflict
-/// refusal, saying how long it waited, before the hook's deadline.
 #[test]
 fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadline() {
     let f = Fixture::new();
@@ -539,10 +507,6 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     assert_eq!(f.events(&["write_waited"]).len(), 2);
 }
 
-/// The holder writes the file during the wait: the edit was planned
-/// against content that is gone, so it is refused as stale, naming the
-/// path. The retry is admitted, and the refusal is settled with the time
-/// it took.
 #[test]
 fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
     let f = Fixture::with_long_wait();
@@ -680,10 +644,6 @@ fn a_waiting_edit_to_an_intervening_writers_line_is_refused_once() {
     assert_eq!(f.events(&["write_refused"]).len(), 1);
 }
 
-/// Review follow-up #244: the host delivers Bob's pre-tool event again
-/// after his wait ended in a stale refusal, and gets that refusal again,
-/// not "historical conflict". A real daemon and hook: what is verified is
-/// the refusal kept in the state directory across two hook processes.
 #[test]
 fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
     let f = Fixture::with_long_wait();
@@ -702,7 +662,6 @@ fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
     assert_eq!(f.events(&["write_waited"]).len(), 1);
 }
 
-/// `refuse` restores today's behavior; every other kind is fixed.
 #[test]
 fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() {
     let f = Fixture::new();
@@ -782,8 +741,6 @@ fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() 
     assert!(text.contains("unknown case"), "{text}");
 }
 
-/// With the wait policy on, a file another session does not hold is
-/// admitted at once.
 #[test]
 fn a_write_of_a_file_nobody_holds_never_waits() {
     let f = Fixture::new();
@@ -796,8 +753,6 @@ fn a_write_of_a_file_nobody_holds_never_waits() {
     assert!(f.events(&["write_waited"]).is_empty());
 }
 
-/// The refusals no setting changes, with the conflict policy at `wait`:
-/// a stale source, unread lines and a commit hold.
 #[test]
 fn stale_source_unread_lines_and_commit_holds_stay_refusals_with_a_wait_set() {
     let f = Fixture::new();

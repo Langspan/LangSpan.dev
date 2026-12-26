@@ -1,7 +1,3 @@
-//! Two edits of one file are admitted together only when both name regions
-//! and the regions cannot touch the same code: different symbols (neither
-//! inside the other), or disjoint line ranges located in the same version of
-//! the file. Anything else conflicts exactly as a whole-file admission.
 use crate::records;
 
 use langspan_core::{
@@ -101,8 +97,6 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
     }
 }
 
-/// An edit of `src/lib.rs` whose base on disk is `digest`, with `regions`
-/// located in that version, or the whole file when `regions` is `None`.
 fn edit(session: &str, id: &str, digest: &str, regions: Option<Vec<Region>>) -> Command {
     admit(
         session,
@@ -128,7 +122,6 @@ fn holders(outcome: &Outcome) -> &[langspan_core::Conflict] {
     }
 }
 
-/// Alice holds `first`; Bob asks for `second`. Returns Bob's outcome.
 fn pair(first: (&str, Option<Vec<Region>>), second: (&str, Option<Vec<Region>>)) -> Outcome {
     let mut state = ready();
     admitted(&run(

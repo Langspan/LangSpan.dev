@@ -1,14 +1,4 @@
 #![cfg(target_os = "macos")]
-//! The local commands open no network connection (roadmap I5, ADR 0025: no
-//! self-update, no call the docs do not name). The operating system is what
-//! is verified, so this runs a real coordinator and the real binary under
-//! `sandbox-exec` with every IP connection, bind and listener, loopback
-//! included, denied; Unix sockets and files stay allowed. A command that
-//! tried a connection would fail or hang. A control first proves the
-//! sandbox blocks a loopback connection a plain process can make.
-//!
-//! Not run here: `remote`, which exists to reach a Git remote, and `land`,
-//! which fetches and pushes.
 
 use crate::support;
 

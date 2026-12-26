@@ -1,5 +1,3 @@
-//! Coordination policies (roadmap B28, ADR 0036): the table, the one
-//! setting, the refusal a wait defers, and how a refusal is settled.
 use crate::records;
 
 use langspan_core::{
@@ -344,9 +342,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
     }
 }
 
-/// Issue #244: a file the hook can no longer read after the wait has no
-/// version to keep. The wait is a stale-base refusal, counted and settled
-/// like any other; only the files that could be read become known versions.
 #[test]
 fn a_file_unreadable_after_a_wait_is_a_stale_refusal_with_no_version_kept() {
     let mut state = ready();

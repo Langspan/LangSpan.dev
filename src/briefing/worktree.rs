@@ -1,9 +1,6 @@
-//! How a briefing names a peer's worktree (issue #674).
-
 use crate::text::quoted;
 use std::path::Path;
 
-/// Quote a peer's worktree, using a relative path from `own_root` when shorter.
 pub(crate) fn text(root: &str, own_root: Option<&str>) -> String {
     let relative = own_root.filter(|own| *own != root).and_then(|own| {
         let to: Vec<_> = Path::new(root).components().collect();

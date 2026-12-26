@@ -1,32 +1,16 @@
-//! State snapshots: a replayed `State` compared with a committed JSON file.
-//!
-//! The snapshot holds the serialized state and every field the state leaves
-//! out of its replies (`#[serde(skip)]`), so a change to any part of what
-//! `apply` derives shows. To change a snapshot on purpose, run the test with
-//! `LANGSPAN_UPDATE_GOLDEN=1`, which rewrites it from the replay, then read
-//! `git diff` and say in the pull request why the state changed: a refresh
-//! nobody explains hides the regression this test exists to catch.
-
 use langspan_core::{SnapshotRecord, State};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// The environment variable that rewrites snapshots instead of comparing.
 pub const UPDATE: &str = "LANGSPAN_UPDATE_GOLDEN";
 
-/// Lines of difference a failure shows, at most.
 const SHOWN: usize = 40;
 
-/// `state` as pretty JSON with its derived fields, ending in a newline.
 pub fn state_json(state: &State) -> String {
     let value = serde_json::to_value(SnapshotRecord::of(state)).expect("a state serializes");
     serde_json::to_string_pretty(&sorted(value)).expect("a state serializes") + "\n"
 }
 
-/// `value` with every object's keys in sorted order. The workspace build
-/// enables serde_json's `preserve_order` (the root crate needs it) and
-/// `langspan-core` alone does not, so without this the same replay prints
-/// struct fields in declaration order in one build and sorted in the other.
 fn sorted(value: Value) -> Value {
     match value {
         Value::Object(fields) => {
@@ -39,16 +23,12 @@ fn sorted(value: Value) -> Value {
     }
 }
 
-/// Compare `actual` with the file at `path`, or rewrite the file when
-/// `LANGSPAN_UPDATE_GOLDEN` is set. A mismatch panics with the lines that
-/// differ and how to refresh.
 pub fn check(path: &Path, actual: &str) {
     if let Some(difference) = differs(path, actual) {
         panic!("{difference}");
     }
 }
 
-/// As `check`, returning the mismatch instead of panicking.
 pub fn differs(path: &Path, actual: &str) -> Option<String> {
     let relative = path
         .strip_prefix(env!("CARGO_MANIFEST_DIR"))
@@ -79,7 +59,6 @@ pub fn differs(path: &Path, actual: &str) -> Option<String> {
     ))
 }
 
-/// The lines between the longest common start and end of the two texts.
 fn difference(expected: &str, actual: &str) -> String {
     let old: Vec<&str> = expected.lines().collect();
     let new: Vec<&str> = actual.lines().collect();

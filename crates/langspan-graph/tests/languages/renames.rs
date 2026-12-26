@@ -1,13 +1,7 @@
-//! A rename in one file transition (roadmap B10, D7): an exported function
-//! or method that goes, and one of the same kind and parameter list that
-//! comes under a new name with the same body or at the same lines, is one
-//! rename, not a removal and an addition.
 use langspan_graph::{
     Change, FileGraph, Language, RenameEvidence, SymbolChange, diff, digest_blocks, extract,
 };
 
-/// The caller supplies the digest; the crate never hashes. The text itself
-/// stands in for one here.
 fn version(language: Language, source: &str) -> FileGraph {
     let mut graph = extract(language, source.as_bytes()).unwrap();
     digest_blocks(&mut graph, source.as_bytes(), |bytes| {

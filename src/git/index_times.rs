@@ -1,16 +1,7 @@
-//! The times Git noted in an index of the files and directories it looked at
-//! (gitformat-index).
-
 const STAT: usize = 36;
 const CACHE: &[u8] = b"UNTR";
-/// The rest is in another file. Git writes this part first.
 const SPLIT: &[u8] = b"link";
 
-/// Whether a later change to anything noted would show. Git compares change
-/// times by the second, so one in the second already noted would not, once
-/// the modification time is put back; unless that is no earlier than the
-/// index, when Git looks again. `None` when there is no untracked cache or
-/// something here is not as Git writes it.
 pub(crate) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
     let noted = |stat: &mut Bytes<'_>| {
         let changed = stat.number()?;
@@ -113,7 +104,6 @@ impl<'a> Bytes<'a> {
         Some(())
     }
 
-    /// The length of the text before the next NUL, both taken.
     fn name(&mut self) -> Option<usize> {
         let length = self.0.iter().position(|byte| *byte == 0)?;
         self.take(length + 1)?;
@@ -130,8 +120,6 @@ impl<'a> Bytes<'a> {
         Some(value)
     }
 
-    /// How many bits are set in a compressed (EWAH) bitmap: runs, each a word
-    /// that tells their value and length, then words as they are.
     fn bits(&mut self) -> Option<u64> {
         self.take(4)?;
         let count = usize::try_from(self.number()?).ok()?;

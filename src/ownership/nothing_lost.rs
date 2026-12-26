@@ -1,5 +1,3 @@
-//! Nothing deletes an agent's folder without asking here; what cannot be read is not safe.
-
 use super::{
     line_authors::sent_from,
     own_folder::{GIVEN, PLAN, RETURNED, SETTLED, all_folders, below, own_place},
@@ -212,7 +210,6 @@ pub(crate) fn let_go(agents: &Agents, days: Option<u32>) -> Result<(), Error> {
     Ok(agents.forget()?)
 }
 
-/// Whether nobody can lose a file there any more. One that was moved away to go comes back first.
 fn is_gone(folder: &Path) -> bool {
     let given = agents::ours_of(folder).map(|ours| ours.join(GIVEN));
     if let (Some(going), true) = (agents::hidden(folder), given.is_some_and(|at| at.exists())) {
@@ -253,7 +250,6 @@ pub(crate) fn let_all_go(state_dir: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Put aside, let go by a purge that then stopped, or a file beside the folders.
 pub(crate) fn without_notes(state_dir: &Path) -> Vec<PathBuf> {
     let kinds = [agents::FOLDERS, agents::CODEX_FOLDERS].map(|kind| state_dir.join(kind));
     let all = kinds.iter().flat_map(|kind| below(kind));

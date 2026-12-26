@@ -1,5 +1,3 @@
-//! `langspan install`, `uninstall` and `setup`.
-
 mod grok_flag;
 mod overview;
 mod own_folders;
@@ -22,8 +20,6 @@ fn left_in_project(install: bool) -> Vec<String> {
     left.into_iter().collect()
 }
 
-/// The options a user-level install writes into every hook command, read
-/// before the rest are checked; the executable is filled in once known.
 fn keeps_prompts_private(home: &UserHome) -> bool {
     use crate::install::{self as hooks, UserRegistration, Vendor};
     type Read<'a> = &'a dyn Fn(&serde_json::Value) -> Option<UserRegistration>;
@@ -56,8 +52,6 @@ fn user_hook_options(
 }
 
 enum Planned {
-    /// The existing value, the planned value, and what a dry run shows in
-    /// place of the whole planned file, if not all of it.
     Json(Option<serde_json::Value>, serde_json::Value, Option<String>),
     Text(Option<String>, String, Option<String>),
 }
@@ -79,9 +73,6 @@ impl RemovePolicy {
     }
 }
 
-/// A file's path, its plan, the bytes the plan was made from, how to make
-/// it again from other bytes, and, on uninstall of a file LangSpan may have
-/// created, which planned bytes mean nothing is left so the file is removed.
 struct FilePlan<'a> {
     path: PathBuf,
     tool: &'static str,
@@ -92,7 +83,6 @@ struct FilePlan<'a> {
     remove: RemovePolicy,
 }
 
-/// What was not done. Without a tool's hooks or tools the command fails.
 #[derive(Default)]
 struct Missing {
     install: bool,
@@ -164,12 +154,9 @@ fn unless_without(without: &[String], code: u8) -> Result<u8, crate::Error> {
     }
 }
 
-/// How `user_install` runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
-    /// Show the plan and how to apply it.
     DryRun,
-    /// `setup`'s plan: each file's text or a line for it, with landing or without.
     InSetup {
         verbose: bool,
         lands: bool,
@@ -181,8 +168,6 @@ pub(crate) enum Mode {
     },
 }
 
-/// Selects detected hosts for this coordinator. A named host remains an
-/// explicit choice, and one with an unreadable file is planned file by file.
 fn found_hosts(
     home: &UserHome,
     state_dir: &std::path::Path,
@@ -341,9 +326,6 @@ fn hooks_removed_when(install: bool) -> RemovePolicy {
     }
 }
 
-/// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
-/// for each chosen host, and on uninstall the coordinator.
-/// Every file is planned before anything is written, and none stops another.
 fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
@@ -765,7 +747,6 @@ fn show_grok_import(home: &UserHome) {
     }
 }
 
-/// A hook that finds no coordinator starts one; so it does beside an older one.
 pub(crate) fn start_for_a_hook() {
     start_on_demand(Some(one_beside_an_older_build));
 }
@@ -837,9 +818,6 @@ fn start_for(
         .unwrap_or_else(|error| Outcome::Failed(format!("cannot find this executable: {error}")))
 }
 
-/// `setup`: one plan for the user-level install with the skill, the
-/// state directory; one question; then the install, a running coordinator
-/// and `doctor`.
 pub(crate) fn setup(
     options: &mut BTreeMap<String, String>,
     json: bool,
@@ -1110,7 +1088,6 @@ fn next_steps(tools: &str) {
 const HOW_TO_WORK: &str =
     "Use your tools as always: LangSpan tells each agent what the others are changing.";
 
-/// An uninstall then leaves Git's push check and the start skill.
 fn others_connected(
     home: &UserHome,
     state_dir: &std::path::Path,
@@ -1126,9 +1103,6 @@ fn others_connected(
     })
 }
 
-/// The entry in the person's Git settings that judges an agent's push, set or
-/// removed with every hook file written for an older Git. Returns how many
-/// have to change.
 fn push_hook(
     home: &UserHome,
     program: (&std::path::Path, &std::path::Path),
@@ -1167,8 +1141,6 @@ fn push_hook(
     Ok(changes.len())
 }
 
-/// On uninstall, stops the coordinator for `state_dir`, however it was
-/// started. Returns 1 when one runs, else 0.
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
     use std::time::Instant;
     if !apply {

@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! Notes anchored to a definition (roadmap E1) through a real daemon, the
-//! real observer and indexer, a real Git repository and the real Claude
-//! Code hook: a Rust and a Python definition change under their notes.
 
 use crate::support;
 use support::git;
@@ -31,7 +28,6 @@ impl World {
     fn new() -> Self {
         Self::with(&[])
     }
-    /// The three source files and `extra` (path, content), committed.
     fn with(extra: &[(&str, &str)]) -> Self {
         let base = support::scratch_dir("ls-anchor");
         let work = base.join("work");
@@ -97,7 +93,6 @@ impl World {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
-    /// A refused command's whole output.
     fn refused(&self, args: &[&str]) -> String {
         let (code, out, err) = self.cli_full(args);
         assert_ne!(code, 0, "{out}{err}");
@@ -114,11 +109,9 @@ impl World {
         assert_eq!(code, 0, "{out}{err}");
         serde_json::from_str::<Value>(&out).unwrap()["outcome"].clone()
     }
-    /// The index covers the three source files at their current content.
     fn wait_for_index(&self) {
         self.wait_for_files(3);
     }
-    /// The index covers `files` source files at their current content.
     fn wait_for_files(&self, files: u32) {
         let deadline = Instant::now() + WAIT;
         loop {
@@ -185,9 +178,6 @@ impl World {
         }))
         .unwrap_or_default()
     }
-    /// A complete reported Claude Code write of `content` to `file`.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
     fn writes(&self, session: &str, call: &str, file: &str, content: &str) {
         let path = self.work().join(file);
         if path.is_file() {
@@ -375,8 +365,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     assert_eq!(w.state_of("note-7"), None);
 }
 
-/// Review comment 4713922957: a deleted or moved file has no row in the
-/// index, and the note on its definition reads gone, not unknown forever.
 #[test]
 fn a_note_on_a_deleted_or_moved_file_reads_gone() {
     let w = World::new();
@@ -408,10 +396,6 @@ fn a_note_on_a_deleted_or_moved_file_reads_gone() {
     w.wait_for_state("note-mv", "gone");
 }
 
-/// Review comment 4713922965: more definitions of a name than the
-/// workspace lookup's cap, all in a file that sorts earlier, hide neither
-/// a file's own definition from `remember` nor an anchored one from the
-/// recheck.
 #[test]
 fn many_definitions_elsewhere_hide_no_anchored_definition() {
     let w = World::new();

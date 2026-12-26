@@ -1,5 +1,3 @@
-//! Notes.
-
 use langspan_core::Recall;
 
 pub(super) fn print_recall(recall: &Recall) -> Result<(), crate::Error> {

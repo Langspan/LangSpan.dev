@@ -1,9 +1,3 @@
-//! An agent's push to the default branch is routed to `langspan land`
-//! ([ADR 0007](../../docs/adr/0007-check-evidence-integration-and-landing.md#routing-an-agents-push)).
-//! Git's `pre-push` hook judges each push by the refs Git is about to update
-//! (`pre_push`); the shell hook reads a command's text only for what gets
-//! round that hook, and refuses a push while the hook is missing (`check`).
-
 use super::Reply;
 use crate::{
     Error,
@@ -21,23 +15,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The start of every routed push's reason.
 pub(crate) const PUSH_ROUTED: &str = "LangSpan: push routed to landing.";
 pub(crate) const PUSH_REFUSED: &str = "LangSpan: push refused.";
-/// `git config langspan.defaultBranchPush direct`: the repository allows
-/// direct pushes to its default branch, and no push is judged.
 pub(crate) const DIRECT_SETTING: &str = "langspan.defaultBranchPush";
-/// Bytes read from one Git query.
 const GIT_LIMIT: usize = 64 * 1024;
-/// How long Git waits for the answer to a push at most.
 const LIMIT: Duration = Duration::from_secs(5);
 
 fn limit() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_PUSH_CHECK_MS", LIMIT)
 }
 
-/// A plain branch or remote name, safe to show in a shell command: letters,
-/// digits and `-_./`, not starting with `-`, `.` or `/`, at most 255 bytes.
 fn plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
@@ -48,7 +35,6 @@ fn plain(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
 }
 
-/// One line Git gives the hook: what it sends, and what the remote has now.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Update<'a> {
     from: &'a str,
@@ -68,20 +54,16 @@ fn update(line: &str) -> Option<Update<'_>> {
     Some(Update { from, new, to, old })
 }
 
-/// Git's name for no commit: a new ref, or a deletion.
 pub(super) fn none(commit: &str) -> bool {
     commit.bytes().all(|byte| byte == b'0')
 }
 
-/// A push that would update the default branch.
 #[derive(Debug, PartialEq, Eq)]
 struct ToDefault {
     remote: String,
     onto: String,
-    /// The local branch or commit that would land; `None` for a deletion.
     source: Option<String>,
     force: bool,
-    /// The push updates other refs too.
     others: bool,
 }
 
@@ -92,11 +74,6 @@ enum Hit {
     Overwrites(String),
 }
 
-/// Why Git must not make this push, for an agent; `None` lets it through.
-/// `from` says which hook asks. All but the entry in the settings leave the push
-/// to that one where the Git that runs them runs both.
-/// `refs` reads what Git gives the hook. An agent's push with no answer in
-/// `LIMIT` is refused; a person's goes out, and Git says that it was not checked.
 pub fn pre_push(
     state_dir: &Path,
     root: &Path,
@@ -134,7 +111,6 @@ pub fn pre_push(
     }
 }
 
-/// A hook of the person's own calls the check after it read Git's list.
 fn list_lost(state_dir: &Path, root: &Path) -> String {
     let place = crate::git::hook_place(root, "pre-push", Instant::now() + limit());
     let place = place.ok().flatten().map(|(path, _)| path);
@@ -148,7 +124,6 @@ fn list_lost(state_dir: &Path, root: &Path) -> String {
     )
 }
 
-/// A person's program that an agent started carries the agent's marker.
 fn for_a_person_too(reason: String) -> String {
     if crate::process::marked() {
         reason + " (A person: push from a terminal.)"
@@ -210,7 +185,6 @@ fn kept_in_temporary_files(repository: &Path, until: Instant) -> bool {
             .is_ok_and(|dir| dir.is_some_and(|dir| temporary(Path::new(&dir))))
 }
 
-/// The first reason in `updates`; one for the default branch comes first.
 fn hit(
     root: &Path,
     remote: &str,
@@ -255,8 +229,6 @@ fn hit(
     Ok(None)
 }
 
-/// Each remote the push reaches with its default branch: the one it names, or
-/// each that has its URL, once logins are left out, when that one has none.
 fn defaults(
     root: &Path,
     remote: &str,
@@ -283,7 +255,6 @@ fn defaults(
     Ok(found)
 }
 
-/// The branch `refs/remotes/REMOTE/HEAD` names.
 fn default_branch(root: &Path, remote: &str, until: Instant) -> Result<Option<String>, Error> {
     let head = format!("refs/remotes/{remote}/HEAD");
     let named = git(root, &["symbolic-ref", "--quiet", &head], until)?;
@@ -291,10 +262,6 @@ fn default_branch(root: &Path, remote: &str, until: Instant) -> Result<Option<St
     Ok(named.and_then(|named| named.strip_prefix(&prefix).map(str::to_owned)))
 }
 
-/// What would land: the local ref, the current branch's for `HEAD`, or the
-/// commit when there is none. It stays fully qualified (`refs/heads/feat`),
-/// since a tag of the same name comes first when Git resolves a short one and
-/// would land other commits.
 fn source(root: &Path, update: &Update, until: Instant) -> Result<Option<String>, Error> {
     if none(update.new) {
         return Ok(None);
@@ -306,9 +273,7 @@ fn source(root: &Path, update: &Update, until: Instant) -> Result<Option<String>
     Ok(Some(branch.unwrap_or_else(|| update.new.to_owned())))
 }
 
-/// What the repository's settings say about a push to `remote`.
 struct Settings {
-    /// The owner allows direct pushes, or turned the check off.
     passes: bool,
     mirror: bool,
 }
@@ -337,13 +302,11 @@ fn settings(root: &Path, remote: &str, until: Instant) -> Result<Settings, Error
     Ok(found)
 }
 
-/// Whether the setting `key` is `value` for the repository at `root`.
 fn is_set(root: &Path, key: &str, value: &str, until: Instant) -> bool {
     let read = git(root, &["config", "--get", key], until);
     read.is_ok_and(|read| read.as_deref() == Some(value))
 }
 
-/// Git's answer, `None` when it says no (exit 1); a failure otherwise.
 fn git(root: &Path, args: &[&str], until: Instant) -> Result<Option<String>, Error> {
     let (status, bytes) = crate::git::run_with_env(root, args, &[], until, GIT_LIMIT)?;
     match status.code() {
@@ -353,7 +316,6 @@ fn git(root: &Path, args: &[&str], until: Instant) -> Result<Option<String>, Err
     }
 }
 
-/// `url` as Git shows it after `To`: without a user or password.
 fn anonymous(url: &str) -> String {
     if let Some((scheme, rest)) = url.split_once("://") {
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
@@ -370,13 +332,10 @@ fn anonymous(url: &str) -> String {
     }
 }
 
-/// `text` quoted for a POSIX shell.
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// The shell hook's part: a push that gets round Git's hook is refused, and
-/// so is any push while that hook is not there to judge it.
 pub(crate) fn check(
     state_dir: &Path,
     command: &str,
@@ -414,10 +373,6 @@ fn executable() -> String {
         .unwrap_or_else(|_| "langspan".into())
 }
 
-/// Why no hook would judge the push of a line run in `dir`, and what to do.
-/// Every Git runs a hook file, and only Git 2.54 or later the one in the
-/// settings. So that one counts alone only where the Git that will run is
-/// certain, or where the repository has a hook of its own.
 fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) -> Option<String> {
     let mut at = Some(dir.to_owned());
     let mut dirs = vec![at.clone()];
@@ -463,7 +418,6 @@ fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) 
     })
 }
 
-/// Whether a setting at `dir` keeps Git from running the check.
 fn turned_off(dir: &Path, until: Instant) -> bool {
     let asked = ["config", "--type=bool", "--get", "hook.langspan.enabled"];
     git(dir, &asked, until).is_ok_and(|on| on.as_deref() == Some("false"))

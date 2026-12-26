@@ -1,11 +1,3 @@
-//! Properties of the redaction of stored command fields (issues #8 and #95).
-//!
-//! For every field a client's command carries owner or agent text in, and
-//! the daemon bounds: whatever secret the text holds, and however close to
-//! the bound it is, the redacted field holds no secret, stays within the
-//! bound and is a fixed point, so a retry redacted twice still equals its
-//! first request.
-
 use crate::generators as g;
 use langspan::text::redact::redact_command;
 use langspan_core::{
@@ -24,8 +16,6 @@ fn config() -> ProptestConfig {
     )
 }
 
-/// A command with one bounded text field: its JSON without the field, the
-/// field's name and its bound.
 fn field() -> impl Strategy<Value = (Value, &'static str, usize)> {
     prop::sample::select(vec![
         (
@@ -49,8 +39,6 @@ fn field() -> impl Strategy<Value = (Value, &'static str, usize)> {
     ])
 }
 
-/// Text of at most `limit` bytes that holds `secret` (its value) once, with
-/// low-entropy words before it, within `slack` bytes of the limit.
 fn near_the_limit(secret: &str, limit: usize, slack: usize) -> String {
     let room = limit.saturating_sub(secret.len() + slack + 1);
     let mut text = "run x ".repeat(room / 6 + 1);

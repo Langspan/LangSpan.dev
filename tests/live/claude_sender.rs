@@ -1,20 +1,4 @@
 #![cfg(unix)]
-//! Issue #64, against the real Claude Code CLI: `langspan message` run by the
-//! agent's own `Bash` tool with no `--from` is sent as that session, with
-//! `sender_source: "shell_hook"`; the same command naming another session is
-//! refused with `sender_differs` and sends nothing.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_sender::
-//! ```
-//!
-//! It uses the `claude` on `PATH` and that CLI's own sign-in. It runs with
-//! `--permission-mode default` and `--allowedTools` naming only the one
-//! `langspan` binary, in this throwaway repository; no mode that skips
-//! prompts is used.
 
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -29,7 +13,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// One headless turn; returns its stream-json events.
 fn claude(root: &Path, state: &Path, prompt: &str, allowed: &str) -> Vec<Value> {
     let out = run(Command::new("claude")
         .current_dir(root)
@@ -44,7 +27,6 @@ fn claude(root: &Path, state: &Path, prompt: &str, allowed: &str) -> Vec<Value> 
         .collect()
 }
 
-/// Every string the host returned as a tool result or the final answer.
 fn outputs(events: &[Value]) -> String {
     events
         .iter()

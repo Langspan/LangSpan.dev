@@ -1,6 +1,3 @@
-//! Which other sessions a briefing names: every one whose work touches the
-//! asking session's files, then a few of the rest.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::*;
@@ -8,7 +5,6 @@ use crate::*;
 pub(super) struct Peers<'a> {
     pub(super) named: Vec<PeerWork>,
     pub(super) omitted: u32,
-    /// Sessions of the repository with nothing current to show.
     pub(super) gone: Vec<&'a Session>,
     pub(super) at_work: Vec<&'a Session>,
 }
@@ -17,7 +13,6 @@ fn is_current(at_ms: u64, now_ms: u64) -> bool {
     now_ms.saturating_sub(at_ms) <= BRIEF_HORIZON_MS
 }
 
-/// One session's current work, read in place.
 struct Work<'a> {
     session: &'a Session,
     activity: Option<&'a SessionActivity>,
@@ -71,7 +66,6 @@ impl<'a> Work<'a> {
         !self.editing.is_empty() || self.intent.is_some() || self.fresh || !self.targets.is_empty()
     }
 
-    /// The files it edits, edited or declared that are in `mine`.
     fn overlap(&self, mine: &BTreeSet<String>) -> BTreeSet<&'a str> {
         let declared = self.intent.into_iter().flat_map(|intent| &intent.paths);
         (self.editing.iter().copied())
@@ -137,11 +131,6 @@ impl Work<'_> {
     }
 }
 
-/// Every session of the repository whose work touches a file `me` works on
-/// or its prompt points at, then others until `max_peers` are named. The
-/// first have no limit here: what a delivery has no room for is cut after
-/// what was told is taken out (`super::fit`), so the next one carries it.
-/// In a larger crowd than `max_peers`, news of the others is their number.
 pub(super) fn peers<'a>(
     state: &'a State,
     me: &Session,
@@ -220,9 +209,6 @@ pub(super) fn peers<'a>(
     }
 }
 
-/// What other sessions changed within `RECENT_WINDOW_MS` and no peer's line
-/// says: of those at work, only this session's files. A delivered briefing names this session's files and counts the rest; a look at one
-/// (`every`) names the newest of the others too.
 pub(super) fn recent(
     state: &State,
     me: &Session,

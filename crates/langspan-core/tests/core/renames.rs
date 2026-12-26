@@ -1,8 +1,3 @@
-//! A renamed function in an interface notice (roadmap B10, D7): the old name
-//! in `name` and `before_name`, the new one in `after_name`, both
-//! signatures, what links them in `evidence`, and no counts, checked at the
-//! core's edge. A definition that moved with its whole file keeps its name,
-//! and the file's notes and history follow it to the new path.
 use crate::records;
 
 use langspan_core::{Command, Event, InterfaceChange, Note, Outcome, State, apply, decide};
@@ -24,7 +19,6 @@ fn renamed() -> InterfaceChange {
     .of("fetch_user", "function", "renamed")
 }
 
-/// `save` moved with its file from `old` to the notice's path.
 fn moved(name: &str, old: &str) -> InterfaceChange {
     let signature = format!("def {name}(x)");
     InterfaceChange {
@@ -200,8 +194,6 @@ fn a_stored_change_without_a_new_name_reads_and_a_rename_round_trips() {
     );
 }
 
-/// Roadmap D7: a rename recorded before `before_name` and `evidence` were
-/// kept still reads, is accepted, and is held for briefings.
 #[test]
 fn an_older_rename_without_its_old_name_or_evidence_still_reads() {
     let old: InterfaceChange = serde_json::from_str(
@@ -265,9 +257,6 @@ fn a_moved_files_notes_follow_it_to_the_new_path() {
     );
 }
 
-/// A file with no exports, moved whole, is told by its private definitions
-/// (`private`): its notes follow it, and the notice is history only, never
-/// held for briefings. `private` comes only with `file_moved`.
 #[test]
 fn a_moved_file_without_exports_takes_its_notes_and_is_not_held() {
     let mut state = ready();

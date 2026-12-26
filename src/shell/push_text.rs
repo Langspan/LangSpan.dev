@@ -1,8 +1,3 @@
-//! What the text of a command is read for beside Git's own `pre-push` hook
-//! (ADR 0007): the ways a push gets round that hook, and whether a line
-//! pushes at all, so that a missing hook is noticed. Where a push goes is
-//! never read here.
-
 use crate::process::markers;
 
 use super::git_commands::{
@@ -37,14 +32,9 @@ const RUN_BY_GIT: &[&str] = &[
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct PushText {
     pub(crate) pushes: bool,
-    /// Why the line gets round Git's hook, when it does.
     pub(crate) round: Option<&'static str>,
-    /// The line may run another Git than the first on `PATH`.
     pub(crate) other_git: bool,
-    /// The directories the line names for a push, in order; `None` for one
-    /// that is not in the text.
     pub(crate) dirs: Vec<Option<String>>,
-    /// The settings that run the hook are changed beside a push.
     settings: bool,
 }
 
@@ -97,7 +87,6 @@ fn is_marker(text: &str, name: &str) -> bool {
     text.split('=').next().unwrap_or_default() == name.to_ascii_lowercase()
 }
 
-/// `env -i` and `sudo` run what follows without this person's settings.
 fn clears(words: &[Word]) -> bool {
     let is = |names: &[&str]| words.iter().any(|word| names.contains(&name(word)));
     let options = ["-", "-i", "-u", "--ignore-env", "--unset"];
@@ -113,7 +102,6 @@ fn clears(words: &[Word]) -> bool {
         || is(&["exec"]) && words.iter().any(clearing)
 }
 
-/// Whether a word finds Git elsewhere than as the first on `PATH`.
 fn finds_another_git(words: &[Word]) -> bool {
     let text = |word: &Word| word.text.to_ascii_lowercase();
     let by_path = |word: &Word| {
@@ -129,7 +117,6 @@ fn finds_another_git(words: &[Word]) -> bool {
     })
 }
 
-/// Whether the line drops the record of a remote's default branch.
 fn forgets_the_default(words: &[Word]) -> bool {
     let has = |names: &[&str]| words.iter().any(|word| names.contains(&word.text.as_str()));
     let head = |word: &Word| word.text.contains("refs/remotes/") && word.text.ends_with("/HEAD");
@@ -137,8 +124,6 @@ fn forgets_the_default(words: &[Word]) -> bool {
     drops && (has(&["set-head"]) || words.iter().any(head))
 }
 
-/// `python3 -c`, `node -e` and the like: code on the line, which is searched
-/// for a skipped check and not read.
 fn inline_code(words: &[Word]) -> bool {
     let languages = [
         "python",
@@ -168,8 +153,6 @@ fn is_git(word: &Word) -> bool {
     matches!(name(word), "git" | "git.exe")
 }
 
-/// Whether an expansion stands where Git takes options: anywhere before `--`
-/// but for the directory of `-C`.
 fn unreadable(rest: &[Word]) -> bool {
     let mut before = "";
     for word in rest {
@@ -321,7 +304,6 @@ impl PushText {
         }
     }
 
-    /// Notes the directories a push names for itself.
     fn goes_to(&mut self, rest: &[Word], words: &[Word]) {
         let after = |pair: &[Word]| match pair {
             [option, dir] if option.text == "-C" => Some(directory(dir)),

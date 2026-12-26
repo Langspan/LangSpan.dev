@@ -1,6 +1,3 @@
-//! What LangSpan 0.71.0 left: its commit hook, and agents' folders that were worktrees.
-//! This file goes with the first version that nobody can come to from 0.71.0 any more.
-
 use super::{
     nothing_lost::{IGNORED, OVERLOOKED, is_overlooked, only_here},
     own_folder::{below, own_place, places},

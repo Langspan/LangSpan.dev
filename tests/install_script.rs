@@ -1,7 +1,3 @@
-//! Runs `scripts/install.sh` against a local release. A stand-in `curl`
-//! serves the release folder for the script's `https://github.com/...` URLs
-//! and refuses any call without `--proto =https`; a stand-in `uname` reports
-//! the platform under test. Real `sh`, `awk`, `tar` and checksum tool.
 #![cfg(unix)]
 
 use std::fs;
@@ -15,7 +11,6 @@ mod support;
 mod handoff;
 
 const RELEASES: &str = "https://github.com/Langspan/LangSpan.dev/releases";
-/// The one-line install the README and the install guide give.
 const ONE_LINE: &str =
     "curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh";
 
@@ -34,7 +29,6 @@ fn write_executable(path: &Path, text: &str) {
     support::write_executable(path, text);
 }
 
-/// The machine's SHA-256 tool, as the script would pick it.
 fn sha256(path: &Path) -> String {
     let output = if Command::new("sha256sum").arg("--version").output().is_ok() {
         Command::new("sha256sum").arg(path).output().unwrap()
@@ -49,8 +43,6 @@ fn sha256(path: &Path) -> String {
     String::from_utf8(output.stdout).unwrap()[..64].to_owned()
 }
 
-/// A release folder per version (`latest` and `v9.9.8`), stand-in tools,
-/// a home holding an earlier install, and a temporary folder for the script.
 struct Fixture {
     base: PathBuf,
 }
@@ -127,8 +119,6 @@ esac
         fixture
     }
 
-    /// An archive per target, laid out as the release workflow packs it,
-    /// and `SHA256SUMS` listing them with an SBOM each.
     fn publish(&self, folder: &str, version: &str) {
         let release = self.base.join("release").join(folder);
         fs::create_dir_all(&release).unwrap();
@@ -200,7 +190,6 @@ esac
         command
     }
 
-    /// As a person pastes it: the script arrives on standard input.
     fn run_yes(&self, version: &str, setup_status: &str) -> Output {
         let script = repo("scripts/install.sh");
         self.yes(&script, version, setup_status).output().unwrap()
@@ -253,7 +242,6 @@ esac
             .collect()
     }
 
-    /// Nothing ran, the earlier install is intact and no temporary file is left.
     fn assert_nothing_changed(&self, output: &Output, says: &str) {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "the script must fail: {stderr}");
@@ -546,8 +534,6 @@ fn a_signed_in_gh_verifies_the_archive_before_it_is_installed() {
     let calls = fixture.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
     assert_eq!(calls[0], "auth status --active --hostname github.com");
-    // The downloaded copy in the script's temporary folder (macOS's mktemp
-    // ignores TMPDIR, so only its absolute path and name are checked).
     let verify = &calls[1];
     assert!(verify.starts_with("attestation verify /"), "{verify}");
     assert!(
@@ -841,7 +827,6 @@ fn the_docs_give_the_one_line_install_and_the_release_attaches_it() {
     );
 }
 
-/// An earlier `langspan` in its own folder, for PATH to find first.
 fn shadow(fixture: &Fixture) -> PathBuf {
     let earlier = fixture.base.join("earlier-bin");
     fs::create_dir_all(&earlier).unwrap();
@@ -935,7 +920,6 @@ fn the_threat_model_covers_the_install_script() {
     }
 }
 
-/// One section of the threat model, from its `## ` heading to the next.
 fn threat_model_section(heading: &str) -> String {
     let text = fs::read_to_string(repo("docs/security/threat-model.md")).unwrap();
     let start = text
@@ -945,8 +929,6 @@ fn threat_model_section(heading: &str) -> String {
     rest[..rest[3..].find("\n## ").map_or(rest.len(), |end| end + 3)].to_string()
 }
 
-/// Each job of `release.yml` with the scopes it may write: its
-/// `permissions:` entries and the `permission-*` inputs of a minted token.
 fn release_jobs() -> Vec<(String, Vec<String>)> {
     let workflow = fs::read_to_string(repo(".github/workflows/release.yml")).unwrap();
     let jobs = &workflow[workflow.find("\njobs:\n").expect("release.yml has jobs")..];

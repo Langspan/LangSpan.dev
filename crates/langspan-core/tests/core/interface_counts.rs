@@ -1,6 +1,3 @@
-//! Interface changes that only alter how many definitions share a name
-//! (issue #118): an addition or a removal with both counts, checked at the
-//! core's edge, while older records without counts stay readable.
 use crate::records;
 
 use langspan_core::{
@@ -27,7 +24,6 @@ fn counted(mut change: InterfaceChange, before: u32, after: u32) -> InterfaceCha
     change
 }
 
-/// The error code of observing `change`, or `None` when it is recorded.
 fn refused(change: InterfaceChange) -> Option<String> {
     let state = ready();
     let decision = decide(

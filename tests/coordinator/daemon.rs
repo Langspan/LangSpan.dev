@@ -236,8 +236,6 @@ fn daemon_rejects_path_escape_and_unifies_symlink_aliases() {
     }
 }
 
-/// Issue #205: a client that connects the moment `daemon.sock` appears finds
-/// an owner-only socket that answers, never the security refusal.
 #[test]
 fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
     for _ in 0..20 {
@@ -252,8 +250,6 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
                 .stderr(Stdio::null()),
         );
         let deadline = Instant::now() + support::DAEMON_START_HANG;
-        // Spin without sleeping, so the first sight of the path is as early
-        // as a racing client could get.
         let mode = loop {
             match fs::symlink_metadata(&socket) {
                 Ok(metadata) => break metadata.permissions().mode(),
@@ -273,8 +269,6 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
     }
 }
 
-/// A start that stopped between binding and renaming leaves `daemon.bind`;
-/// the next start replaces it.
 #[test]
 fn a_socket_left_by_an_interrupted_start_does_not_block_the_next() {
     let mut f = Fixture::new();
@@ -290,8 +284,6 @@ fn a_socket_left_by_an_interrupted_start_does_not_block_the_next() {
     ));
 }
 
-/// `daemon.bind` is replaced only when it is this user's socket, as
-/// `daemon.sock` is.
 #[test]
 fn a_file_in_place_of_the_binding_socket_is_refused() {
     let f = Fixture::new();
@@ -478,9 +470,6 @@ fn malformed_frames_do_not_break_subsequent_requests() {
     ));
 }
 
-/// Summaries of `limit - 12` to `limit` bytes holding several secrets, each
-/// padded with two-byte characters so the cut redaction makes falls inside
-/// one at some lengths and between two at others.
 fn summaries_near(limit: usize) -> Vec<String> {
     let tail = " token=a password=b --token c --secret d";
     (limit - 12..=limit)

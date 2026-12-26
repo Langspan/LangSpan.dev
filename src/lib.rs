@@ -1,8 +1,3 @@
-//! LangSpan adapters. The domain crate has no dependency on these modules.
-//!
-//! One block per target namespace, bottom layer first (docs/architecture.md#module-map).
-//! A block lists today's top-level modules that move into that namespace.
-
 #![warn(unreachable_pub)]
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

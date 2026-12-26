@@ -1,9 +1,6 @@
 use super::*;
 use std::fs;
 
-/// Issue #952: an in-flight name defined or mentioned in more than 3 files of
-/// the asking workspace is too common and gives no briefing notice, while a
-/// specific name (at most 3 files) still does.
 #[test]
 fn a_common_name_in_more_than_three_files_gives_no_inflight_notice() {
     use std::process::Command as Proc;

@@ -1,11 +1,3 @@
-//! A fixed script of `langspan` commands against a real coordinator on a
-//! temporary repository, each run for its human output and with `--json`
-//! (issues #324 and #325). Every case checks what the output must do, not
-//! its wording: the JSON answer is the outcome the case is titled for, the
-//! exit code follows from that outcome and is the same both ways, the human
-//! output says something, and nothing is logged. The bytes of each outcome
-//! on the wire are pinned once, in `tests/quick/outcome_vectors.rs`.
-
 #[cfg(unix)]
 use crate::support;
 
@@ -20,10 +12,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A coordinator, its state directory and a repository, all under one
-/// short directory of the test's own (a Unix socket path must fit).
-/// Unix only: the transcript tests wait for the Git observer's source-graph
-/// scan (`wait_for_scan`), which runs on Unix only.
 #[cfg(unix)]
 struct Transcript {
     base: PathBuf,
@@ -74,7 +62,6 @@ impl Transcript {
         self.base.join("work")
     }
 
-    /// Runs the binary with `args`; its exit code, stdout and stderr.
     fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut command, &self.base.join("home"))
@@ -93,8 +80,6 @@ impl Transcript {
         )
     }
 
-    /// One case: `args` for the human output, then with `--json`. Returns
-    /// the JSON answer's outcome.
     fn case(&mut self, title: &str, args: &[&str]) -> Value {
         let (code, stdout, stderr) = self.run(args);
         let json_args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
@@ -126,9 +111,6 @@ impl Transcript {
         response["outcome"].clone()
     }
 
-    /// Waits until the coordinator has scanned `workspace` once and indexed
-    /// its source, so that the scan's events come at the same place in the
-    /// log on every run and answers that use the index are complete.
     fn wait_for_scan(&self, workspace: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
         let database = self.base.join("state/state.sqlite3");
@@ -148,8 +130,6 @@ impl Transcript {
         }
     }
 
-    /// A case for a command only hooks and MCP send: `langspan request`
-    /// with the whole envelope.
     fn request(&mut self, title: &str, request_id: &str, command: Value) -> Value {
         let body = serde_json::json!({
             "version": langspan::protocol::PROTOCOL_VERSION,
@@ -169,12 +149,6 @@ impl Drop for Transcript {
     }
 }
 
-/// `case_of`, an exhaustive match from each `Outcome` variant to the title
-/// of the transcript case that shows it, and `CASES`, every such title. A
-/// new variant fails to compile until it is given a case here;
-/// `every_outcome_has_a_transcript_case` then fails until a transcript has
-/// a case of that title, and the case itself fails unless it produces the
-/// variant.
 macro_rules! cases {
     ($($variant:ident => $title:literal,)*) => {
         #[cfg(unix)]
@@ -249,7 +223,6 @@ cases! {
     Error => "complete, an unknown admission",
 }
 
-/// Every outcome's case is in a golden transcript.
 #[test]
 fn every_outcome_has_a_transcript_case() {
     let source = include_str!("cli_transcript.rs");
@@ -266,9 +239,6 @@ fn every_outcome_has_a_transcript_case() {
     }
 }
 
-/// The exit code `langspan` gives an answer: 1 for an error, 2 for a
-/// conflict, 3 for an admission whose lease is no longer valid, 4 for a
-/// stale base or unread lines, else 0.
 #[cfg(unix)]
 fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
@@ -280,8 +250,6 @@ fn exit_code_of(response: &Value) -> i32 {
     }
 }
 
-/// The SHA-256 of `file` in hex, from the system's tool (`sha256sum` on
-/// Linux, `shasum` on macOS).
 #[cfg(unix)]
 fn sha256_hex(file: &std::path::Path) -> String {
     let output = Command::new("sha256sum")
@@ -298,7 +266,6 @@ fn sha256_hex(file: &std::path::Path) -> String {
     String::from_utf8(output.stdout).unwrap()[..64].to_owned()
 }
 
-/// The repository's one source file.
 #[cfg(unix)]
 const LIB: &str = "pub fn parse(input: &str) -> usize {\n    input.len()\n}\n";
 
@@ -313,9 +280,6 @@ fn string<'a>(value: &'a Value, path: &[&str]) -> &'a str {
         .unwrap_or_else(|| panic!("no string at {path:?} in {value}"))
 }
 
-/// Workspaces and sessions, admission, observation, messages and notes,
-/// and the projections (issue #324).
-// Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
 fn transcript_of_the_coordination_commands() {
@@ -603,9 +567,6 @@ fn transcript_of_the_coordination_commands() {
     );
 }
 
-/// Graph queries, checks, interface notices, the scan's
-/// and hosts' observationsand remote awareness (issue #325).
-// Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
 fn transcript_of_the_remaining_outcomes() {

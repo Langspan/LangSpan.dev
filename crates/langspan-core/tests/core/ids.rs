@@ -1,7 +1,3 @@
-//! `WorkspaceId` and `SessionId` (issue #369): typed keys for the `State`
-//! registries that keep the wire and store forms of a plain string.
-//! In-process; the golden stores and vectors guard the formats end to end.
-
 use langspan_core::{SessionId, State, WorkspaceId};
 use serde_json::json;
 

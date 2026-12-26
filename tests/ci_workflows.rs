@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! The workflows that provide required checks, and scripts/ci-changes.sh,
-//! which each check.yml job runs to decide what the change touches. It runs here with bash in temporary git repositories. The tests
-//! that run under nextest and the report of those that passed only on retry
-//! are checked here too.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,7 +22,6 @@ fn workflow(name: &str) -> String {
     read(&format!(".github/workflows/{name}"))
 }
 
-/// The text of one job in a workflow: from `  id:` to the next job.
 fn job(text: &str, id: &str) -> String {
     let header = format!("  {id}:");
     let mut lines = text.lines().skip_while(|line| *line != header);
@@ -592,8 +587,6 @@ fn targets_and_runners(job: &str) -> Vec<&str> {
     rows.filter(|row| row.starts_with("- { target: ")).collect()
 }
 
-/// The release's own archives, on every platform they are built for: a
-/// skipped or failed run leaves the release a draft.
 #[test]
 fn the_release_is_smoked_from_its_own_archives() {
     let smoke = job(&workflow("release.yml"), "smoke");
@@ -606,8 +599,6 @@ fn the_release_is_smoked_from_its_own_archives() {
     assert!(!smoke.contains("continue-on-error"), "{smoke}");
 }
 
-/// npm's latest is installed as a user would; if that fails, an open issue
-/// stops the next release until someone has looked.
 #[test]
 fn a_failed_install_of_latest_stops_the_next_release() {
     let text = workflow("release.yml");
@@ -699,8 +690,6 @@ esac
 printf '%s\n' "$json" | jq -r "$4"
 "##;
 
-/// Runs release.yml's `policy` step on a release that changed `path` since
-/// v1.0.0, in a run whose commit changed `later`: if it passed, and its answer.
 fn policy_since_the_last_release(path: &str, later: &str, review: &str) -> (bool, String) {
     let dir = temp_dir("release-policy");
     let git = |args: &[&str]| {
@@ -760,8 +749,6 @@ fn policy_since_the_last_release(path: &str, later: &str, review: &str) -> (bool
     (out.status.success(), said)
 }
 
-/// A release that changes hosted policy waits for the owner, in an
-/// environment that really has a reviewer; any other release does not.
 #[test]
 fn a_release_that_changes_hosted_policy_waits_for_the_owner() {
     let reviewed = r#"{"protection_rules":[{"type":"required_reviewers"}]}"#;
@@ -1113,7 +1100,6 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
             step.contains("- name: Check the pull request title is a Conventional Commit\n")
         })
         .expect("Content checks the pull request title");
-    // The step ends the file, so it has lost its last newline.
     let step = format!("{step}\n");
     for line in [
         "if: github.event_name == 'pull_request'\n",
@@ -1179,7 +1165,6 @@ impl Repo {
         repo
     }
 
-    /// Commits `path` and returns the new commit.
     fn commit(&self, path: &str) -> String {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1191,7 +1176,6 @@ impl Repo {
             .to_owned()
     }
 
-    /// Runs scripts/ci-changes.sh for `event` and returns `code`.
     fn decide(&self, event: &str, base: &str, head: &str) -> String {
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
@@ -1299,8 +1283,6 @@ fn pr_lane_uses_base_policy_even_when_the_pr_removes_a_path() {
             fs::write(&policy, shrunk).unwrap();
         }
         repo.commit("release.sh");
-        // A changed promotion.json itself forces the full lane. Also isolate
-        // the protected path in the diff with the shrunk policy on disk.
         fs::write(&policy, shrunk).unwrap();
         assert_pr_lane(&repo, "feature", true, false);
     }
@@ -1369,16 +1351,10 @@ fn pr_lane_exact_revert_stays_fast() {
 
 #[test]
 fn pr_lane_fake_revert_gets_the_full_suite() {
-    // A land/revert-<sha8> branch name alone must never buy the fast lane:
-    // the PR head must be one commit whose tree is exactly `git revert`.
     let cases: [(&str, bool); 4] = [
-        // No revert at all, just a ONE-WAY change under the recovery name.
         (".github/workflows/x.yml", false),
-        // The revert, plus a workflow change folded into the same commit.
         (".github/workflows/x.yml", true),
-        // The revert, but scripts/check.sh comes back with other contents.
         ("scripts/check.sh", true),
-        // The revert, plus a harmless docs change: still not the exact revert.
         ("docs/extra.md", true),
     ];
     for (extra, revert) in cases {
@@ -1424,8 +1400,6 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     }
 }
 
-/// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/quick/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [
@@ -2049,7 +2023,6 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
         for line in [
             format!("\n    name: {name}\n"),
             format!("\n    needs: [{needs}]\n"),
-            // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
                 "macos-result" => "\n    if: always() && github.event_name != 'push'\n".into(),
                 _ => "\n    if: always()\n".into(),
@@ -2078,8 +2051,6 @@ fn gate_checks_cache() -> std::ffi::OsString {
     support::gate_checks_cache()
 }
 
-/// Runs scripts/ci-shard-results.sh over `dir` with the given results;
-/// returns (success, GITHUB_OUTPUT, stderr).
 fn shard_results(dir: &Path, env: &[(&str, &str)]) -> (bool, String, String) {
     let output = dir.join("output");
     let _ = fs::remove_file(&output);
@@ -2100,7 +2071,6 @@ fn shard_results(dir: &Path, env: &[(&str, &str)]) -> (bool, String, String) {
     )
 }
 
-/// The value of output `name` in a GITHUB_OUTPUT file.
 fn output_value(written: &str, name: &str) -> String {
     let mut lines = written.lines();
     let delimiter = lines
@@ -2301,7 +2271,6 @@ fn the_required_checks_can_read_whether_a_newer_head_superseded_their_run() {
     }
 }
 
-/// A self-hosted runner keeps its disk between jobs, so no workflow uses one.
 #[test]
 fn no_workflow_uses_a_self_hosted_runner() {
     let hosted = "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n";
@@ -2326,7 +2295,6 @@ fn no_workflow_uses_a_self_hosted_runner() {
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
 }
 
-/// The lines of one `[profile.NAME]` section of .config/nextest.toml.
 fn profile(config: &str, name: &str) -> String {
     let header = format!("[profile.{name}]");
     config
@@ -2377,11 +2345,6 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     }
 }
 
-/// The fast lane builds only what the `ci-fast` filter can select: every
-/// library and binary, every test target of the two pure crates and each
-/// langspan test the filter names. The targets come from `cargo metadata`,
-/// which is Cargo's own target discovery, so a test added in a subfolder or
-/// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
     let repo = Repo::new();
@@ -2477,8 +2440,6 @@ fn assert_fast_targets_built(printed: &[String]) {
     }
 }
 
-/// Each refusal must come before any check, which would fail outside the
-/// repository with another exit code.
 #[test]
 fn the_check_scripts_refuse_a_wrong_setting_before_they_run_anything() {
     const LANE: &str = "LANGSPAN_CHECK_LANE";
@@ -2763,7 +2724,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
     );
 }
 
-/// The steps of a job, each from its `- ` line to the next.
 fn steps(job: &str) -> Vec<String> {
     job.split("\n      - ")
         .skip(1)
@@ -2773,10 +2733,6 @@ fn steps(job: &str) -> Vec<String> {
 
 #[test]
 fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
-    // A cold manual run skips both restores, and a skipped step has no
-    // outputs, so a save keyed on a restore's `cache-primary-key` gets an
-    // empty key and the cache action saves nothing. The keys come from a
-    // step of their own that a cold run still runs.
     let text = workflow("check.yml");
     assert!(
         !text.contains("cache-primary-key"),
@@ -2859,8 +2815,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     }
 }
 
-/// Runs check.sh outside the repository with a `cargo` on PATH that only
-/// records its arguments; returns (success, one line per cargo call).
 fn check_sh_cargo_calls(name: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
     let dir = temp_dir(name);
     let bin = dir.join("bin");
@@ -3362,7 +3316,6 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     );
 }
 
-/// Runs scripts/ci-cache-prune.sh in `dir`; returns (GITHUB_OUTPUT, stdout).
 fn cache_prune(dir: &Path) -> (String, String) {
     let output = dir.join("output");
     let out = Command::new("bash")
@@ -3446,8 +3399,6 @@ fn main_saves_the_lint_jobs_cache_only_when_it_linted_langspan_core() {
     assert_eq!(output, "save=true\n", "{stdout}");
 }
 
-/// Runs scripts/ci-cache-size.sh over `paths` with `limit_mb`, and returns
-/// (GITHUB_OUTPUT, stdout).
 fn cache_size(paths: &str, limit_mb: &str) -> (String, String) {
     let dir = temp_dir("cache-size");
     let output = dir.join("output");
@@ -3521,14 +3472,11 @@ fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     );
 }
 
-/// A new empty directory under the system temporary directory.
 fn temp_dir(name: &str) -> PathBuf {
     let label: String = name.chars().take(12).collect();
     support::scratch_dir(&format!("c-{label}"))
 }
 
-/// Runs `gate-checks flaky-tests` on `junit` and returns (stdout, summary,
-/// GITHUB_OUTPUT).
 fn flaky_report(junit: &Path) -> (String, String, String) {
     let dir = temp_dir("flaky-report");
     let summary = dir.join("summary.md");
@@ -3663,7 +3611,6 @@ fn advisory_ignores(dir: &Path, args: &[&str]) -> (bool, String, String) {
     )
 }
 
-/// A new directory holding a deny.toml whose advisory ignores are `entries`.
 fn deny_toml(entries: &str) -> PathBuf {
     let dir = temp_dir("advisories");
     let text = format!(
@@ -4058,8 +4005,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
 
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
 
-/// The version of each workspace package that `lock` pins, from its
-/// `[[package]]` tables, sorted by name.
 fn locked_workspace_versions(lock: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for table in lock.split("[[package]]").skip(1) {
@@ -4080,14 +4025,6 @@ fn locked_workspace_versions(lock: &str) -> Vec<(String, String)> {
     found
 }
 
-/// The fuzz targets build with `--locked` against their own lock file
-/// (fuzz.yml), which release-please's rust updater doesn't touch, so a
-/// release PR that bumps the workspace version without it fails Fuzz (#571).
-/// release-please-config.json bumps it through `extra-files`, one entry per
-/// workspace package, and the lock holds the current version. release-please's
-/// toml updater parses the file into tagged values (`{ value, start, end }`),
-/// so a filter compares `@.name.value`; `@.name` is an object and matches
-/// nothing.
 #[test]
 fn fuzz_lock_pins_the_current_workspace_version() {
     let version = env!("CARGO_PKG_VERSION");
@@ -4119,12 +4056,6 @@ fn fuzz_lock_pins_the_current_workspace_version() {
     }
 }
 
-/// A release this workflow publishes starts no `release` event workflow, so
-/// the release workflow calls npm-publish.yml itself once the published
-/// archives pass, with the tag. npm trusts release.yml as the publisher, so
-/// the publish goes through OIDC on npm 11.5.1 or later and no npm token
-/// reaches either workflow. In npm-publish.yml every publish comes after the
-/// check that the package's version is the tag's.
 #[test]
 fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     let npm = job(&workflow("release.yml"), "npm");
@@ -4180,7 +4111,6 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     assert!(job(&publish, "publish").contains("id-token: write"));
 }
 
-/// GHSA-r4rr-x8p7-qv2x: earlier versions could leak a token to later steps.
 #[test]
 fn the_codeql_action_is_at_least_the_version_that_fixes_its_token_leak() {
     let mut uses = 0;
@@ -4359,7 +4289,6 @@ fn blob(text: &str) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-/// A base with domains `a` and `b` that approves `v2` for `vector`; `out/` is the candidate.
 fn oracle_repo(vector: &str) -> (Repo, String) {
     let repo = Repo::new();
     let write = |path: &str, text: &str| {
@@ -4393,7 +4322,6 @@ fn oracle_repo(vector: &str) -> (Repo, String) {
     (repo, base)
 }
 
-/// Runs the oracle after committing `changes` to the candidate's `out/` and goldens.
 fn run_oracle(repo: &Repo, base: &str, changes: &[(&str, &str)]) -> (bool, String) {
     for (name, text) in changes {
         fs::write(repo.0.join(format!("{VECTORS}/{name}.golden")), text).unwrap();
@@ -5236,7 +5164,6 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
     );
 }
 
-/// A commit GitHub says is on the branch LangSpan lands on.
 const LANDED_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 
 fn approval_step_with_reviews(
@@ -5339,8 +5266,6 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     assert!(calls.contains("gate-checks fence\n"), "{calls}");
 }
 
-/// A `promote/COMMIT` pull request passed without an approval while the
-/// commit was on the branch landings go to.
 #[test]
 fn a_branch_name_never_clears_test_integrity_findings() {
     let repo = Repo::new();

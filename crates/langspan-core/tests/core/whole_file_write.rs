@@ -1,5 +1,3 @@
-//! A whole-file write over a file on disk that the session has no version
-//! of is refused once as `stale_base` (ADR 0022), whoever else wrote it.
 use crate::records;
 
 use langspan_core::{

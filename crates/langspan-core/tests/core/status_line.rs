@@ -1,4 +1,3 @@
-//! The person's status line (roadmap H2): refusals today.
 use crate::records;
 
 use langspan_core::{
@@ -13,7 +12,6 @@ fn ok(state: &mut State, id: &str, command: Command, now: u64) -> Vec<Event> {
     events
 }
 
-/// Wall time at the daemon clock's zero, for this generation.
 const WALL_AT_ZERO: u64 = 1_800_000_000_000;
 
 fn boot(state: &mut State, generation: u64) {
@@ -31,7 +29,6 @@ fn boot(state: &mut State, generation: u64) {
     .unwrap();
 }
 
-/// Two worktrees of one repository, and a workspace in another one.
 fn ready() -> State {
     let mut state = State::default();
     boot(&mut state, 1);
@@ -399,9 +396,6 @@ fn a_held_commit_is_recorded_from_the_hook_once_per_request() {
     assert_eq!(refusals(&state), 1);
 }
 
-/// Issue #810: a held rename is reported with the names it held, and the
-/// record keeps them; a held rename without names, or names on another
-/// kind, is refused and records nothing.
 #[test]
 fn a_held_rename_is_recorded_with_its_names_and_only_with_them() {
     let mut state = ready();

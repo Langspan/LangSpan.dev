@@ -1,12 +1,7 @@
-//! C# (`.cs`, roadmap D6): definitions, the export rule and signatures.
-//! Call sites and parameter counts are in `calls.rs`.
-
 use crate::calls::{child_of_kinds, make_symbol, valid_name};
 use crate::{FileGraph, SIGNATURE_BYTES, SymbolKind, between, has_child_kind, one_line, text};
 use tree_sitter::Node;
 
-/// C#'s definitions. `None` when `node` is none, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     match kind {
@@ -50,7 +45,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     Some(Some(name.id()))
 }
 
-/// The declaration a definition's modifiers belong to (for a constant, its field).
 fn declaration(node: Node) -> Node {
     if node.kind() == "variable_declarator"
         && let Some(field) = node.parent().and_then(|d| d.parent())
@@ -69,7 +63,6 @@ fn modifiers<'a>(declaration: Node, source: &'a [u8]) -> Vec<&'a str> {
         .collect()
 }
 
-/// A field declares constants when it is `const` or `static readonly`.
 fn constant(declarator: Node, source: &[u8]) -> bool {
     let field = declaration(declarator);
     if field.kind() != "field_declaration" {
@@ -79,9 +72,6 @@ fn constant(declarator: Node, source: &[u8]) -> bool {
     keywords.contains(&"const") || (keywords.contains(&"static") && keywords.contains(&"readonly"))
 }
 
-/// What another assembly can reach: `public`, `protected` and
-/// `protected internal`, plus enum members and non-private/non-internal
-/// interface members. Explicit interface implementations are excluded.
 fn exported(node: Node, source: &[u8]) -> bool {
     if node.kind() == "enum_member_declaration" {
         return true;
@@ -103,7 +93,6 @@ fn exported(node: Node, source: &[u8]) -> bool {
     has("public") || (has("protected") && !has("private"))
 }
 
-/// The first node after leading attributes and comments.
 fn start(node: Node) -> Node {
     let mut cursor = node.walk();
     node.children(&mut cursor)
@@ -111,8 +100,6 @@ fn start(node: Node) -> Node {
         .unwrap_or(node)
 }
 
-/// The declaration up to its body (or `: base(...)`/`: this(...)` initializer),
-/// without leading attributes. Properties show their accessors without bodies.
 fn signature(node: Node, name: &str, source: &[u8]) -> String {
     let from = start(declaration(node)).start_byte();
     match node.kind() {

@@ -1,9 +1,3 @@
-//! The npm package in `packaging/npm` (issue #85) is tested by its own
-//! `node --test` suite. This spawns node because node runs that suite, and
-//! the suite verifies what only the operating system shows: a download from
-//! a local HTTP server, the system's `tar`, and the launcher's exit status
-//! and signal as a child process, with this build's binary behind it.
-
 use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
@@ -16,8 +10,6 @@ fn read_json(relative: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{relative} doesn't parse: {e}"))
 }
 
-/// The npm package carries the crate's version, and release-please bumps
-/// it with the crate. It publishes only once staged, which drops `private`.
 #[test]
 fn the_npm_package_carries_the_crate_version_and_publishes_publicly_with_provenance() {
     let config = read_json("release-please-config.json");
@@ -40,15 +32,10 @@ fn the_npm_package_carries_the_crate_version_and_publishes_publicly_with_provena
     assert!(manifest["files"].is_array(), "{path} lists no files");
 }
 
-// Unix only: the npm package ships macOS and Linux release archives only
-// (`"os": ["darwin", "linux"]`), and `packaging/npm/test/package.test.js`
-// runs `#!/bin/sh` stub binaries and verifies POSIX `SIGTERM` propagation.
 #[cfg(unix)]
 #[test]
 fn the_npm_package_passes_its_node_tests() {
     let required = std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_some_and(|v| v == "1");
-    // The package runs on node 18; the suite needs 20 for a recursive
-    // `readdirSync` and a stable `node --test`.
     let found = Command::new("node")
         .args([
             "-e",

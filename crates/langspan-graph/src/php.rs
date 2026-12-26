@@ -1,12 +1,7 @@
-//! PHP (`.php`, roadmap D6): definitions, the export rule and signatures.
-//! Call sites are in `calls.rs`.
-
 use crate::calls::{Arity, has_child_text, make_symbol, valid_name};
 use crate::{FileGraph, SymbolKind, between};
 use tree_sitter::Node;
 
-/// PHP's definitions. `None` when `node` is none, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
     match kind {

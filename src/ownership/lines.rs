@@ -1,18 +1,7 @@
-//! The lines an edit changes, and which of them other sessions wrote
-//! recently according to the line journal, for line ownership ([ADR 0028]).
-//!
-//! Pure: the caller passes the file bytes its admission base was taken from.
-//! Every answer is `None` ("may change any line") unless the edit applies
-//! exactly as stated. Lines match the journal by content (ADR 0026).
-//!
-//! [ADR 0028]: ../../docs/adr/0028-line-ownership.md
-
 use crate::regions::line_diff::{LineChange, compared, joined, push_runs};
 use crate::regions::{Edit, HunkLine, MAX_LOCATED_BYTES, file_lines, hunk_places};
 use langspan_core::{LineRange, MAX_REGIONS};
 
-/// The lines a change set removes or replaces, in the version before it,
-/// joined. An insertion changes no existing line.
 pub(crate) fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
     joined(
         changes
@@ -26,8 +15,6 @@ pub(crate) fn changed_ranges(changes: &[LineChange]) -> Vec<LineRange> {
     )
 }
 
-/// The line changes `edit` makes to `before` (`None`: file absent), in file
-/// order, or `None` when they cannot be stated exactly.
 pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChange>> {
     let content = match before {
         Some(bytes) if bytes.len() <= MAX_LOCATED_BYTES => std::str::from_utf8(bytes).ok()?,

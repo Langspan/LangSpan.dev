@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! A session that continues an ended session's task takes over its
-//! uncommitted work (issue #161), through the real hook executable, a real
-//! daemon, a real Git repository and a real process standing in for the
-//! ended session's host.
 
 use crate::support;
 use support::git;
@@ -125,7 +121,6 @@ impl Fixture {
         self.edit_as(session, None, call, file, old, new);
     }
 
-    /// An edit by `session`, or by its subagent `agent` when given.
     fn edit_as(
         &self,
         session: &str,
@@ -185,8 +180,6 @@ impl Fixture {
         self.hook(event)
     }
 
-    /// A whole Bash call that runs `langspan ARGS` in the checkout: the
-    /// pre hook, the command, and the post hook.
     fn langspan(&self, session: &str, call: &str, args: &str) -> Output {
         self.langspan_as(session, None, call, args)
     }
@@ -247,7 +240,6 @@ impl Fixture {
             .count()
     }
 
-    /// A process standing in for `session`'s host, attached as its own.
     fn host(&self, session: &str) -> Child {
         let host = Process::new("sleep")
             .arg("120")
@@ -266,7 +258,6 @@ impl Fixture {
         host
     }
 
-    /// Kill `host` and wait until the daemon has seen its process exit.
     fn kill(&self, mut host: Child, session: &str) {
         host.kill().unwrap();
         host.wait().unwrap();
@@ -427,11 +418,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
 }
 
-/// Issue #729, through the real hook, daemon and Git, because what is
-/// verified is the journal on disk and the commit Git makes: `commit --mine
-/// --same-task` commits the lines of an ended session of the same task, and
-/// leaves an ended session of another task and a live one of the same task
-/// as they are; `--adopt SESSION` then takes the other task's by name.
 #[test]
 fn commit_mine_takes_over_an_ended_same_task_sessions_lines_and_no_live_sessions() {
     let f = Fixture::new();
@@ -542,7 +528,6 @@ fn the_mcp_tool_adopts_an_ended_sessions_work_and_a_retry_is_safe() {
     );
 }
 
-/// `adopt` with `--json`, as `session`, with `request_id`.
 fn adopt_json(f: &Fixture, session: &str, from: &str, request_id: &str) -> Output {
     let work = f.work();
     f.cli(&[
@@ -558,9 +543,6 @@ fn adopt_json(f: &Fixture, session: &str, from: &str, request_id: &str) -> Outpu
     ])
 }
 
-/// A retry of an adoption's request ID is decided again: once the ended
-/// session has resumed and written more, the retry is refused and credits
-/// none of its new lines (review of #176).
 #[test]
 fn a_retried_adoption_after_the_ended_session_resumes_is_refused_and_moves_nothing() {
     let f = Fixture::new();
@@ -589,9 +571,6 @@ fn a_retried_adoption_after_the_ended_session_resumes_is_refused_and_moves_nothi
     );
 }
 
-/// Ending a session does not end its subagents: adopting it credits its
-/// own lines and leaves a still-running subagent's lines with that
-/// subagent (review of #176).
 #[test]
 fn adopting_an_ended_session_leaves_its_live_subagents_lines_with_the_subagent() {
     let f = Fixture::new();
@@ -616,10 +595,6 @@ fn adopting_an_ended_session_leaves_its_live_subagents_lines_with_the_subagent()
     );
 }
 
-/// An adopter that ends after the coordinator records its adoption but
-/// before the line journal is rewritten leaves the original session's lines
-/// under that session. Adopting the adopter credits them too, so the
-/// successor's `commit --mine` takes all of the work (review of #176).
 #[test]
 fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lines() {
     let f = Fixture::new();
@@ -662,10 +637,6 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
     assert_eq!(f.status(), "");
 }
 
-/// Bob's adoption of Alice's ended subagent is recorded, but Bob's adapter
-/// stops before it credits the subagent's lines. Carol's adoption of Alice
-/// leaves those lines under the subagent, for Bob's retry to credit; Carol's
-/// `commit --mine` takes only Alice's own lines (review of #176).
 #[test]
 fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_session() {
     let f = Fixture::new();
@@ -724,9 +695,6 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
     assert_eq!(f.status(), " M b.txt\n");
 }
 
-/// Bob adopts Alice; Alice resumes and writes more; Bob ends. Carol's
-/// adoption of Bob credits Bob's lines, and Alice's new lines stay hers:
-/// a session that has resumed is not an earlier source (review of #176).
 #[test]
 fn adopting_an_adopter_leaves_a_resumed_earlier_sessions_new_lines_with_it() {
     let f = Fixture::new();
@@ -1135,9 +1103,6 @@ fn refused_adopt_from_ended_session_names_session_and_stays_ended_until_reregist
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 }
 
-/// Issue: a worker's last step was `commit --mine`, then a separate message
-/// asking the lead to adopt what it left. `--handoff LEAD` sends that
-/// message with the commit, naming the leftover files and the report.
 #[test]
 fn commit_mine_hands_off_what_it_left_to_the_named_lead_in_one_step() {
     let f = Fixture::new();
@@ -1208,8 +1173,6 @@ fn commit_mine_hands_off_what_it_left_to_the_named_lead_in_one_step() {
     );
 }
 
-/// A gate that fails when shared.txt says "broken" (`commit --shared` runs
-/// it on exactly the commit).
 fn declare_gate(f: &Fixture) {
     let work = f.work();
     fs::create_dir_all(work.join(".langspan")).unwrap();
@@ -1264,10 +1227,6 @@ fn head(f: &Fixture) -> String {
     git(&f.work(), &["rev-parse", "HEAD"]).trim().to_owned()
 }
 
-/// Issue: with workers' lines interleaved in the files a lead needed,
-/// `commit --mine` could never produce the commit, so the lead built it with
-/// Git plumbing. `--shared` commits the named files whole, credits and tells
-/// the live session whose lines it took, and gates exactly the commit.
 #[test]
 fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate_passes() {
     let f = Fixture::new();
@@ -1421,9 +1380,6 @@ fn commit_shared_waits_for_no_write_in_progress_in_a_named_file() {
     assert_eq!(head(&f), before);
 }
 
-/// A live co-author keeps editing the lines `commit --shared` took: its
-/// later edit is a new change to the committed text, and its own next
-/// `commit --mine` commits exactly that, neither re-adding nor reverting.
 #[test]
 fn a_co_author_editing_the_same_line_after_a_shared_commit_commits_only_its_new_change() {
     let f = Fixture::new();
@@ -1472,9 +1428,6 @@ fn a_co_author_editing_the_same_line_after_a_shared_commit_commits_only_its_new_
     assert_eq!(f.status(), "");
 }
 
-/// Field report: a handoff said "1 file(s) of mine left uncommitted" when 41
-/// were. It counted only the files the commit attempt itself refused or
-/// left; a file the commit never took is the session's too.
 #[test]
 fn a_handoff_counts_every_file_of_mine_left_not_only_those_the_commit_refused() {
     let f = Fixture::new();
@@ -1522,10 +1475,6 @@ fn a_handoff_counts_every_file_of_mine_left_not_only_those_the_commit_refused() 
     );
 }
 
-/// Review of `commit --shared`: a gate that ran longer than the Git budget
-/// of the commit's steps left the branch update an expired deadline, and a
-/// gate that passed still committed nothing ("not confirmed"). The budget is
-/// shortened here so a short gate outlasts it.
 #[test]
 fn commit_shared_moves_the_branch_after_a_gate_longer_than_a_git_step() {
     let f = Fixture::new();
@@ -1569,9 +1518,6 @@ fn commit_shared_moves_the_branch_after_a_gate_longer_than_a_git_step() {
     );
 }
 
-/// Review of #1866: two sessions' changes on adjacent lines fall in one Git
-/// hunk. `commit --shared` takes the file whole; it does not refuse it as
-/// `commit --mine` refuses a hunk it would have to split.
 #[test]
 fn commit_shared_takes_adjacent_lines_of_two_sessions_in_one_hunk() {
     let f = Fixture::new();
@@ -1599,8 +1545,6 @@ fn commit_shared_takes_adjacent_lines_of_two_sessions_in_one_hunk() {
     assert_eq!(f.status(), "");
 }
 
-/// Review of #1866: a named file is committed as it is on disk, its mode
-/// included, not only its lines.
 #[cfg(unix)]
 #[test]
 fn commit_shared_keeps_a_named_files_mode_change() {
@@ -1625,8 +1569,6 @@ fn commit_shared_keeps_a_named_files_mode_change() {
     assert_eq!(f.status(), "");
 }
 
-/// Review of #1866: `--wait-s` waits for as long as it says, past the budget
-/// of one coordinator call; each check of the holders gets its own.
 #[test]
 fn commit_shared_waits_longer_than_one_step_for_a_write_to_end() {
     let f = Fixture::new();
@@ -1677,9 +1619,6 @@ fn commit_shared_waits_longer_than_one_step_for_a_write_to_end() {
     assert!(committed.contains("line 3!\n"), "{committed}");
 }
 
-/// Review of `commit --shared`: a co-author writing the named file while the
-/// gate runs keeps its claim on the newer lines; only the writes the commit
-/// read are forgotten.
 #[test]
 fn a_co_authors_write_during_the_gate_stays_its_own() {
     let f = Fixture::new();

@@ -1,7 +1,3 @@
-//! An agent may write to all of its folder, `.git` included. So no Git of LangSpan reads that
-//! configuration or runs those hooks: it works in a worktree of the person's repository that only
-//! LangSpan writes, and `HEAD`, refs, logs and index of the folder are read as data.
-
 use super::{GitError, Identity, Locks, Ran, oid::Oid, start};
 use crate::time::clock::UnixMs;
 use rustix::{
@@ -519,7 +515,6 @@ impl Agents {
         Ok(lock)
     }
 
-    /// For a commit that the person's repository holds already.
     pub(crate) fn has_moved_to(&self, tip: &str, deadline: Instant) -> Result<(), GitError> {
         let _lock = self.locked()?;
         match self.head()? == tip {
@@ -609,7 +604,6 @@ impl Agents {
         start(cwd, &args, &[&own, env].concat(), input, limits, locks)
     }
 
-    /// Also for a folder that was put out of the way, where `of` finds none.
     pub(crate) fn looks(&self, args: &[&str], by: Instant) -> Result<Vec<u8>, GitError> {
         let limits = (by, LISTED);
         let (status, said, why) =

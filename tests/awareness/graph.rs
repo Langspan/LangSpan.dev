@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! The derived index and interface-change notices, through a real daemon,
-//! the real observer and indexer, and files that really change on disk.
 
 use serde_json::{Value, json};
 use std::{
@@ -107,7 +105,6 @@ fn wait_for_graph_daemon(state: &Path, child: &mut Child) {
 struct World {
     base: PathBuf,
     daemon: Option<Child>,
-    /// Added to the daemon's environment.
     daemon_env: Vec<(&'static str, String)>,
 }
 
@@ -132,7 +129,6 @@ impl World {
             ],
         )
     }
-    /// A repository holding `files`, committed, registered as `app`.
     fn with_files(daemon_env: Vec<(&'static str, String)>, files: &[(&str, &str)]) -> Self {
         let base = support::scratch_dir("ls-graph");
         let work = base.join("work");
@@ -222,8 +218,6 @@ impl World {
             String::from_utf8(output.stdout).unwrap(),
         )
     }
-    /// One request written to the daemon's socket as it is, as any client
-    /// build would send it.
     fn raw(&self, request: &Value) -> Value {
         use std::io::{BufRead, BufReader};
         let mut stream =
@@ -249,8 +243,6 @@ impl World {
             Some((log.len(), log.modified().ok()?))
         })
     }
-    /// Looks until there is an answer: again when the coordinator has written
-    /// something, or after 100 ms, for what it keeps in memory alone.
     #[track_caller]
     fn watch<T>(&self, what: &str, mut look: impl FnMut() -> Result<T, String>) -> T {
         let deadline = Instant::now() + WAIT;
@@ -291,7 +283,6 @@ impl World {
             }
         })
     }
-    /// Wait until the note `id` is about `path` alone.
     fn wait_for_note(&self, id: &str, path: &str) {
         self.watch(&format!("the note at {path}"), || {
             let (_, text) = self.cli(&["status", "--json"]);
@@ -311,9 +302,6 @@ impl World {
             }
         });
     }
-    /// The hook's coverage, its additional context, and for a failure
-    /// message: its detail (which ends with the hook's own elapsed ms) and
-    /// the process's wall time.
     fn hook_in(
         &self,
         workspace: &str,
@@ -329,7 +317,6 @@ impl World {
         });
         (coverage, context, detail)
     }
-    /// `hook_in`, with the hook's whole reply in place of its context.
     fn write_unseen_without_read(
         &self,
         workspace: &str,
@@ -385,13 +372,9 @@ impl World {
             ),
         )
     }
-    /// A complete reported edit that really rewrites the file.
     fn edits(&self, session: &str, call: &str, file: &str, content: &str) {
         self.edits_in("app", &self.work(), session, call, file, content);
     }
-    /// `edits`, in the workspace `workspace` at `root`.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
     fn edits_in(
         &self,
         workspace: &str,
@@ -440,13 +423,9 @@ impl World {
         )
         .1
     }
-    /// A linked worktree of the checkout on branch `feature`, registered as
-    /// workspace `tree`.
     fn linked_tree(&self) -> PathBuf {
         self.linked_tree_named("tree", "feature")
     }
-    /// A linked worktree of the checkout on a new `branch`, registered as
-    /// workspace `workspace`.
     fn linked_tree_named(&self, workspace: &str, branch: &str) -> PathBuf {
         let tree = self.base.join(workspace);
         git(
@@ -472,8 +451,6 @@ impl World {
         assert_eq!(code, 0, "{text}");
         tree
     }
-    /// What the index holds in flight in the worktrees beside `app`, as
-    /// `name: signature`.
     fn inflight(&self) -> Vec<String> {
         let index = rusqlite::Connection::open_with_flags(
             self.base.join("state/graph.sqlite3"),
@@ -518,10 +495,6 @@ fn paths(list: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Issue #552: the first lookup after the daemon starts found the index
-/// file without its tables ("no such table: roots") or locked while the
-/// indexer created them. A real daemon, since the race is between its
-/// threads and the SQLite file they share.
 #[test]
 fn a_lookup_as_soon_as_the_daemon_answers_finds_the_index_ready() {
     use std::io::{BufRead, BufReader, ErrorKind, Read};
@@ -717,12 +690,6 @@ fn a_changed_exported_signature_is_reported_to_the_session_whose_files_mention_i
     }
 }
 
-/// Roadmap D6, with C for every language: the repository is indexed, looked
-/// up and counted; a changed private definition is told to no one; and a
-/// changed public one is told to the session whose file calls it. What each
-/// language reads as a definition, an export and a call is the graph crate's
-/// `languages` tests. A real coordinator and Git repository: the scan, the
-/// index pass and the notice at a prompt are what is verified.
 #[test]
 fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session() {
     const HEADER: &str = "#ifndef SHOP_ORDERS_H\n#define SHOP_ORDERS_H\n\nstruct order *place(struct cart *cart);\n\n#endif\n";
@@ -797,9 +764,6 @@ fn a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_sess
     );
 }
 
-/// A workspace removed, changed while unregistered, and registered again
-/// under the same ID and root is a new start: its next scan is a baseline,
-/// not a comparison with what was indexed before the removal.
 #[test]
 fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_index() {
     let w = World::new();
@@ -842,8 +806,6 @@ fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_i
             })
         },
     );
-    // A later pass indexed: the earlier one has delivered any notices.
-    // Only an addition, which is never a notice.
     fs::write(
         w.work().join("src/other.py"),
         "def unrelated():\n    return 1\n\ndef later():\n    return 1\n",
@@ -862,7 +824,6 @@ fn a_workspace_registered_again_after_removal_is_not_compared_with_its_earlier_i
 
 const REPORT_GATE: &str = "hold-index-report";
 
-/// A world whose indexer can hold notices after committing an index pass.
 fn gated_reporting_world() -> World {
     let w = World::with_daemon_env(vec![(
         "LANGSPAN_TEST_INDEX_REPORT_GATE",
@@ -874,8 +835,6 @@ fn gated_reporting_world() -> World {
     w
 }
 
-/// Change `upload`'s signature to take `parameter`, and wait until the
-/// index holds it: its notice is then on its way to the state owner.
 fn change_upload(w: &World, parameter: &str) {
     fs::write(
         w.work().join("src/upload.rs"),
@@ -896,7 +855,6 @@ fn change_upload(w: &World, parameter: &str) {
     );
 }
 
-/// The `upload` signatures the workspace's interface notices hold.
 fn noticed(w: &World) -> String {
     let (_, status) = w.cli(&["status", "--json"]);
     let status: Value = serde_json::from_str(&status).unwrap();
@@ -906,8 +864,6 @@ fn noticed(w: &World) -> String {
         .unwrap_or_default()
 }
 
-/// The control for the two tests below: with nothing changed meanwhile, a
-/// delayed notice is recorded.
 fn a_delayed_notice_is_recorded(w: &World) {
     change_upload(w, "first: u8");
     w.watch("the notice", || {
@@ -920,9 +876,6 @@ fn a_delayed_notice_is_recorded(w: &World) {
     });
 }
 
-/// An index pass of the old checkout that reports after `workspace move
-/// --switch` has bound the ID to another checkout: its notice is about a
-/// checkout the workspace no longer is, and the state owner refuses it.
 #[test]
 fn an_index_pass_reporting_after_a_switch_records_no_notice() {
     let w = gated_reporting_world();
@@ -952,8 +905,6 @@ fn an_index_pass_reporting_after_a_switch_records_no_notice() {
     no_stale_notice(&w);
 }
 
-/// The indexer reports a pass before it begins the next, so coverage of the
-/// new registration means that the earlier pass has been reported.
 fn no_stale_notice(w: &World) {
     fs::remove_file(w.base.join(REPORT_GATE)).unwrap();
     w.wait_for(
@@ -966,8 +917,6 @@ fn no_stale_notice(w: &World) {
     assert!(!notices.contains("stale: u16"), "{notices}");
 }
 
-/// The same for a workspace removed and registered again at the same root:
-/// the pass was of its earlier lifetime.
 #[test]
 fn an_index_pass_reporting_after_removal_and_registration_again_records_no_notice() {
     let w = gated_reporting_world();
@@ -996,14 +945,8 @@ fn an_index_pass_reporting_after_removal_and_registration_again_records_no_notic
     no_stale_notice(&w);
 }
 
-/// The original `src/upload.rs` of `World::new`.
 const ORIGINAL_UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n\npub fn gate(user: &str) -> bool {\n    user == \"admin\"\n}\n";
 
-/// The same interface change in two lifetimes of a workspace: a change
-/// from version A to version B, then removal, A restored, registration
-/// again at the same root, and A to B once more. The second notice is news
-/// for the new registration and is recorded, not taken for a retry of the
-/// first one.
 #[test]
 fn the_same_change_in_a_later_registration_is_noticed_again() {
     let w = World::new();
@@ -1048,9 +991,6 @@ fn the_same_change_in_a_later_registration_is_noticed_again() {
     a_delayed_notice_is_recorded(&w);
 }
 
-/// After removal, an ID registered again at a root the observer cannot
-/// scan (not a Git checkout) is never indexed. Index answers for it hold
-/// nothing from the earlier registration and say it is not scanned.
 #[test]
 fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
     let w = World::new();
@@ -1099,9 +1039,6 @@ fn an_unscanned_registration_again_is_not_answered_from_the_earlier_index() {
     }
 }
 
-/// A file changed while the coordinator was down: until its startup scan
-/// has checked the file, no answer claims current content (#829). A real
-/// daemon and Git, since the restart and the scan's timing are the subject.
 #[test]
 fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan() {
     let mut w = World::new();
@@ -1114,8 +1051,6 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
         "pub fn upload(path: &str, extra: u8) -> bool {\n    !path.is_empty()\n}\n",
     )
     .unwrap();
-    // Keep the checkout out of reach until we have queried the restarted
-    // index. The registration and its persisted symbols stay in place.
     let parked = w.base.join("parked");
     fs::rename(w.work(), &parked).unwrap();
     w.daemon_env
@@ -1167,8 +1102,6 @@ fn an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan()
     );
 }
 
-/// Wait until `session`'s next prompt carries an interface notice holding
-/// `text`.
 fn told(w: &World, session: &str, text: &str) -> String {
     w.watch(&format!("{session} told {text}"), || {
         w.prompt(session)
@@ -1231,8 +1164,6 @@ fn a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed() {
     );
 }
 
-/// The interface changes the event log holds for `name`, newest first, each
-/// with the `path` of its notice, once there are `count`.
 fn recorded(w: &World, name: &str, count: usize) -> Vec<Value> {
     w.watch(&format!("{count} changes of {name}"), || {
         let (_, text) = w.cli(&["events", "--limit", "1000", "--json"]);
@@ -1334,7 +1265,6 @@ fn inflight_lines(context: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Wait until `session`'s next prompt in `app` carries an in-flight line.
 fn told_inflight(w: &World, session: &str) -> String {
     w.watch(&format!("{session} told what is in flight"), || {
         w.prompt(session)
@@ -1370,11 +1300,6 @@ const QUOTA: &str = "pub fn quota(user: &str) -> u64 {\n    user.len() as u64\n}
 const CALLS_QUOTA: &str =
     "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n    let _ = quota(\"bob\");\n}\n";
 
-/// Roadmap C7: a new exported function in another worktree's uncommitted
-/// file reaches the session whose own file calls it, once per signature,
-/// and stops being in flight when it is committed. Sessions in the
-/// author's checkout and sessions whose files do not mention it hear
-/// nothing through this channel.
 #[test]
 fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it() {
     let w = World::new();
@@ -1442,8 +1367,6 @@ fn another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_men
     });
 }
 
-/// The in-flight section keeps to three lines and its share of the cap;
-/// what does not fit is counted and told at a later briefing, not dropped.
 #[test]
 fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later() {
     let w = World::new();
@@ -1511,9 +1434,6 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
     }
 }
 
-/// Issue #952: three specific in-flight definitions in one worktree arrive in
-/// one grouped notice line on a single prompt, while a common name defined or
-/// mentioned in 4+ files of the asking workspace gives no briefing notice.
 #[test]
 fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_names_are_skipped() {
     let w = World::new();
@@ -1582,15 +1502,12 @@ fn three_inflight_definitions_in_one_worktree_arrive_in_one_notice_and_common_na
     }
 }
 
-/// `count` exported Rust functions named `{prefix}_000` and on, one line each.
 fn definitions(prefix: &str, count: usize) -> String {
     (0..count)
         .map(|n| format!("pub fn {prefix}_{n:03}() -> u8 {{ 0 }}\n"))
         .collect()
 }
 
-/// Every quoted definition name in each in-flight line of `context` (single or
-/// worktree-grouped, issue #952).
 fn told_names(context: &str) -> Vec<String> {
     let mut names = Vec::new();
     for line in inflight_lines(context) {
@@ -1604,8 +1521,6 @@ fn told_names(context: &str) -> Vec<String> {
     names
 }
 
-/// Prompt `session` until every name in `wanted` was told, each once.
-/// Nothing outside `wanted` is told.
 fn tell_all(w: &World, session: &str, wanted: &[String]) {
     let deadline = Instant::now() + WAIT * 4;
     let mut told: Vec<String> = Vec::new();
@@ -1628,10 +1543,6 @@ fn tell_all(w: &World, session: &str, wanted: &[String]) {
     }
 }
 
-/// The briefing's candidate window moves on past what a session was told
-/// (review comment 4704678374): a worktree with exactly one window of
-/// mentioned signatures is told in full, once each, and so is the one
-/// signature past it; nothing is told again afterwards.
 #[test]
 fn every_inflight_signature_past_the_briefing_window_is_told_once() {
     let w = World::new();
@@ -1675,9 +1586,6 @@ fn every_inflight_signature_past_the_briefing_window_is_told_once() {
     }
 }
 
-/// Signatures behind more unmentioned ones than a briefing reads, in one
-/// worktree and across worktrees, are still told, each once: the window
-/// rotates instead of reading the same first rows at every briefing.
 #[test]
 fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
     let w = World::new();
@@ -1724,14 +1632,10 @@ fn inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing() {
     }
 }
 
-/// One definition written three ways on a linked worktree: as committed,
-/// `respaced`, which is not in flight, and `changed`, which is.
 struct Respelled {
     name: &'static str,
-    /// The definition's file as committed, and a file that uses it.
     committed: (&'static str, &'static str),
     user: (&'static str, &'static str),
-    /// How many source files the index then holds.
     indexed: u64,
     respaced: &'static str,
     changed: &'static str,
@@ -1757,9 +1661,6 @@ fn only_a_changed_signature_is_in_flight(case: &Respelled) {
     w.wait_for_inflight("the changed signature", |found| found == [case.in_flight]);
 }
 
-/// Whitespace inside a string literal is part of a signature: a Python
-/// default that changes from "a b" to "ab" is a changed signature, while
-/// spacing between tokens still is not (review comment 4703451943).
 #[test]
 fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
     only_a_changed_signature_is_in_flight(&Respelled {
@@ -1779,9 +1680,6 @@ fn a_changed_string_default_is_in_flight_but_respacing_is_not() {
     });
 }
 
-/// A Rust one-element tuple's comma is part of a signature: `(&str,)`
-/// becoming `(&str)` is in flight, while a wrapped parameter list's
-/// trailing comma and spacing still are not (review comment 4704372475).
 #[test]
 fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
     only_a_changed_signature_is_in_flight(&Respelled {
@@ -1801,9 +1699,6 @@ fn a_rust_one_element_tuple_becoming_a_scalar_is_in_flight() {
     });
 }
 
-/// A Go parameter's `chan int` becoming `chanint` is a changed signature:
-/// `chanint` can be a type of its own (review comment 4704678366). Spacing
-/// between Go tokens still is not.
 #[test]
 fn a_go_channel_type_joined_into_one_name_is_in_flight() {
     only_a_changed_signature_is_in_flight(&Respelled {
@@ -1820,8 +1715,6 @@ fn a_go_channel_type_joined_into_one_name_is_in_flight() {
     });
 }
 
-/// A HEAD version that cannot be read is compared again on a later pass,
-/// not recorded as having nothing in flight (review comment 4703451937).
 #[test]
 fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     let w = World::new();
@@ -1857,8 +1750,6 @@ fn a_head_version_that_could_not_be_read_is_compared_on_a_later_pass() {
     });
 }
 
-/// Roadmap D7: a rename with an unchanged body is told to the session whose
-/// file calls the old name, with both names and the evidence.
 #[test]
 fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_dependent() {
     let w = World::new();
@@ -1889,8 +1780,6 @@ fn a_rename_with_an_unchanged_body_names_both_names_and_its_evidence_to_a_depend
     );
 }
 
-/// Roadmap D7: a rename that also changed the body, at the same lines, is a
-/// `same_signature` rename.
 #[test]
 fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rename() {
     let w = World::new();
@@ -1914,8 +1803,6 @@ fn a_rename_with_a_changed_body_and_the_same_parameters_is_a_same_signature_rena
     );
 }
 
-/// Roadmap D7: after `git mv src/upload.rs src/transfer.rs`, the file's
-/// notes are found under the new path.
 #[test]
 fn a_git_mv_keeps_notes_under_the_new_path() {
     let w = World::new();
@@ -1975,8 +1862,6 @@ fn a_note_follows_a_folder_too_large_for_one_scan() {
     w.wait_for_note("note-helper", "moved/zz.rs");
 }
 
-/// Roadmap D7: a file with only private definitions, moved whole, takes its
-/// notes along too.
 #[test]
 fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     let w = World::with_files(
@@ -2007,9 +1892,6 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
     w.wait_for_note("note-helper", "src/assist.rs");
 }
 
-/// Roadmap D7 (review comment 4709958639): a file with no definitions at
-/// all, here only an import, moved whole is still recorded as a move, so
-/// its notes follow it to the new path.
 #[test]
 fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
     let w = World::with_files(
@@ -2036,10 +1918,6 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
     w.wait_for_note("note-prelude", "src/common.rs");
 }
 
-/// Roadmap D7 (review comment 4707328127): an unchanged file moved
-/// `a → b → a → b`, each move indexed before the next, is three moves. The
-/// third repeats the first's path and content, yet is recorded as its own
-/// change, and the file's notes follow it to `b` again.
 #[test]
 fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     let w = World::new();
@@ -2088,9 +1966,6 @@ const LOAD_CONFIG: &str = "pub fn load_config(text: &str) -> usize {\n    text.l
 const CALLS_PARSE_CONFIG: &str =
     "pub fn report() -> usize {\n    crate::config::parse_config(\"b\")\n}\n";
 
-/// A checkout and a linked worktree `tree` of it, both indexed. Bob is at
-/// work in the checkout; Alice, in the worktree, renames `parse_config` to
-/// `load_config` and saves. Returns once the coordinator holds the rename.
 fn parse_config_renamed_in_another_worktree() -> (World, PathBuf) {
     renamed_in_another_worktree(
         PARSE_CONFIG,
@@ -2099,8 +1974,6 @@ fn parse_config_renamed_in_another_worktree() -> (World, PathBuf) {
     )
 }
 
-/// The same with `files`, where Alice writes `renamed` to `path` and so
-/// renames `old` to `new`.
 fn renamed_in_another_worktree(
     files: &[(&str, &str)],
     (path, renamed): (&str, &str),
@@ -2123,12 +1996,10 @@ fn renamed_in_another_worktree(
     (w, tree)
 }
 
-/// The worktree's interface notice for `src/config.rs`.
 fn rename_notice(w: &World) -> Option<Value> {
     notice_for(w, "src/config.rs")
 }
 
-/// The worktree's interface notice for `path`.
 fn notice_for(w: &World, path: &str) -> Option<Value> {
     notice_in(w, "tree", path)
 }
@@ -2143,10 +2014,6 @@ fn notice_in(w: &World, workspace: &str, path: &str) -> Option<Value> {
         .cloned()
 }
 
-/// Bob's Claude Code `Write` of `src/report.rs` in the checkout, before it
-/// lands: its additional context. An unseen present file is cleared by a
-/// one-time `denied_stale` retry, not a Read (a Read can brief and consume
-/// the interface alert this write should carry).
 fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
     let root = w.work();
     let path = root.join("src/report.rs");
@@ -2233,9 +2100,6 @@ fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a
     );
 }
 
-/// Issue #194, first acceptance criterion: Bob's write that calls the old
-/// name gets the break alert naming the rename at that write, before any
-/// later prompt.
 #[test]
 fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
@@ -2263,11 +2127,6 @@ fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_na
     );
 }
 
-/// Roadmap D7 with C7: after the rename, Bob's next prompt in the checkout,
-/// whose `src/main.rs` calls the old name, still carries the worktree's
-/// uncommitted new name, as the benchmark's new callers expect; and the
-/// rename itself, with its old name and D7's evidence, is told to Bob at
-/// his write that calls the old name.
 #[test]
 fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
     let (w, _) = parse_config_renamed_in_another_worktree();
@@ -2315,7 +2174,6 @@ fn a_peer_in_another_worktree_is_told_of_a_rename_by_its_new_name() {
     );
 }
 
-/// A failed host write must leave a peer's signature for the next prompt (#1015).
 #[test]
 fn inflight_rename_is_delivered_only_after_the_hook_writes_its_reply() {
     let (w, _) = parse_config_renamed_in_another_worktree();
@@ -2447,13 +2305,6 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
     );
 }
 
-/// Issue #194, the K1 rerun's gap: a new caller starts in a file of its own
-/// that mentions nothing yet, so before it writes, the only file of its
-/// session that concerns the rename is the one defining the name, which it
-/// reads to find the function. Bob reads `src/config.rs` in the checkout;
-/// that read's briefing carries Alice's rename in her worktree, before Bob
-/// writes his caller. A process test: what it verifies is the two
-/// worktrees' indexes and the real hooks and coordinator together.
 #[test]
 fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     let (w, _) = parse_config_renamed_in_another_worktree();
@@ -2486,8 +2337,6 @@ fn a_peer_reading_the_renamed_definition_is_told_before_it_writes_a_caller() {
     );
 }
 
-/// Forty files call the function Alice renames. Bob works on the last of
-/// them, and his write calls nothing: only the index knows that his file does.
 #[test]
 fn a_rename_reaches_the_one_working_on_the_last_of_forty_callers() {
     let callers: Vec<String> = (0..40).map(|n| format!("src/caller{n:02}.rs")).collect();
@@ -2528,8 +2377,6 @@ fn a_rename_reaches_the_one_working_on_the_last_of_forty_callers() {
     );
 }
 
-/// Alice commits her rename on her branch `feature`, and her session ends:
-/// the change now lives only in that branch's commit.
 fn alice_commits_the_rename_and_ends(w: &World, tree: &Path) {
     git(tree, &["commit", "--quiet", "-am", "rename parse_config"]);
     let (coverage, _, detail) = w.hook_in(
@@ -2542,15 +2389,10 @@ fn alice_commits_the_rename_and_ends(w: &World, tree: &Path) {
     assert_ne!(coverage, "failed", "SessionEnd: {detail}");
 }
 
-/// A Claude Code `Write` of `src/report.rs` in the checkout by `session`,
-/// before it lands: its additional context.
 fn writes_a_caller(w: &World, session: &str, call: &str) -> Option<String> {
     writes_a_caller_in(w, session, call, "src/report.rs")
 }
 
-/// The same, of `file`.
-/// A present file is read first so this is the write itself, not the
-/// one-time refusal of a file the session has never seen.
 fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Option<String> {
     let root = w.work();
     let path = root.join(file);
@@ -2581,12 +2423,6 @@ fn writes_a_caller_in(w: &World, session: &str, call: &str, file: &str) -> Optio
     context
 }
 
-/// Issue #917: `session`'s first Claude Code `Write` of `content` to `file`
-/// in the checkout calls a name a peer changed to `new_name`, which the
-/// session was not told of. Admission holds it with that change; the agent
-/// makes the write again as a new call, which is admitted.
-/// A present file is read first so this is the hold itself, not the
-/// one-time refusal of a file the session has never seen.
 fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, new_name: &str) {
     let root = w.work();
     let path = root.join(file);
@@ -2624,8 +2460,6 @@ fn held_once(w: &World, session: &str, call: &str, file: &str, content: &str, ne
     assert!(reason.contains(&format!("{new_name:?}")), "{reason}");
 }
 
-/// `held_once` for Bob's first write of his caller of `parse_config`, as
-/// `b1`; his write again is `b1-again`.
 fn bob_is_held_once(w: &World) {
     held_once(
         w,
@@ -2639,10 +2473,6 @@ fn bob_is_held_once(w: &World) {
 
 const TOLD_RENAME: &str = r#"calls "parse_config", which was renamed to "load_config""#;
 
-/// Issue #217, first acceptance criterion: Alice renames `parse_config`,
-/// commits on her branch and ends her session; Bob's later write of a caller
-/// of the old name in the checkout gets the alert naming the rename, because
-/// the checkout's `HEAD` does not hold Alice's commit.
 #[test]
 fn a_committed_rename_on_another_worktrees_branch_is_told_at_a_later_write_that_calls_the_old_name()
 {
@@ -2655,10 +2485,6 @@ fn a_committed_rename_on_another_worktrees_branch_is_told_at_a_later_write_that_
     assert!(context.contains(&expected), "{context}");
 }
 
-/// Issue #217, second acceptance criterion: once Alice's branch is merged
-/// into the checkout's branch, a write there that calls the old name is no
-/// longer told of the rename. Bob, told before the merge, shows the notice
-/// was alive; Carol writes after it.
 #[test]
 fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
@@ -2678,11 +2504,6 @@ fn a_committed_rename_merged_into_the_peers_base_is_no_longer_told() {
     );
 }
 
-/// Roadmap D6 with D7, B10 and issue #217, in C#: Alice renames a public
-/// method in her worktree, commits on her branch and ends her session. The
-/// notice names the rename with its evidence, Bob's later write of a caller
-/// of the old name in the checkout is told of it, and once the branch is
-/// merged into the checkout's, Carol's write is not.
 #[test]
 fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
     const CONFIG: &str = "namespace App;\n\npublic static class Config\n{\n    public static int ParseConfig(string text)\n    {\n        return text.Length;\n    }\n}\n";
@@ -2761,12 +2582,6 @@ fn a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged() {
     );
 }
 
-/// Roadmap C2 with D7 and issue #217: Alice renames `parse_config` in the
-/// worktree, commits on her unmerged branch and ends her session. Bob's
-/// ranked code briefing in the checkout names the checkout's own definition,
-/// with his edited caller first among its dependents, and gives Alice's
-/// file no peer reason. A ranked lookup of the old name in the worktree
-/// follows the recorded rename and ranks the new name's definition.
 #[test]
 fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
@@ -2805,8 +2620,6 @@ fn a_ranked_briefing_names_a_rename_committed_on_another_worktrees_branch() {
     assert!(!line.contains("is editing it"), "{line}");
 }
 
-/// Issue #217, fourth acceptance criterion: an uncommitted change keeps its
-/// earlier rule, so once its session ends a write is not told of it.
 #[test]
 fn an_uncommitted_rename_whose_session_ended_is_not_told() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
@@ -2824,9 +2637,6 @@ fn an_uncommitted_rename_whose_session_ended_is_not_told() {
     );
 }
 
-/// The index in process, through its public functions only: the tests
-/// that were in `src/graph.rs` without needing its private items (issue
-/// #328), so splitting that file moves no test.
 mod library {
     use langspan::graph::{Index, Notice, ScanView};
     use std::{
@@ -2851,8 +2661,6 @@ mod library {
         (Dir(dir), index)
     }
 
-    /// The SHA-256 of each of `paths` in `dir`, in hex, from the system's
-    /// tool (`sha256sum` on Linux, `shasum` on macOS).
     fn digests(dir: &Path, paths: &[&str]) -> Vec<String> {
         assert!(!paths.is_empty(), "with no path the tool reads stdin");
         let run = |program: &str, options: &[&str]| {
@@ -2873,7 +2681,6 @@ mod library {
             .collect()
     }
 
-    /// Write files and index the whole set, as a scan would.
     fn pass(dir: &Dir, index: &mut Index, files: &[(&str, &str)]) -> Vec<Notice> {
         for (path, text) in files {
             let file = dir.0.join(path);
@@ -2988,8 +2795,6 @@ mod library {
         );
     }
 
-    /// Roadmap D7: a file Git would call renamed (exactly the same content
-    /// at a new path, in one scan) keeps its definitions under the new path.
     #[test]
     fn a_file_moved_whole_keeps_its_definitions_under_the_new_path() {
         let (dir, mut index) = setup("moved");
@@ -3178,8 +2983,6 @@ mod library {
         );
     }
 
-    /// A→B, B→A, then A→B again: the third repeats the first transition and
-    /// is still its own occurrence (review comment 4707328127).
     #[test]
     fn a_repeated_transition_is_found_by_a_later_pass() {
         let (dir, mut index) = setup("repeat");

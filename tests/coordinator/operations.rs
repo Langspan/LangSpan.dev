@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Remembered notes and `doctor` through the real CLI, hooks and
-//! daemon, including a workspace the observer cannot scan.
 
 use serde_json::{Value, json};
 use std::{
@@ -31,8 +29,6 @@ impl World {
     fn work(&self) -> PathBuf {
         self.base.join("work")
     }
-    /// The langspan executable with this world's own home, so nothing
-    /// installed on the machine changes what it reports.
     fn langspan(&self) -> Process {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         command.env("LANGSPAN_AUTOSTART", "off");

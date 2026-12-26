@@ -1,5 +1,3 @@
-//! `langspan mcp`: MCP over stdin/stdout, with the coordinator started first.
-
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},

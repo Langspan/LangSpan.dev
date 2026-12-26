@@ -1,59 +1,30 @@
-//! Who wrote the lines a shell command's change only reformats (issues #124
-//! and #141, ADR 0011).
-//!
-//! A formatter keeps every token of the lines it rewrites, in order, and
-//! changes only whitespace and line breaks. Such a rewrite does not change
-//! who wrote the code: each line it leaves keeps the author of the lines it
-//! came from, whoever ran the formatter and whatever ran alongside it. Only
-//! a change that alters tokens is credited as any other shell change is: to
-//! the command's session, or to no session when another session's command
-//! could have made it (or it rewrote another session's uncommitted lines).
-//!
-//! Pure: the caller passes both versions and who wrote each line before.
-
 use crate::regions::line_keys::{Lines, MAX_KEYS, line_key};
 use crate::text::source_tokens::{Language, version_tokens};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Tokens one file's comparison may examine. Past it the change is not
-/// split, and nothing in it is credited by this module: the caller's rules
-/// for a change that alters tokens apply to all of it.
 const MAX_WORK: usize = 4_000_000;
 
-/// Who wrote one line of the file before the command, by the journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Author {
-    /// Every copy of the line is in `HEAD`: no session's uncommitted line.
     Committed,
-    /// Every copy is uncommitted, and journaled as this one session's.
     Session(String),
-    /// Not known to be one session's or committed.
     Unknown,
 }
 
-/// What of a change is credited, and to whom.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Credited {
-    /// Per session, the lines credited to it, as a journal entry records a
-    /// write's lines. Sessions credited with nothing are absent.
     pub sessions: BTreeMap<String, Lines>,
-    /// The whole change is credited to the command's session alone.
     pub whole: bool,
 }
 
-/// What a change is compared as.
 pub(crate) struct Change<'a> {
     pub before: &'a [u8],
     pub after: &'a [u8],
     pub language: Language,
-    /// The session whose command made the change.
     pub command: &'a str,
-    /// Another session's command could also have made it.
     pub overlapped: bool,
 }
 
-/// One change's lines, by index into the change's removed and added lines:
-/// the groups with the same tokens, and the lines in none.
 #[derive(Debug, Default)]
 struct Split {
     groups: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
@@ -61,20 +32,13 @@ struct Split {
     other_added: Vec<usize>,
 }
 
-/// The work bound was reached.
 struct Exhausted;
 
-/// Take `tokens` from the tokens a comparison may still examine.
 fn spend(left: &mut usize, tokens: usize) -> Result<(), Exhausted> {
     *left = left.checked_sub(tokens).ok_or(Exhausted)?;
     Ok(())
 }
 
-/// From `removed[i]` and `added[j]` on, the smallest run of removed lines
-/// (at least one) and added lines with the same tokens, at least one token
-/// unless no line left on either side has one, followed by the lines
-/// without tokens after it: the ends of both runs, or `None` when the
-/// tokens part first. `left` is the tokens it may still examine.
 fn group(
     removed: &[Vec<&[u8]>],
     added: &[Vec<&[u8]>],
@@ -121,11 +85,6 @@ fn group(
     }
 }
 
-/// Split one change (`removed` lines became `added` lines) into groups of
-/// lines with the same tokens. Where the tokens part, one removed and one
-/// added line are left out and grouping goes on after them; added lines
-/// left at the end are in no group, unless none of them has a token and a
-/// group comes before them.
 fn split(
     removed: &[Vec<&[u8]>],
     added: &[Vec<&[u8]>],
@@ -159,17 +118,8 @@ fn split(
     Ok(out)
 }
 
-/// The session a line is credited to, `None` for no session.
 type Owner = Option<String>;
 
-/// Who is credited with a group of lines that keeps its tokens, and which
-/// of the lines it removes each takes away (by position), given each removed
-/// line's writer and whether it has a token. The lines with a token decide
-/// (every line, in a group without any). Lines of several sessions joined or
-/// re-split (issue #689): each session takes away its own lines and is
-/// credited with every line the group gives, as with a line both wrote; a
-/// line that decides for none of them goes with the first. A deciding line
-/// of no session's makes the group no one's.
 fn group_owners(lines: &[(Owner, bool)]) -> Vec<(Owner, Vec<usize>)> {
     let any_token = lines.iter().any(|(_, token)| *token);
     let owners: BTreeSet<&Owner> = lines
@@ -193,25 +143,6 @@ fn group_owners(lines: &[(Owner, bool)]) -> Vec<(Owner, Vec<usize>)> {
     taken
 }
 
-/// Who is credited with the lines a change of `change.before` into
-/// `change.after` gives, where `author` says who wrote each line of
-/// `before`, by its line key.
-///
-/// A group of lines that keeps its tokens is credited to the sessions that
-/// wrote the lines it removes (those with a token; a group of lines without
-/// any goes by all its removed lines): each session with its own removed
-/// lines and every line the group gives, so a line joined from two
-/// sessions' lines is both's (issue #689). A committed line counts as the
-/// command's session's unless the change `overlapped` another session's
-/// command; an unknown line credits the group to no session. The other
-/// lines of a change are the command's session's when nothing overlapped
-/// and every line they remove is committed or that session's own; otherwise
-/// no session's.
-///
-/// A credited line whose key the uncredited part also adds or removes is
-/// not credited: the journal matches lines by content, so that copy could
-/// be taken for the other. `None` when the versions cannot be compared (not
-/// UTF-8, the work bound, or more credited lines than the journal keeps).
 pub(crate) fn authors(change: &Change<'_>, author: impl Fn(&str) -> Author) -> Option<Credited> {
     authors_within(change, author, MAX_WORK)
 }
@@ -231,7 +162,6 @@ fn record_lines<'a>(
     }
 }
 
-/// `authors`, examining at most `limit` tokens.
 fn authors_within(
     change: &Change<'_>,
     author: impl Fn(&str) -> Author,
@@ -381,8 +311,6 @@ mod tests {
         keys
     }
 
-    /// Who wrote each line of `before`: `who` maps a line's text to its
-    /// author; any other line is committed.
     fn credit(
         before: &str,
         after: &str,
@@ -665,8 +593,6 @@ mod tests {
         assert!(authors_within(&change, bob, 9_999).is_none());
     }
 
-    /// A large file every line of which is re-indented: what one file's
-    /// comparison costs at the journal's limit of 8,192 credited lines.
     #[test]
     fn a_large_reformat_is_compared_within_the_bound() {
         let before: String = (0..8000)

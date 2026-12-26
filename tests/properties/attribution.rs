@@ -1,14 +1,3 @@
-//! Properties of hunk splitting between sessions in
-//! `src/ownership/attribution.rs` (issue #106). Compiled into the library's
-//! tests from `src/ownership/attribution.rs`, as `pieces` and `cut` are
-//! private to the crate.
-//!
-//! - `pieces` splits a hunk if and only if a single alternating order of runs
-//!   maximizes paired (remove+add) pieces; otherwise it refuses with `ORDER`.
-//! - `cut` loses and duplicates no removed line, added line, or body line,
-//!   and applying all pieces reproduces the full diff while applying one
-//!   session's pieces applies only that session's changes in place.
-
 use super::super::commit_diff::{
     FileDiff, Hunk, Piece, apply_exactly, body_lines, in_one_order, parse_diff,
 };
@@ -43,8 +32,6 @@ fn flip(side: Side) -> Side {
     }
 }
 
-/// A sequence of `0..=6` strictly alternating runs, each of length `1..=4`,
-/// expanded to one `Side` per line.
 fn side_sequence() -> impl Strategy<Value = Vec<Side>> {
     (side_strategy(), prop::collection::vec(1_usize..=4, 0..=6)).prop_map(|(first, lengths)| {
         let mut out = Vec::new();
@@ -59,8 +46,6 @@ fn side_sequence() -> impl Strategy<Value = Vec<Side>> {
 
 type Layout = Vec<(Side, usize, usize)>;
 
-/// Independent reference enumerator over every valid alternating run-pairing
-/// of `r` and `a`, returning `(max_pairs, all_optimal_layouts)`.
 fn optimal_layouts(r: &[(Side, usize)], a: &[(Side, usize)]) -> (usize, Vec<Layout>) {
     #[allow(clippy::too_many_arguments)]
     fn visit(
@@ -119,8 +104,6 @@ fn optimal_layouts(r: &[(Side, usize)], a: &[(Side, usize)]) -> (usize, Vec<Layo
     (best_pairs, best)
 }
 
-/// Fixture holding a parsed single-hunk `FileDiff`, its base and after file
-/// bytes, each removed/added line's raw bytes, and matching journal entries.
 struct HunkCase {
     base: Vec<u8>,
     after: Vec<u8>,
@@ -246,7 +229,6 @@ fn build_hunk_case(
     }
 }
 
-/// Expected file bytes when only `selected` side's pieces of `layout` are applied.
 fn expected_side_bytes(
     case: &HunkCase,
     layout: &[(Side, usize, usize)],
@@ -271,7 +253,6 @@ fn expected_side_bytes(
     out
 }
 
-/// Check every line-conservation and application invariant of `cut` for `layout`.
 fn check_cut_invariants(
     case: &HunkCase,
     layout: &[(Side, usize, usize)],
@@ -367,9 +348,6 @@ fn check_cut_invariants(
     Ok(())
 }
 
-/// Adjacent alternating blocks of one unambiguous shape:
-/// paired replacements (each block removes and adds), pure insertions,
-/// or pure deletions.
 #[derive(Debug, Clone)]
 struct AdjacentBlocks {
     blocks: Vec<(Side, usize, usize)>,
@@ -403,10 +381,6 @@ fn adjacent_blocks() -> impl Strategy<Value = AdjacentBlocks> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #106: `pieces` matches the unique maximum-pair alternating order
-    /// (and refuses with `ORDER` whenever two or more optimal orders exist);
-    /// `cut` loses and duplicates no line and applies cleanly as a whole or
-    /// per session.
     #[test]
     fn pieces_and_cut_preserve_every_line_and_reject_ambiguous_orders(
         removed in side_sequence(),
@@ -481,9 +455,6 @@ proptest! {
         }
     }
 
-    /// Issue #106: adjacent alternating edits (paired modifications, pure
-    /// insertions, or pure deletions) always split into their exact pieces
-    /// without losing or duplicating any line.
     #[test]
     fn adjacent_session_edits_split_into_their_exact_pieces(
         adj in adjacent_blocks(),

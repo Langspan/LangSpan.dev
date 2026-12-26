@@ -1,10 +1,3 @@
-//! What the last scan of one checkout read, so the next reads only what moved.
-//!
-//! A file is looked at on every scan, and read again unless its file-system
-//! stamp is the one it was read with. As in Git's own index, a stamp is trusted
-//! only once it is older than the scan by `SETTLE`: a write in the same clock
-//! tick as the read would otherwise leave no trace.
-
 use super::{
     Candidates, Content, Entry, FileKind, Limits, Listing, Look, Mode, ReadFile, Unread, Version,
     branches, check_deadline,
@@ -22,11 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How much older than a read a change must be for its stamp to be trusted.
-/// Longer than the coarsest file-system clock in use (FAT, 2 s).
 const SETTLE: Duration = Duration::from_secs(3);
 
-/// What `lstat` says of a path. Equal stamps mean the same, unchanged file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Stamp {
     device: u64,
@@ -65,9 +55,6 @@ impl Stamp {
         self.settled(now_ms, settle)
     }
 
-    /// Whether the last change was more than `settle` before `now_ms`. Some
-    /// file systems keep no times for a directory (the root of an exFAT
-    /// volume): such a stamp shows nothing.
     fn settled(&self, now_ms: u64, settle: Duration) -> bool {
         let limit = time(now_ms).saturating_sub(time(settle.as_millis()));
         let limit = (limit.div_euclid(1000), limit.rem_euclid(1000) * 1_000_000);
@@ -117,7 +104,6 @@ struct KeptFile {
     borrowed: bool,
 }
 
-/// The checkout and what stood at its `.git` and its index when Git was asked.
 struct Found {
     place: Place,
     dot_git: Seen,
@@ -127,24 +113,17 @@ struct Found {
 
 pub(crate) struct Memo {
     limits: Limits,
-    /// Where Git reads a copy of the index: it answers more than one question
-    /// from it, whatever happens to the index meanwhile.
     aside: Option<PathBuf>,
     found: Option<Found>,
     listing: Option<Listing>,
     candidates: Option<Candidates>,
     common: Arc<Common>,
-    /// By position the files that are as their line says; the others are in `files`.
     marks: Vec<Mark>,
     spare: usize,
-    /// Fewer unread files than this take less time to read than to ask Git about.
     fewest: usize,
-    /// The folders with a listed file, and those below them with no file yet.
     folders: (Vec<Mark>, BTreeMap<String, Mark>),
     files: HashMap<String, KeptFile>,
     refs: Vec<Option<Stamp>>,
-    /// What the last scan had no time to read. Until nothing is, the files read
-    /// before are not looked at again.
     left: HashSet<String>,
     doubted: BTreeSet<String>,
     published: Option<Arc<Look>>,
@@ -152,14 +131,10 @@ pub(crate) struct Memo {
     left_since_listed: HashSet<String>,
     left_in_look_before: HashSet<String>,
     pub(super) held_moves: bool,
-    /// The wall clock when this scan began, in milliseconds. Zero trusts no
-    /// stamp.
     now_ms: u64,
     asked_ms: u64,
     pub(crate) borrowed_young: bool,
     began: Instant,
-    /// The longest a scan reads files, or four times what the rest of it takes,
-    /// at most eight times this. Without one, half of its deadline.
     slice: Option<Duration>,
     assembling: Duration,
     pub(crate) settle: Duration,
@@ -266,7 +241,6 @@ impl Memo {
         self.doubt(misnamed.into_iter().flatten());
     }
 
-    /// The next scan reads `paths`, whatever their stamps and Git say.
     pub(crate) fn doubt(&mut self, paths: impl IntoIterator<Item = String>) {
         for path in paths {
             let mark = self.common.at(&path).and_then(|at| self.marks.get_mut(at));
@@ -431,7 +405,6 @@ impl Memo {
         }
     }
 
-    /// How many files new lines would take in, and how many lines they would drop.
     fn apart(&self) -> usize {
         let Some(listing) = &self.listing else {
             return 0;
@@ -595,10 +568,6 @@ impl Memo {
         done
     }
 
-    /// Git goes by a file's times and size, so an unchanged one need not hold the
-    /// blob's bytes: line endings change their number, and for what else can
-    /// Git is asked. What nobody has read is then taken as the blob itself,
-    /// unless the file is as young as the index, where Git's times show nothing.
     fn borrow_unchanged(
         &mut self,
         others: &[&Self],
@@ -798,8 +767,6 @@ impl Memo {
         waiting
     }
 
-    /// Read `waiting` in order, and say which are left unread. One file is read
-    /// even past the slice, one slice past the deadline: every scan gets further.
     fn read_waiting(
         &mut self,
         folder: &OwnedFd,
@@ -1005,8 +972,6 @@ impl Memo {
         refs
     }
 
-    /// What the file system says of all that decides which files there are. While
-    /// it is the same only such things as a setting can have changed that.
     pub(crate) fn glance(&mut self) -> Option<u64> {
         self.glance_and_age().map(|(glance, _)| glance)
     }
@@ -1102,7 +1067,6 @@ pub(super) fn name(named: &mut Vec<String>, path: &str) {
     }
 }
 
-/// As old as well: Git reads a file again that is not older than its index.
 fn copy_as_old(index: &Path, to: &Path) -> std::io::Result<()> {
     let mut index = std::fs::File::open(index)?;
     let modified = index.metadata()?.modified()?;
@@ -1125,7 +1089,6 @@ fn stamp_below(root: &OwnedFd, path: &str) -> Option<Stamp> {
         .map(Stamp::of)
 }
 
-/// Of a folder with files Git lists none of, all is ignored: it is not watched.
 fn watch(
     root: &OwnedFd,
     mut stamp: impl FnMut(&str) -> Mark,
@@ -1191,8 +1154,6 @@ fn folders_in(root: &OwnedFd, path: &str) -> Option<(Vec<String>, bool)> {
     Some((folders, files))
 }
 
-/// Git makes and removes lock files in its own directory all the time; the
-/// files that matter there are stamped by name, so its own stamp has no times.
 pub(super) fn stamps(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
     paths.iter().map(|path| stamp_of(path)).collect()
 }

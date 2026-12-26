@@ -1,6 +1,3 @@
-//! `git status` from a private copy of the index that holds Git's untracked
-//! cache ([ADR 0011](../../docs/adr/0011-shell-writes.md)).
-
 use crate::git::{GitError, Ran, run_with_errors, unanswered};
 use std::{path::Path, time::Instant};
 
@@ -227,7 +224,6 @@ mod unix {
         Ok(None)
     }
 
-    /// The cache does not see a directory become a repository or stop being one.
     fn repositories_still(root: &Path, printed: &[u8]) -> bool {
         let mut plain = BTreeSet::new();
         printed
@@ -332,7 +328,6 @@ mod unix {
             self.directory.join("index")
         }
 
-        /// Git looks again at whatever changed no earlier than its index did.
         fn date(&self, modified: SystemTime) -> Option<()> {
             let file = File::options().write(true).open(self.index()).ok()?;
             file.set_permissions(Permissions::from_mode(0o600)).ok()?;
@@ -340,8 +335,6 @@ mod unix {
             rustix::fs::fsync(&file).ok()
         }
 
-        /// Git replaces an index it writes. One it left as it was copied must
-        /// not get a later date: that would hide what changed before it.
         pub(super) fn publish(&self, kept: &Path, hash: Option<usize>) -> Publication {
             let written =
                 fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
@@ -382,7 +375,6 @@ mod unix {
         }
     }
 
-    /// FAT, for one, keeps no directory times.
     #[cfg(target_os = "macos")]
     fn stamps_folders(root: &Path) -> bool {
         rustix::fs::statfs(root).is_ok_and(|stat| {

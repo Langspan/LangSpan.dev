@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! A rename held once (issue #213): a write that renames or removes a name
-//! another worktree's uncommitted files still use is refused once, naming
-//! those files and suggesting a forwarding alias; repeating it goes
-//! through. A process test: what it verifies is the Git worktrees' state as
-//! the real observer and index see it, and the real hook executable's exit
-//! and reply, against a real daemon.
 
 #[path = "rename_holds/continuation.rs"]
 mod continuation;
@@ -24,8 +18,6 @@ const CALLER: &str = "mod config;\nfn main() {\n    let _ = config::parse_config
 crate::fixture!(Fixture);
 
 impl Fixture {
-    /// A repository with `src/config.rs` and a linked worktree of it,
-    /// registered as workspaces `app` and `tree`.
     fn new() -> Self {
         Self::with_git_answering_within("4000")
     }
@@ -62,9 +54,6 @@ impl Fixture {
         let mut command = support::hook_command(&state, vendor, workspace, root, &[]);
         HookRun::of(&mut command, &event)
     }
-    /// A Claude Code `Write` of `file` in `workspace` before it lands.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
     fn write(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) -> HookRun {
         self.write_in(workspace, &self.root(workspace), session, call, file, text)
     }
@@ -132,7 +121,6 @@ impl Fixture {
             }),
         )
     }
-    /// The write did not land: its admission ends, the file is unchanged.
     fn failed(&self, workspace: &str, session: &str, call: &str, file: &str, text: &str) {
         self.claude(workspace, session, call, file, text, "PostToolUseFailure");
     }
@@ -536,9 +524,6 @@ fn dirty_file_that_no_longer_calls_the_name_cannot_hold_a_rename() {
     });
 }
 
-/// Issue #811: a held rename's names are in the page's own `/api/events`.
-/// Process test: a real coordinator, real Git worktrees, the real hook and
-/// the dashboard's server over TCP.
 #[test]
 fn the_event_feed_serves_a_held_renames_names() {
     let w = Fixture::new();

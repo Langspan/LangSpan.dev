@@ -1,10 +1,4 @@
 #![cfg(unix)]
-//! `doctor` compares the version of the running coordinator with the version
-//! recorded in the binary each installed hook names (roadmap I5, ADR 0025).
-//! Two binaries of different versions and a real daemon: the hook binary is
-//! a copy of this build, then a small file holding another version's
-//! marker at the same path. Doctor never runs the binary it inspects, only
-//! reads the file for its marker, so the stand-in does not need to run.
 
 use crate::support;
 
@@ -56,8 +50,6 @@ impl Fixture {
         );
         root
     }
-    /// A copy of this build at `keg/bin/langspan`, as a package manager
-    /// would lay it out.
     fn keg(&self) -> PathBuf {
         let bin = self.base.join("keg/bin");
         fs::create_dir_all(&bin).unwrap();
@@ -86,7 +78,6 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    /// `doctor --json` for `root`: its exit code and findings.
     fn doctor(&self, root: &Path) -> (Option<i32>, Vec<(bool, String)>) {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &self.base.join("home"));
@@ -127,22 +118,16 @@ impl Drop for Fixture {
     }
 }
 
-/// Replace `binary` with a small file that records version `to` as a build
-/// does: the marker between NULs, among other bytes. Doctor only reads the
-/// file for its marker, so this stands in for a whole rewritten build; each
-/// test's doctor also reads the real copy of this build.
 fn rewrite_version(binary: &Path, to: &str) {
     let mut bytes = b"\x7fELF stand-in\0".to_vec();
     bytes.extend_from_slice(PREFIX);
     bytes.extend_from_slice(to.as_bytes());
     bytes.extend_from_slice(b"\0trailing bytes\0");
-    // A new file, as an upgrade writes one: never the inode a process maps.
     let temporary = binary.with_extension("new");
     support::write_new_executable(&temporary, bytes);
     fs::rename(temporary, binary).unwrap();
 }
 
-/// A version of the same length that orders after this one.
 fn newer() -> String {
     let (major, rest) = VERSION.split_once('.').unwrap();
     let major: u32 = major.parse().unwrap();
@@ -151,7 +136,6 @@ fn newer() -> String {
     newer
 }
 
-/// The same length, every digit zero: older unless this is 0.0.0.
 fn older() -> String {
     let older: String = VERSION
         .chars()
@@ -224,8 +208,6 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
     );
 }
 
-/// Point `event`'s hooks in the settings at `path` to `to` instead of
-/// `from`, leaving every other event's as installed.
 fn repoint_event(path: &Path, event: &str, from: &Path, to: &Path) {
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let (from, to) = (from.to_str().unwrap(), to.to_str().unwrap());
@@ -401,8 +383,6 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     assert!(text.1.contains("does not record its version"), "{}", text.1);
 }
 
-/// Run the installed `event` hook command from `settings` as the host does
-/// (`sh -c`, the event on stdin) and return its output.
 fn inject_hook_budget(raw: &str, budget_ms: u64) -> String {
     match raw.split_once(" #") {
         Some((body, comment)) => format!("{body} --budget-ms {budget_ms} #{comment}"),
@@ -461,10 +441,6 @@ fn run_installed_hook(
     child.wait_with_output().unwrap()
 }
 
-/// Roadmap I5: hooks installed before an upgrade name the package manager's
-/// stable path, so after the binary there is replaced and the coordinator
-/// restarted they still reach it. The process and files are what is under
-/// test: a new file at the same path, a new coordinator process.
 #[test]
 fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_and_the_coordinator_restarted()
  {
@@ -493,8 +469,6 @@ fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_a
     let built = env!("CARGO_BIN_EXE_langspan");
     fs::copy(built, &upgraded).unwrap();
     fs::rename(&upgraded, &keg).unwrap();
-    // Warm the replaced binary once so first-execution OS verification does
-    // not run inside the hook's budget (and handle transient ETXTBSY).
     let warmed = support::output_once_not_busy(|| {
         let mut command = Process::new(&keg);
         command.arg("--version");

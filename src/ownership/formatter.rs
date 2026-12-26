@@ -1,20 +1,3 @@
-//! The hold before a formatter or golden update rewrites another session's
-//! uncommitted files (issues #126 and #689,
-//! [ADR 0011](../../docs/adr/0011-shell-writes.md)).
-//!
-//! In a checkout several sessions share, `cargo fmt --all`, `prettier
-//! --write .` or a test run with `LANGSPAN_UPDATE_GOLDEN` set rewrites every
-//! file it reaches, another session's uncommitted ones too. Lines it only
-//! reformats keep their author (issue #141), and a line joined from two
-//! sessions' lines is both's (issue #689), but a change of tokens is
-//! credited to no one (issue #98), so that session's `commit --mine`
-//! refuses it; and its next edit of the
-//! file is refused as stale. Before such a command, the Bash pre-tool hook
-//! finds which other live sessions have uncommitted changes in files the
-//! command may rewrite and holds the command once for each set of files,
-//! naming them and saying how to scope the command to the session's own
-//! files. The same command again runs.
-
 use crate::{
     hosts::port::{Config, REASON_LIMIT, ShellCall},
     ownership::rewrite_hold::{self, Assessment},
@@ -28,13 +11,9 @@ use std::{
 };
 
 pub(crate) const NOTICE: &str = "LangSpan held this command: scope it to the files you changed, or coordinate with the other session (langspan_send_message).";
-/// Files a hold names, at most; the rest are counted.
 pub(crate) const NAMED: usize = 8;
-/// Sessions a hold names, at most.
 const SESSIONS: usize = 4;
 
-/// The hook's reason for holding the command, if it is held, and its detail
-/// line.
 pub(crate) struct Notice {
     pub reason: Option<(&'static str, String)>,
     pub detail: String,
@@ -49,9 +28,6 @@ impl Notice {
     }
 }
 
-/// The hold for `call`, a shell command `me` is about to run, with the
-/// workspace as `before` found it. `None` when the command runs no
-/// recognized formatter or golden update.
 pub(crate) fn notice(
     config: &Config,
     me: &str,
@@ -108,7 +84,6 @@ pub(crate) fn notice(
     })
 }
 
-/// How to scope each of `runs` to the session's own files.
 fn scoped(runs: &[Formatting]) -> String {
     let mut ways: Vec<&str> = Vec::new();
     for run in runs {
@@ -126,8 +101,6 @@ fn scoped(runs: &[Formatting]) -> String {
     ways.join(", and ")
 }
 
-/// The hold's reason: each session and its files, at most `NAMED` files in
-/// all, labeled as data, and how to scope `runs`.
 fn text(found: &BTreeMap<String, BTreeSet<String>>, runs: &[Formatting]) -> String {
     let mut named = 0;
     let mut theirs = Vec::new();
@@ -159,9 +132,6 @@ Rewriting those files changes that session's uncommitted lines under it, and lin
     )
 }
 
-/// The workspace keys a formatter's reach starts from: `None` for the whole
-/// workspace, else each path's key relative to `root` (`""` for the root
-/// itself). A path outside the workspace reaches none of its files.
 fn keys(root: &Path, start: &Path, reach: &Reach) -> Option<Vec<String>> {
     let Reach::Paths(paths) = reach else {
         return None;
@@ -180,7 +150,6 @@ fn keys(root: &Path, start: &Path, reach: &Reach) -> Option<Vec<String>> {
     )
 }
 
-/// `path` with `.` and `..` resolved by name.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
@@ -195,9 +164,6 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Whether the file `key` is in a formatter's reach: named, or of its
-/// languages (every file for none) under a directory it reaches (`None`: the
-/// whole workspace).
 fn in_reach(key: &str, prefixes: Option<&[String]>, extensions: &[&str]) -> bool {
     let formatted = || {
         extensions.is_empty()

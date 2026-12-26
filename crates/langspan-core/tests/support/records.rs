@@ -1,16 +1,9 @@
-//! Builders for the core records and commands that tests construct most, plus
-//! shared pure-core state runners, so a new optional field on a record is added
-//! here and not in every test that never sets it (issue #375). Include with
-//! `#[path = "support/records.rs"] mod records;`.
-
 use langspan_core::{
     AnchorState, Arity, Command, Event, FileKind, FileState, InflightSymbol, LeaseStatus,
     NoteAnchor, ObservedFile, Outcome, PathRegions, State, ToolIdentity, WrittenLines, apply,
     decide,
 };
 
-/// Decides `command`, asserts `decide` left `state` unchanged, applies its
-/// events, and returns the outcome and emitted events.
 #[allow(dead_code)]
 #[track_caller]
 pub fn run_events(
@@ -28,15 +21,12 @@ pub fn run_events(
     (decision.outcome, decision.events)
 }
 
-/// Decides `command`, asserts `decide` left `state` unchanged, applies its
-/// events, and returns the outcome.
 #[allow(dead_code)]
 #[track_caller]
 pub fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     run_events(state, id, command, now).0
 }
 
-/// Asserts `outcome` is not `Outcome::Error` and returns it.
 #[allow(dead_code)]
 #[track_caller]
 pub fn ok(outcome: Outcome) -> Outcome {
@@ -44,15 +34,12 @@ pub fn ok(outcome: Outcome) -> Outcome {
     outcome
 }
 
-/// Runs `command` against `state`, asserts it does not return `Outcome::Error`,
-/// and returns the outcome.
 #[allow(dead_code)]
 #[track_caller]
 pub fn run_ok(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     ok(run(state, id, command, now))
 }
 
-/// Returns a `State` booted at generation 1.
 #[allow(dead_code)]
 pub fn booted() -> State {
     let mut state = State::default();
@@ -60,8 +47,6 @@ pub fn booted() -> State {
     state
 }
 
-/// Returns a `State` booted at generation 1 with `workspace` at `root` and
-/// each named session registered in it.
 #[allow(dead_code)]
 pub fn ready_with(workspace_id: &str, root: &str, sessions: &[&str]) -> State {
     let mut state = booted();
@@ -77,7 +62,6 @@ pub fn ready_with(workspace_id: &str, root: &str, sessions: &[&str]) -> State {
     state
 }
 
-/// Returns a `Command::WorkspaceRegister` for `workspace_id` at `root`.
 #[allow(dead_code)]
 pub fn workspace(workspace_id: impl Into<String>, root: impl Into<String>) -> Command {
     Command::WorkspaceRegister {
@@ -86,13 +70,11 @@ pub fn workspace(workspace_id: impl Into<String>, root: impl Into<String>) -> Co
     }
 }
 
-/// Returns a default `Command::SessionRegister` for `session_id` in `workspace_id`.
 #[allow(dead_code)]
 pub fn session(session_id: impl Into<String>, workspace_id: impl Into<String>) -> Command {
     SessionRegister::default().of(session_id, workspace_id)
 }
 
-/// Returns an `ObservedFile` present on disk with `digest` as a regular file.
 #[allow(dead_code)]
 pub fn present(path: impl Into<String>, digest: impl Into<String>) -> ObservedFile {
     ObservedFile {
@@ -104,7 +86,6 @@ pub fn present(path: impl Into<String>, digest: impl Into<String>) -> ObservedFi
     }
 }
 
-/// Returns an `ObservedFile` missing from disk.
 #[allow(dead_code)]
 pub fn missing(path: impl Into<String>) -> ObservedFile {
     ObservedFile {
@@ -113,7 +94,6 @@ pub fn missing(path: impl Into<String>) -> ObservedFile {
     }
 }
 
-/// Returns a `ToolIdentity` from its four fields.
 #[allow(dead_code)]
 pub fn tool(
     operation_id: impl Into<String>,
@@ -129,7 +109,6 @@ pub fn tool(
     }
 }
 
-/// Optional fields of `langspan_core::Workspace`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct Workspace {
@@ -138,7 +117,6 @@ pub struct Workspace {
 
 #[allow(dead_code)]
 impl Workspace {
-    /// Builds a `langspan_core::Workspace`.
     pub fn of(
         self,
         workspace_id: impl Into<String>,
@@ -153,7 +131,6 @@ impl Workspace {
     }
 }
 
-/// Optional fields of `langspan_core::Session`. Defaults to generation 1.
 #[allow(dead_code)]
 pub struct Session {
     pub generation: u64,
@@ -173,7 +150,6 @@ impl Default for Session {
 
 #[allow(dead_code)]
 impl Session {
-    /// Builds a `langspan_core::Session`.
     pub fn of(
         self,
         session_id: impl Into<String>,
@@ -196,8 +172,6 @@ impl Session {
     }
 }
 
-/// Optional fields of `langspan_core::Lease`. Defaults to generation 1,
-/// `expires_at_ms: 1000`, and `LeaseStatus::Active`.
 #[allow(dead_code)]
 pub struct Lease {
     pub paths: Vec<String>,
@@ -225,7 +199,6 @@ impl Default for Lease {
 
 #[allow(dead_code)]
 impl Lease {
-    /// Builds a `langspan_core::Lease`.
     pub fn of(
         self,
         lease_id: impl Into<String>,
@@ -257,7 +230,6 @@ impl Lease {
     }
 }
 
-/// Optional fields of `langspan_core::Intent`. Defaults to generation 1.
 #[allow(dead_code)]
 pub struct Intent {
     pub paths: Vec<String>,
@@ -277,7 +249,6 @@ impl Default for Intent {
 
 #[allow(dead_code)]
 impl Intent {
-    /// Builds a `langspan_core::Intent`.
     pub fn of(
         self,
         session_id: impl Into<String>,
@@ -299,7 +270,6 @@ impl Intent {
     }
 }
 
-/// Optional fields of `langspan_core::Note`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct Note {
@@ -312,7 +282,6 @@ pub struct Note {
 
 #[allow(dead_code)]
 impl Note {
-    /// Builds a `langspan_core::Note`.
     pub fn of(
         self,
         note_id: impl Into<String>,
@@ -339,7 +308,6 @@ impl Note {
     }
 }
 
-/// Optional fields of `langspan_core::InterfaceChange`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct Change {
@@ -358,7 +326,6 @@ pub struct Change {
 
 #[allow(dead_code)]
 impl Change {
-    /// Builds a `langspan_core::InterfaceChange`.
     pub fn of(
         self,
         name: impl Into<String>,
@@ -397,10 +364,8 @@ impl Change {
     }
 }
 
-/// The settings of a `Command::Brief` other than the session. The default is
-/// the quiet, undelivered look: no peers, nothing remembered as told.
 #[derive(Default)]
-#[allow(dead_code)] // Each test file sets only some fields and uses one builder method.
+#[allow(dead_code)]
 pub struct Brief {
     pub max_peers: u32,
     pub deliver: bool,
@@ -415,8 +380,6 @@ pub struct Brief {
 
 #[allow(dead_code)]
 impl Brief {
-    /// The command for `session`. It lists every field, so a new field on
-    /// `Command::Brief` is a compile error here and nowhere else.
     pub fn of(self, session: impl Into<String>) -> Command {
         let Brief {
             max_peers,
@@ -444,7 +407,6 @@ impl Brief {
     }
 }
 
-/// The settings of a `Command::BriefPrepared` other than the session.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct BriefPrepared {
@@ -462,7 +424,6 @@ pub struct BriefPrepared {
 
 #[allow(dead_code)]
 impl BriefPrepared {
-    /// What an index finds: each name of `uses` in the files beside it.
     pub fn mentioned(uses: &[(&str, &[&str])]) -> langspan_core::Mentioned {
         let owned = |files: &[&str]| files.iter().map(|file| (*file).into()).collect();
         uses.iter()
@@ -470,7 +431,6 @@ impl BriefPrepared {
             .collect()
     }
 
-    /// Builds `Command::BriefPrepared` for `session`.
     pub fn of(self, session: impl Into<String>) -> Command {
         let BriefPrepared {
             max_peers,
@@ -501,7 +461,6 @@ impl BriefPrepared {
     }
 }
 
-/// Optional fields of `Command::SessionRegister`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct SessionRegister {
@@ -511,7 +470,6 @@ pub struct SessionRegister {
 
 #[allow(dead_code)]
 impl SessionRegister {
-    /// Builds `Command::SessionRegister` for `session` in `workspace`.
     pub fn of(self, session: impl Into<String>, workspace: impl Into<String>) -> Command {
         let SessionRegister { parent, headless } = self;
         Command::SessionRegister {
@@ -523,7 +481,6 @@ impl SessionRegister {
     }
 }
 
-/// Optional fields of `Command::AdmitTool`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct AdmitTool {
@@ -536,7 +493,6 @@ pub struct AdmitTool {
 
 #[allow(dead_code)]
 impl AdmitTool {
-    /// Builds `Command::AdmitTool`.
     pub fn of(
         self,
         session: impl Into<String>,
@@ -567,7 +523,6 @@ impl AdmitTool {
     }
 }
 
-/// Optional fields of `Command::SendMessage`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct SendMessage {
@@ -580,7 +535,6 @@ pub struct SendMessage {
 
 #[allow(dead_code)]
 impl SendMessage {
-    /// Builds `Command::SendMessage` in `workspace` with `text`.
     pub fn of(self, workspace: impl Into<String>, text: impl Into<String>) -> Command {
         let SendMessage {
             from,
@@ -601,7 +555,6 @@ impl SendMessage {
     }
 }
 
-/// Optional fields of `Command::Remember`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct Remember {
@@ -613,7 +566,6 @@ pub struct Remember {
 
 #[allow(dead_code)]
 impl Remember {
-    /// Builds `Command::Remember` in `workspace` with `text`.
     pub fn of(self, workspace: impl Into<String>, text: impl Into<String>) -> Command {
         let Remember {
             author,
@@ -632,7 +584,6 @@ impl Remember {
     }
 }
 
-/// Optional fields of `Command::SessionPrompt`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct SessionPrompt {
@@ -641,7 +592,6 @@ pub struct SessionPrompt {
 
 #[allow(dead_code)]
 impl SessionPrompt {
-    /// Builds `Command::SessionPrompt` for `session` with `summary`.
     pub fn of(self, session: impl Into<String>, summary: impl Into<String>) -> Command {
         let SessionPrompt { line_digests } = self;
         Command::SessionPrompt {
@@ -652,7 +602,6 @@ impl SessionPrompt {
     }
 }
 
-/// Optional fields of `Command::SessionStop`.
 #[derive(Default)]
 #[allow(dead_code)]
 pub struct SessionStop {
@@ -662,7 +611,6 @@ pub struct SessionStop {
 
 #[allow(dead_code)]
 impl SessionStop {
-    /// Builds `Command::SessionStop` for `session`.
     pub fn of(self, session: impl Into<String>) -> Command {
         let SessionStop { failure, prompt_id } = self;
         Command::SessionStop {

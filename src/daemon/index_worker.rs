@@ -1,5 +1,3 @@
-//! The source index's single writer.
-
 use super::Registration;
 use super::unix::{Job, ask_as, now_ms};
 use crate::git::observer::Look;
@@ -12,14 +10,8 @@ use std::{
 };
 
 pub(super) struct IndexJob {
-    /// The registration the scan was of. A root or registration revision
-    /// other than the one last indexed starts the index again.
     pub(super) of: Registration,
-    /// Its unobserved paths are kept in the index as they were, never
-    /// treated as removed.
     pub(super) scan: Arc<Look>,
-    /// Every workspace registered when the scan was handed over. The index
-    /// forgets the others (`Index::retain`).
     pub(super) live: Vec<String>,
 }
 
@@ -43,9 +35,6 @@ pub(super) enum IndexWork {
 const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const PATIENCE: Duration = Duration::from_secs(2);
 
-/// For tests only: `LANGSPAN_TEST_INDEX_FILES_PER_PASS` sets how many
-/// files the indexer parses per pass (default all of them). Not a setting:
-/// it is undocumented for users.
 fn files_per_pass() -> usize {
     crate::text::test_setting::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
         .ok()
@@ -55,8 +44,6 @@ fn files_per_pass() -> usize {
 
 type Unfinished = VecDeque<(Registration, Arc<Look>)>;
 
-/// A fixture can hold reports after a pass and release them by removing
-/// the gate file. Stop the worker if the fixture never releases it.
 fn wait_to_report(gate: Option<&Path>) -> bool {
     let Some(gate) = gate else {
         return true;
@@ -76,9 +63,6 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
 
 pub(super) struct IndexSchemaReady(());
 
-/// The indexer's index, opened with its schema complete. The daemon calls
-/// this before its owner thread answers a request, so no request's reader
-/// finds the file without its tables or locked while they are created.
 pub(super) fn open_index(
     path: &Path,
 ) -> (Result<crate::graph::Index, OpenFailure>, IndexSchemaReady) {
@@ -91,7 +75,6 @@ pub(super) fn open_index(
     (crate::graph::Index::open(path), IndexSchemaReady(()))
 }
 
-/// Why the index could not be opened, as the index reports it.
 pub(super) type OpenFailure = Box<dyn std::error::Error + Send + Sync>;
 
 fn prune_index(index: &mut crate::graph::Index, prune: &PruneJob) -> bool {
@@ -146,8 +129,6 @@ fn retain_if_due(index: &mut crate::graph::Index, next_retain: &mut Instant, liv
         };
 }
 
-/// The next job sent, or, when none waits, one a pass left unfinished or
-/// deferred: it goes on with the scan in hand.
 fn next_work(
     jobs: &mpsc::Receiver<IndexWork>,
     unfinished: &mut Unfinished,
@@ -185,9 +166,6 @@ fn observe_anchors(sender: &mpsc::Sender<Job>, of: &Registration, generation: u6
     );
 }
 
-/// The index's single writer. It only ever reads working trees and its
-/// own file; what it learns reaches coordination state as a request to
-/// the state owner, like any other client's.
 pub(super) fn index_worker(
     jobs: mpsc::Receiver<IndexWork>,
     sender: mpsc::Sender<Job>,
@@ -297,7 +275,6 @@ pub(super) fn index_worker(
     }
 }
 
-/// A file's changes in events of a page; the state puts them together again.
 fn event_pages(changes: &[InterfaceChange]) -> impl Iterator<Item = &[InterfaceChange]> {
     const FIRST_AND_REST: usize = 8 * 1024;
     let mut bytes = FIRST_AND_REST;

@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! End-to-end tests for `langspan doctor` on
-//! working copies that lack lines `HEAD` gained, with no live session owning
-//! the edit (issue #899).
 
 use crate::support;
 
@@ -98,8 +95,6 @@ impl Harness {
         );
     }
 
-    /// Record a real read + edit write through Claude Code hooks so both the
-    /// coordinator and the local line journal record `session`'s edit of `rel`.
     fn session_edit(&self, session: &str, tool_id: &str, rel: &str, new_content: &str) {
         let file = self.repo.join(rel);
         let file_str = file.to_str().unwrap();
@@ -151,7 +146,6 @@ impl Harness {
         serde_json::from_slice(&out.stdout).expect("doctor json")
     }
 
-    /// What `doctor --root ROOT` says of working copies that lack lines.
     fn stale(&self, root: &std::path::Path) -> Vec<String> {
         let out = self.cli(&["doctor", "--root", root.to_str().unwrap(), "--json"]);
         let report: Value = serde_json::from_slice(&out.stdout).expect("doctor json");
@@ -163,7 +157,6 @@ impl Harness {
             .collect()
     }
 
-    /// Commit a line more in each file, then leave each without it.
     fn head_gains_a_line_the_copies_lack(&self, paths: &[&str]) {
         for path in paths {
             fs::write(self.repo.join(path), "fn old() {}\nfn gained() {}\n").unwrap();
@@ -298,7 +291,6 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     );
 }
 
-/// Run the Git command `detail` names at `index`, as a person would paste it.
 fn run_named(detail: &str, index: usize) {
     let command = detail.split('`').nth(2 * index + 1).expect("a command");
     let ran = Command::new("sh").args(["-c", command]).output().unwrap();

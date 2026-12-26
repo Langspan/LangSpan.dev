@@ -1,11 +1,3 @@
-//! Properties of concurrent edit attribution for shell runs (issue #1).
-//!
-//! A shell command's writes are found by comparing the working tree before and
-//! after it ran. Any file another session's hooked edit tool touched while the
-//! command ran is never credited to the shell command: if the other session's
-//! finished edit marks form one uninterrupted version chain from before the
-//! run to after it, the change is theirs; otherwise it is unknown (contested).
-
 use crate::generators as g;
 use langspan::shell::{EditMark, MarkedFile, classify_edits};
 use langspan_core::{FileKind, FileState};
@@ -44,14 +36,11 @@ enum BreakKind {
 
 #[derive(Debug, Clone)]
 enum PathCase {
-    /// No other session's edit mark names this path.
     Untouched,
-    /// One to three finished marks chaining `before -> ... -> current`.
     CleanChain {
         steps: Vec<u8>,
         start_times: Vec<u64>,
     },
-    /// One to three marks whose chain is broken or unfinished.
     Contested {
         steps: Vec<u8>,
         start_times: Vec<u64>,

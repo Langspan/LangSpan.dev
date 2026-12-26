@@ -1,10 +1,3 @@
-//! The hot-path latency benchmark (issue #762), run at a small size against
-//! the `langspan` binary this checkout builds. A real Git repository, a real
-//! coordinator on a Unix socket and real hook child processes: the point is
-//! that every timed path still reaches the coordinator, because the harness
-//! fails on a hook reply with the wrong coverage. The timings themselves are
-//! not asserted; load decides them.
-
 use crate::support;
 
 #[path = "hot_path_bench/bench.rs"]
@@ -55,9 +48,6 @@ fn every_timed_path_reaches_the_coordinator() {
     }
 }
 
-/// The notice latency benchmark (issue #896): a real coordinator on its
-/// Unix socket, because the time to cross it is what is measured. The harness
-/// fails unless every sample's write comes back held by the change.
 #[cfg(unix)]
 #[test]
 fn every_notice_latency_sample_ends_in_the_hold() {

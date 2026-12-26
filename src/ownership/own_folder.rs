@@ -205,7 +205,6 @@ fn all_share_one() -> bool {
     crate::text::test_setting::var_os("LANGSPAN_TEST_SHARED_FOLDER").is_some()
 }
 
-/// Where Git keeps its refs in tables, no file says what `HEAD` is.
 fn asks(root: &Path, args: &[&str]) -> Option<String> {
     let by = Instant::now() + Duration::from_secs(1);
     let said = crate::git::output(root, args, by, 4096).ok()?;
@@ -309,7 +308,6 @@ pub(crate) fn not_in_the_persons(state_dir: &Path, root: &Path, by: &str) -> Res
     Err("This checkout is the person's: commit in the folder of your own. The next write you try here is refused with its path.".into())
 }
 
-/// `None`, which deletes nothing, for a config that cannot be read.
 pub(crate) fn retention_days(state_dir: &Path) -> Option<u32> {
     let least = langspan_core::MIN_RETENTION_DAYS;
     let config = crate::fs::local::read_private(&state_dir.join("config.json"), 8192);
@@ -350,7 +348,6 @@ fn ring(state_dir: &Path) {
     }
 }
 
-/// Rings for a new commit. The answer is news for the agent.
 pub(crate) fn after_a_commit(state_dir: &Path, root: &Path) -> Option<&'static str> {
     let own = agents::of(root).ok()??;
     let head = own.head().ok()?;
@@ -379,7 +376,6 @@ pub(crate) fn first_notice(own: &Agents) -> Option<&'static str> {
     Some(STAYS)
 }
 
-/// The folder of an ended session goes to the one that writes there now.
 pub(crate) fn takes_over(
     state_dir: &Path,
     root: &Path,
@@ -409,7 +405,6 @@ pub(crate) fn takes_over(
     Ok(())
 }
 
-/// Codex's sandbox does not reach the line. The hook runs outside of it.
 pub(crate) fn line_back(
     state_dir: &Path,
     root: &Path,
@@ -565,7 +560,6 @@ pub(crate) fn agrees_no_more(state_dir: &Path, apply: bool) -> Result<Option<Pat
     Ok(Some(agreed))
 }
 
-/// What the person has yet to agree to, said once: only where the tool shows it.
 pub(crate) fn news(state_dir: &Path, root: &Path) -> Option<&'static str> {
     let told = state_dir.join(NEWS_TOLD);
     if has_agreed(state_dir) || told.exists() || !crate::ipc::autostart::was_set_up(state_dir) {

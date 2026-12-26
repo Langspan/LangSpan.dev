@@ -10,10 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// With the only files to look at, or none for all of them.
 pub(super) type ScanJob = (Registration, (StoreResult<Previous>, Looked));
 
-/// To look at `named` alone, if any, and to read `again` in any case.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Looked {
     pub(super) named: Vec<String>,
@@ -39,7 +37,6 @@ impl Scanned {
 pub(super) struct ScanResult {
     pub(super) of: Registration,
     pub(super) snapshot: StoreResult<Scanned>,
-    /// How long the scan itself took, without its wait for the state owner.
     pub(super) took: Duration,
 }
 
@@ -52,20 +49,15 @@ struct Memos {
 struct Kept {
     memo: observer::memo::Memo,
     patience: Duration,
-    /// Whether all was read once. Until then a look that runs out of time
-    /// would only begin again.
     whole: bool,
     glance: Option<u64>,
     looked: Instant,
 }
 
-/// How often Git is asked about a checkout for what no glance shows, such as a
-/// setting, or later: all of them share half a percent of a core for it.
 const ASK_EVERY: Duration = Duration::from_secs(60);
 
 const LONGEST_ASK: Duration = Duration::from_secs(30 * 60);
 
-/// The untracked files Git last named in each checkout. No scan waits for it.
 #[derive(Default)]
 struct Asked(Mutex<BTreeMap<PathBuf, Answer>>);
 
@@ -123,13 +115,10 @@ impl Asked {
     }
 }
 
-/// So long after its last look a checkout is kept, the last of a repository on.
 const KEEP: Duration = Duration::from_secs(10 * 60);
 
 pub(super) const PATIENCE: Duration = Duration::from_secs(4);
 pub(super) const MOST_PATIENCE: Duration = Duration::from_secs(32);
-/// The longest one scan reads files: the next goes on, and another checkout
-/// need not wait for all of a large one.
 const SLICE: Duration = Duration::from_millis(500);
 
 impl Memos {

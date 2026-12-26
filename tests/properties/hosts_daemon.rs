@@ -1,7 +1,3 @@
-//! Properties of what a session is told of other worktrees that fixed bugs
-//! violated: #194, #614 and #1335. Compiled into the library's tests from
-//! `src/daemon/index_queries.rs`.
-
 use super::*;
 use crate::daemon::repository;
 use crate::git::test_support::git;
@@ -29,8 +25,6 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
 
-/// `main`, two linked worktrees of it and a repository of its own, each
-/// with a committed caller of `parse_config`.
 fn checkouts(base: &Path) -> [PathBuf; 4] {
     let roots = ["main", "tree-a", "tree-b", "apart"].map(|dir| base.join(dir));
     for root in [&roots[0], &roots[3]] {
@@ -47,7 +41,6 @@ fn checkouts(base: &Path) -> [PathBuf; 4] {
     roots
 }
 
-/// Index `files` as a complete scan would, each new there when `dirty`.
 fn scan(index: &mut Index, id: &str, root: &Path, files: &[(String, String)], dirty: bool) {
     let mut scan = ScanView::default();
     for (path, text) in files {
@@ -103,7 +96,6 @@ fn brief(session: String) -> Command {
     }
 }
 
-/// What became of a worktree after the scan that saw its uncommitted callers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Since {
     Unchanged,
@@ -114,9 +106,6 @@ enum Since {
 proptest! {
     #![proptest_config(config(16))]
 
-    /// Issue #194: a session is told of a name another worktree is adding
-    /// when any of its files uses it, or is the session's copy of the file
-    /// that defines it, and not otherwise.
     #[test]
     fn a_session_is_told_of_a_name_its_files_define_or_use(
         name in "[a-z]{4,8}_new",
@@ -171,11 +160,6 @@ proptest! {
     }
 }
 
-/// Issue #1335: a rename is held only for a worktree that exists and a
-/// file that is uncommitted there now, whatever the last scan saw: it saw
-/// both callers uncommitted, and one is committed. An answer leaves out a
-/// caller its Git budget had no time to check, so each may name only current
-/// callers, and one given the time names them all.
 #[test]
 fn a_rename_is_held_only_for_callers_uncommitted_now() {
     let checkouts_at = Scratch::new("holds");
@@ -226,9 +210,6 @@ fn a_rename_is_held_only_for_callers_uncommitted_now() {
     });
 }
 
-/// Issue #614: a session's first briefing names the sessions already in
-/// other worktrees of its repository, with no scan having run, and none
-/// of another repository (checkout 3).
 #[test]
 fn a_first_briefing_names_peers_in_linked_worktrees_before_any_scan() {
     let checkouts_at = Scratch::new("grouped");

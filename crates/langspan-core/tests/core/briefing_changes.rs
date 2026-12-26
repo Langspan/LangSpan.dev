@@ -1,6 +1,3 @@
-//! Briefings of changes only (issue #222): what a session was told is left
-//! out, what repeats for safety, the bound on what is remembered, records
-//! stored before it, and the context each turn added.
 use crate::records;
 
 use langspan_core::{
@@ -9,7 +6,6 @@ use langspan_core::{
 };
 use records::{Brief, BriefPrepared, ok, run};
 
-/// One checkout with three sessions in it.
 fn ready() -> State {
     records::ready_with("main", "/repos/app", &["alice", "bob", "carol"])
 }
@@ -32,7 +28,6 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     ));
 }
 
-/// What the files of these tests use of what others change.
 fn used() -> langspan_core::Mentioned {
     let api: &[&str] = &["src/api.rs"];
     records::BriefPrepared::mentioned(&[
@@ -69,8 +64,6 @@ fn brief_as(
     }
 }
 
-/// A hook's briefing (issue #531): what it shows is told only once the
-/// hook confirms it placed it.
 fn hook_brief(state: &mut State, session: &str, now: u64, changes_only: bool) -> Briefing {
     match ok(run(
         state,
@@ -105,7 +98,6 @@ fn confirm(state: &mut State, session: &str, placed: &Briefing, now: u64) -> Out
     )
 }
 
-/// A prompt's briefing: changes only.
 fn prompt(state: &mut State, session: &str, now: u64) -> Briefing {
     brief_as(state, session, now, true, false)
 }
@@ -258,9 +250,6 @@ fn a_delivery_that_names_nothing_told_leaves_the_next_briefing_the_full_view() {
     assert!(!next.delta, "nothing was told in this context");
 }
 
-/// Issue #871: once a session was told something, a later briefing is a
-/// delta even when it leaves nothing out, so the renderer drops the fixed
-/// explanations.
 #[test]
 fn a_later_briefing_is_a_delta_even_when_nothing_is_left_out() {
     let mut state = ready();
@@ -272,9 +261,6 @@ fn a_later_briefing_is_a_delta_even_when_nothing_is_left_out() {
     assert!(next.delta, "{next:?}");
 }
 
-/// Issue #871: a peer's task text goes once per host session, again when
-/// the task changes, and in full to a new host session (a restart or a
-/// compaction gets a new ID, so nothing is told there yet).
 #[test]
 fn a_peers_task_is_told_once_until_it_changes_and_again_to_a_new_session() {
     let mut state = ready();
@@ -323,9 +309,6 @@ fn a_peers_task_is_told_once_until_it_changes_and_again_to_a_new_session() {
     assert_eq!(summary(&fresh).as_deref(), Some("split the gate"));
 }
 
-/// Issue #880: in a busy checkout a peer's process check flips and its work
-/// ages out of the briefing and comes back. Neither tells its unchanged task
-/// again; each was a full task line per peer on every flip.
 #[test]
 fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
     use langspan_core::{BRIEF_HORIZON_MS, LivenessStatus, ProcessIdentity};
@@ -441,10 +424,6 @@ fn context_records_count_turns_bytes_and_the_largest_turn() {
     }
 }
 
-/// Review comment 4711375989: a hook may leave out a line that does not fit
-/// its budget. A compaction's full view repeats what was told; what the hook
-/// did not place of it is told by the next briefing of changes only, though
-/// nothing about it changed, and what it placed stays told.
 #[test]
 fn an_item_the_hook_could_not_place_is_news_again_though_it_was_told_before() {
     let mut state = ready();
@@ -475,9 +454,6 @@ fn an_item_the_hook_could_not_place_is_news_again_though_it_was_told_before() {
     assert_eq!(next.peers[0].recent[0].path, "src/c.rs");
 }
 
-/// The same for every kind of keyed item: a notice, an interface change, a
-/// remembered note and where a peer looks are each told again when their
-/// line was not placed.
 #[test]
 fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
     let mut state = ready();
@@ -520,10 +496,6 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
     assert!(next.peers.is_empty(), "Bob's file stays told: {next:?}");
 }
 
-/// Issue #531: the core decides a hook's briefing, then the hook times out
-/// under load and never returns it to the host. The interface notice was
-/// never seen, so the next prompt's briefing carries it again; once a hook
-/// confirms it placed it, the next one leaves it out.
 #[test]
 fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
     let mut state = ready();
@@ -582,9 +554,6 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
     }
 }
 
-/// A confirmation is bounded, for a current session only; a retry, or keys
-/// already told, record nothing. A briefing without `confirm` (the CLI,
-/// MCP, a hook of an earlier build) is told when decided, as before.
 #[test]
 fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     let mut state = ready();
@@ -655,8 +624,6 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     assert_eq!(refused.code, "invalid_event");
 }
 
-/// Review follow-up #270: a newer notice for the same file is news when it
-/// differs only in a removed signature or in how many definitions are left.
 #[test]
 fn a_change_differing_only_in_a_removed_signature_or_its_counts_is_told() {
     let mut state = ready();
@@ -700,8 +667,6 @@ fn a_change_differing_only_in_a_removed_signature_or_its_counts_is_told() {
     }
 }
 
-/// Review follow-up #269: a briefing of changes only names the IDs of the
-/// interface notices it keeps, in their order, and no others.
 #[test]
 fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
     let mut state = ready();
@@ -734,9 +699,6 @@ fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
     assert_eq!(next.interface_notice_ids, ["n1"]);
 }
 
-/// Review follow-up #259: a read reported by a concurrent hook in the same
-/// millisecond as a briefing may have come after it. A peer's edit after
-/// that read makes the file stale again, and is told.
 #[test]
 fn a_stale_read_after_a_read_in_the_briefings_millisecond_is_told() {
     use langspan_core::{FileState, ObservedFile, SourceOrigin};
@@ -768,7 +730,6 @@ fn a_stale_read_after_a_read_in_the_briefings_millisecond_is_told() {
     assert_eq!(again.stale_reads.len(), 1, "{again:?}");
 }
 
-/// `ready` with Dan in a linked worktree of the same repository.
 fn with_worktree_peer() -> State {
     let mut state = ready();
     let git = |state: &mut State, workspace: &str, branch: &str, now: u64| {
@@ -813,9 +774,6 @@ fn dan(briefing: &Briefing) -> &langspan_core::PeerWork {
     found.unwrap_or_else(|| panic!("no line for dan: {briefing:?}"))
 }
 
-/// Issue #624: a session told where a peer works (its worktree and branch)
-/// is not told again in that context; a new branch, or a full view after
-/// the host's context was compacted or resumed, says it again.
 #[test]
 fn where_a_peer_works_is_told_once_per_context() {
     let mut state = with_worktree_peer();
@@ -844,8 +802,6 @@ fn where_a_peer_works_is_told_once_per_context() {
     assert!(dan(&prompt(&mut state, "alice", 10_000)).place_told);
 }
 
-/// A hook's briefing (issue #531): the place is told only once the hook
-/// confirms it placed the peer's line.
 #[test]
 fn where_a_peer_works_is_told_only_once_its_line_is_placed() {
     let mut state = with_worktree_peer();

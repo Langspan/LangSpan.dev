@@ -1,5 +1,3 @@
-//! That a session was told all there is of the target, and the files that would
-//! show a move: while none of them did, a prompt starts no Git process.
 use super::super::held_once;
 use crate::git::{
     observer::memo::{Stamp, stamp_of},
@@ -18,7 +16,6 @@ pub(super) const EVERY_SESSION: &str = "";
 
 pub(super) type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 
-/// The files that decide what each ref in question points to. `None`: only Git knows.
 pub(super) fn ref_stamps(root: &Path, others: &[String]) -> Option<Stamps> {
     let (own, common) = own_checkout::own_and_shared_git_dirs(root)?;
     let mut stamps: Stamps = [
@@ -74,7 +71,6 @@ pub(super) struct Known {
 }
 
 impl Known {
-    /// `None` as well where a file changed so lately that its next change may show nothing.
     pub(super) fn new(
         root: &Path,
         refs: Stamps,

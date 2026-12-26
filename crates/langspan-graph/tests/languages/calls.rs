@@ -1,6 +1,3 @@
-//! Call sites and parameter counts, for the write-time break alert
-//! (ADR 0029). Both are name-level facts: nothing here resolves which
-//! definition a call reaches.
 use langspan_graph::{Arity, Call, Language, arity, calls};
 
 fn found(language: Language, source: &str) -> Vec<(String, u32, Option<u32>, bool)> {
@@ -195,8 +192,6 @@ fn c_calls_count_their_arguments_and_say_whether_they_go_through_a_struct() {
     assert_eq!(calls[3].lines, (5, 6), "a call spans its lines");
 }
 
-/// Each row is a parameter count and the signature that has it. `none`: the
-/// signature has no count to check a call against.
 #[test]
 fn parameter_counts_of_signatures_as_the_index_stores_them() {
     use Language::*;
@@ -380,9 +375,6 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
     }
 }
 
-/// A symbol lookup with detail (roadmap D1) counts the calls inside one
-/// definition by line and digests that definition's own bytes, so both
-/// rest on these two facts.
 #[test]
 fn a_definitions_bytes_and_the_calls_within_its_lines() {
     let source = "use std::fs;\n\npub fn upload(path: &str) -> u8 {\n    let a = open(path);\n    let b = open(path);\n    hash(a, b)\n}\n\nfn other() { open(\"x\"); }\n";

@@ -29,10 +29,6 @@ fn the_scan_interval_test_setting_only_shortens_and_keeps_the_urgent_ratio() {
     );
 }
 
-/// Starts on a simulated clock every scan the writer's schedule lets
-/// through in 3 s, each taking `takes`, and returns their start
-/// times in ms. A unit test: the schedule is pure, so load cannot
-/// change the count (#469).
 fn scan_starts(setting: Option<&str>, takes: Duration) -> Vec<u128> {
     let (every, _) = scan_timing_of(setting);
     let start = Instant::now();

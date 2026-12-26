@@ -1,8 +1,6 @@
 use crate::*;
 use std::ops::Bound;
 
-/// Whether `session_id` is still owed `message`. A handoff is owed to any
-/// other session until one takes it; `handoffs` is false mid-turn.
 pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bool {
     message.from.as_deref() != Some(session_id)
         && !message.acknowledged.iter().any(|held| held == session_id)
@@ -19,8 +17,6 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
         }
 }
 
-/// The agent of a session. At work in a second folder it has a second ID there,
-/// `ID.w<hex>` (Antigravity gives every folder one): one reader, one sender.
 pub fn agent(session: &str) -> &str {
     session
         .rsplit_once(".w")
@@ -46,8 +42,6 @@ pub(crate) fn ended(state: &State, session: &str) -> bool {
     activity.is_some_and(|activity| activity.ended)
 }
 
-/// Whether the session can no longer return: a person can resume a main
-/// session under its ID, but not a subagent that ended.
 pub(crate) fn is_gone(state: &State, session: &str) -> bool {
     let agent = agent(session);
     let known = (state.sessions.get(agent)).or_else(|| state.sessions.get(session));
@@ -55,9 +49,6 @@ pub(crate) fn is_gone(state: &State, session: &str) -> bool {
     ended(state, session) && parent.is_some_and(|parent| parent != agent)
 }
 
-/// Whether `message` may be given now to a session concerned with the files
-/// `concerned`: those it holds, declared, edited or read. Only a message to
-/// the sessions concerned with files is ever held back, until one is.
 pub(crate) fn reaches(
     state: &State,
     concerned: &Concern<'_>,
@@ -71,9 +62,6 @@ pub(crate) fn reaches(
         && paths.iter().any(|path| concerned.contains(path))
 }
 
-/// The reply to a send. For a message to files or a name it lists the other
-/// sessions of the workspace that `reaches` now: who would be told at a
-/// briefing at send time (roadmap E4).
 pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outcome {
     let now_concerned = matches!(message.to, Recipient::Paths { .. }).then(|| {
         let mut sessions: Vec<String> = state
@@ -96,13 +84,6 @@ pub(crate) fn sent_outcome(state: &State, message: Message, now_ms: u64) -> Outc
     }
 }
 
-/// Whether `me` may take `message` if it is a handoff. A handoff is meant
-/// for the next session a person works in, so a headless session (`claude
-/// -p`) takes one only when a headless session wrote it: then the next
-/// headless run is the kind of session that will carry the work on, as in a
-/// scripted pipeline. A person's handoff waits for an interactive session,
-/// however many scripted runs start first. A subagent never takes one: it
-/// works for its parent, which takes it if it is owed.
 pub(crate) fn takes_handoff(state: &State, me: &Session, message: &Message) -> bool {
     if !matches!(message.to, Recipient::NextSession { .. }) {
         return true;

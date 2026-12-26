@@ -1,5 +1,3 @@
-//! A rename in one worktree of a repository, seen from another (issue
-//! #194): a write check judges the change in the worktree that made it.
 use crate::records;
 
 use langspan_core::{
@@ -10,9 +8,6 @@ use langspan_core::{
 use records::{Change, ok, run};
 use std::collections::BTreeMap;
 
-/// Two worktrees of one repository, `main` and `tree`, and `other` in
-/// another repository. Alice works in `tree`, Bob in `main`, Dave in
-/// `other`. Alice renamed `parse_config` to `load_config` in `tree`.
 fn renamed() -> State {
     let mut state = records::booted();
     for (id, root, repository) in [
@@ -85,8 +80,6 @@ fn call() -> CallSite {
     }
 }
 
-/// `tree`'s index: `load_config` defined where the notice says, and no
-/// `parse_config` left.
 fn tree_index(complete: bool) -> BTreeMap<String, IndexedNames> {
     let definition = SymbolRef {
         path: "src/config.rs".into(),
@@ -164,7 +157,6 @@ fn none() -> Standings {
     Standings::new()
 }
 
-/// `tree`'s rename notice standing as `standing` for Bob's checkout.
 fn standing(state: &State, standing: Standing) -> Standings {
     Standings::from([(
         ("tree".to_owned(), notice(state).notice_id.clone()),
@@ -181,10 +173,6 @@ fn bob_told(state: &State, standings: &Standings, now: u64) -> bool {
             .is_empty()
 }
 
-/// Issue #217: a change committed on another worktree's branch and not in
-/// the asking checkout's `HEAD` is told whatever its age and whether or not
-/// its session has ended; one in that `HEAD` is not; an uncommitted change,
-/// or one Git did not answer for, keeps the earlier rules.
 #[test]
 fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
     let mut state = renamed();
@@ -257,9 +245,6 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
     assert!(!bob_told(&state, &none(), 40));
 }
 
-/// Issue #881: a session in another worktree is told of a rename in its
-/// briefing once it has read a file that uses the old name, before it writes a caller. The core is what decides who is
-/// told, so no daemon is needed.
 #[test]
 fn a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read() {
     fn brief(state: &mut State, session: &str, id: &str, now: u64) -> langspan_core::Briefing {

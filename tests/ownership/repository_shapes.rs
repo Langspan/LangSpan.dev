@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Repository shapes real teams have, through a real daemon, the real
-//! observer and the real hook executable: a repository over the scan's
-//! bounds, a merge stopped on a conflict, and a checkout that changes under
-//! the sessions working in it.
 
 use langspan::git::observer::Snapshot;
 use langspan::{ipc::client, protocol::Request};
@@ -28,7 +24,6 @@ fn ok(root: &Path, args: &[&str]) -> String {
 crate::fixture!(Fixture);
 
 impl Fixture {
-    /// A Git checkout at `work`, filled by `setup`, then a coordinator.
     fn new(setup: impl FnOnce(&Path)) -> Self {
         let world = World::files("ls-shapes", &[] as &[(&str, &str)]);
         ok(&world.work(), &["init", "--quiet", "--initial-branch=main"]);
@@ -53,7 +48,6 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    /// Wait until a completed scan has seen HEAD at the current commit.
     fn wait_for_scan_of_head(&self) {
         let head = ok(&self.work(), &["rev-parse", "HEAD"]);
         self.wait("a scan of the current HEAD", || {
@@ -87,8 +81,6 @@ impl Fixture {
             self.tool_event(session, phase, call, tool, input),
         )
     }
-    /// A shell call by `session` through its hooks: `run` stands for the
-    /// command running between the pre- and post-tool hooks.
     fn shell(&self, session: &str, call: &str, command: &str, run: impl FnOnce()) -> HookRun {
         let pre = self.claude_bash(session, "PreToolUse", call, command);
         assert!(
@@ -110,9 +102,6 @@ fn disk_paths(events: &[Event]) -> Vec<String> {
         .collect()
 }
 
-/// Item 1: thousands of files and one over 4 MiB, with the daemon's own
-/// bounds and scan deadline. However many scans it takes, every file but the
-/// large one is versioned.
 #[test]
 fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     let w = Fixture::new(|work| {
@@ -187,8 +176,6 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     );
 }
 
-/// Item 7: a merge stopped on a conflict. The scan completes and marks the
-/// file, and an edit from the session's earlier read is refused once.
 #[test]
 fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
     let w = Fixture::new(|work| {
@@ -227,8 +214,6 @@ fn a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once() {
     assert_eq!(again.coverage, "admitted", "refused once per change");
 }
 
-/// Item 14: the checkout changes under two sessions. Each is told, with the
-/// old and new branch; each file is refused once; nobody is named for it.
 #[test]
 fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file() {
     let w = Fixture::new(|work| {
@@ -295,10 +280,6 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     assert_eq!(untouched.coverage, "admitted");
 }
 
-/// Issue #139: a session that merges through its own shell tool is not told
-/// the checkout changed under it; another session in the checkout is, with
-/// the session that ran the merge named. A change no session's command
-/// explains (the owner's terminal) is still told to both.
 #[test]
 fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     let w = Fixture::new(upstream_to_merge);
@@ -367,9 +348,6 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     }
 }
 
-/// The paged status records carry checkout runs, so a reader that pages
-/// through `status --all` keeps the attribution that suppresses a session's
-/// own merge, as the single-frame status does.
 #[test]
 fn paged_status_records_carry_the_checkout_runs() {
     let w = Fixture::new(upstream_to_merge);
@@ -387,11 +365,6 @@ fn paged_status_records_carry_the_checkout_runs() {
     assert_eq!(paged.checkout_runs(), &runs);
 }
 
-/// Issue #139: Alice commits through her shell tool, which moves HEAD and
-/// changes no file, so the scan records no checkout change for it. The owner
-/// then restores two dirty files in a terminal, within the grace period, at
-/// the branch and HEAD the commit left. That restore is the owner's, not
-/// Alice's commit: she is told of it, with nobody named.
 #[test]
 fn a_restore_after_a_sessions_own_commit_is_still_news_to_it() {
     let w = Fixture::new(upstream_to_merge);
@@ -433,8 +406,6 @@ fn a_restore_after_a_sessions_own_commit_is_still_news_to_it() {
     );
 }
 
-/// `main` with three files, `origin/main` a commit ahead changing two of
-/// them, and a branch `other` at `main`.
 fn upstream_to_merge(work: &Path) {
     for file in ["a.txt", "b.txt", "c.txt"] {
         fs::write(work.join(file), format!("main {file}\n")).unwrap();
@@ -453,12 +424,6 @@ fn upstream_to_merge(work: &Path) {
     ok(work, &["branch", "--quiet", "other"]);
 }
 
-/// Issue #139, redelivery: Alice's post-tool hook cannot reach the daemon
-/// when her merge finishes, and the host delivers it again later, after
-/// more time than the merge took. The run keeps the merge's own window on
-/// the daemon's clock, so her own merge is still not news to her; Bob is
-/// told, with her named. The hook and the daemon read different clocks
-/// (wall time and time since boot), which only the real binaries show.
 #[test]
 fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let w = Fixture::new(upstream_to_merge);
@@ -562,11 +527,6 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     );
 }
 
-/// A file in conflict is never held, with one deliberate exception: a session that read the file before the merge is
-/// refused once, because what it read is not what is on disk and the
-/// refusal is what makes it read the conflict markers it must resolve. A
-/// session with no earlier read of the file, and every later write, goes
-/// through: resolving the conflict is never held up by the version record.
 #[test]
 fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read() {
     let w = Fixture::new(|work| {

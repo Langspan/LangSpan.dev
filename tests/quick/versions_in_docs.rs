@@ -1,7 +1,3 @@
-//! The versions the documents state are the ones in the code: the wire
-//! protocol and the store's schema in the threat model and in `docs/usage/`,
-//! the crate's own on the status page, and only published releases elsewhere.
-
 use std::{fs, path::Path};
 
 const STATUS: &str = "docs/IMPLEMENTATION_STATUS.md";
@@ -19,7 +15,6 @@ fn words(text: &str) -> String {
         .to_lowercase()
 }
 
-/// The numbers that follow `phrase` in `text`.
 fn stated(text: &str, phrase: &str) -> Vec<i64> {
     let after = text.split(phrase).skip(1);
     let digits = after.map(|rest| rest.split(|c: char| !c.is_ascii_digit()).next().unwrap());
@@ -71,7 +66,6 @@ fn the_documents_state_the_protocol_and_the_schema_of_the_code() {
     }
 }
 
-/// Every `vX.Y.Z` in `text`, but not a format's example ("like `v1.2.3`").
 fn releases(text: &str) -> Vec<String> {
     let text = text.replace("like `v", "");
     let named = text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'));
@@ -102,9 +96,6 @@ fn only_published_releases_are_named() {
     }
 }
 
-/// A release pull request bumps `Cargo.toml`, so it must bump the status page
-/// with it, or main goes red the moment it merges (#644): release-please
-/// rewrites the lines that carry its marker.
 #[test]
 fn a_release_bumps_the_status_page() {
     let status = read(STATUS);

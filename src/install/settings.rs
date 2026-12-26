@@ -1,6 +1,3 @@
-//! Reading and writing hosts' settings files: the symlink, type and size
-//! refusals, and replacement that never overwrites a concurrent change.
-
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -12,15 +9,10 @@ pub fn read(path: &Path) -> Result<Option<Value>, crate::Error> {
     parse_json(path, read_bytes(path)?.as_deref())
 }
 
-/// Read `vendor`'s MCP configuration file, as `parse_mcp_json` does.
 pub fn read_mcp(vendor: Vendor, path: &Path) -> Result<Option<Value>, crate::Error> {
     parse_mcp_json(vendor, path, read_bytes(path)?.as_deref())
 }
 
-/// `bytes` of `vendor`'s MCP configuration file as JSON. Antigravity leaves
-/// its `mcp_config.json` empty, at project and at user level (1.5.14), so an
-/// empty or blank one is the empty configuration, `{}`. Any other host's,
-/// and any other bytes, are parsed as `parse_json` does.
 pub fn parse_mcp_json(
     vendor: Vendor,
     path: &Path,
@@ -36,7 +28,6 @@ pub fn parse_mcp_json(
     }
 }
 
-/// `bytes` read from `path` as JSON.
 pub fn parse_json(path: &Path, bytes: Option<&[u8]>) -> Result<Option<Value>, crate::Error> {
     let Some(bytes) = bytes else {
         return Ok(None);
@@ -49,12 +40,10 @@ pub fn parse_json(path: &Path, bytes: Option<&[u8]>) -> Result<Option<Value>, cr
     })?))
 }
 
-/// Read a configuration file that is not JSON, with the same refusals.
 pub fn read_text(path: &Path) -> Result<Option<String>, crate::Error> {
     parse_text(path, read_bytes(path)?.as_deref())
 }
 
-/// `bytes` read from `path` as UTF-8 text.
 pub fn parse_text(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>, crate::Error> {
     let Some(bytes) = bytes else {
         return Ok(None);
@@ -64,26 +53,14 @@ pub fn parse_text(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>, c
     })?))
 }
 
-/// The bytes LangSpan writes for a planned JSON file.
 pub fn json_bytes(value: &Value) -> Result<Vec<u8>, crate::Error> {
     let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
     Ok(bytes)
 }
 
-/// A file's new content, planned from what it holds now (`None`: absent).
 pub type Planner<'a> = dyn Fn(Option<&[u8]>) -> Result<Vec<u8>, crate::Error> + 'a;
 
-/// Replace the file atomically with `plan(from)`, keeping an existing file's
-/// mode; new files are 0600. `from` is what the file held when the plan was
-/// shown. Just before the rename the file is read again: a host such as
-/// Claude Code may have rewritten it meanwhile, and that change is never
-/// overwritten. The plan is made once more against the new content; if the
-/// file changes again, nothing is written and an error says so. Returns
-/// false when the new content already matched, so nothing was written.
-///
-/// What is left is the moment between that last read and the rename. With
-/// no lock that the hosts honor, it can be made short but not closed.
 pub fn write_planned(
     path: &Path,
     from: Option<&[u8]>,
@@ -117,31 +94,19 @@ pub(super) fn write_planned_with(
     }
 }
 
-/// Whether a JSON file LangSpan may create holds nothing once LangSpan's
-/// entries are removed: an empty object. Such a file changes nothing for
-/// its host, so `uninstall` removes it rather than leave `{}` behind.
 pub fn json_left_empty(bytes: &[u8]) -> bool {
     matches!(serde_json::from_slice::<Value>(bytes), Ok(Value::Object(map)) if map.is_empty())
 }
 
-/// Which planned bytes leave a file holding nothing, so it is removed.
 pub type LeftEmpty<'a> = dyn Fn(&[u8]) -> bool + 'a;
 
-/// What `write_or_remove_planned` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Applied {
     Written,
     Removed,
-    /// The file already held the planned content (or was already absent).
     Unchanged,
 }
 
-/// `write_planned`, except that a planned content for which `empty` holds
-/// removes the file instead of writing it. The file is removed only while
-/// it still holds the bytes the plan was made from; if it changed, the plan
-/// is made again against the change, and a second change refuses with
-/// nothing removed. As with the rename, the moment between the last read
-/// and the removal can be made short but not closed.
 pub fn write_or_remove_planned(
     path: &Path,
     from: Option<&[u8]>,

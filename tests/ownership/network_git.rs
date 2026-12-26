@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Git commands that talk to a remote: bounded by their deadline together
-//! with everything they start, and never waiting for a person to answer.
-//! The remote here is a loopback HTTP listener or Git's `ext::` transport;
-//! nothing leaves the machine.
 
 use std::{
     fs,
@@ -43,8 +39,6 @@ fn a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline(
         "helper",
         &format!("echo $$ > '{}'\nexec sleep 60", pid_file.display()),
     );
-    // Only this repository's own config: the empty value clears any helper
-    // from the system or global config first.
     git(&repository.0, &["config", "credential.helper", ""]);
     git(
         &repository.0,
@@ -71,7 +65,6 @@ fn a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline(
         .trim()
         .parse()
         .unwrap();
-    // Killed processes are reaped by init; give that a bounded moment.
     let gone_by = Instant::now() + Duration::from_secs(10);
     while running(pid) && Instant::now() < gone_by {
         std::thread::sleep(Duration::from_millis(20));
@@ -124,8 +117,6 @@ fn a_working_credential_helper_still_runs_and_nothing_prompts() {
     );
 }
 
-/// The environment Git gives a transport command, observed through Git's
-/// `ext::` transport, which runs a local command instead of connecting.
 fn transport_environment(repository: &Repository) -> String {
     let out = repository.0.join("env.txt");
     let remote = format!("ext::sh -c env% >{}", out.display());

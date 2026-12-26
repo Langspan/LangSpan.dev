@@ -1,13 +1,7 @@
-//! No current study supports a measured figure, so the README states none.
-//! `gate-checks claims` is the subject here, so these tests run it as a child
-//! process on the real README and on copies with a figure added.
-
 use crate::support;
 use std::fs;
 use std::path::Path;
 
-/// Runs the check on a copy of the README after `edit`, and returns its exit
-/// code and stderr.
 fn run(edit: impl Fn(String) -> String) -> (i32, String) {
     let dir = support::scratch_dir("ls-claims");
     fs::create_dir_all(&dir).expect("create directory");

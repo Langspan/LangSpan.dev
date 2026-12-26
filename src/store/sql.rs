@@ -1,6 +1,3 @@
-//! Partial indexes and matching lookups: each predicate is defined once so
-//! SQLite matches the index and query ASTs identically.
-
 macro_rules! json_field {
     ($path:literal) => {
         concat!(
@@ -37,7 +34,6 @@ pub(super) const GENERATION_MARKER_INDEX: &str = concat!(
     pred!(marker)
 );
 
-/// The newest sending of message ?2 in workspace ?1.
 pub(super) const SENT_MESSAGE: &str = concat!(
     "SELECT seq, event_json FROM events WHERE ",
     pred!(sent),

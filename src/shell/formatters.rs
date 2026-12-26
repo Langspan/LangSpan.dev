@@ -1,58 +1,23 @@
-//! The code formatters in a shell line and which files each may rewrite
-//! ([ADR 0011](../../docs/adr/0011-shell-writes.md), issue #126).
-//!
-//! A formatter run on a whole tree rewrites every file it formats there,
-//! including another session's uncommitted ones. This reader recognizes a few
-//! formatters and says how far each reaches, so the pre-tool hook can tell the
-//! session whose files it may rewrite. It only informs: nothing is refused on
-//! what it finds, and a command it cannot read is simply not recognized. Where
-//! it is unsure how far a formatter reaches, it says the whole workspace.
-//!
-//! - `cargo fmt` formats every target of the package or workspace, whatever
-//!   files are given after `--`: those are added, not substituted (observed
-//!   with rustfmt 1.11.0 on a crate whose root declares another module).
-//! - `rustfmt FILE...` formats those files and the modules they declare.
-//! - `prettier --write PATH...` formats those files, and in a directory or a
-//!   glob every file of the languages it supports.
-//! - `cargo test` or `cargo nextest run` with `LANGSPAN_UPDATE_GOLDEN` set
-//!   (the tests check only that it is set) rewrites the golden file of every
-//!   test it runs, which may be any file of the workspace (issue #689). Given
-//!   a test filter, `--test` or `-E`, it runs only the tests named, so it is
-//!   left out.
-
 use super::git_commands::{Lexer, Word, command_words};
 use std::path::PathBuf;
 
-/// A longer command is not read.
 pub(crate) const MAX_FORMATTER_COMMAND_BYTES: usize = 64 * 1024;
-/// The variable that makes the tests rewrite their golden files, and the
-/// tool a golden update is named as.
 pub(crate) const GOLDEN: &str = "LANGSPAN_UPDATE_GOLDEN";
 
-/// How far one formatter run reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
-    /// Every file of its languages in the workspace.
     Workspace,
-    /// Each path as given (relative to the directory the shell starts in, or
-    /// absolute): a file named, or every file of its languages under a
-    /// directory.
     Paths(Vec<PathBuf>),
 }
 
-/// One formatter run a shell line makes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Formatting {
-    /// The formatter, as a notice names it.
     pub tool: &'static str,
-    /// The file name extensions it formats under a directory; none: every
-    /// file. A file named explicitly is formatted whatever its extension.
     pub extensions: &'static [&'static str],
     pub reach: Reach,
 }
 
 const RUST: &[&str] = &["rs"];
-/// The extensions Prettier 3 formats without a plugin.
 const PRETTIER: &[&str] = &[
     "js",
     "jsx",
@@ -82,9 +47,6 @@ const PRETTIER: &[&str] = &[
     "handlebars",
 ];
 
-/// The formatter runs of `command` that may rewrite files, in order.
-/// Checks (`--check`) and runs that print rather than write are left out.
-/// A line that cannot be read has none.
 pub fn formatters(command: &str) -> Vec<Formatting> {
     if command.len() > MAX_FORMATTER_COMMAND_BYTES
         || !(command.contains("fmt") || command.contains("prettier") || command.contains(GOLDEN))
@@ -148,8 +110,6 @@ pub fn formatters(command: &str) -> Vec<Formatting> {
     found
 }
 
-/// Past a package runner (`npx prettier`, `pnpm exec prettier`) to the
-/// command it runs.
 fn runner_words(words: &[Word]) -> &[Word] {
     fn skip_options(mut words: &[Word]) -> &[Word] {
         while words.first().is_some_and(|word| word.text.starts_with('-')) {
@@ -171,8 +131,6 @@ fn runner_words(words: &[Word]) -> &[Word] {
     }
 }
 
-/// Whether `word` names the program `name`: by itself, by a path ending in
-/// it, or with a version (`prettier@3`).
 fn is(word: &Word, name: &str) -> bool {
     let text = word.text.rsplit('/').next().unwrap_or_default();
     text == name
@@ -181,7 +139,6 @@ fn is(word: &Word, name: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('@'))
 }
 
-/// `golden`: `GOLDEN` is set for the command.
 fn formatter(words: &[Word], golden: bool) -> Option<Formatting> {
     let (name, args) = words.split_first()?;
     if is(name, "cargo") {
@@ -209,9 +166,6 @@ fn formatter(words: &[Word], golden: bool) -> Option<Formatting> {
     None
 }
 
-/// Whether `cargo SUBCOMMAND REST...` runs tests without naming which: no
-/// test filter, `--test`, `-E` or the like. An operand that is an expansion
-/// may be anything, so it names none.
 fn runs_every_test(subcommand: &str, rest: &[&Word]) -> bool {
     const TAKES_VALUE: &[&str] = &[
         "-p",
@@ -269,9 +223,6 @@ fn runs_every_test(subcommand: &str, rest: &[&Word]) -> bool {
     true
 }
 
-/// The operands of a formatter's arguments, past its options; `takes_value`
-/// says which options are followed by a value. `Err` when one is an
-/// expansion, whose value is not known.
 fn operands<'a>(
     args: &'a [Word],
     takes_value: &[&str],
@@ -328,9 +279,6 @@ fn rustfmt(args: &[Word]) -> Option<Formatting> {
             return Some(rust_workspace("rustfmt"));
         }
         let path = PathBuf::from(file);
-        // The modules a file declares are formatted with it: those of a
-        // crate root or `mod.rs` sit beside it, others in a directory named
-        // after the file.
         let children = match path.file_name().and_then(|name| name.to_str()) {
             Some("main.rs" | "lib.rs" | "mod.rs") => path.parent().map(PathBuf::from),
             Some(name) if name.ends_with(".rs") => Some(path.with_extension("")),

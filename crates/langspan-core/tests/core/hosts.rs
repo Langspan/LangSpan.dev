@@ -1,5 +1,3 @@
-//! Hosts present with no LangSpan install (roadmap A7): recorded once while
-//! nothing changes, cleared when covered, and kept across a restart.
 use crate::records;
 
 use langspan_core::{Command, Event, MAX_HOSTS, Outcome, State, apply, decide, status_records};

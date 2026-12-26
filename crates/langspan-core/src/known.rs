@@ -1,6 +1,3 @@
-//! The file versions a session read or wrote, by path, in pieces that two
-//! states share.
-
 use serde::{Deserialize, Serialize};
 
 use crate::KnownVersion;

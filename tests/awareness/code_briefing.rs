@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! The code briefing at a prompt: names the owner mentions that the source
-//! index defines, through a real daemon, the real observer and indexer, a
-//! real Git repository and the real hook executable.
 
 use crate::support;
 use support::{HookRun, World, git};
@@ -32,7 +29,6 @@ impl Fixture {
     fn new() -> Self {
         Self::with(&[])
     }
-    /// The four standard files and `extra` (supported source files).
     fn with(extra: &[(&str, &str)]) -> Self {
         let world = Fixture(
             World::files("ls-code", &[FILES, extra].concat())
@@ -42,7 +38,6 @@ impl Fixture {
         world.register("work", &world.work());
         world
     }
-    /// The index covers every source file at its current content.
     fn indexed(&self) {
         let sources = ["ls-files", "--cached", "--others", "*.rs", "*.py"];
         let files = git(&self.work(), &sources).lines().count();
@@ -60,7 +55,6 @@ impl Fixture {
         }
         self.hook_with(vendor, extra, &event)
     }
-    /// The end of a Claude Code tool batch: its mid-turn delivery point.
     fn batch(&self, session: &str, call: &str) -> HookRun {
         self.hook(
             "claude-code",
@@ -202,7 +196,6 @@ fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
     assert_upload_section(&context);
 }
 
-/// The peer session IDs a briefing's lines name.
 fn peers_in(context: &str) -> Vec<String> {
     (0..6)
         .map(|n| format!("peer{n}"))
@@ -257,7 +250,6 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
 
 const POINTS: &str = r#"task points at your files: "src/http.rs";"#;
 
-/// The peer line about `who` in a briefing, which must be there.
 fn line_about<'a>(context: &'a str, who: &str) -> &'a str {
     context
         .lines()
@@ -272,10 +264,6 @@ fn assert_bounded(context: &str) {
     }
 }
 
-/// Roadmap C8: two sessions whose prompts name `parse_header` are each told
-/// of the other before either writes. The second is told in its prompt's
-/// briefing, the first at its next delivery point: mid-turn on Claude Code,
-/// its next prompt on Codex.
 #[test]
 fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_writes() {
     for (first, second) in [("claude-code", "codex"), ("codex", "claude-code")] {
@@ -394,7 +382,6 @@ fn with_the_prompt_summary_off_no_targets_are_recorded() {
     assert_eq!(count, 1, "only alice's: {events}");
 }
 
-/// One `upload` in each of `a/`, `b/` and `c/`, after `src/upload.rs`'s.
 const THREE_UPLOADS: [(&str, &str); 3] = [
     ("a/upload.rs", "pub fn upload(a: u8) -> u8 {\n    a\n}\n"),
     ("b/upload.rs", "fn upload(b: u16) -> u16 {\n    b\n}\n"),
@@ -402,7 +389,6 @@ const THREE_UPLOADS: [(&str, &str); 3] = [
 ];
 
 impl Fixture {
-    /// The answer to one raw protocol request.
     fn request(&self, command: Value) -> Value {
         let request = json!({"version": 12, "request_id": "read", "command": command});
         let (_, text, _) = self.cli(&["request", &request.to_string(), "--json"]);
@@ -410,7 +396,6 @@ impl Fixture {
     }
 }
 
-/// The code section's line about `name`, which must be there.
 fn name_line(context: &str, name: &str) -> String {
     let section = &context[context.find(HEADER).expect(context)..];
     section
@@ -422,11 +407,6 @@ fn name_line(context: &str, name: &str) -> String {
 
 const ASK: &str = "make `upload` return the stored size";
 
-/// Issue #945: two prompts from one template, differing only in the issue
-/// number, name `upload`, which four files define. Too common to say what
-/// either task is, it gives no targets, so neither session is told of the
-/// other's. A daemon and index test: whether a name is common
-/// is the index's answer.
 #[test]
 fn prompts_from_one_template_naming_a_common_name_point_at_no_file() {
     let w = Fixture::with(&THREE_UPLOADS);
@@ -767,9 +747,6 @@ fn a_code_context_too_long_for_one_frame_says_which_names_it_emptied() {
     assert!(context.contains("more name(s) not shown"), "{context}");
 }
 
-/// Roadmap A12, through the real hook executable, daemon and index: a
-/// search for one plain name is answered with its definition once per
-/// session; patterns get nothing; the reply only adds context.
 #[test]
 fn a_message_to_files_reaches_the_sessions_on_them_including_a_later_one() {
     let w = Fixture::new();
@@ -848,9 +825,6 @@ fn a_message_to_files_reaches_the_sessions_on_them_including_a_later_one() {
     assert!(both.1.contains("invalid_message"), "{}", both.1);
 }
 
-/// Alice wrote a file that calls `upload`; Bob then changes its signature.
-/// Returns once the coordinator recorded the change, told to nobody yet.
-/// `between` runs after Alice's write and before Bob's.
 fn changed_under_alice(w: &Fixture, between: impl FnOnce()) {
     w.indexed();
     w.prompt("claude-code", "alice", "start", &[]);
@@ -880,7 +854,6 @@ fn told_records(w: &Fixture) -> Vec<Value> {
         .collect()
 }
 
-/// `context` tells Alice of Bob's change, and the log says so once.
 fn assert_told(w: &Fixture, context: &str) {
     for part in [
         r#"Interface change in "src/upload.rs" (last edited by session claude-code.bob)"#,
@@ -896,10 +869,6 @@ fn assert_told(w: &Fixture, context: &str) {
     assert_eq!(records[0]["via"], "briefing");
 }
 
-/// Another session changes a function that a file this session wrote calls,
-/// while this session's turn runs. The end of the session's next tool batch
-/// tells it, with no prompt and no other hook of its own: once, recorded as
-/// told, and never to the session that made the change.
 #[test]
 fn a_peers_interface_change_is_told_once_at_the_end_of_the_next_tool_batch() {
     let w = Fixture::new();
@@ -916,7 +885,6 @@ fn a_peers_interface_change_is_told_once_at_the_end_of_the_next_tool_batch() {
     }
 }
 
-/// A change after the last tool step of a turn waits for the next prompt.
 #[test]
 fn a_peers_interface_change_after_the_turn_is_told_at_the_next_prompt() {
     let w = Fixture::new();

@@ -1,11 +1,5 @@
-//! The words of the writing style (docs/writing-style.md) and of the
-//! positioning (docs/positioning.md), in every Markdown page and in what the
-//! program prints. The README is free in its words; only its claims are read.
-
 use std::{path::Path, process::Command};
 
-/// Words prose leaves out, what to write instead, and how often each is still
-/// there.
 const STYLE: &[(&str, &str, usize)] = &[
     ("whitelist", "allowlist", 0),
     ("blacklist", "denylist", 0),
@@ -55,7 +49,6 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("fairly", "nothing: cut the hedge or give the number", 1),
 ];
 
-/// Claims no public page makes, and what is wrong with them.
 const CLAIMS: &[(&str, &[&str])] = &[
     (
         "the internal planning form (docs/mission.md); write ordinary prose with an example",
@@ -107,7 +100,6 @@ const CLAIMS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Wording no page uses but the README, which is free in its words.
 const WORDING: &[(&str, &[&str])] = &[
     (
         "a retired headline (docs/positioning.md); use the current tagline",
@@ -123,7 +115,6 @@ const WORDING: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Decisions that name what LangSpan leaves out, by the words they use.
 const DECISIONS: &[(&str, &str)] = &[
     (
         "docs/adr/0016-hosted-service-features-out-of-scope.md",
@@ -140,7 +131,6 @@ const DECISIONS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The tracked files `patterns` name, with their text.
 fn files(patterns: &[&str], left_out: &[&str]) -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut git = Command::new("git");
@@ -168,7 +158,6 @@ fn files(patterns: &[&str], left_out: &[&str]) -> Vec<(String, String)> {
     files
 }
 
-/// `text`'s lines in lower case without its code, numbered.
 fn prose(text: &str) -> Vec<(usize, String)> {
     let mut fenced = false;
     let mut lines = Vec::new();
@@ -183,7 +172,6 @@ fn prose(text: &str) -> Vec<(usize, String)> {
     lines
 }
 
-/// How often `line` has `term` at the start of a word.
 fn occurrences(line: &str, term: &str) -> usize {
     let starts = |at: usize| !line[..at].ends_with(|c: char| c.is_ascii_alphanumeric());
     line.match_indices(term)
@@ -191,7 +179,6 @@ fn occurrences(line: &str, term: &str) -> usize {
         .count()
 }
 
-/// The claims `line` makes.
 fn claims(line: &str) -> Vec<(&'static str, &'static str)> {
     let line = line.to_lowercase();
     let phrases = CLAIMS
@@ -269,8 +256,6 @@ fn public_markdown_claims_nothing_that_is_not_built_or_measured() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A status line states what is so: "Landed 3 commits.", without
-/// "successfully" and without an exclamation mark.
 #[test]
 fn what_the_program_prints_states_facts() {
     let mut wrong = Vec::new();

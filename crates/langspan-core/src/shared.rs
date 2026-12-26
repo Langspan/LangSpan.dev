@@ -16,8 +16,6 @@ pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// FNV-1a, 64 bits. It only tells one briefing from the next for the same
-/// session; a collision would withhold one repeat briefing and nothing else.
 pub(crate) fn fingerprint(text: &str) -> String {
     format!("{:016x}", fingerprint_u64(text))
 }
@@ -42,8 +40,6 @@ pub(crate) fn validate_known_workspace(state: &State, workspace_id: &str) -> Res
     Ok(())
 }
 
-/// Workspaces whose sessions belong to the same repository as `workspace_id`:
-/// itself, and any the observer placed in the same repository.
 pub(crate) fn related_workspace(state: &State, workspace_id: &str, other: &str) -> bool {
     if workspace_id == other {
         return true;

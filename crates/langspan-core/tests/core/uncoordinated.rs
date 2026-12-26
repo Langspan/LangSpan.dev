@@ -1,8 +1,3 @@
-//! A change on disk no session reported, in a checkout with a registered
-//! Codex session: a Codex session resumed under another path for the same
-//! directory runs none of LangSpan's hooks (issue #129). The scan reports the
-//! changed files; the core keeps those no session explains and tells each
-//! session of that checkout once, naming the Codex session.
 use crate::records;
 
 use langspan_core::{
@@ -25,7 +20,6 @@ fn register(state: &mut State, session: &str, workspace: &str) {
     ));
 }
 
-/// One checkout with a Codex and a Claude session, another with a Claude one.
 fn ready(codex: bool) -> State {
     let mut state = records::booted();
     for (id, root) in [("work", "/repos/work"), ("other", "/repos/other")] {
@@ -68,10 +62,6 @@ fn observe(state: &mut State, id: &str, files: Vec<ObservedFile>, now: u64) -> O
     )
 }
 
-/// A scan reads the checkout off the state owner's thread, so a session can
-/// report a newer version of a file between the scan's read and its result.
-/// The version the scan saw is then the one before the session's own edit:
-/// not a change no session reported (the macOS failure on pull request #242).
 #[test]
 fn a_file_a_session_reported_after_the_scan_read_it_is_not_recorded() {
     let mut state = ready(true);
@@ -368,7 +358,6 @@ fn invalid_observations_are_rejected_without_events_and_events_replay() {
     assert_eq!(other, state);
 }
 
-/// The texts of the messages a briefing carried.
 fn texts(briefing: &Briefing) -> Vec<String> {
     briefing
         .messages

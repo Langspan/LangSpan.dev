@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! Roadmap G6 against a real daemon: a checkout moved on disk keeps what
-//! LangSpan knew about it, the installed user-level Claude Code and Codex
-//! hooks find it again from the new directory, a move to the wrong place
-//! changes nothing, and a removed workspace leaves every view but the log.
 
 use crate::support;
 use langspan::git::observer::Snapshot;
@@ -107,7 +103,6 @@ impl Home {
             .output()
             .unwrap()
     }
-    /// Exit code and stdout.
     fn cli(&self, args: &[&str]) -> (i32, String) {
         let output = self.run(args);
         (
@@ -136,7 +131,6 @@ impl Home {
             )
         })
     }
-    /// Every registered session, from the complete state records.
     fn sessions(&self) -> serde_json::Map<String, Value> {
         let records = self.json(&["status", "--all"]);
         records["outcome"]["records"]
@@ -190,7 +184,6 @@ impl Home {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    /// The installed user-level command for one host event.
     fn installed(&self, relative: &str, event: &str) -> String {
         let settings: Value =
             serde_json::from_str(&fs::read_to_string(self.home().join(relative)).unwrap()).unwrap();
@@ -203,7 +196,6 @@ impl Home {
             .find(|command| command.contains(":user:v1"))
             .unwrap()
     }
-    /// Run a hook command as the host does, in `cwd`. Stdout and coverage.
     fn hook(&self, command: &str, cwd: &Path, event: &Value) -> (String, String) {
         let mut child = support::no_real_host(&mut Process::new("/bin/sh"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -238,7 +230,6 @@ impl Home {
         });
         self.hook(&self.installed(relative, "SessionStart"), cwd, &event)
     }
-    /// A Git checkout with one commit at `relative` under the test base.
     fn repo(&self, relative: &str) -> PathBuf {
         let root = self.base.join(relative);
         fs::create_dir_all(root.join("src")).unwrap();
@@ -284,7 +275,6 @@ impl Home {
     fn scanned(&self, workspace: &str) -> (Vec<langspan_core::RecordedEvent>, Option<Snapshot>) {
         support::scanned(&self.state_dir().join("state.sqlite3"), workspace, 0)
     }
-    /// Wait until a completed scan of `workspace` has seen HEAD at `head`.
     fn wait_for_scan(&self, workspace: &str, head: &str) {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -478,8 +468,6 @@ fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
     );
 }
 
-/// More workspaces than one frame holds are listed page by page, each page
-/// within a frame, every workspace once, in ID order.
 #[test]
 fn workspace_list_pages_with_a_cursor_however_many_workspaces_there_are() {
     let mut home = Home::new();
@@ -660,9 +648,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     assert!(home.status()["workspaces"].get("gone").is_none());
 }
 
-/// The checkout's directory moves to another disk and a symbolic link takes
-/// its place (issue #170). Every path LangSpan holds still names the same
-/// directory, so it keeps observing it under the registered path.
 #[test]
 fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
     let mut home = Home::new();
@@ -741,8 +726,6 @@ fn a_checkout_replaced_by_a_link_to_its_new_place_is_still_the_same_checkout() {
     assert!(home.status()["scan_failures"].get("app").is_none());
 }
 
-/// A checkout registered through a link from the start, as a home directory
-/// reached through one is, scans normally and its sessions join it.
 #[test]
 fn a_checkout_registered_through_a_link_scans_normally() {
     let mut home = Home::new();
@@ -775,9 +758,6 @@ fn a_checkout_registered_through_a_link_scans_normally() {
     assert_eq!(home.workspaces().len(), 1, "no second workspace");
 }
 
-/// An old root that is now a link to another checkout is still there: the
-/// refusal says it is a link and names where it points, and `--switch`
-/// still moves the workspace to a different checkout.
 #[test]
 fn a_move_refused_because_the_old_root_is_a_link_says_where_it_points() {
     let mut home = Home::new();
@@ -820,9 +800,6 @@ fn a_move_refused_because_the_old_root_is_a_link_says_where_it_points() {
     );
 }
 
-/// A link at the registered root to a checkout of another repository is not
-/// the same checkout: the scan stops with the identity change, as a
-/// replacement directory there would.
 #[test]
 fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
     let mut home = Home::new();
@@ -860,10 +837,6 @@ fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
     assert_ne!(seen, Some(head(&stranger)));
 }
 
-/// A registered root that is now a link to the checkout's new place still
-/// holds that checkout: a second ID for the link's target, by registration
-/// or by moving another workspace there, is refused, so two workspaces never
-/// admit the same physical file.
 #[test]
 fn a_second_id_for_the_checkout_a_registered_link_leads_to_is_refused() {
     let mut home = Home::new();
@@ -933,12 +906,6 @@ fn a_second_id_for_the_checkout_a_registered_link_leads_to_is_refused() {
     ]);
 }
 
-/// After a checkout moves and a link takes its place, its linked worktrees
-/// stay registrable: a new one under the new place, and one registered
-/// under the old root that moves to its resolved path. The registered
-/// parent's root is still the link, so the two roots do not overlap as text.
-/// While the parent holds an admission, the new registration waits, since
-/// the core cannot tell which of its paths the worktree covers.
 #[test]
 fn a_linked_worktree_of_a_checkout_moved_behind_a_link_registers() {
     let mut home = Home::new();
@@ -1016,10 +983,6 @@ fn a_linked_worktree_of_a_checkout_moved_behind_a_link_registers() {
     assert_eq!(home.workspaces().len(), 3);
 }
 
-/// Review finding: after a checkout moves behind a link, its registered
-/// root stays the link while a linked worktree registers at its resolved
-/// place inside. The parent must still refuse that worktree's files, so the
-/// two workspaces never admit one physical file under different IDs.
 #[test]
 fn a_parent_behind_a_link_refuses_its_registered_worktree_files() {
     let mut home = Home::new();
@@ -1064,9 +1027,6 @@ fn a_parent_behind_a_link_refuses_its_registered_worktree_files() {
     );
 }
 
-/// Two registered clones of one repository, and the first one's root is then
-/// replaced by a link to the second. Both workspaces now resolve to one
-/// physical checkout, so neither admits a file there.
 #[test]
 fn a_registered_root_relinked_to_another_registered_clone_admits_nothing() {
     let mut home = Home::new();
@@ -1105,9 +1065,6 @@ fn a_registered_root_relinked_to_another_registered_clone_admits_nothing() {
     }
 }
 
-/// A file committed between the last scan at the old path and the first
-/// scan through the link is still observed: the accepted move keeps the
-/// previous scan as the baseline.
 #[test]
 fn a_commit_made_while_the_checkout_moved_behind_a_link_is_observed() {
     let mut home = Home::new();
@@ -1154,7 +1111,6 @@ fn head(root: &Path) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// Commit a new file at `relative` in the checkout at `root`.
 fn commit(root: &Path, relative: &str) {
     fs::write(root.join(relative), "fn added() {}\n").unwrap();
     git(root, &["add", "."]);

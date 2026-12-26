@@ -1,5 +1,3 @@
-//! The coordinator socket's frame reader and request decoder, as
-//! `daemon::serve_connection` and the client call them on a peer's bytes.
 #![no_main]
 
 use langspan::protocol::{Request, Response, read_frame};

@@ -1,13 +1,4 @@
 #![cfg(unix)]
-//! Golden hook replies (issue #326). Every host event recorded under
-//! `fixtures/` goes through the real `langspan hook` to a coordinator in one
-//! fixed state (a new daemon, no other session, and a repository whose files
-//! and commit are the same on every run), and its exit code, stdout and
-//! stderr are pinned in `tests/golden/hook/`. A new fixture fails here until
-//! its reply is pinned; `tests/support/golden.rs` says how to refresh one.
-//! Also pinned: the briefing text for a fixed input
-//! (`tests/golden/briefing/`), how the hook reads stdin, and how it turns a
-//! shell command into the files it holds.
 
 #[path = "../support/golden.rs"]
 mod golden;
@@ -24,11 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The peer session of the fixed state; no recorded event uses this ID.
 const PEER: &str = "00000000-0000-4000-8000-0000000000ee";
-/// The placeholder roots the recorded events name (each folder's README).
 const PLACEHOLDER_ROOTS: [&str; 2] = ["/work/demo", "/work/repo"];
-/// The fixed repository: its files and one commit.
 const FILES: [(&str, &str); 6] = [
     ("a.txt", "hello\n"),
     ("README.md", "# demo\n"),
@@ -49,7 +37,6 @@ impl Drop for ScratchDir {
     }
 }
 
-/// A coordinator in the fixed state, with its repository and home.
 struct Fixture {
     _daemon: support::Owned,
     base: ScratchDir,
@@ -98,10 +85,6 @@ impl Fixture {
             },
         );
     }
-    /// Waits until the source index covers every supported file at its
-    /// current content. The daemon indexes in the background, and a search
-    /// event's reply says whether the index was complete, so a reply must
-    /// not depend on that timing either.
     fn wait_for_index(&self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -129,9 +112,6 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    /// The one other session of the fixed state: a Claude Code session
-    /// that said its task and edited `a.txt`, through the hook as a host
-    /// would.
     fn peer(&self) {
         let event = |name: &str, extra: Value| {
             let mut event = serde_json::json!({
@@ -170,8 +150,6 @@ impl Fixture {
     fn state(&self) -> PathBuf {
         self.base.0.join("state")
     }
-    /// The hook for `host`, its stdin given to `feed`, as a transcript with
-    /// this run's paths replaced by fixed names.
     fn hook(
         &self,
         host: &str,
@@ -200,7 +178,6 @@ impl Fixture {
             .replace(self.base.0.to_str().unwrap(), "<base>");
         without_timings(&text)
     }
-    /// The hook's reply to one recorded event, sent whole.
     fn reply(&self, host: &str, event: Option<&str>, body: &str) -> String {
         let mut body = body.to_owned();
         for placeholder in PLACEHOLDER_ROOTS {
@@ -213,8 +190,6 @@ impl Fixture {
     }
 }
 
-/// `text` with each time the run measured, `(21 ms)` or `3s ago`, written
-/// with `N` for the number.
 fn without_timings(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -244,7 +219,6 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-/// The host whose events a folder of `fixtures/` holds.
 fn host(folder: &str) -> &'static str {
     ["claude-code", "codex", "antigravity"]
         .into_iter()
@@ -252,9 +226,6 @@ fn host(folder: &str) -> &'static str {
         .unwrap_or_else(|| panic!("fixtures/{folder}: name its host here"))
 }
 
-/// The event name the installed Antigravity command passes: the event's own
-/// `hookEventName`, or for a constructed file the one its README's table
-/// gives by file name.
 fn antigravity_event(stem: &str, body: &Value) -> String {
     if let Some(name) = body["hookEventName"].as_str() {
         return name.into();
@@ -269,8 +240,6 @@ fn antigravity_event(stem: &str, body: &Value) -> String {
     .into()
 }
 
-/// Every recorded event of `fixtures/<folder>`: its golden name and body.
-/// A `.jsonl` file holds one event per line, numbered from 1.
 fn events(folder: &str) -> Vec<(String, String)> {
     let mut files: Vec<PathBuf> = fs::read_dir(fixtures().join(folder))
         .unwrap()
@@ -296,12 +265,6 @@ fn events(folder: &str) -> Vec<(String, String)> {
     events
 }
 
-/// The golden replies of every recorded event of one folder, each against
-/// a new coordinator in the fixed state, in `tests/golden/hook/<folder>.txt`
-/// under a heading per event. The fixed state is a live peer of the
-/// coordinator's current generation, so it is built again for each event,
-/// not copied from one coordinator to the next. Each fixture has its own
-/// directories and coordinator, so four are run at a time.
 fn pin_folder(folder: &str) {
     let host = host(folder);
     let events = events(folder);
@@ -357,15 +320,12 @@ folders! {
     codex_contract => "codex-contract",
 }
 
-/// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
 const OTHER_GOLDENS: [&str; 3] = [
     "shell-write-targets.txt",
     "stdin-left-open.txt",
     "stdin-over-8-mib.txt",
 ];
 
-/// Every folder of recorded events has a test above, and every golden
-/// reply file still has its folder.
 #[test]
 fn every_recorded_event_has_a_golden_reply_and_no_reply_outlives_its_event() {
     let names = |dir: PathBuf, keep: fn(&Path) -> bool| {
@@ -399,8 +359,6 @@ fn every_recorded_event_has_a_golden_reply_and_no_reply_outlives_its_event() {
     );
 }
 
-/// `render_briefing` and `render_code_briefing` on a fixed input. The input
-/// carries peer text shaped like instructions, which stays quoted data.
 #[test]
 fn briefing_text_for_a_fixed_input() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/briefing");
@@ -444,8 +402,6 @@ fn a_hook_reports_a_reply_that_cannot_be_written() {
     assert_eq!(log["coverage"], "output_failed");
 }
 
-/// `read_stdin_until`: an event written in pieces, with pauses, is read
-/// whole, and gets the reply the same event gets sent at once.
 #[test]
 fn an_event_sent_in_pieces_is_read_whole() {
     let sent_in = |pieces: usize| {
@@ -465,8 +421,6 @@ fn an_event_sent_in_pieces_is_read_whole() {
     assert_eq!(in_pieces, sent_in(1));
 }
 
-/// `read_stdin_until`: a host that never closes stdin gets an answer when
-/// the hook's budget runs out, not a hook that waits with it.
 #[test]
 fn stdin_left_open_is_answered_when_the_budget_runs_out() {
     let fixture = Fixture::new();
@@ -483,8 +437,6 @@ fn stdin_left_open_is_answered_when_the_budget_runs_out() {
     golden::check("hook/stdin-left-open.txt", &reply);
 }
 
-/// `read_stdin_until`: an event over 8 MiB is refused without being read
-/// to its end.
 #[test]
 fn an_event_over_eight_mib_is_refused() {
     let fixture = Fixture::new();
@@ -501,10 +453,6 @@ fn an_event_over_eight_mib_is_refused() {
     golden::check("hook/stdin-over-8-mib.txt", &reply);
 }
 
-/// `shell_keys`: the files a shell command writes, as the reply and the
-/// lease show them. Targets are distinct and sorted; one outside the
-/// workspace, a directory or a command it cannot parse holds nothing, and
-/// the command's writes are compared after it runs instead.
 #[test]
 fn a_shell_commands_write_targets_are_the_files_it_holds() {
     let cases: [(&str, &str, &[&str]); 4] = [

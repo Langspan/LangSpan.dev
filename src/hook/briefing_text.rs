@@ -1,9 +1,6 @@
 use super::*;
 use langspan_core::{Briefing, Message, PeerWork, RecentPath};
 
-/// Review follow-up #259: a peer whose only news is its status (it
-/// ended, every file it names told before) is said, not counted as not
-/// shown.
 #[test]
 fn a_peer_whose_only_news_is_its_status_is_said() {
     let mut ended = peer("bob", "src/a.rs");
@@ -40,9 +37,6 @@ fn a_peer_whose_only_news_is_its_branch_is_named_with_it() {
     assert_eq!(placed.peers.len(), 1, "placed, so it is not told again");
 }
 
-/// Issue #624: where a peer works is said once per context. A line whose
-/// place was told names the session alone; one in this checkout still says
-/// so, since a file it edits here is held.
 #[test]
 fn a_peer_whose_place_was_told_is_named_by_session_alone() {
     let mut tree = peer("bob", "src/a.rs");
@@ -74,10 +68,6 @@ fn a_peer_whose_place_was_told_is_named_by_session_alone() {
     );
 }
 
-/// Issue #624: a briefing of changes only opens in few words and still
-/// labels what follows as data. Issues #674 and #871: the hold explanation,
-/// the count of what it left out and the command for the full view are not
-/// repeated; the full view that comes before it ends with them.
 #[test]
 fn a_briefing_of_changes_only_opens_and_closes_in_few_words() {
     let mut delta = briefing(vec![peer("bob", "src/a.rs")]);
@@ -108,9 +98,6 @@ fn a_briefing_of_changes_only_opens_and_closes_in_few_words() {
     );
 }
 
-/// Issue #674: a peer's worktree is named from the reader's own when that is
-/// shorter, in its line and in an in-flight line, and absolute otherwise.
-/// What the text placed keeps the absolute path, which the told keys use.
 #[test]
 fn a_peers_worktree_is_named_from_yours_when_that_is_shorter() {
     let mut tree = peer("bob", "src/a.rs");
@@ -167,8 +154,6 @@ fn a_peers_worktree_is_named_from_yours_when_that_is_shorter() {
     }
 }
 
-/// Issue #674: the full view's command takes only room left over, so it
-/// never pushes the text past its limit or a line out.
 #[test]
 fn the_full_views_command_takes_only_room_left_over() {
     let full = briefing(vec![peer("bob", "src/a.rs")]);
@@ -219,7 +204,6 @@ fn peer(id: &str, path: &str) -> PeerWork {
     }
 }
 
-/// A peer whose task only points at files: nothing edited, nothing held.
 fn targeting(id: &str, path: &str) -> PeerWork {
     PeerWork {
         editing: Vec::new(),
@@ -385,8 +369,6 @@ fn only_inflight_groups_that_fit_are_confirmed() {
     assert!(partially_shown);
 }
 
-/// Issue #952: three changed definitions from one worktree go out in one
-/// grouped notice line listing all three within `INFLIGHT_BYTES`.
 #[test]
 fn inflight_changes_from_one_worktree_group_into_one_notice() {
     let mut b = briefing(Vec::new());
@@ -425,8 +407,6 @@ fn inflight_changes_from_one_worktree_group_into_one_notice() {
     );
 }
 
-/// Both sides of a merge: an uncoordinated change and the recent section
-/// are each peer content alone.
 #[test]
 fn uncoordinated_changes_and_the_recent_section_count_and_show() {
     use langspan_core::{RecentChanges, UncoordinatedNotice};
@@ -559,10 +539,6 @@ fn a_change_of_more_files_than_are_named_says_how_many_there_are() {
     assert!(text.contains("(8 of them): \"src/0.rs\""), "{text}");
 }
 
-/// Both sides of a merge: an ended session's left work (issue #161) and
-/// the recent section (roadmap C3) in one session-start briefing. Each is
-/// peer content alone; together, the left-work line comes before the
-/// recent section and the text stays within the cap.
 #[test]
 fn left_work_and_the_recent_section_both_count_and_show() {
     use langspan_core::{LeftWork, RecentChanges};
@@ -666,8 +642,6 @@ fn notices_notes_and_interface_changes_share_the_cap() {
     assert_footer_kept(&text);
 }
 
-/// The full view's footer ends the text, with the full view's command after
-/// it only when that fits (issue #674).
 fn assert_footer_kept(text: &str) {
     let footer = "Re-read a listed file before changing it.";
     let command = " `langspan brief ";
@@ -675,8 +649,6 @@ fn assert_footer_kept(text: &str) {
     assert!(end.ends_with(footer), "the footer is kept: {text}");
 }
 
-/// Review comment 4712432083: four near-cap interface lines alone do not
-/// fit a briefing. Only the ones its text shows are reported as told.
 #[test]
 fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
     use langspan_core::{InterfaceChange, InterfaceImpact};
@@ -806,8 +778,6 @@ fn a_rename_is_said_with_its_new_name_in_the_briefing() {
     assert!(!task_only.contains("Your files"), "{task_only}");
 }
 
-/// Roadmap D7: a rename says what links the two names, and a definition
-/// that moved with its file says where from.
 #[test]
 fn a_rename_says_its_evidence_and_a_moved_file_says_where_it_was() {
     use langspan_core::InterfaceChange;
@@ -1056,7 +1026,6 @@ fn hostile_messages_stay_on_their_line_and_within_the_cap() {
     assert_footer_kept(&text);
 }
 
-/// The rendered `- From` lines of a briefing carrying only `messages`.
 fn message_lines(messages: Vec<Message>) -> Vec<String> {
     let mut full = briefing(Vec::new());
     full.messages = messages;

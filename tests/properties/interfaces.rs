@@ -1,5 +1,3 @@
-//! Properties of same-named exported methods (issue #118).
-
 use langspan::graph::{Index, ScanView};
 use langspan_graph::{Change, FileGraph, Language, diff, extract};
 use proptest::prelude::*;

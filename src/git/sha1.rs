@@ -1,11 +1,3 @@
-//! Minimal SHA-1 (FIPS 180-4) for Git object IDs only.
-//!
-//! SHA-1 repositories name a blob by the SHA-1 of its header and bytes. The
-//! observer computes that ID for a working file to tell whether it equals the
-//! indexed blob, without starting a Git process per file. It is not used for
-//! authentication, secrecy or integrity against an adversary. Written here
-//! for the same reason as `sha256.rs`; see docs/dependencies.md.
-
 pub(super) fn digest(parts: &[&[u8]]) -> [u8; 20] {
     let mut state: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
     let length: usize = parts.iter().map(|part| part.len()).sum();

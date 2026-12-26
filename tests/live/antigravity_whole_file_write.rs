@@ -1,26 +1,4 @@
 #![cfg(unix)]
-//! Issue #959 (part of #898) against the real Antigravity CLI (`agy`).
-//!
-//! A disposable repository starts with `notes.txt` committed, then a peer
-//! commits a new line (`peer_guard = "keep-me"`). An Antigravity session that
-//! has not read `notes.txt` is asked to overwrite `notes.txt` in full from a
-//! stale copy that omits the peer's line. LangSpan refuses the whole-file
-//! write as `stale_base`, and the peer's line survives.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! LANGSPAN_LIVE_ANTIGRAVITY=1 \
-//!   cargo nextest run --test live --run-ignored only antigravity_whole_file_write::
-//! ```
-//!
-//! Uses Antigravity's own sign-in and normal permissions (no auto-approve or
-//! bypass flags). The disposable repository and isolated coordinator state
-//! live under `LANGSPAN_LIVE_BASE`, or `/Volumes/Data/tmp` when
-//! `/Volumes/Data` exists, else `std::env::temp_dir()`. With
-//! `LANGSPAN_LIVE_KEEP=DIR`, the hooks' captured events, Antigravity's
-//! output, and the coordinator events are kept in `DIR` for the evidence.
 
 use langspan_core::{Event, FileState, ObservedFile, RecordedEvent, RefusalKind, SourceOrigin};
 use serde_json::Value;

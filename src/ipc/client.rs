@@ -1,5 +1,3 @@
-//! Synchronous local IPC used by the CLI and MCP adapter.
-
 use std::{fs, path::Path};
 
 pub(super) fn inside_sandbox() -> bool {
@@ -13,14 +11,10 @@ pub(super) fn inside_sandbox() -> bool {
         .any(|name| std::env::var_os(name).is_some())
 }
 
-/// The coordinator's log for `state_dir`.
 pub fn log_path(state_dir: &std::path::Path) -> std::path::PathBuf {
     state_dir.join("daemon.log")
 }
 
-/// Whether a coordinator runs for `state_dir`: one holds `daemon.lock` from
-/// before it binds its socket until its process ends, so a coordinator that
-/// is starting, or too busy to accept a connection, counts too.
 pub fn running(state_dir: &Path) -> Result<bool, crate::Error> {
     match open_lock(state_dir)? {
         Some(lock) => held(&lock),
@@ -28,8 +22,6 @@ pub fn running(state_dir: &Path) -> Result<bool, crate::Error> {
     }
 }
 
-/// `daemon.lock` in `state_dir`, or none when it or the directory is absent,
-/// so no coordinator ever ran there.
 pub(crate) fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Error> {
     let path = state_dir.join("daemon.lock");
     match fs::symlink_metadata(&path) {
@@ -39,8 +31,6 @@ pub(crate) fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Err
     }
 }
 
-/// Whether a coordinator holds `lock`. Asking shares it until `lock` is
-/// dropped, so it hides no other caller's answer; `take` waits for it.
 pub(crate) fn held(lock: &fs::File) -> Result<bool, crate::Error> {
     match lock.try_lock_shared() {
         Ok(()) => Ok(false),
@@ -51,18 +41,11 @@ pub(crate) fn held(lock: &fs::File) -> Result<bool, crate::Error> {
     }
 }
 
-/// Why a call to the coordinator failed, in the classes a caller acts on.
-/// Its text is the message the call gives people.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
-    /// No coordinator answered at the state directory, or it went away
-    /// during the call.
     Unavailable(String),
-    /// The caller's deadline passed before the answer arrived.
     TimedOut(String),
-    /// The coordinator answered with an error, or cannot carry the request.
     Refused(String),
-    /// The answer could not be read, or does not belong to the request.
     Corrupt(String),
 }
 
@@ -83,7 +66,6 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
-/// Set by a program that starts the coordinator it needs.
 pub(crate) static START: std::sync::OnceLock<Starts> = std::sync::OnceLock::new();
 
 pub(crate) struct Starts {
@@ -91,7 +73,6 @@ pub(crate) struct Starts {
     pub(crate) one_beside_an_older_build: Option<fn(&Path) -> bool>,
 }
 
-/// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
     use crate::protocol::{Request, Response, encode, read_frame};
@@ -109,8 +90,6 @@ mod ipc {
     };
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
-    /// One start may still find the coordinator that is ending. A write it
-    /// stored is answered from its receipt, by the same request ID.
     const MOST_STARTS: u32 = 5;
     const BEING_REPLACED: &str = "the coordinator is from before the last LangSpan update and is being replaced: wait a few seconds, then repeat the same call";
 
@@ -122,7 +101,6 @@ mod ipc {
         call_until(state_dir, request, Instant::now() + call_timeout())
     }
 
-    /// `TimedOut` for an I/O error of that kind, otherwise `Unavailable`.
     fn lost(error: &io::Error, message: String) -> ClientError {
         if error.kind() == io::ErrorKind::TimedOut {
             ClientError::TimedOut(message)
@@ -131,7 +109,6 @@ mod ipc {
         }
     }
 
-    /// Like `call`, bounded by the caller's total deadline instead of the default.
     pub fn call_until(
         state_dir: &Path,
         request: &Request,
@@ -162,9 +139,6 @@ mod ipc {
         {
             return Err(ClientError::Unavailable(BEING_REPLACED.into()));
         }
-        // This build's daemon reads every request this build sends. One that
-        // does not, or that speaks another version, is of another build:
-        // nothing took effect, and a restart is the way on.
         let refused = matches!(&response.outcome, Outcome::Error { code, .. }
             if code == ErrorCode::UnsupportedVersion.as_str()
                 || code == ErrorCode::InvalidRequest.as_str() && response.request_id.is_empty());
@@ -207,7 +181,6 @@ mod ipc {
         }
     }
 
-    /// One request and its answer.
     fn exchange(
         state_dir: &Path,
         request: &Request,
@@ -216,9 +189,6 @@ mod ipc {
         let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
         let frame = exchange_frame(state_dir, &bytes, deadline)?;
         let response: Response = serde_json::from_slice(&frame).map_err(corrupt)?;
-        // A daemon answers a request it could not read (or a frame it did
-        // not take) without the request ID, as an error: it never reached
-        // the command, so nothing took effect and the error is the answer.
         let unread =
             response.request_id.is_empty() && matches!(response.outcome, Outcome::Error { .. });
         if response.request_id != request.request_id && !unread {
@@ -340,23 +310,17 @@ mod ipc {
         }
     }
 
-    /// Whether the daemon accepts a connection before `deadline`: the same
-    /// owner-only endpoint checks and bounded connect as a call, so a full
-    /// listen backlog or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
         crate::fs::local::check_endpoint(state_dir).is_ok()
             && connect_endpoint(state_dir, deadline).1.is_ok()
     }
 
-    /// Where the coordinator of `state_dir` listens, as messages name it,
-    /// and a connection to it made before `deadline`.
     fn connect_endpoint(state_dir: &Path, deadline: Instant) -> (String, io::Result<UnixStream>) {
         let socket = state_dir.join("daemon.sock");
         let stream = connect(&socket, deadline);
         (socket.display().to_string(), stream)
     }
 
-    /// `stream`, with each read and write stopping at `deadline`.
     fn with_deadline(stream: UnixStream, deadline: Instant) -> io::Result<DeadlineStream> {
         DeadlineStream::new(stream, deadline)
     }
@@ -364,8 +328,6 @@ mod ipc {
     fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
         remaining(deadline)?;
         let address = SocketAddrUnix::new(path)?;
-        // Create both flags atomically where available. Other Unix platforms
-        // set CLOEXEC before the descriptor can be used by this adapter.
         #[cfg(any(target_os = "linux", target_os = "android"))]
         let descriptor = net::socket_with(
             AddressFamily::UNIX,
@@ -386,11 +348,8 @@ mod ipc {
             Err(Errno::INPROGRESS | Errno::ALREADY | Errno::INTR) => {
                 wait_ready(&stream, PollFlags::OUT, deadline)?;
                 net::sockopt::socket_error(&stream)??;
-                // Readiness alone is not proof that the connection completed.
                 stream.peer_addr()?;
             }
-            // In particular, Unix EAGAIN can mean a full listen backlog.
-            // Fail promptly; never mistake an unconnected writable fd for success.
             Err(error) => return Err(error.into()),
         }
         remaining(deadline)?;
@@ -443,7 +402,6 @@ mod ipc {
         }
     }
 
-    /// These stand in for the coordinator with a Unix socket of their own.
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -604,8 +562,6 @@ mod ipc {
             );
         }
 
-        /// Answers one connection with `reply`, then reports whether a
-        /// second came within 200 ms.
         fn answer_once(name: &str, reply: serde_json::Value) -> (Result<Response, String>, bool) {
             use std::io::{BufRead, BufReader};
             use std::os::unix::fs::PermissionsExt;
@@ -635,10 +591,6 @@ mod ipc {
             (result, asked_again)
         }
 
-        /// Review comment 4715859499: a daemon answers a request it cannot
-        /// read, a frame it cannot take, or one that came too late, without
-        /// the request ID, as `src/daemon.rs` does. Such an error is the
-        /// answer, read before the identity check.
         #[test]
         fn an_error_without_the_request_id_is_the_answer() {
             for code in ["invalid_frame", "read_timeout"] {
@@ -655,9 +607,6 @@ mod ipc {
             }
         }
 
-        /// Review comment 4715859499: only an error may come without the
-        /// request ID; any other answer, or one naming another request,
-        /// does not match the request.
         #[test]
         fn an_answer_for_another_request_is_refused() {
             for (name, id, outcome) in [
@@ -684,8 +633,6 @@ mod ipc {
             }
         }
 
-        /// A daemon that speaks another version, or cannot read the request:
-        /// the client says that setup replaces it and does not ask again.
         #[test]
         fn a_daemon_of_an_earlier_build_is_replaced_by_setup_not_asked_again() {
             for (name, version, code) in [
@@ -718,20 +665,10 @@ mod ipc {
 pub use ipc::{accepts, call, call_until};
 pub(crate) use ipc::{call_timeout, who_answers, who_runs};
 
-/// Pages `full_state` reads before it gives up: far more than any real
-/// history, so that a cursor that never ends cannot hold a caller forever.
 const MAX_STATUS_PAGES: usize = 100_000;
 
-/// Bytes of one record's JSON that `read_all` joins from its parts: far
-/// more than any record within the core's limits.
 const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
 
-/// Every record of the coordinator's state, history included, read page by
-/// page through `ask` as `status --all` reads it and placed back into one
-/// `State`. A record given in parts is joined and then applied. A record
-/// that changes between pages is read as it was when its page was; one that
-/// changes while its parts are read is read again from its start. `ask`
-/// answers one command; the daemon's own threads and clients share this.
 pub fn read_all(
     ask: impl FnMut(langspan_core::Command) -> Result<langspan_core::Outcome, ClientError>,
 ) -> Result<langspan_core::State, ClientError> {
@@ -808,8 +745,6 @@ fn read_onto(
     )))
 }
 
-/// Asks the coordinator at `state_dir` one read-only question after another,
-/// all of them before `deadline`.
 pub(crate) fn asking(
     state_dir: &std::path::Path,
     deadline: std::time::Instant,
@@ -820,9 +755,6 @@ pub(crate) fn asking(
     }
 }
 
-/// Every record of the state, as `read_all` reads it from the coordinator
-/// at `state_dir`. The generation is the one the last page was answered in.
-/// It costs as much as the whole history: only tests ask for it.
 pub fn full_state(state_dir: &std::path::Path) -> Result<langspan_core::State, ClientError> {
     let mut generation = 0;
     let mut state = read_all(|command| {
@@ -834,8 +766,6 @@ pub fn full_state(state_dir: &std::path::Path) -> Result<langspan_core::State, C
     Ok(state)
 }
 
-/// Adds to `state` all records of `kinds`, named in page order, and reads no
-/// others but those that share a page with them.
 pub fn read_kinds(
     state: langspan_core::State,
     kinds: &[&str],
@@ -864,9 +794,6 @@ pub fn read_kinds(
     })
 }
 
-/// The records of `kinds`, named in page order, of `names`. Each question
-/// starts at the next record no page has covered yet, so what is read
-/// follows the names asked about, not the length of the history.
 pub fn records_of(
     kinds: &[&str],
     names: &std::collections::BTreeSet<&str>,
@@ -903,8 +830,6 @@ pub fn records_of(
     })
 }
 
-/// Drop from `left` the record just asked for and those up to `next`, where
-/// the page ended.
 fn drop_covered(left: &mut std::collections::VecDeque<(&str, &str)>, next: Option<&str>) {
     let asked = left.pop_front().map(|(kind, _)| kind);
     let Some((kind, position)) = next.and_then(|next| next.split_once(':')) else {
@@ -917,7 +842,6 @@ fn drop_covered(left: &mut std::collections::VecDeque<(&str, &str)>, next: Optio
     }
 }
 
-/// The process of each session, of every workspace, read without the rest of the state.
 pub(crate) fn session_processes(
     state_dir: &std::path::Path,
     deadline: std::time::Instant,

@@ -1,20 +1,12 @@
-//! `langspan replay`: what the coordinator held at a past event, as the parts
-//! a session would have been told (roadmap J9, issue #91). Peer text is
-//! data: it is cleaned, cut and quoted, never followed.
-
 use crate::text::{clean, quoted, session_label};
 use langspan_core::{Intent, Lease, LeaseStatus, Message, Note, Session, State, owed_messages};
 use serde::Serialize;
 
-/// The parts of the state at one event that reach a session: its peers,
-/// their admissions and intents, the workspace's notes, and the messages
-/// still owed to it. For every session when none is named.
 #[derive(Debug, Serialize)]
 pub struct Told {
     at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
-    /// The named session's workspace, which every part shown is from.
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace_id: Option<String>,
     peers: Vec<Session>,

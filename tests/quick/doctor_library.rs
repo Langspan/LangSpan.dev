@@ -1,6 +1,3 @@
-//! `doctor` called as a library function, without spawning the binary
-//! (issue #355).
-
 use crate::support;
 
 use langspan::{cli::doctor::doctor, install::user_install::detect::UserHome};

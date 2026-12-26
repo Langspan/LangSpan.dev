@@ -1,7 +1,3 @@
-//! One golden vector per `Event` variant, at the current protocol version
-//! (issue #320). Events are the persisted format: each fixture holds one
-//! event as the store writes it, and must read back and encode to the same
-//! bytes.
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -9,8 +5,6 @@ use langspan_core::Event;
 
 macro_rules! vectors {
     ($($variant:ident => $file:literal,)*) => {
-        /// Each variant's fixture. The match is exhaustive, so a new variant
-        /// fails to compile here until it has a vector.
         fn fixture(event: &Event) -> &'static str {
             match event {
                 $(Event::$variant { .. } => $file,)*

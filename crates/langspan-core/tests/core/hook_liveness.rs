@@ -1,6 +1,3 @@
-//! Liveness from recent hook runs (roadmap J12): a session that only reads or
-//! runs commands stays current while its hooks keep reaching the daemon, and
-//! leaves peers' briefings once they stop. Times are injected.
 use crate::records;
 
 use langspan_core::{
@@ -29,7 +26,6 @@ fn seen(state: &mut State, session: &str, now: u64) -> Vec<Event> {
     .1
 }
 
-/// Alice and Bob in one checkout. Alice states her task at time zero.
 fn ready() -> State {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(

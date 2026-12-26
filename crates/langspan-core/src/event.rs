@@ -1,8 +1,3 @@
-//! The event log's record: every state change is one `Event`, and the state
-//! is what `apply` derives from them. One flat enum, because the store and
-//! the wire depend on its serde shape; the banners group its variants by
-//! domain, in their order.
-
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -23,44 +18,29 @@ pub enum Event {
     Booted {
         generation: u64,
     },
-    /// The daemon's clock read with the wall clock as a generation started,
-    /// so its times can be placed on a day (the status line).
     ClockAnchored {
         anchor: ClockAnchor,
     },
-    /// A hold that has not run out goes on although `booted` just ended it.
     LeaseKept {
         lease_id: String,
     },
-    /// A write or commit was refused. Recorded with the refusal's receipt,
-    /// so a retry of the same request is not counted again.
     WriteRefused {
         session_id: String,
         workspace_id: String,
         kind: RefusalKind,
-        /// At most `REFUSAL_PATHS`, sorted.
         paths: Vec<String>,
-        /// The other session the refusal names, when there is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
-        /// The refused tool call's input digest (`ToolIdentity`), which
-        /// tells an identical retry from a changed call. Absent for a held commit and from records written before it
-        /// was kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
-        /// The names a `rename_held` refusal held (issue #810); empty, and
-        /// absent from the record, for every other kind.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         renamed: Vec<HeldRename>,
         at_ms: u64,
         generation: u64,
     },
-    /// A hook waited for a current holder instead of refusing at once
-    /// (roadmap B28), and how the wait ended.
     WriteWaited {
         session_id: String,
         workspace_id: String,
-        /// At most `REFUSAL_PATHS`, sorted.
         paths: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holder_session_id: Option<String>,
@@ -69,9 +49,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// What the session did after a write refusal: its next admitted tool
-    /// write, or its stop (roadmap B28). `ms_to_next_admitted` is the time
-    /// from the refusal to an admitted write of one of its paths.
     RefusalSettled {
         session_id: String,
         workspace_id: String,
@@ -84,8 +61,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// The owner set a workspace's policy for a current holder (roadmap
-    /// B28). `wait_ms` is zero for `refuse`.
     PolicySet {
         workspace_id: String,
         case: PolicyCase,
@@ -95,16 +70,10 @@ pub enum Event {
     WorkspaceRegistered {
         workspace: Workspace,
     },
-    /// The owner rebound the workspace to another checkout root (roadmap
-    /// G6). Everything kept under its ID stays; file versions recorded
-    /// under `from_root` are dropped. Local only.
     WorkspaceMoved {
         workspace: Workspace,
         from_root: String,
     },
-    /// The owner took the workspace out of coordination (roadmap G6): it,
-    /// its sessions and everything derived for them leave the state. The
-    /// events before this one stay in the log. Local only.
     WorkspaceRemoved {
         workspace_id: String,
     },
@@ -118,8 +87,6 @@ pub enum Event {
         exited: crate::ProcessIdentity,
         liveness: SessionLiveness,
     },
-    /// A hook run of the session reached the daemon (roadmap J12). Evidence
-    /// that it is working; it grants, renews and releases nothing.
     SessionSeen {
         session_id: String,
         at_ms: u64,
@@ -160,8 +127,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// The definition paths the session's prompt named, replacing earlier
-    /// ones. Local only: never published.
     PromptTargetsSet {
         session_id: String,
         paths: Vec<String>,
@@ -173,29 +138,18 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_by: Option<String>,
     },
-    /// A session took over an ended session's uncommitted work (issue
-    /// #161).
     SessionAdopted {
         adoption: Adoption,
     },
-    /// The host said the session finished its reply (Stop, StopFailure or
-    /// SubagentStop). `released` are the tool admissions still open then,
-    /// completed by this event's preceding `LeaseCompleted` events.
-    /// `failure` is the host's error type when the reply ended on an error.
     SessionStopped {
         session_id: String,
         released: Vec<String>,
         failure: Option<String>,
         at_ms: u64,
         generation: u64,
-        /// The host's ID of the prompt whose reply finished, when it gave
-        /// one (issue #214). Absent from older records.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
     },
-    /// The host finished a batch of tool calls and is about to ask the model
-    /// again (Claude Code's PostToolBatch). `operation_ids` name at most
-    /// `MAX_BATCH_OPERATIONS` of the `calls`.
     ToolBatchObserved {
         session_id: String,
         operation_ids: Vec<String>,
@@ -205,46 +159,31 @@ pub enum Event {
     },
     BriefingDelivered {
         session_id: String,
-        /// The keys of the items the session was told now, at most
-        /// `MAX_TOLD` (issue #222).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         told: Vec<u64>,
-        /// When this delivery placed items in the session's context; absent
-        /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
     },
-    /// A hook placed `bytes` of text in the session's context; `turn` when
-    /// it did so at the start of a turn (a session start or a prompt), with
-    /// zero bytes when it had nothing to add (issue #222).
     ContextAdded {
         session_id: String,
         bytes: u64,
         turn: bool,
         generation: u64,
     },
-    /// These told items no longer hold, or a hook is about to show them
-    /// again: told once it confirms that it did. At most `MAX_TOLD` keys.
     ToldForgotten {
         session_id: String,
         keys: Vec<u64>,
     },
-    /// These in-flight signatures were placed in the session's context with
-    /// a briefing (roadmap C7). Each is told once.
     InflightDelivered {
         session_id: String,
         keys: Vec<String>,
     },
-    /// A write was told about these interface notices (ADR 0029).
     InterfaceAlerted {
         session_id: String,
         notice_ids: Vec<String>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         names: BTreeSet<String>,
     },
-    /// These interface notices were placed in the session's context, by a
-    /// briefing (issue #214) or by holding a write (issue #881). One a hold
-    /// told is left out of later briefings.
     InterfaceNoticesTold {
         session_id: String,
         notice_ids: Vec<String>,
@@ -264,9 +203,6 @@ pub enum Event {
     },
     Remembered {
         note: Note,
-        /// When it was remembered. Absent from notes recorded before it was
-        /// kept; a definition's history (roadmap D4) places notes near
-        /// interface changes by it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<Stamp>,
     },
@@ -274,27 +210,20 @@ pub enum Event {
         workspace_id: String,
         note_id: String,
     },
-    /// A standing decision was recorded (roadmap B11). Kept until forgotten.
     Decided {
         decision: crate::StandingDecision,
         at: Stamp,
     },
-    /// A standing decision was forgotten by its ID.
     DecisionForgotten {
         workspace_id: String,
         decision_id: String,
     },
-    /// An anchored note's definition, compared with a complete scan, is in
-    /// a new state (roadmap E1). `anchor` is filled in when the note held
-    /// only a name.
     NoteAnchorChanged {
         workspace_id: String,
         note_id: String,
         anchor: NoteAnchor,
         state: AnchorState,
     },
-    /// `at_ms` and `generation` say when it was sent, on the daemon's
-    /// clock; absent in records written before roadmap E12.
     MessageSent {
         message: Message,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -302,14 +231,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
     },
-    /// Only this session can retry or finish the handoff after a lost hook reply.
     HandoffOffered {
         workspace_id: String,
         message_id: String,
         session_id: String,
     },
-    /// The session was given these messages, all that one hook or briefing
-    /// placed in its context. `via`, `at_ms` and `generation` say how and when.
     MessagesRead {
         session_id: String,
         messages: Vec<String>,
@@ -323,7 +249,6 @@ pub enum Event {
     ScanRecovered {
         workspace_id: String,
     },
-    /// `None` when the last completed scan versioned every file.
     ScanCoverageObserved {
         workspace_id: String,
         coverage: Option<ScanCoverage>,
@@ -334,25 +259,17 @@ pub enum Event {
     CheckoutRunObserved {
         run: CheckoutRun,
     },
-    /// A scan saw files change that no session reported, with Codex
-    /// sessions registered in the checkout (issue #129).
     UncoordinatedChanged {
         change: UncoordinatedChange,
     },
-    /// A briefing carried this uncoordinated change to this session.
     UncoordinatedDelivered {
         workspace_id: String,
         change_id: String,
         session_id: String,
     },
-    /// A host check found this host present and not covered by any
-    /// LangSpan install. Recorded once; repeated only after a
-    /// `HostCleared`.
     HostNotInstalled {
         host: UninstalledHost,
     },
-    /// A host recorded as not installed is covered now, or its
-    /// configuration directory is gone.
     HostCleared {
         host: String,
     },

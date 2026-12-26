@@ -2,9 +2,6 @@ use std::io::Write;
 
 use super::{process::Owned, scratch::socket_fits, waits::wait_for};
 
-/// Sets `"owner_grants"` to `on` in `state_dir/config.json`, keeping its
-/// other keys, as the owner does around an owner-grant command (issue #335).
-/// The coordinator reads it again for each one, so this works while it runs.
 pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
     let path = state_dir.join("config.json");
     let mut config = match std::fs::read(&path) {
@@ -22,16 +19,8 @@ pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
         .unwrap();
 }
 
-/// How long a test waits for a coordinator it started to answer, at most
-/// (issue #887): a guard against a hang, not a margin. On a machine busy
-/// with other builds a start can take far longer than any fixed margin, and
-/// how long it takes is not what any test checks.
 pub const DAEMON_START_HANG: std::time::Duration = std::time::Duration::from_secs(150);
 
-/// Waits for the coordinator at `state_dir` to answer a status request, up
-/// to `DAEMON_START_HANG`. A socket file alone isn't enough: a killed
-/// coordinator leaves one behind. With the process at hand, use
-/// [`daemon_started`], which also fails at once if it exits.
 #[track_caller]
 pub fn daemon_ready(state_dir: &std::path::Path) {
     socket_fits(state_dir);
@@ -47,15 +36,11 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
     );
 }
 
-/// Starts `langspan daemon` for `state_dir` with autostart off and its
-/// output discarded, and returns it once it answers a status request. It is
-/// killed when dropped.
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
     coordinator_with(state_dir, &[])
 }
 
-/// As [`coordinator`], with `env` added to its environment.
 #[track_caller]
 pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
     let mut daemon = coordinator_not_awaited(state_dir, env);
@@ -97,12 +82,6 @@ fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {
     path.into()
 }
 
-/// Waits for the coordinator `daemon` started at `state_dir` to answer a
-/// status request, for as long as its process runs (issue #887): on a
-/// machine busy with other builds its start can take well over any fixed
-/// margin, and how long it takes is not what any test checks. It fails at
-/// once if the process exits, and after `DAEMON_START_HANG` if it never
-/// answers.
 #[track_caller]
 pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
     socket_fits(state_dir);
@@ -127,8 +106,6 @@ pub fn daemon_started(state_dir: &std::path::Path, daemon: &mut Owned) {
     let _ = std::fs::remove_file(daemon_stderr(state_dir));
 }
 
-/// Waits up to 30 s for the coordinator at `state_dir` to record an event
-/// that `matches`, and returns it.
 #[track_caller]
 pub fn event_recorded(
     state_dir: &std::path::Path,
@@ -160,8 +137,6 @@ pub fn event_recorded(
     )
 }
 
-/// The files and branches seen to change after event `after`, and the last
-/// complete scan.
 pub fn scanned(
     database: &std::path::Path,
     workspace: &str,

@@ -1,8 +1,3 @@
-//! Storage faults under a real coordinator (issue #339): a file-size limit,
-//! a state directory made read-only while it runs, and SIGKILL during a
-//! burst of writes. Each test starts a coordinator process because the
-//! subject is how the operating system, SQLite's write-ahead log and the
-//! process behave when storage fails, which no in-process test can show.
 #![cfg(unix)]
 
 use langspan::protocol::Request;
@@ -20,8 +15,6 @@ use std::time::{Duration, Instant};
 
 use crate::support;
 
-/// The hook's budget in these tests, and the bound it must answer within:
-/// far above the budget, far below a hang.
 const BUDGET_MS: u64 = 1000;
 const HOOK_LIMIT: Duration = Duration::from_secs(10);
 
@@ -47,8 +40,6 @@ impl World {
     fn database(&self) -> PathBuf {
         self.state().join("state.sqlite3")
     }
-    /// Starts the coordinator through `sh`, with `limits` run first (such as
-    /// `ulimit -f`), and waits until it answers.
     fn start(&mut self, limits: &str) {
         let script = format!("{limits}\nexec \"$0\" daemon --state-dir \"$1\"");
         self.daemon = Some(support::Owned::spawn(
@@ -63,7 +54,6 @@ impl World {
         ));
         support::daemon_ready(&self.state());
     }
-    /// SIGKILL: the coordinator gets no chance to close the store.
     fn kill(&mut self) {
         if let Some(mut daemon) = self.daemon.take() {
             daemon.stop();
@@ -89,8 +79,6 @@ impl World {
     fn remember(&self, id: &str) -> Result<Outcome, String> {
         self.call(id, note(id))
     }
-    /// A Claude `PreToolUse` hook for a write in the workspace: its output
-    /// and how long it took.
     fn hook(&self, tool_use_id: &str) -> (Output, Duration) {
         let event = serde_json::json!({
             "session_id": "00000000-0000-4000-8000-000000000339",
@@ -122,7 +110,6 @@ impl World {
         });
         (child.wait_with_output(), started.elapsed())
     }
-    /// The note IDs the store's events record.
     fn remembered(&self) -> BTreeSet<String> {
         let connection = Connection::open(self.database()).unwrap();
         let mut statement = connection
@@ -134,7 +121,6 @@ impl World {
             .map(Result::unwrap)
             .collect()
     }
-    /// The note IDs of the store's receipts for a note.
     fn receipted(&self) -> BTreeSet<String> {
         let connection = Connection::open(self.database()).unwrap();
         let mut statement = connection
@@ -146,9 +132,6 @@ impl World {
             .map(Result::unwrap)
             .collect()
     }
-    /// Reopens the stopped store as a coordinator would: the file passes
-    /// SQLite's integrity check, replays, and holds every acknowledged note
-    /// with its receipt, and no receipt without its event or the reverse.
     fn reopens_with(&self, acknowledged: &BTreeSet<String>) {
         let integrity: String = Connection::open(self.database())
             .unwrap()
@@ -171,7 +154,6 @@ impl Drop for World {
     }
 }
 
-/// One note of about 4 KiB, so a few hundred writes grow the store.
 fn note(id: &str) -> Command {
     Command::Remember {
         workspace_id: "work".into(),
@@ -202,7 +184,6 @@ fn chmod_all(dir: &Path, dir_mode: u32, file_mode: u32) -> std::io::Result<()> {
     fs::set_permissions(dir, fs::Permissions::from_mode(dir_mode))
 }
 
-/// A refused write names the store at the state directory and what to do.
 #[track_caller]
 fn names_the_store_and_the_fix(message: &str, state: &Path) {
     assert!(
@@ -215,7 +196,6 @@ fn names_the_store_and_the_fix(message: &str, state: &Path) {
     );
 }
 
-/// The hook answered within its budget, with no decision, and said why.
 #[track_caller]
 fn hook_answered(output: &Output, took: Duration) -> String {
     assert!(output.status.success(), "{output:?}");
@@ -232,10 +212,6 @@ fn a_coordinator_over_its_file_size_limit_answers_the_hook_and_reopens_intact() 
     world.start("");
     world.register();
     world.kill();
-    // Just above the largest file now: in 512-byte blocks (POSIX `sh`), or
-    // 1024 where a shell counts in KiB, which only takes more writes. The
-    // signal a write past the limit raises is ignored, as it is across
-    // `exec`, so the write fails with EFBIG, as on a full disk.
     let largest = fs::read_dir(world.state())
         .unwrap()
         .map(|entry| entry.unwrap().metadata().unwrap().len())

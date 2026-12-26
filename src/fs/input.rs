@@ -1,4 +1,3 @@
-//! A host event read from stdin, bounded in size and time.
 use crate::hosts::port::Reply;
 use std::{
     io::{self, Read},
@@ -7,8 +6,6 @@ use std::{
 
 pub const MAX_EVENT_BYTES: u64 = 8 * 1024 * 1024;
 
-/// A host event a caller supplies, read whole up to `MAX_EVENT_BYTES`, or
-/// the reply that says why it could not be; `host` names it there.
 pub(crate) fn read_event(input: impl Read, host: &str) -> Result<Vec<u8>, Reply> {
     let mut bytes = Vec::new();
     if let Err(error) = input.take(MAX_EVENT_BYTES + 1).read_to_end(&mut bytes) {
@@ -24,7 +21,6 @@ pub(crate) fn read_event(input: impl Read, host: &str) -> Result<Vec<u8>, Reply>
     Ok(bytes)
 }
 
-/// Bound the actual CLI's stdin pipe by the same absolute deadline as IPC.
 pub fn read_stdin_until(deadline: Instant) -> io::Result<Vec<u8>> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use rustix::io::Errno;

@@ -1,8 +1,3 @@
-//! A request to the core: one `Command` per request. It is one flat enum,
-//! because the wire and the stored receipts depend on its serde shape; the
-//! banners group its variants by domain. Prepared adapter inputs are skipped
-//! both ways, so they never cross the wire.
-
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -18,12 +13,6 @@ use crate::{
 use crate::State;
 
 impl Command {
-    /// Whether `other`, sent under this command's request ID, is the same
-    /// request: an identical retry, answered with the recorded outcome.
-    /// What the sender measures anew on every send is not compared: the age
-    /// of each written-lines entry of an admission (`WrittenLines::age_ms`)
-    /// and a checkout run's `finished_ago_ms`, which change between two
-    /// deliveries of one tool call.
     pub fn same_request(&self, other: &Command) -> bool {
         fn ageless(command: &Command, other: &Command) -> Option<Command> {
             let mut command = command.clone();
@@ -39,7 +28,6 @@ impl Command {
                     ..
                 } => {
                     *finished_ago_ms = 0;
-                    // A receipt recorded before the capability has no anchor.
                     if matches!(
                         other,
                         Command::ObserveCheckoutRun {
@@ -68,41 +56,28 @@ pub enum Command {
         workspace_id: String,
         root: String,
     },
-    /// Prepared adapter input only. It cannot be decoded from the wire or
-    /// serialized as a receipt: only the original WorkspaceRegister is stored.
     #[serde(skip)]
     WorkspaceRegisterVerified {
         workspace_id: String,
         root: String,
         verified_overlaps: Vec<String>,
     },
-    /// Read-only: one page of the registered workspaces with what each
-    /// holds, in ID order, after the workspace ID `after` (from the first
-    /// when absent). The daemon's store also bounds each page's bytes.
     WorkspaceList {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
     },
-    /// Rebind the workspace to `root`: a checkout the owner moved (the old
-    /// root is gone), or with `switch` another checkout of the same
-    /// repository. The daemon checks the filesystem and Git before the core
-    /// decides; an owner command only, never an MCP tool.
     WorkspaceMove {
         workspace_id: String,
         root: String,
         #[serde(default, skip_serializing_if = "is_false")]
         switch: bool,
     },
-    /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
-    /// receipt stores the original `WorkspaceMove`.
     #[serde(skip)]
     WorkspaceMoveVerified {
         workspace_id: String,
         root: String,
         verified_overlaps: Vec<String>,
     },
-    /// Take the workspace out of coordination. Without `apply`, a read that
-    /// says what would end and changes nothing.
     WorkspaceRemove {
         workspace_id: String,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -124,31 +99,21 @@ pub enum Command {
     SessionResume {
         session_id: String,
         process: ProcessIdentity,
-        /// Only the daemon can attest that this binding exited and the new one is alive.
         #[serde(skip)]
         exited: Option<ProcessIdentity>,
     },
-    /// A hook run of the session reached the daemon. Recorded only when the
-    /// last record is `SESSION_SEEN_INTERVAL_MS` old (roadmap J12).
     SessionSeen {
         session_id: String,
     },
-    /// The hook placed `bytes` of text in the session's context, at a
-    /// turn's start (`turn`, zero bytes allowed) or after a tool call
-    /// (issue #222). A measurement only.
     RecordContext {
         session_id: String,
         bytes: u64,
         #[serde(default, skip_serializing_if = "is_false")]
         turn: bool,
     },
-    /// The hook placed these items of a `Brief` with `confirm` in the
-    /// session's context and is returning it (issue #531): they are told.
-    /// At most `MAX_TOLD` keys, from `briefing_keys`.
     ConfirmTold {
         session_id: String,
         keys: Vec<u64>,
-        /// `Briefing::interface_notice_ids` shown, so no hold tells them again.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         notice_ids: Vec<String>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -169,9 +134,6 @@ pub enum Command {
         paths: Vec<String>,
         ttl_ms: u64,
     },
-    /// A manual admission that also checks the versions the agent says it
-    /// read (issue #37). `base` is the daemon's own read of those files on
-    /// disk; a sender's value is replaced.
     AdmitExpected {
         session_id: String,
         paths: Vec<String>,
@@ -185,27 +147,14 @@ pub enum Command {
         paths: Vec<String>,
         ttl_ms: u64,
         operation: ToolIdentity,
-        /// The admitted files as the adapter saw them on disk just before
-        /// asking. A path left out is admitted with an unknown base.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         base: Vec<ObservedFile>,
-        /// Where in each file the edit was located. A path left out, or
-        /// whose base is not the version its regions name, is held whole.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         regions: Vec<PathRegions>,
-        /// Lines other sessions wrote recently that this edit would change,
-        /// in the base version, from the hook's line journal.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         overwrites: Vec<WrittenLines>,
-        /// Paths this call rewrites whole (a write tool that replaces the
-        /// file). One the session has no recorded version of, and that is
-        /// on disk, is refused once as `stale_base`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         whole_file: Vec<String>,
-        /// The names the written text calls, to which the daemon adds the
-        /// changed names its index finds in the written files. A write that
-        /// uses a name another session's interface notice changed is held
-        /// (issue #917).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -225,10 +174,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "crate::shared::is_false")]
         unwatched: bool,
     },
-    /// `symbol` anchors the note to the one indexed definition of that name
-    /// in `paths` (or in the workspace when empty), roadmap E1. The daemon
-    /// looks it up (`RememberPrepared`); decided without its index, the
-    /// anchor is `unknown` until the next complete scan.
     Remember {
         workspace_id: String,
         author: Option<String>,
@@ -239,9 +184,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tags: Vec<String>,
     },
-    /// Compare the workspace's anchored notes with its index (roadmap E1),
-    /// asked by the indexer after each pass. Records only state changes; an
-    /// ask that changes nothing writes nothing, not even a receipt.
     ObserveNoteAnchors {
         workspace_id: String,
     },
@@ -249,9 +191,6 @@ pub enum Command {
         workspace_id: String,
         note_id: String,
     },
-    /// Record a standing decision about lines of the named files
-    /// (roadmap B11): `keep` lines must stay, `avoid` lines must not come
-    /// back. The request ID is its ID.
     Decide {
         workspace_id: String,
         author: Option<String>,
@@ -264,8 +203,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
     },
-    /// Read-only: one page of the workspace's standing decisions, newest
-    /// first, after the decision `after`; with `paths`, only those about them.
     Decisions {
         workspace_id: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -273,24 +210,17 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
     },
-    /// Send one line to a session of the workspace, or with `to` absent to
-    /// every other session at work in its repository.
     SendMessage {
         workspace_id: String,
         from: Option<String>,
         to: Option<String>,
         text: String,
         paths: Vec<String>,
-        /// Address it to the sessions concerned with any of these files at
-        /// each briefing (roadmap E4). Exclusive with `to`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
-        /// Where `from` came from: `shell_hook`, `given` or `mcp`. Without
-        /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
     },
-    /// The hook wrote the complete reply containing this delivered brief.
     ConfirmMessageOutput {
         session_id: String,
         brief_id: String,
@@ -298,31 +228,21 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         inflight_keys: Vec<String>,
     },
-    /// Read-only: one message as it was sent, from its `message_sent`
-    /// event, so also after every recipient has acknowledged it.
     ShowMessage {
         workspace_id: String,
         message_id: String,
     },
-    /// Leave one line for the next other session that starts or is
-    /// prompted in this session's workspace. Leases, intents and activity
-    /// are unchanged.
     Handoff {
         session_id: String,
         text: String,
         paths: Vec<String>,
     },
-    /// The observer's latest attempt: a failure with its reason, or `None`
-    /// for a completed scan.
     ObserveScan {
         workspace_id: String,
         failure: Option<String>,
-        /// What a completed scan did not version; ignored for a failure.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         coverage: Option<ScanCoverage>,
     },
-    /// The observer saw the checkout change under the sessions in it.
-    /// Internal to the daemon's scan, like `ObserveDisk`.
     ObserveCheckout {
         workspace_id: String,
         from_branch: Option<String>,
@@ -331,53 +251,29 @@ pub enum Command {
         to_head: Option<String>,
         files: u32,
     },
-    /// A session's shell command ran a Git operation that changed its
-    /// checkout (`CheckoutRun`). Sent by the session's post-tool hook.
     ObserveCheckoutRun {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,
         to_branch: Option<String>,
         to_head: Option<String>,
-        /// How long the command ran, as its hook measured it.
         ran_ms: u64,
-        /// How long ago the command finished, as its hook measured it when
-        /// sending. When the source finish is absent the daemon places
-        /// the finish this long before processing the request. Absent from an
-        /// earlier hook, which reported as the command finished.
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         finished_ago_ms: u64,
-        /// The finished hook record's timestamp on this machine's shared
-        /// boot clock. Older senders supply only the relative age.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         finished_clock_ms: Option<u64>,
-        /// The command changed no file's content (`CheckoutRun`). Absent
-        /// from an earlier hook.
         #[serde(default, skip_serializing_if = "is_false")]
         files_unchanged: bool,
     },
-    /// Files a scan saw change outside a checkout change, at their new
-    /// versions. The core keeps those no session of the workspace reported
-    /// and names its Codex sessions (issue #129). Internal to the daemon's
-    /// scan, like `ObserveDisk`.
     ObserveUncoordinated {
         workspace_id: String,
         files: Vec<ObservedFile>,
-        /// When the scan began reading the checkout, on the clock the core is
-        /// told. A session that reported a file since then is newer than the
-        /// version the scan saw. Absent: not known, and no file is excused.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scanned_from_ms: Option<u64>,
     },
-    /// The daemon's host check: every host present now with no LangSpan
-    /// install covering it, by name (roadmap A7). Hosts held from an
-    /// earlier check and absent here are cleared.
     ObserveHosts {
         not_installed: Vec<String>,
     },
-    /// Read-only: the held notes of one workspace that hold every word of
-    /// `query`, about `path` or the whole workspace when a path is given
-    /// (roadmap E2). Never recorded, never counted as delivered.
     Recall {
         workspace_id: String,
         query: String,
@@ -385,37 +281,26 @@ pub enum Command {
         path: Option<String>,
         limit: u32,
     },
-    /// Read-only: how many sessions work, wait or need a person, and the
-    /// refusals since `from_ms` (wall clock), in the repository at `root` or
-    /// in every workspace.
     StateSummary {
         #[serde(default)]
         root: Option<String>,
         from_ms: u64,
     },
-    /// Read-only: the registered workspace whose checkout holds `root`.
     WorkspaceAt {
         root: String,
     },
-    /// A refusal the hook decided itself (a held commit), recorded as a
-    /// `WriteRefused` event. Other kinds are recorded by the admission
-    /// that refuses them.
     RecordRefusal {
         session_id: String,
         kind: RefusalKind,
         paths: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
-        /// The names a `rename_held` refusal held; empty for other kinds.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         renamed: Vec<HeldRename>,
     },
-    /// Read-only: the policy table in effect for a workspace (roadmap B28).
     Policy {
         workspace_id: String,
     },
-    /// The owner sets the policy for a current holder. Every other case is
-    /// fixed and refused with `policy_fixed`.
     SetPolicy {
         workspace_id: String,
         case: PolicyCase,
@@ -423,8 +308,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_ms: Option<u32>,
     },
-    /// Read-only: the current holders an admission of these paths would
-    /// meet now, polled by a hook that waits for them.
     Holders {
         session_id: String,
         paths: Vec<String>,
@@ -433,9 +316,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         regions: Vec<PathRegions>,
     },
-    /// A hook's wait for a current holder and how it ended, recorded as
-    /// `WriteWaited`, with the refusal it ended in. `changed` are the paths
-    /// whose version changed during the wait, as they are now.
     RecordWait {
         session_id: String,
         paths: Vec<String>,
@@ -448,40 +328,25 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
     },
-    /// Read-only: where `name` is mentioned.
     GraphReferences {
         workspace_id: String,
         name: String,
         limit: u32,
     },
-    /// Read-only: for each name that is defined in the workspace, up to
-    /// `limit` definitions, ranked, each with the files that mention its name
-    /// (roadmap C2). Never recorded.
     GraphContext {
         workspace_id: String,
         names: Vec<String>,
         limit: u32,
-        /// The asking session, whose own files rank first.
         session_id: String,
-        /// Paths and qualifiers the prompt names (`store` in `store::upload`).
-        /// Used for this query only: never logged, recorded or kept.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         qualifiers: Vec<String>,
     },
-    /// Answered by the daemon with its source index: the calls among
-    /// `calls` whose argument count does not fit a signature another live
-    /// session changed, from notices not yet alerted to this session. The
-    /// daemon records the notices it alerts to (`AcknowledgeInterface`);
-    /// the calls themselves are never recorded. `renamed` (`rename_holds`,
-    /// issue #213): names the write renames or removes; `calls` may then be empty.
     CheckCalls {
         session_id: String,
         calls: Vec<CallSite>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         renamed: Vec<String>,
     },
-    /// The session was alerted to these interface notices at a write; it
-    /// is not alerted to them again.
     AcknowledgeInterface {
         session_id: String,
         notice_ids: Vec<String>,
@@ -534,9 +399,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         line_digests: Vec<String>,
     },
-    /// Where the definitions the session's prompt named are, from the
-    /// source index: replaces the session's earlier prompt targets. Paths
-    /// only, at most `MAX_PROMPT_TARGETS`.
     SetPromptTargets {
         session_id: String,
         paths: Vec<String>,
@@ -548,18 +410,13 @@ pub enum Command {
     SessionEnd {
         session_id: String,
     },
-    /// The session finished a reply: complete what its tool calls still
-    /// hold. `failure` is the host's error type (lower-case letters and
-    /// underscores) when the reply ended on an error.
     SessionStop {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failure: Option<String>,
-        /// The host's ID of the prompt whose reply finished (issue #214).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
     },
-    /// A batch of the session's tool calls has finished.
     ObserveToolBatch {
         session_id: String,
         operation_ids: Vec<String>,
@@ -568,64 +425,28 @@ pub enum Command {
     Brief {
         session_id: String,
         max_peers: u32,
-        /// True when the result is being placed in the session's context.
-        /// Only then is it remembered as delivered; a look from outside
-        /// neither suppresses the session's next briefing nor counts as
-        /// activity.
         deliver: bool,
-        /// True for a briefing placed in context during a turn, after a
-        /// tool call. A handoff waits for a session's start or next prompt.
         #[serde(default, skip_serializing_if = "is_false")]
         mid_turn: bool,
-        /// Add what changed recently in the repository (roadmap C3). Set
-        /// by session-start hooks and `langspan brief` only; never
-        /// with `mid_turn`.
         #[serde(default, skip_serializing_if = "is_false")]
         recent: bool,
-        /// True when the session asked through the MCP tool
-        /// `langspan_brief`, so a message it carries is recorded as
-        /// delivered that way (roadmap E12).
         #[serde(default, skip_serializing_if = "is_false")]
         mcp: bool,
-        /// Sessions whose journaled lines are still uncommitted in this
-        /// session's checkout, as its adapter found them at the session's
-        /// start. The ended ones nobody adopted are named in the briefing.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left: Vec<String>,
-        /// Leave out what the session was already told and is unchanged,
-        /// and count it in `Briefing::unchanged` (issue #222). Set by
-        /// prompt and mid-turn hooks; a session start and an explicit
-        /// request get the full view.
         #[serde(default, skip_serializing_if = "is_false")]
         changes_only: bool,
-        /// With `deliver`, a hook's briefing (issue #531): what it shows for
-        /// the first time is told only once the hook sends `ConfirmTold`,
-        /// so a hook that times out before it returns the text leaves it
-        /// untold. Its messages and in-flight signatures are told once it
-        /// has written them (`ConfirmMessageOutput`).
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
-        /// Asks the coordinator to look at what the shell command changed.
         #[serde(default, skip_serializing_if = "is_false")]
         after_shell: bool,
     },
-    /// Take over an ended session's journaled, uncommitted lines in the
-    /// same workspace (issue #161). Refused for a live session and for one
-    /// of another workspace. The line journal is the adapter's: once the
-    /// event is recorded, the adapter credits the lines to `session_id`.
     Adopt {
         session_id: String,
         from: String,
-        /// Adopt only when both sessions have the same task line, else
-        /// refuse with `different_task` (issue #729): `commit --mine
-        /// --same-task` asks it of every ended session with lines left.
         #[serde(default, skip_serializing_if = "is_false")]
         same_task: bool,
     },
-    /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
-    /// receipt stores the original `Brief`. `inflight` is what the daemon's
-    /// source index found other worktrees have in flight that the session's
-    /// workspace mentions (roadmap C7).
     #[serde(skip)]
     BriefPrepared {
         session_id: String,
@@ -641,13 +462,8 @@ pub enum Command {
         #[serde(default)]
         defer_messages: bool,
         inflight: Vec<InflightSymbol>,
-        /// Which of the session's files mention an anchored note's name or
-        /// one another session changed, as the index found them.
         mentioned: crate::Mentioned,
     },
-    /// Prepared adapter input only: the receipt stores the original
-    /// `Remember`. `index` is what the daemon's source index holds of
-    /// `symbol`, absent without a complete scan.
     #[serde(skip)]
     RememberPrepared {
         workspace_id: String,
@@ -658,32 +474,19 @@ pub enum Command {
         tags: Vec<String>,
         index: Option<AnchorIndex>,
     },
-    /// Prepared adapter input only: `ObserveNoteAnchors` with one snapshot
-    /// of the index. The daemon sends none without a complete scan.
     #[serde(skip)]
     NoteAnchorsPrepared {
         workspace_id: String,
         index: AnchorIndex,
     },
-    /// Read-only: the bounded view of what matters now. Closed admissions
-    /// are counted, not listed; the answer always fits one frame.
     #[serde(deserialize_with = "no_fields")]
     Status,
-    /// Read-only: one page of every state record, history included, after
-    /// the cursor `after` (from the start when absent). Answered by the
-    /// daemon's store, which bounds each page's bytes.
     StatusRecords {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
-        /// A smaller page than the store's own bound, in bytes; absent for
-        /// the store's bound. The MCP adapter asks for one when a full page
-        /// does not fit its reply, which carries the page twice.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page_bytes: Option<u32>,
     },
-    /// Read-only: the version the running coordinator was built as and its
-    /// process ID, for `doctor` (roadmap I5). Answered by the daemon, never
-    /// recorded. A daemon from before it answers with an error.
     #[serde(deserialize_with = "no_fields")]
     Version,
     Events {
@@ -692,8 +495,6 @@ pub enum Command {
     },
 }
 
-/// Decodes a field-less command strictly: serde's internally tagged unit
-/// variants would otherwise ignore extra fields.
 fn no_fields<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]

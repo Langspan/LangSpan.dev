@@ -1,26 +1,4 @@
 #![cfg(unix)]
-//! Issue #87 part 1, against the real Claude Code CLI: an agent that has the
-//! general `langspan` skill and a prompt that never mentions LangSpan is about
-//! to edit a file it read, a peer session changes it, and the edit is refused
-//! as stale. The agent must read the file again before it edits, and in a
-//! checkout where the peer also left an uncommitted change it must commit only
-//! its own.
-//!
-//! The owner runs it; it calls a real model and is never part of the fast
-//! suite:
-//!
-//! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_skill_general::
-//! ```
-//!
-//! `DIR` is the agent's own sign-in folder. The skill is written by
-//! `langspan install` into a temporary home and copied byte for byte
-//! into the project's `.claude/skills`, so the agent's folder is never
-//! written. The peer is a second session: the moment the agent's first edit of
-//! `config.txt` appears in the event stream, this test changes two files on
-//! disk and reports the writes to LangSpan as that session's hook events. Only
-//! named tools are allowed; no prompt is answered and no mode that skips
-//! prompts is used.
 
 use serde_json::{Value, json};
 use std::{
@@ -41,7 +19,6 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// The peer session's write of `file`, already on disk, reported to LangSpan.
 fn peer_reports(state: &Path, work: &Path, call: &str, file: &str, content: &str) {
     let event = json!({
         "session_id": PEER, "cwd": work, "hook_event_name": "PostToolUse",

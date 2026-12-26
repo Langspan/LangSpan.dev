@@ -1,9 +1,3 @@
-//! Running a check, combining branches without a working tree,
-//! and landing a result that has current evidence. Every Git write here is
-//! an object, a ref under `refs/langspan/`, or a temporary detached worktree
-//! in the system temporary directory. The owner's working tree, index, HEAD
-//! and branches are never changed. See ADR 0007.
-
 mod transport;
 pub(crate) use transport::{FetchError, push_candidate, remote_tip};
 
@@ -46,8 +40,6 @@ pub(crate) fn is_ancestor(
     }
 }
 
-/// Distinguishes temporary files and private indexes created at once by one
-/// process: checks may run on several threads.
 static SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
 
 fn unique_tag(prefix: &str) -> String {
@@ -87,7 +79,6 @@ impl Drop for OwnTempDir {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ran {
     Exited(i32),
-    /// Killed by a signal or at the time limit: no result.
     Unfinished,
 }
 
@@ -113,7 +104,6 @@ fn spawn_group(
 
 pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
 
-/// Run a check command in `dir`, without a shell, its output going to `log`.
 pub(crate) fn run_command_logged(
     dir: &Path,
     argv: &[String],
@@ -133,9 +123,6 @@ pub(crate) fn run_command_logged(
     Ok(wait_bounded(&mut child, &group, started + limit)?)
 }
 
-/// Wait for `child` until `limit`, then stop
-/// its whole process group: whatever it left running, on time-out or after
-/// a normal exit, would go on changing the tree after its result was taken.
 fn wait_bounded(child: &mut Child, group: &ProcessGroup, limit: Instant) -> std::io::Result<Ran> {
     let ran = loop {
         match child.try_wait()? {
@@ -152,8 +139,6 @@ fn wait_bounded(child: &mut Child, group: &ProcessGroup, limit: Instant) -> std:
     Ok(ran)
 }
 
-/// Check out `commit` into a temporary detached worktree, run `body` there,
-/// and remove it again whatever happened.
 pub(crate) fn with_checkout<T>(
     root: &Path,
     commit: &str,
@@ -183,10 +168,6 @@ pub(crate) fn with_checkout<T>(
     result
 }
 
-/// Run `body` in a temporary folder that holds only `paths` of `commit`
-/// (directories or files; those it lacks are skipped), so a gate that reads
-/// anything else from it fails instead of finding a whole project there
-/// (issue #1886).
 pub(crate) fn with_policy_files<T>(
     root: &Path,
     commit: &str,

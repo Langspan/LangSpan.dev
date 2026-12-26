@@ -1,8 +1,3 @@
-//! Stand-ins that macOS need not check at their first run, which takes from
-//! 0.2 s to over 20 s: each is a symlink to one launcher, already checked,
-//! which sources the text beside it in the same process. No hard link: macOS
-//! checks a file with two names again whenever it dropped it from memory.
-
 use std::{
     fs,
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -11,7 +6,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Read-only, so that writing over a shared file fails.
 const SHARED_MODE: u32 = 0o555;
 
 const LAUNCH: &str = r#"case $0 in */*) ;; *) set -- "./$0" "$@"; exec "$@" ;; esac
@@ -23,7 +17,6 @@ pub(crate) fn text_of(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.text"))
 }
 
-/// False, leaving nothing at `path`, when no link can be made there.
 #[track_caller]
 pub(crate) fn link_script(path: &Path, body: &str) -> bool {
     let shebang = match body.lines().next() {

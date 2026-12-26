@@ -1,7 +1,3 @@
-//! The Claude Code plugin in `packaging/claude-code-plugin/` (issue #85): it
-//! holds the start skill alone, and its version is the crate's, which
-//! release-please bumps in both. These read committed files.
-
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -82,8 +78,6 @@ fn the_plugin_and_its_marketplace_name_this_version() {
     );
 }
 
-/// Claude Code sessions in this repository may not force-push, skip Git
-/// hooks or read secret files (CLAUDE.md). Each entry stays denied.
 #[test]
 fn the_repository_settings_deny_force_pushes_skipped_hooks_and_secret_reads() {
     let settings = read_json(".claude/settings.json");

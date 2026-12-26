@@ -1,8 +1,4 @@
 #![cfg(unix)]
-//! A session is told when `main` moves code it edited (issue #558): through
-//! real hook processes, a real coordinator and a real Git repository with a
-//! second worktree on `main`, since what is verified is what Git says about
-//! the branches and what the line journal kept of the session's writes.
 
 #[path = "main_moved/equivalent.rs"]
 mod equivalent;
@@ -22,8 +18,6 @@ const LIB: &str = "pub struct State {\n    pub a: u32,\n}\n\npub fn helper() -> 
 crate::fixture!(Fixture);
 
 impl Fixture {
-    /// `work` on branch `feat`, made from `main`, and `main-tree`, a worktree
-    /// on `main` where the upstream commits are made.
     fn new() -> Self {
         let other = "pub fn other() {}\n";
         let world = Fixture(
@@ -40,10 +34,6 @@ impl Fixture {
         );
         world
     }
-    /// Alice's prompt through a hook process with `BASE/bin` first on its
-    /// PATH, so a test can put a `git` there. The budget is the largest the
-    /// hook allows, so a loaded runner does not decide what the hook says.
-    /// The text it adds to her context, or "".
     fn prompt(&self) -> String {
         self.prompt_in("work", &self.work())
     }
@@ -73,12 +63,9 @@ impl Fixture {
         command.env_remove("GIT_CONFIG_NOSYSTEM");
         HookRun::with_git_as_set(&mut command, &event).told()
     }
-    /// Alice reads and writes `file` through the hooks, as Claude Code does.
     fn write(&self, file: &str, content: &str) {
         self.claude_writes(ALICE, "write-1", file, content);
     }
-    /// The first prompt's text that says `main` moved: a prompt whose Git reads
-    /// run out of time on a loaded runner tells nothing and leaves it to the next.
     fn told(&self) -> String {
         self.says("moved under your work")
     }
@@ -112,7 +99,6 @@ impl Fixture {
             }
         })
     }
-    /// A commit on `main`, as a merge there leaves it.
     fn on_main(&self, files: &[(&str, Option<&str>)], message: &str) {
         let tree = self.base.join("main-tree");
         for (file, content) in files {
@@ -463,11 +449,6 @@ fn a_session_editing_a_struct_main_moved_is_told_once_before_it_merges() {
     assert!(!f.until_nothing_is_new().contains("moved under your work"));
 }
 
-/// A Git read the hook had to stop at its deadline is no answer. A `git`
-/// first on the hook's PATH never reads a second set of files, those `State`
-/// may have moved to, so the move cannot be read: it is not told as a removal, and the
-/// next prompt, with Git answering, tells the move. A process test: what is
-/// verified is the hook's handling of a Git child it stopped.
 #[test]
 fn a_move_git_did_not_read_in_time_is_told_later_not_as_a_removal() {
     let f = Fixture::new();
@@ -588,8 +569,6 @@ fn work_the_session_committed_with_commit_mine_is_still_its_work() {
     );
 }
 
-/// Git's rename detection is what is verified: the moved file is found by
-/// content, and a later change to it is told again.
 #[test]
 fn a_file_main_renamed_is_told_again_when_main_changes_it_there() {
     let f = Fixture::new();

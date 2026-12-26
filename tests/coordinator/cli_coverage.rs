@@ -1,7 +1,4 @@
 #![cfg(unix)]
-//! CLI paths no other test reaches (issue #325), through the real binary:
-//! what each verifies is the argv, the exit status and what the process
-//! prints, so each one runs `langspan` as a child process.
 
 use crate::support;
 
@@ -13,7 +10,6 @@ use std::{
     process::{Command as Process, Output, Stdio},
 };
 
-/// An owner-only temporary directory, removed when dropped.
 struct Base(PathBuf);
 
 impl Base {
@@ -27,8 +23,6 @@ impl Base {
     fn home(&self) -> PathBuf {
         self.0.join("home")
     }
-    /// `langspan --state-dir STATE ARGS`, with no coordinator started for
-    /// it and a home of its own.
     fn langspan(&self, args: &[&str]) -> Output {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut command, &self.home())
@@ -261,8 +255,6 @@ fn a_hook_copies_its_input_into_the_capture_directory() {
     assert_capture_skipped_for_a_file(&base, &root, input);
 }
 
-/// A capture variable naming something other than a directory captures
-/// nothing and leaves the hook's answer as it was.
 fn assert_capture_skipped_for_a_file(base: &Base, root: &Path, input: &[u8]) {
     let not_dir = base.0.join("not-a-directory");
     fs::write(&not_dir, "").unwrap();

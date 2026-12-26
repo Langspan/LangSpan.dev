@@ -1,15 +1,7 @@
-//! Ruby (`.rb`, roadmap D6): definitions, the export rule and signatures.
-//! Call sites are in `calls.rs`.
-//!
-//! Only static visibility is read: bare `private`/`protected`/`public`,
-//! `private def f`, `private :f` and `private_constant :X`.
-
 use crate::calls::{Arity, make_symbol, valid_name};
 use crate::{FileGraph, SymbolKind, between, text};
 use tree_sitter::Node;
 
-/// Ruby's definitions. `None` when `node` is none, so the
-/// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(
     node: Node,
     in_type: bool,
@@ -130,7 +122,6 @@ fn names(call: Node, hides: &[&str], name: &str, source: &[u8]) -> bool {
     })
 }
 
-/// The parameters of a `def`. Keyword parameters make the count unknown.
 pub(crate) fn arity(function: Node) -> Option<Arity> {
     let mut arity = Arity::zero();
     let Some(list) = function.child_by_field_name("parameters") else {
