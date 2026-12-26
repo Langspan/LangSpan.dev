@@ -460,6 +460,31 @@ fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, cra
     Ok(changed)
 }
 
+pub(crate) fn changed_in_git(old: &Look, new: &Look, deadline: Instant) -> Option<u32> {
+    let (from, to) = (old.head.as_deref()?, new.head.as_deref()?);
+    if from == to || !Oid::is_valid(from) || !Oid::is_valid(to) {
+        return None;
+    }
+    let args = raw(&[
+        "diff-tree",
+        "-r",
+        "--no-commit-id",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        from,
+        to,
+        "--",
+    ]);
+    let mut count = 0u32;
+    crate::git::records(Path::new(&new.root), &args, &[], deadline, |_| {
+        count = count.saturating_add(1);
+        Ok(())
+    })
+    .ok()?;
+    Some(count)
+}
+
 pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
     let look = |scan: &Snapshot| scan.clone().with(Files::from);
     let changes = diff_from(previous.as_ref().map(look).as_ref(), &look(current));

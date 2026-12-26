@@ -133,7 +133,9 @@ impl Store {
                 to_branch: to_branch.clone(),
                 from_head: old.head.clone(),
                 to_head: snapshot.head.clone(),
-                files: file_changes.saturating_add(u32::try_from(to_come).unwrap_or(u32::MAX)),
+                files: checked.committed_files.unwrap_or_else(|| {
+                    file_changes.saturating_add(u32::try_from(to_come).unwrap_or(u32::MAX))
+                }),
             });
             checkout_changed = true;
         } else if watched {
@@ -415,6 +417,53 @@ mod tests {
             .execute("reg-codex", &reg_codex, &reg_codex, 0)
             .expect("register codex");
         (dir, store)
+    }
+
+    #[test]
+    fn a_scan_between_fast_forward_writes_keeps_both_files_in_the_checkout() {
+        use std::time::{Duration, Instant};
+        let (dir, mut store) = test_store("fast-forward");
+        let root = dir.join("checkout");
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let git = |args: &[&str]| crate::git::test_support::git(&root, args);
+        git(&["init", "-q", "-b", "main"]);
+        for text in ["before", "after"] {
+            for file in ["a", "b"] {
+                std::fs::write(root.join(file), text).unwrap();
+            }
+            git(&["add", "."]);
+            git(&["commit", "-qm", text]);
+        }
+        git(&["branch", "upstream"]);
+        git(&["reset", "--hard", "HEAD^"]);
+        let register = Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: root.to_str().unwrap().into(),
+        };
+        store.execute("reg", &register, &register, 0).unwrap();
+        let mut scan = |at| {
+            let by = Instant::now() + Duration::from_secs(10);
+            let seen = crate::git::observer::scan(&root, by).unwrap();
+            store.record_scan("work", &seen, at).unwrap();
+            seen
+        };
+        let before = scan(1);
+        git(&["checkout", "upstream", "--", "a"]);
+        let midway = scan(2);
+        assert_eq!(midway.head, before.head);
+        assert_ne!(midway.files["a"].digest, before.files["a"].digest);
+        assert_eq!(midway.files["b"], before.files["b"]);
+        git(&["checkout", "upstream", "--", "b"]);
+        git(&["update-ref", "HEAD", "upstream"]);
+        let after = scan(3);
+        let changes = &store.state().checkouts()["work"];
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].from_head, before.head);
+        assert_eq!(changes[0].to_head, after.head);
+        assert_eq!(changes[0].files, 2);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

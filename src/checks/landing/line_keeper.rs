@@ -112,10 +112,8 @@ fn folders((own, root): (PathBuf, PathBuf)) -> Vec<(Made, (PathBuf, PathBuf))> {
 
 impl Keeper {
     pub(crate) fn new(state_dir: PathBuf) -> Self {
-        for (own, _) in lines(&state_dir) {
-            let _ = fs::write(own.join(CALLED), "");
-        }
-        let script_in = state_dir.clone();
+        let keeper = Self::for_lines(state_dir.clone());
+        let script_in = state_dir;
         std::thread::spawn(move || {
             if let Err(why) = hooks_go(&script_in, true) {
                 warn("old_hook_not_removed", &script_in, &why);
@@ -124,6 +122,13 @@ impl Keeper {
                 &script_in,
             )?)
         });
+        keeper
+    }
+
+    fn for_lines(state_dir: PathBuf) -> Self {
+        for (own, _) in lines(&state_dir) {
+            let _ = fs::write(own.join(CALLED), "");
+        }
         Self {
             state_dir,
             landers: BTreeMap::new(),
@@ -605,7 +610,7 @@ mod tests {
         let own = base.join("line/one");
         fs::create_dir_all(&own).unwrap();
         fs::write(own.join(ON), base.to_str().unwrap()).unwrap();
-        let mut keeper = Keeper::new(base.clone());
+        let mut keeper = Keeper::for_lines(base.clone());
         let not_before = Lander::NotBefore(Instant::now() + Duration::from_secs(600));
         keeper.landers.insert(own.clone(), not_before);
         assert!(keeper.look(), "a piece waits");
@@ -628,6 +633,10 @@ mod tests {
         };
         lander.wait().unwrap();
         assert!(!keeper.look(), "the lander has ended");
+        assert!(
+            !base.join(crate::fs::local::PROGRAMS).exists(),
+            "signing scripts started in the landing fixture"
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }
