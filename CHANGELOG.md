@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.75.0](https://github.com/Langspan/LangSpan.dev/compare/v0.74.4...v0.75.0) (2026-12-26)
+
+
+### Features
+
+* an agent waits for the check of its own commit before it ends ([#2017](https://github.com/Langspan/LangSpan.dev/issues/2017)) ([04a4d7b](https://github.com/Langspan/LangSpan.dev/commit/04a4d7b96e081525a91fc9dd3e2e8256ada8d612))
+
+
+### Bug fixes
+
+* a clash settled with a merge brings the whole work to main ([#2018](https://github.com/Langspan/LangSpan.dev/issues/2018)) ([dbd8ecd](https://github.com/Langspan/LangSpan.dev/commit/dbd8ecde6b5c6b25a92a3a24689627ce011dbbdd))
+* a merge or branch switch is reported with all of its files ([#2016](https://github.com/Langspan/LangSpan.dev/issues/2016)) ([317f4f6](https://github.com/Langspan/LangSpan.dev/commit/317f4f63aa88bf2fabb87a01a78b494ace2be4c2))
+* **ci:** the build watchdog of the gate checks leaves no process behind ([#2019](https://github.com/Langspan/LangSpan.dev/issues/2019)) ([21528c8](https://github.com/Langspan/LangSpan.dev/commit/21528c832cd8fccdbc5196766f8a8feab9ace1b6))
+* clearer words when a commit takes nothing, and other finds from daily use ([#2011](https://github.com/Langspan/LangSpan.dev/issues/2011)) ([c434e0a](https://github.com/Langspan/LangSpan.dev/commit/c434e0afc33c875071212791cb8e68e5b96b0009))
+
+
+### Build and dependencies
+
+* **deps:** bump rmcp, tree-sitter-c-sharp, tokio, toml and sha2 ([#2013](https://github.com/Langspan/LangSpan.dev/issues/2013)) ([673f805](https://github.com/Langspan/LangSpan.dev/commit/673f805adf27f525d6279dbe9ea079aa8374d336))
+
 ## [0.74.4](https://github.com/Langspan/LangSpan.dev/compare/v0.74.3...v0.74.4) (2026-12-26)
 
 
