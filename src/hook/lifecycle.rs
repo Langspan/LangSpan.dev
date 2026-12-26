@@ -8,6 +8,7 @@ const BRIEF_PEERS: u32 = 6;
 #[derive(serde::Deserialize)]
 pub(crate) struct LifecycleEvent {
     pub(crate) hook_event_name: String,
+    stop_hook_active: Option<bool>,
     source: Option<String>,
     session_id: Option<String>,
     pub(crate) agent_id: Option<String>,
@@ -625,10 +626,38 @@ fn turn_event(
             "subagent identity is outside supported grammar",
         );
     };
-    if !matches!(kind, TurnKind::Batch { .. }) {
-        crate::ownership::worktree::end_turns(&config.state_dir, &format!("{source}.{own}"));
+    let plain = format!("{source}.{own}");
+    let mut message_output = Vec::new();
+    if !config.native_grok
+        && matches!(event.hook_event_name.as_str(), "Stop" | "SubagentStop")
+        && event.stop_hook_active != Some(true)
+        && let Some(cwd) = event.cwd.as_deref()
+        && let Some(reason) = crate::ownership::worktree::before_stop(
+            &config.state_dir,
+            Path::new(cwd),
+            &plain,
+            deadline,
+            |piece, copy| {
+                let session = Session::new(config, deadline, source, parent.as_deref(), false);
+                let ids = identities_for(source, &own, &crate::shell::run_nonce());
+                message_output = session
+                    .queued_refusal(&ids, piece, copy)
+                    .unwrap_or_default();
+                !message_output.is_empty()
+            },
+        )
+        && Instant::now() < deadline
+    {
+        return Reply {
+            stdout: json!({"decision":"block","reason": reason}).to_string(),
+            message_output,
+            ..Reply::none("landing", "the author can act on the check")
+        };
     }
-    let worker = (kind == TurnKind::SubagentStop).then(|| format!("{source}.{own}"));
+    if !matches!(kind, TurnKind::Batch { .. }) {
+        crate::ownership::worktree::end_turns(&config.state_dir, &plain);
+    }
+    let worker = (kind == TurnKind::SubagentStop).then_some(plain);
     if let Some(plain) = &worker {
         super::ended_workers::owe(&config.state_dir, plain);
     }
@@ -799,11 +828,28 @@ pub(super) fn what_was_told(session_id: &str, placed: &langspan_core::Briefing) 
 }
 
 impl Session<'_> {
-    pub(super) fn news(
+    fn queued_refusal(
         &self,
         ids: &Identities,
-        which: TurnNews,
-    ) -> Option<(String, Vec<OutputConfirmation>)> {
+        piece: &str,
+        copy: &str,
+    ) -> Option<Vec<OutputConfirmation>> {
+        let (guard, briefing) = self.turn_briefing(ids)?;
+        let mut placed = messages_of(&briefing);
+        placed.messages.retain(|m| {
+            let fields = [piece, copy, "taken out", &ids.session_id, &m.workspace_id];
+            m.message_id == wire_id("notice-line", &fields)
+        });
+        Some(guard.placed(Some(&placed)))
+    }
+
+    fn turn_briefing(
+        &self,
+        ids: &Identities,
+    ) -> Option<(
+        super::message_output::MessageOutput,
+        langspan_core::Briefing,
+    )> {
         if Instant::now() >= self.deadline {
             return None;
         }
@@ -832,6 +878,15 @@ impl Session<'_> {
         let Outcome::Briefing { briefing } = response.outcome else {
             return None;
         };
+        Some((guard, briefing))
+    }
+
+    pub(super) fn news(
+        &self,
+        ids: &Identities,
+        which: TurnNews,
+    ) -> Option<(String, Vec<OutputConfirmation>)> {
+        let (guard, briefing) = self.turn_briefing(ids)?;
         let told = match which {
             TurnNews::Messages => &messages_of(&briefing),
             _ => &briefing,

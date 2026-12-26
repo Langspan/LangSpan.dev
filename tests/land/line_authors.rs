@@ -97,6 +97,13 @@ fn the_parent_hears_once_when_a_subagent_ends_during_the_check() {
         sent.contains(&format!("claude-code.{ONE}.worker")),
         "{sent}"
     );
+    let held = parent.event_with(
+        "SubagentStop",
+        &world.person(),
+        ("", &json!({})),
+        &json!({"agent_id":"worker"}),
+    );
+    assert_eq!(held["decision"], "block", "{held}");
     subagent(&parent, "worker", "SubagentStop", "", &json!({}));
     world.check_goes_on();
     support::wait_until("the refusal to be sent", LIMIT, || {
@@ -576,4 +583,89 @@ fn a_commit_that_lands_the_second_time_is_not_called_lost() {
     world.main_gets_text("one.txt", "1\n");
     let (landed, text) = world.land(&[&two]);
     assert!(landed && text.contains("is on main"), "{text}");
+}
+
+#[test]
+fn own_verdict_at_stop_distinguishes_queued_from_delivered() {
+    for delivered in [false, true] {
+        let world = World::new();
+        world.on();
+        let _daemon = world.coordinator();
+        let agent = world.agent(ONE);
+        let folder = agent.sent_away();
+        world.holds_the_check();
+        world.a_bad_piece_of(&agent, &folder);
+        world.check_goes_on();
+        let authors = world.place().join("authors");
+        support::wait_until("refusal queued", LIMIT, || {
+            fs::read_to_string(&authors).unwrap().contains("\"told\"")
+        });
+        if delivered {
+            agent.hears(&folder, OFF_THE_LINE);
+        }
+        let reply = agent.event("Stop", &world.person(), "", &json!({}));
+        if delivered {
+            assert!(reply.is_null(), "{reply}");
+        } else {
+            assert_eq!(reply["decision"], "block", "{reply}");
+            assert!(reply["reason"].as_str().unwrap().contains("error: broken"));
+        }
+        agent.hears_no_more_of(&folder, OFF_THE_LINE);
+    }
+}
+
+#[test]
+fn own_verdict_blocks_stop_once_for_each_attempt() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let folder = agent.sent_away();
+    let stop = || agent.event("Stop", &world.person(), "", &json!({}));
+    for (content, good) in [("BROKEN\n", false), ("fixed\n", true)] {
+        world.holds_the_check();
+        agent.write(&folder.join("mine.txt"), content).unwrap();
+        agent.commits(&folder, "mine.txt");
+        let commit = git(&folder, &["rev-parse", "HEAD"]);
+        support::wait_until("check started", LIMIT, || world.base.join("at").exists());
+        let active = agent.event_with(
+            "Stop",
+            &world.person(),
+            ("", &json!({})),
+            &json!({"stop_hook_active": true}),
+        );
+        assert!(active.is_null(), "{active}");
+        let reply = stop();
+        assert_eq!(reply["decision"], "block", "{reply}");
+        assert!(
+            reply["reason"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("langspan land {:.10}", commit))
+        );
+        assert!(stop().is_null());
+        let mut land = world.landing(&[commit.trim()]);
+        let child = land
+            .current_dir(&folder)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        world.check_goes_on();
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.status.success(), good, "{text}");
+        if good {
+            assert!(text.contains("is on main as"), "{text}");
+        } else {
+            assert!(
+                text.contains("error: broken") && text.contains("Full log:"),
+                "{text}"
+            );
+            assert!(world.line(&folder, &["back", commit.trim()]).0);
+        }
+        assert!(stop().is_null());
+        for file in ["at", "go"] {
+            fs::remove_file(world.base.join(file)).unwrap();
+        }
+    }
 }

@@ -8,6 +8,7 @@ pub(crate) mod commit_mine;
 mod commit_notice;
 pub mod commit_shared;
 pub(crate) mod formatter;
+pub(crate) mod gate_log;
 mod git_hook;
 mod head_files;
 pub mod journal;

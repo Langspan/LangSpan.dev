@@ -126,9 +126,7 @@ pub(super) fn from_head(root: &Path) -> Result<(String, String), Error> {
 }
 
 pub(super) fn saved(own: &Path) -> Option<(String, String)> {
-    let saved = std::fs::read_to_string(own.join(LANDS)).ok()?;
-    let (remote, onto) = saved.split_once('\n')?;
-    Some((remote.into(), onto.into()))
+    crate::ownership::line_authors::saved(own)
 }
 
 impl Place {

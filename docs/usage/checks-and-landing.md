@@ -44,6 +44,9 @@ deletes the folder of a session that still runs, it is made again.
 A plain `git commit` is all an agent does. The coordinator sees the commit,
 puts it on the line, and the agent hears the result with a later call. LangSpan
 adds nothing to your Git hooks for this.
+Claude Code and Codex ask the agent once to wait for its commit with
+`langspan land COMMIT` in its folder while the check runs.
+If the check is still running after 100 seconds, run the same command again.
 
 When the line has moved on, the folder follows at the agent's next write or
 shell command, if nothing in it is unfinished. Otherwise the folder stays, and

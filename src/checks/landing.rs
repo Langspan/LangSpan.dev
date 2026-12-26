@@ -12,7 +12,7 @@ mod disk;
 mod folder_move;
 #[cfg(unix)]
 mod found_check;
-mod gate_log;
+use crate::ownership::gate_log;
 #[cfg(unix)]
 mod held;
 #[cfg(unix)]
