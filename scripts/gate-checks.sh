@@ -84,17 +84,13 @@ if [ ! -x "$binary" ]; then
   cargo=$!
   left=$((deadline - $(date +%s)))
   if [ "$left" -lt 1 ]; then left=1; fi
-  (
-    trap 'kill "$timer" 2>/dev/null; exit 0' TERM
-    sleep "$left" &
-    timer=$!
-    wait "$timer"
-    expired "passed its deadline"
-  ) 9<&- &
+  perl -e 'sleep shift; print STDERR shift; kill "KILL", 0' "$left" \
+    "land-gate: building tools/gate-checks passed its deadline; stopping the gate
+" 9<&- &
   watchdog=$!
   built=0
   wait "$cargo" || built=$?
-  kill "$watchdog" 2>/dev/null || :
+  kill -KILL "$watchdog" 2>/dev/null || :
   wait "$watchdog" 2>/dev/null || :
   if [ "$built" != 0 ]; then exit "$built"; fi
   if [ "$(fingerprint)" != "$key" ] || [ -n "$(find "$tool/src" "$tool"/Cargo.* -type f -cnewer "$dir")" ]; then
