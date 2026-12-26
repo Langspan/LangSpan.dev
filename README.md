@@ -55,13 +55,13 @@ in "app/users.py" by claude-code.alice 2m ago: "def load_user(id)".
 
 The note works for Python, TypeScript, Go, Rust, Java and [other languages](docs/usage/look-up-symbols-and-affected-files.md).
 
-## It works inside one file, too
+## See it happen
 
-Two Claude Code sessions work on the same file. One is asked to make the theme dark. Before it edits anything, it says that another session is adding to the file, and that it will touch only its own two lines.
+Here are two Claude Code sessions with the same two jobs. The first renames `fetch_user` to `load_user`. The second is then asked for a page that uses `fetch_user`. Before it writes anything, it says that another session is renaming that function. Then it writes its page with the new name.
 
-<img alt="Claude Code says that another session is adding variables to the same file, then changes only its own two lines" src="docs/assets/recordings/claude-code-statusline.gif" width="760">
+<img alt="Two Claude Code sessions, one above the other. The first renames fetch_user to load_user. The second is asked for a page that uses fetch_user, says that another session is renaming it, and uses the new name" src="docs/assets/recordings/two-agents-one-rename.gif" width="760">
 
-*A real recording of two Claude Code sessions in one folder, made with an earlier version.*
+*A real recording of two Claude Code sessions in one folder, at double speed.*
 
 That's what LangSpan looks like: your own tool, with an agent that knows what's going on around it.
 
