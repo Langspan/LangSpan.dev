@@ -433,6 +433,28 @@ pub(super) fn listed(all: &[&str]) -> String {
     crate::text::clean(&first.join(", "), 200) + &more
 }
 
+pub(super) struct Change {
+    pub(super) own: String,
+    from: String,
+    brought: Option<String>,
+    holds: Vec<String>,
+}
+
+impl Change {
+    fn whole(self, holds: Vec<String>) -> Self {
+        let from = self.brought.clone().unwrap_or(self.from);
+        Self {
+            from,
+            holds,
+            ..self
+        }
+    }
+
+    pub(super) fn is_whole(&self) -> bool {
+        self.brought.as_ref() == Some(&self.from)
+    }
+}
+
 pub(super) struct Folder {
     pub(super) place: Place,
     pub(super) root: PathBuf,
@@ -531,8 +553,8 @@ impl Folder {
         Ok(self.noted(GIVEN).pop().ok_or("this folder is on no line")?)
     }
 
-    fn not_on_main(&self) -> Result<(String, String), Error> {
-        let (head, base) = (self.commit("HEAD")?, self.base()?);
+    fn not_on_main(&self, head: &str) -> Result<(String, String), Error> {
+        let base = self.base()?;
         let mut ask = format!("{head}\n^{base}\n");
         for one in self.place.reached()?.into_iter().chain(self.noted(GIVEN)) {
             ask += &format!("^{one}\n");
@@ -542,38 +564,117 @@ impl Folder {
         Ok((ask, made))
     }
 
-    fn chain(&self, ask: String, parents: &str) -> Result<Vec<(String, String)>, Error> {
-        let (head, base) = (self.commit("HEAD")?, self.base()?);
+    fn chain(&self, ask: String) -> Result<Vec<Change>, Error> {
         let how = [
             "rev-list",
             "--first-parent",
+            "--parents",
             "--reverse",
             "--ignore-missing",
             "--stdin",
         ];
         let made = self.fed(&how, ask, None)?;
-        let Some(first) = made.lines().next() else {
-            return Ok(Vec::new());
-        };
-        let parent = parents.lines().find_map(|line| {
+        let mut chain = self.changes(&made)?;
+        if let Some(first) = chain.first_mut().filter(|one| one.brought.is_none()) {
+            let (head, base) = (self.commit("HEAD")?, self.base()?);
+            let shared = &first.from;
+            if *shared != base
+                && !is_ancestor(&self.root, &base, &head, soon())?
+                && is_ancestor(&self.root, shared, &base, soon())?
+                && self.all_own(shared, &base)?
+                && self.same_files(shared, &base, &head)?
+            {
+                first.from = base;
+            }
+        }
+        Ok(chain)
+    }
+
+    pub(super) fn changes(&self, made: &str) -> Result<Vec<Change>, Error> {
+        let mut chain: Vec<Change> = Vec::new();
+        for line in made.lines() {
             let mut ids = line.split_ascii_whitespace();
-            (ids.next()? == first).then_some(ids.next()?)
-        });
-        let shared = match parent {
-            Some(id) => id.to_owned(),
-            None => self.commit(&format!("{first}^"))?,
-        };
-        let again = shared != base
-            && !is_ancestor(&self.root, &base, &head, soon())?
-            && is_ancestor(&self.root, &shared, &base, soon())?
-            && self.all_own(&shared, &base)?
-            && self.same_files(&shared, &base, &head)?;
-        let mut from = if again { base } else { shared };
-        let made = made.lines().map(|commit| {
-            let from = std::mem::replace(&mut from, commit.to_owned());
-            (commit.to_owned(), from)
-        });
-        Ok(made.collect())
+            let own = ids.next().ok_or("missing commit")?;
+            let parent = ids.next().ok_or_else(|| format!("{own:.10} has no commit before it here. If this clone was made with --depth, run `git fetch --unshallow`, then land it again"))?;
+            let brought = match (ids.next(), ids.next()) {
+                (Some(other), None) if self.is_landed_or_waits(other)? => Some(other.into()),
+                _ => None,
+            };
+            chain.push(Change {
+                own: own.into(),
+                from: parent.into(),
+                brought,
+                holds: Vec::new(),
+            });
+        }
+        Ok(chain)
+    }
+
+    pub(super) fn whole_changes(&self, made: &str) -> Result<Vec<Change>, Error> {
+        let mut chain: Vec<Change> = Vec::new();
+        for change in self.changes(made)? {
+            if change.brought.is_none() {
+                chain.push(change);
+                continue;
+            }
+            let (mut kept, mut holds) = (Vec::new(), vec![change.from.clone()]);
+            for earlier in chain {
+                match is_ancestor(&self.root, &earlier.own, &change.from, soon())? {
+                    true => holds.push(earlier.own),
+                    false => kept.push(earlier),
+                }
+            }
+            kept.push(change.whole(holds));
+            chain = kept;
+        }
+        Ok(chain)
+    }
+
+    fn holds_unnamed(&self, change: &Change, tip: &str) -> Result<Option<String>, Error> {
+        if self.agents.is_some() || !change.is_whole() {
+            return Ok(None);
+        }
+        let Change { own, from, .. } = change;
+        let (from, tip) = (format!("^{from}"), format!("^{tip}"));
+        let ask = ["rev-list", "--reverse", "--no-merges", own, &from, &tip];
+        let holds = run(&self.root, &ask)?;
+        let named = self.place.asked_for.borrow();
+        let unnamed: Vec<_> = holds
+            .lines()
+            .filter(|one| !named.iter().any(|name| name == one))
+            .map(|one| format!("{one:.10}"))
+            .collect();
+        Ok((!unnamed.is_empty()).then(|| {
+            let all = unnamed.join(" ");
+            format!(
+                "it also holds {all}. To land them too, name them: `langspan land {all} {own:.10}`"
+            )
+        }))
+    }
+
+    fn ends(&self) -> Result<impl Iterator<Item = String>, Error> {
+        let main = commit_at(&self.place.root, &self.place.main);
+        Ok([Some(self.place.tip()?), main].into_iter().flatten())
+    }
+
+    fn is_landed_or_waits(&self, id: &str) -> Result<bool, Error> {
+        for at in self.ends()? {
+            if is_ancestor(&self.root, id, &at, soon())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub(super) fn check_named_merge(&self, own: &str) -> Result<(), Error> {
+        if self.agents.is_some() {
+            let folder = Self::found(&self.place.state_dir, &self.root)?;
+            let (_, made) = folder.not_on_main(own)?;
+            if let Some(why) = folder.somebody_elses(&made)? {
+                return Err(why.into());
+            }
+        }
+        Ok(())
     }
 
     fn somebody_elses(&self, made: &str) -> Result<Option<String>, Error> {
@@ -721,24 +822,28 @@ impl Folder {
             said.push(format!("langspan: Git is in the middle of something here ({what}). What you commit goes to the line when that is over."));
             return Ok(false);
         }
-        let (mut ask, mut made) = self.not_on_main()?;
+        let head = self.commit("HEAD")?;
+        let (mut ask, mut made) = self.not_on_main(&head)?;
         let mut others = self.somebody_elses(&made)?;
         if others.is_some() && !self.place.local() && self.place.fetch().is_ok() {
-            (ask, made) = self.not_on_main()?;
+            (ask, made) = self.not_on_main(&head)?;
             others = self.somebody_elses(&made)?;
         }
         if let Some(why) = others {
             said.trouble(why);
             return Ok(false);
         }
-        for (own, from) in self.chain(ask, &made)? {
+        let mut chain = self.chain(ask)?.into_iter();
+        let (mut resolved, mut clashed) = (None, Vec::new());
+        while let Some(change) = resolved.take().or_else(|| chain.next()) {
+            let Change { own, from, .. } = &change;
             self.place.call()?;
-            let piece = crate::text::clean(&named(&self.root, &own), 90);
+            let piece = crate::text::clean(&named(&self.root, own), 90);
             let mut passes = false;
-            let why = match self.finish(writer, &own, &from)? {
+            let why = match self.finish(writer, &change)? {
                 Answer::Landed(_) | Answer::Already(_) => {
                     let _ = self.place.call();
-                    self.note(GIVEN, &own)?;
+                    self.note(GIVEN, own)?;
                     for id in self.noted(RETURNED) {
                         self.note(SETTLED, &id)?;
                     }
@@ -747,6 +852,11 @@ impl Folder {
                     continue;
                 }
                 Answer::Clash(files) => {
+                    clashed.push(own.clone());
+                    if let Some(merge) = chain.find(|one| one.brought.is_some()) {
+                        resolved = Some(merge.whole(clashed.clone()));
+                        continue;
+                    }
                     let since = format!("{from}..{}", self.place.tip()?);
                     let mut ask = vec!["log", "-1", "--format=%H", &since, "--"];
                     ask.extend(files.iter().map(String::as_str));
@@ -780,13 +890,10 @@ impl Folder {
         Ok(true)
     }
 
-    pub(super) fn finish(
-        &self,
-        writer: &LineWriter,
-        own: &str,
-        from: &str,
-    ) -> Result<Answer, Error> {
-        let replaces = self.noted(RETURNED);
+    pub(super) fn finish(&self, writer: &LineWriter, change: &Change) -> Result<Answer, Error> {
+        let Change { own, from, .. } = change;
+        let mut replaces = self.noted(RETURNED);
+        replaces.extend(change.holds.iter().cloned());
         let landed = |answer: &Answer| matches!(answer, Answer::Landed(_) | Answer::Already(_));
         let sent = self
             .sent()?
@@ -805,6 +912,17 @@ impl Folder {
             line_authors::note_told(&self.place.own, &commit)?;
         }
         let tip = self.place.tip()?;
+        let ends = change.brought.as_ref().map(|_| self.ends()).transpose()?;
+        for at in ends.into_iter().flatten() {
+            let (tree, clash) = self.merge(&self.place.root, from, &at, own)?;
+            let now = run(&self.place.root, &["rev-parse", &format!("{at}^{{tree}}")])?;
+            if clash.is_empty() && tree == now {
+                return Ok(Answer::Already(at));
+            }
+        }
+        if let Some(why) = self.holds_unnamed(change, &tip)? {
+            return Ok(Answer::Refused(why));
+        }
         let direct = is_ancestor(&self.root, from, &tip, soon())?;
         let commit = if direct {
             own.to_owned()
@@ -950,11 +1068,11 @@ impl Folder {
 
     fn back(&self, id: &str) -> Result<String, Error> {
         let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
-        let (ask, made) = self.not_on_main()?;
-        let (chain, sent) = (self.chain(ask, &made)?, self.sent()?);
+        let (ask, made) = self.not_on_main(&head)?;
         if let Some(why) = self.somebody_elses(&made)? {
             return Err(why.into());
         }
+        let (chain, sent) = (self.chain(ask)?, self.sent()?);
         let mut ids = BTreeSet::new();
         let off = self.off_the_line()?;
         let on_line = "--format=%(trailers:key=LangSpan-Piece,valueonly)";
@@ -964,13 +1082,13 @@ impl Folder {
         });
         let piece = piece.or_else(|| off.iter().find(|(one, _, _)| *one == on_line));
         if !chain.is_empty() {
-            if !chain.iter().any(|(own, _)| own == id) {
+            if !chain.iter().any(|one| one.own == id) {
                 return Err(
                     "this folder has a commit that is not on the line: settle that one first"
                         .into(),
                 );
             }
-            for (own, _) in &chain {
+            for Change { own, .. } in &chain {
                 ids.extend(
                     sent.iter()
                         .filter(|(_, of)| of == own)
@@ -985,7 +1103,7 @@ impl Folder {
         }
         let (base, lines) = match (chain.first(), piece) {
             (None, Some((_, commit, _))) => (format!("{commit}^"), commit),
-            (first, _) => (first.map_or(&head, |(_, from)| from).clone(), &head),
+            (first, _) => (first.map_or(&head, |one| &one.from).clone(), &head),
         };
         let (tree, both) = self.merge(&self.root, &base, &tip, lines)?;
         let open = self.unfinished()?;

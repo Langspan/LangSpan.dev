@@ -113,7 +113,14 @@ fn land_as_it_stands(
     let place = &folder.place;
     let main = place.fetch()?;
     let brings = |commit: &&String| {
-        let ask = ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r"];
+        let ask = [
+            "diff-tree",
+            "-m",
+            "--root",
+            "--no-commit-id",
+            "--name-only",
+            "-r",
+        ];
         let changed = run(
             &place.root,
             &[&ask, [&***commit, "--", CONFIG_PATH].as_slice()].concat(),
@@ -164,7 +171,7 @@ fn land_as_it_stands(
 
 struct Given {
     all: bool,
-    own: Vec<String>,
+    own: Vec<(String, Option<String>)>,
 }
 
 impl Folder {
@@ -191,25 +198,35 @@ impl Folder {
             all: true,
             own: Vec::new(),
         };
-        let chain = commits.iter().map(|name| {
+        let (mut made, mut all) = (String::new(), Vec::new());
+        for name in commits {
             let own = self.commit(name)?;
-            let from = self.commit(&format!("{own}^")).map_err(|_| format!("{own:.10} has no commit before it here. If this clone was made with --depth, run `git fetch --unshallow`, then land it again"))?;
-            Ok((own, from))
-        });
-        let chain = chain.collect::<Result<Vec<_>, Error>>()?;
-        let all = chain.iter().map(|(own, _)| own.clone());
-        self.place.asked_for.replace(all.collect());
+            made += &run(&self.root, &["rev-list", "-1", "--parents", &own])?;
+            made += "\n";
+            all.push(own);
+        }
         let turn = self.place.turn()?;
+        let chain = self.whole_changes(&made)?;
+        for line in made.lines().filter(|line| line.matches(' ').count() > 1) {
+            self.check_named_merge(line.split(' ').next().unwrap_or(line))?;
+        }
+        self.place.asked_for.replace(all);
         if !self.place.is_off() {
             self.place.call()?;
         }
-        for (own, from) in chain {
+        for change in chain {
+            let own = &change.own;
             if let Some(agents) = &self.agents {
-                agents.hand_over(&own, soon())?;
+                agents.hand_over(own, soon())?;
             }
-            let why = match self.finish(&turn.writer, &own, &from)? {
-                Answer::Landed(_) | Answer::Already(_) => {
-                    given.own.push(own);
+            let is_whole = change.is_whole();
+            let why = match self.finish(&turn.writer, &change)? {
+                Answer::Landed(_) => {
+                    given.own.push((change.own, None));
+                    continue;
+                }
+                Answer::Already(at) => {
+                    given.own.push((change.own, is_whole.then_some(at)));
                     continue;
                 }
                 Answer::Clash(files) => format!(
@@ -222,7 +239,7 @@ impl Folder {
             };
             say(format!(
                 "{} {why}. Nothing of it was pushed.",
-                named(&self.root, &own)
+                named(&self.root, own)
             ));
             given.all = false;
             break;
@@ -234,11 +251,21 @@ impl Folder {
         let off = self.off_the_line()?;
         let sent = sent_from(&self.place.own, &self.root.canonicalize()?)?;
         let mut all = given.all;
-        for own in &given.own {
+        for (own, already) in &given.own {
             let piece = named(&self.root, own);
             let newest = sent.iter().rfind(|(_, of)| of == own);
             let is_newest = |id: &str| newest.is_some_and(|(copy, _)| copy == id);
             let Some((id, _, why)) = off.iter().find(|(id, _, _)| is_newest(id)) else {
+                if let Some(at) = already
+                    && !self.place.on_main(at)?
+                {
+                    all = false;
+                    say(format!(
+                        "{piece} did not land: {at:.10} is not on {}.",
+                        self.place.onto
+                    ));
+                    continue;
+                }
                 say(format!("{piece} is on {}.", self.place.onto));
                 continue;
             };
