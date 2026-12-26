@@ -188,6 +188,9 @@ fn write_reply(
         );
         return 1;
     }
+    for note in reply.unfinished {
+        let _ = note.set_len(0);
+    }
     for (command, _lock) in reply.message_output {
         let langspan_core::Command::ConfirmMessageOutput {
             session_id,

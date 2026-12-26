@@ -43,6 +43,8 @@ pub(crate) const MOVES: &str =
     "Your folder is moving to the newest main. Do this again in a moment.";
 const WRITER: &str = "whose-turn";
 
+pub(crate) mod unfinished;
+
 fn short(text: &str) -> String {
     let mut digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
     digest.truncate(8);
@@ -402,6 +404,7 @@ pub(crate) fn takes_over(
     if ended.exists() {
         fs::write(of, format!("{session}\n"))?;
         fs::remove_file(ended)?;
+        unfinished::forget_folder(&place, root);
     }
     Ok(())
 }

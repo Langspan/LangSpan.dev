@@ -9,7 +9,7 @@ use crate::{
     ipc::client,
     ownership::{
         line_authors::{Authors, Sent, note_told},
-        own_folder::parent_of,
+        own_folder::{parent_of, unfinished},
     },
 };
 use langspan_core::{Command, Outcome, Request, StatusRecord};
@@ -18,16 +18,38 @@ use std::collections::BTreeSet;
 pub(super) const REFUSAL_TOLD: &str = "refused-told";
 const THE_COORDINATOR_TAKES: usize = 400;
 
+enum Recipient {
+    Author,
+    Parent(String),
+    NextSession,
+}
+
 impl Place {
     pub(super) fn tells(&self, held: &mut Held, on_line: &Remade) -> Result<(), Error> {
         let authors = Authors::read(&self.own)?;
         let of = |piece: &str| authors.of(piece);
         self.is_all_told.set(false);
+        unfinished::retain(&self.own, &on_line.off);
         for (piece, commit, why) in &on_line.off {
             let Some(to) = of(piece).filter(|to| !self.says_itself(to)) else {
                 continue;
             };
-            if authors.has_heard(piece) {
+            if authors.has_heard(piece) || unfinished::piece_note(&self.own, piece).exists() {
+                continue;
+            }
+            let Some(recipient) = self.recipient(to) else {
+                return Ok(());
+            };
+            if matches!(recipient, Recipient::NextSession) {
+                let how = match why.as_str() {
+                    "taken out" => {
+                        let lines = super::gate_log::failure_lines(&self.log_of(piece));
+                        let error = lines.into_iter().next().unwrap_or_default();
+                        format!("fails the check and is off the line. The check says: {error}")
+                    }
+                    why => format!("is off the line: {}", crate::text::redact::redact(why)),
+                };
+                unfinished::refused(&self.own, to, &self.subject(piece), &how)?;
                 continue;
             }
             let back = match to.folder == self.checkout {
@@ -43,8 +65,14 @@ impl Place {
                 }
                 why => format!("is off the line: {why:.120}"),
             };
-            let text = format!("{} {how}. {back}", self.names(piece));
-            match self.delivers(to, &[piece, commit, why], &text) {
+            let subject = crate::text::clean(&self.subject(piece), 40);
+            let text = format!("Your piece {subject:?} {how}. {back}");
+            let what = [piece.as_str(), commit, why];
+            let delivery = match recipient {
+                Recipient::Parent(parent) => self.tells_parent(&parent, to, &what, &text),
+                _ => self.delivers(to, &what, &text),
+            };
+            match delivery {
                 Some(true) => note_told(&self.own, piece)?,
                 Some(false) => {}
                 None => return Ok(()),
@@ -100,10 +128,45 @@ impl Place {
         self.asked_for.borrow().contains(&sent.commit)
     }
 
-    fn names(&self, piece: &str) -> String {
+    fn subject(&self, piece: &str) -> String {
         let ask = ["log", "-1", "--format=%s", piece];
-        let subject = run(&self.root, &ask).unwrap_or_default();
-        format!("Your piece {:?}", crate::text::clean(&subject, 40))
+        run(&self.root, &ask).unwrap_or_default()
+    }
+
+    fn recipient(&self, to: &Sent) -> Option<Recipient> {
+        let Some(author) = &to.session else {
+            return Some(Recipient::Author);
+        };
+        let mut current = Some(author.clone());
+        let mut seen = BTreeSet::new();
+        let deadline = super::line::soon();
+        while let Some(id) = &current {
+            if !seen.insert(id.clone()) {
+                return None;
+            }
+            let known = client::records_of(
+                &["session", "session_liveness", "activity"],
+                &BTreeSet::from([id.as_str()]),
+                client::asking(&self.state_dir, deadline),
+            )
+            .ok()?;
+            let ended = known.activity().get(id).is_some_and(|a| a.ended)
+                || known
+                    .session_liveness()
+                    .get(id)
+                    .is_some_and(|l| l.status == langspan_core::LivenessStatus::Exited);
+            let session = known.sessions().get(id);
+            if !ended && id == author {
+                return Some(Recipient::Author);
+            }
+            if !ended && session.is_some() {
+                return Some(Recipient::Parent(id.clone()));
+            }
+            current = session
+                .and_then(|s| s.parent.clone())
+                .or_else(|| parent_of(id).map(str::to_owned));
+        }
+        Some(Recipient::NextSession)
     }
 
     fn has_ended(&self, session: &str) -> bool {
@@ -127,13 +190,14 @@ impl Place {
         };
         let is_told = self.delivers_to(session, to, what, text)?;
         match parent_of(session).filter(|_| !is_told || self.has_ended(session)) {
-            Some(parent) => {
-                let place = format!("in {}", to.folder.display());
-                let text = text.replace("in your folder", &place);
-                self.delivers_to(parent, to, what, &text)
-            }
+            Some(parent) => self.tells_parent(parent, to, what, text),
             None => Some(is_told),
         }
+    }
+
+    fn tells_parent(&self, parent: &str, to: &Sent, what: &[&str], text: &str) -> Option<bool> {
+        let place = format!("in {}", to.folder.display());
+        self.delivers_to(parent, to, what, &text.replace("in your folder", &place))
     }
 
     fn delivers_to(&self, session: &str, to: &Sent, what: &[&str], text: &str) -> Option<bool> {

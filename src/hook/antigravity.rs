@@ -303,7 +303,7 @@ fn lifecycle(
             BRIEFING_LIMIT.saturating_sub(used + separator),
         );
         if hears {
-            super::own_folder::tell_news(&resolved, &mut reply, event_name);
+            super::own_folder::tell_news(&resolved, &mut reply, event_name, &session);
         }
         if let Some(text) = context(&reply) {
             used += separator + text.len();
@@ -508,6 +508,7 @@ fn answer(event: &str, reply: Reply) -> Reply {
         },
         None => Reply {
             stdout: fallback(Some(event)).into(),
+            unfinished: Vec::new(),
             message_output: Vec::new(),
             detail: format!(
                 "{}; a reply Antigravity has no field for on {event} was dropped",
@@ -862,6 +863,7 @@ mod tests {
         }
 
         let context = Reply {
+            unfinished: Vec::new(),
             message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"hookEventName": "PreInvocation",
                 "additionalContext": "peer work"}})
@@ -891,6 +893,7 @@ mod tests {
             let reply = answer(
                 "PreToolUse",
                 Reply {
+                    unfinished: Vec::new(),
                     message_output: Vec::new(),
                     stdout: stdout.into(),
                     coverage: "admitted",
@@ -924,6 +927,7 @@ mod tests {
     #[test]
     fn briefings_from_several_workspaces_are_joined_whole() {
         let briefed = |context: &str| Reply {
+            unfinished: Vec::new(),
             message_output: Vec::new(),
             stdout: json!({"hookSpecificOutput": {"additionalContext": context}}).to_string(),
             coverage: "briefed",

@@ -33,6 +33,7 @@ fn soon() -> Instant {
 }
 
 pub(crate) struct Left {
+    pub(crate) unsaved: bool,
     pub(crate) files: bool,
     pub(crate) named: Vec<String>,
     pub(crate) logged: Vec<String>,
@@ -140,8 +141,11 @@ pub(crate) fn left(agents: &Agents, safe: Safe) -> Result<Left, Error> {
         .flat_map(|one| one.parents.split(' '))
         .collect();
     let logged = logged.iter().filter(|one| !below.contains(&*one.id));
+    let there = agents.is_there();
+    let unsaved = there && unsaved_files(agents)?;
     Ok(Left {
-        files: agents.is_there() && has_files(agents)?,
+        unsaved,
+        files: unsaved || there && still_busy(agents)?,
         named: named.into_iter().collect(),
         logged: logged.chain(&dropped).map(|one| one.id.clone()).collect(),
     })
@@ -161,14 +165,21 @@ pub(super) fn is_overlooked(top: &Path, all: &[u8]) -> bool {
 }
 
 pub(crate) fn has_files(agents: &Agents) -> Result<bool, Error> {
+    Ok(still_busy(agents)? || unsaved_files(agents)?)
+}
+
+pub(crate) fn unsaved_files(agents: &Agents) -> Result<bool, Error> {
     let status = ["status", "--porcelain", "--untracked-files=all"];
+    Ok(!agents.looks(&status, soon())?.is_empty())
+}
+
+fn still_busy(agents: &Agents) -> Result<bool, Error> {
     let overlooked = agents.looks(&OVERLOOKED, soon())?;
     let more = ["worktrees", "modules"];
     Ok(agents.ours.join(PLAN).exists()
         || fs::read_to_string(agents.ours.join(RETURNED)).is_ok_and(|ids| !ids.is_empty())
         || BUSY.into_iter().chain(more).any(|name| agents.has(name))
-        || is_overlooked(&agents.top, &overlooked)
-        || !agents.looks(&status, soon())?.is_empty())
+        || is_overlooked(&agents.top, &overlooked))
 }
 
 pub(crate) fn save(agents: &Agents, ids: &[String]) -> Result<(), Error> {

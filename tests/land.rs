@@ -40,5 +40,7 @@ mod shared_clones;
 mod speed;
 #[path = "land/told.rs"]
 mod told;
+#[path = "land/unfinished.rs"]
+mod unfinished;
 #[path = "land/what_goes_out.rs"]
 mod what_goes_out;

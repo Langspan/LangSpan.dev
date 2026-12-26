@@ -4,7 +4,7 @@ use crate::git::agents::{self, BUSY};
 use crate::ownership::left_by_0_71::hooks_go;
 use crate::ownership::own_folder::{
     CALLED, ENDED, FOLLOWED, HELD, lines, local_only, made_for, parent_of, places, running_turn,
-    turn_is_over, warn,
+    turn_is_over, unfinished, warn,
 };
 use crate::process::group::{GroupCommand, noted};
 use langspan_core::{LivenessStatus, SessionActivity, State, live_lease};
@@ -286,7 +286,7 @@ impl Clearer {
             return;
         }
         self.clear_at = Instant::now() + clear_every();
-        let folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
+        let mut folders: Vec<_> = lines(&self.state_dir).flat_map(folders).collect();
         let writers = places(&self.state_dir)
             .into_iter()
             .filter_map(|own| Some((running_turn(&own)?, own)));
@@ -317,6 +317,12 @@ impl Clearer {
                 turn_is_over(&own, &writer, Some(written));
             }
         }
+        folders.sort_by_key(|((_, _, id), _)| {
+            state
+                .activity()
+                .get(id)
+                .map(|a| (a.generation, a.last_ms.max(a.last_hook_ms)))
+        });
         for ((git, folder, session), (own, main)) in folders {
             let parent = parent_of(&session);
             let goes = parent.is_none_or(is_over);
@@ -327,6 +333,7 @@ impl Clearer {
             if known == Some(false) && !exited {
                 self.kept.remove(&folder);
                 let _ = fs::remove_file(note);
+                unfinished::forget_folder(&own, &folder);
                 continue;
             }
             if !note.exists() && (known.is_none() && !exited || fs::write(&note, "").is_err()) {
@@ -338,7 +345,16 @@ impl Clearer {
             if is_same || own.join(CALLED).exists() {
                 continue;
             }
-            let cleared = clear(&self.state_dir, (&folder, &session), goes);
+            let task = state
+                .activity()
+                .get(&session)
+                .and_then(|a| a.summary.as_deref());
+            let cleared = clear(
+                &self.state_dir,
+                (&folder, &session),
+                goes,
+                task.unwrap_or_default(),
+            );
             let again = if cleared.is_ok() {
                 DAY
             } else {
@@ -435,6 +451,57 @@ mod tests {
         }
         assert_eq!(turn, format!("{writer} 42"));
         false
+    }
+
+    #[test]
+    fn unfinished_note_tracks_unsaved_files_until_commit() {
+        use crate::checks::landing::{line::run, own_folder::make};
+        use crate::ownership::own_folder::{LANDS, PLAN, folders_of, own_place};
+        let base = std::env::temp_dir().join(format!("ls-keeper-note-{}", std::process::id()));
+        let root = base.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let state = root.parent().unwrap().join("state");
+        run(&root, &["init", "-q", "-b", "main"]).unwrap();
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-qm",
+            "draft",
+            "--allow-empty",
+        ];
+        run(&root, &commit).unwrap();
+        let own = own_place(&state, &root.join(".git"));
+        crate::fs::local::private_directory(&own).unwrap();
+        fs::write(own.join(ON), root.to_str().unwrap()).unwrap();
+        fs::write(own.join(LANDS), "origin\nmain").unwrap();
+        let folder = folders_of(&state, &root, &own).join("worker");
+        make(&state, &root, &folder, Some("host.one")).unwrap();
+        let notes = agents::ours_of(&folder).unwrap();
+        fs::write(notes.join(ENDED), "").unwrap();
+        fs::write(notes.join(PLAN), "").unwrap();
+        let check = || {
+            assert!(!clear(&state, (&folder, "host.one"), true, "Draft").unwrap());
+            unfinished::read(&state, &root, "host.two")
+        };
+        assert!(check().is_none());
+        fs::remove_file(notes.join(PLAN)).unwrap();
+        fs::write(folder.join("draft"), "v1").unwrap();
+        let (text, receipts) = check().unwrap();
+        assert!(text.contains("Draft") && text.contains("left unfinished work"));
+        crate::git::test_support::git(&folder, &["add", "draft"]);
+        crate::git::test_support::git(&folder, &commit);
+        assert!(check().is_none());
+        fs::write(folder.join("draft"), "v2").unwrap();
+        assert!(check().is_some());
+        for receipt in receipts {
+            receipt.set_len(0).unwrap();
+        }
+        assert!(check().is_some());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

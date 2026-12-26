@@ -2,7 +2,7 @@ use super::workspace::leading_cd;
 use super::{Config, Identities, Operation, Phase, Reply};
 use crate::ownership::worktree::{
     MOVES, Own, Touch, after_a_commit, anothers, folder_for, line_back, news, own_folder_in,
-    settle_folder, takes_over, touched, wake,
+    settle_folder, takes_over, touched, unfinished, wake,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -54,9 +54,15 @@ pub(super) fn begins(config: &Config, is_new: bool) {
     wake(&config.state_dir, &config.root, is_new);
 }
 
-pub(super) fn tell_news(config: &Config, reply: &mut Reply, event: &str) {
+pub(super) fn tell_news(config: &Config, reply: &mut Reply, event: &str, session: &str) {
     if let Some(news) = news(&config.state_dir, &config.root) {
         tell(reply, event, news);
+    }
+    if (event == "SessionStart" || config.native_grok && event == "PostToolUse")
+        && let Some((text, notes)) = unfinished::read(&config.state_dir, &config.root, session)
+    {
+        tell(reply, event, &text);
+        reply.unfinished = notes;
     }
 }
 

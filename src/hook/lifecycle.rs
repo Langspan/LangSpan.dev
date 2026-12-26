@@ -117,7 +117,12 @@ pub(crate) fn lifecycle_event(
         BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
     if is_new && !config.native_grok {
-        super::own_folder::tell_news(&config, &mut reply, event_name);
+        super::own_folder::tell_news(
+            &config,
+            &mut reply,
+            event_name,
+            &format!("{source}.{host_session}"),
+        );
     }
     if owes {
         let session = format!("{source}.{host_session}");
@@ -145,7 +150,7 @@ pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Repl
     if reply.stdout.is_empty() {
         let _ = held_once::mark(&dir, std::slice::from_ref(&ids.session_id), "");
     }
-    super::own_folder::tell_news(session.config, &mut reply, "PostToolUse");
+    super::own_folder::tell_news(session.config, &mut reply, "PostToolUse", &ids.session_id);
     (!reply.stdout.is_empty()).then_some(reply)
 }
 
@@ -525,6 +530,7 @@ impl PendingReply<'_> {
         }
         Reply {
             stdout: Reply::told(self.event_name, &self.context),
+            unfinished: Vec::new(),
             message_output: self
                 .output
                 .map_or_else(Vec::new, |guard| guard.placed(self.placed.as_ref())),
@@ -832,6 +838,7 @@ impl Session<'_> {
         );
         match news {
             Some((context, message_output)) => Reply {
+                unfinished: Vec::new(),
                 message_output,
                 stdout: Reply::told("PostToolBatch", &context),
                 coverage: "batch_briefed",
