@@ -91,7 +91,18 @@ fn assert_same_state(left: &State, right: &State) {
         right.refusals(),
         "state field refusals differs"
     );
-    assert_same_fields(left, right);
+    {
+        let (serde_json::Value::Object(left), serde_json::Value::Object(right)) = (
+            serde_json::to_value(left).unwrap(),
+            serde_json::to_value(right).unwrap(),
+        ) else {
+            panic!("a state is not a JSON object");
+        };
+        let keys: std::collections::BTreeSet<_> = left.keys().chain(right.keys()).collect();
+        for key in keys {
+            assert_eq!(left.get(key), right.get(key), "state field {key} differs");
+        }
+    }
     let mut unanchored = serde_json::to_value(SnapshotRecord::of(right)).unwrap();
     unanchored["clock_anchor"] = serde_json::to_value(left.clock_anchor()).unwrap();
     let unanchored = serde_json::from_value::<SnapshotRecord>(unanchored)
@@ -101,19 +112,6 @@ fn assert_same_state(left: &State, right: &State) {
         *left == unanchored,
         "the states differ in a field that is not serialised"
     );
-}
-
-fn assert_same_fields(left: &State, right: &State) {
-    let (serde_json::Value::Object(left), serde_json::Value::Object(right)) = (
-        serde_json::to_value(left).unwrap(),
-        serde_json::to_value(right).unwrap(),
-    ) else {
-        panic!("a state is not a JSON object");
-    };
-    let keys: std::collections::BTreeSet<_> = left.keys().chain(right.keys()).collect();
-    for key in keys {
-        assert_eq!(left.get(key), right.get(key), "state field {key} differs");
-    }
 }
 
 /// A small deterministic generator, so a failing seed can be run again.
