@@ -76,6 +76,7 @@ const GIT_LISTS: &[&str] = &[
 
 #[derive(Default)]
 pub(crate) struct Written {
+    pub(crate) first_cd: Option<PathBuf>,
     pub(crate) known: Vec<PathBuf>,
     pub(crate) unknown: Vec<PathBuf>,
     pub(crate) stashes: Vec<(PathBuf, bool)>,
@@ -125,7 +126,7 @@ impl Written {
             return self.unknown.push(cwd.dir.clone());
         };
         let (mut here, mut moved) = (cwd.clone(), false);
-        for command in &commands {
+        for (index, command) in commands.iter().enumerate() {
             for text in &command.substituted {
                 self.read(text, &here, nesting + 1);
             }
@@ -141,6 +142,9 @@ impl Written {
                             ..here
                         },
                     };
+                    if nesting == 0 && index == 0 && cd.text == "cd" && here.is_known {
+                        self.first_cd = Some(here.dir.clone());
+                    }
                 }
                 [shell, how, text, ..]
                     if ["bash", "sh", "zsh"].contains(&shell.text.as_str())

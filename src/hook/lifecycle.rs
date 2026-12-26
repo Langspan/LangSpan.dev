@@ -102,7 +102,7 @@ pub(crate) fn lifecycle_event(
         deadline,
         BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
-    if is_new && !config.native_grok {
+    if (is_new || event_name == "UserPromptSubmit") && !config.native_grok {
         super::own_folder::tell_news(
             &config,
             &mut reply,

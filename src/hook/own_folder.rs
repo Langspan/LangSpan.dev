@@ -1,10 +1,10 @@
 use super::workspace::leading_cd;
 use super::{Config, Identities, Operation, Phase, Reply};
 use crate::ownership::worktree::{
-    MOVES, Own, Touch, after_a_commit, anothers, folder_for, line_back, news, own_folder_in,
-    settle_folder, takes_over, touched, unfinished, wake,
+    MOVES, Own, Touch, after_a_commit, announced, anothers, folder_for, line_back, news,
+    own_folder_in, prepare, settle_folder, takes_over, touched, unfinished, wake,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const TO_ANSWER: Duration = Duration::from_millis(200);
@@ -54,15 +54,57 @@ pub(super) fn begins(config: &Config, is_new: bool) {
 }
 
 pub(super) fn tell_news(config: &Config, reply: &mut Reply, event: &str, session: &str) {
-    if let Some(news) = news(&config.state_dir, &config.root) {
+    if event != "UserPromptSubmit"
+        && let Some(news) = news(&config.state_dir, &config.root)
+    {
         tell(reply, event, news);
     }
-    if (event == "SessionStart" || config.native_grok && event == "PostToolUse")
-        && let Some((text, notes)) = unfinished::read(&config.state_dir, &config.root, session)
+    let start = event == "SessionStart" || config.native_grok && event == "PostToolUse";
+    let session = crate::ids::derived_from(session).unwrap_or(session);
+    if config.vendor.announces_folder()
+        && let Some(path) = announced(&config.state_dir, &config.root, session, start)
+    {
+        let path = path.display();
+        let text = format!(
+            "Read here as you like, but make every change in your own folder: {path}. `git commit` there is all."
+        );
+        tell(reply, event, &text);
+    }
+    if start && let Some((text, notes)) = unfinished::read(&config.state_dir, &config.root, session)
     {
         tell(reply, event, &text);
         reply.unfinished = notes;
     }
+}
+
+pub(super) fn prepare_target(
+    config: &Config,
+    host: &str,
+    cwd: Option<&str>,
+    file: Option<&str>,
+    shell: Option<&str>,
+    deadline: crate::hook_workspace::HookDeadline,
+) -> Result<(), Reply> {
+    let state = &config.state_dir;
+    let target = file.or(shell).unwrap_or_default();
+    if !deadline.pre_tool
+        || !config.vendor.announces_folder()
+        || !target.contains(crate::git::agents::FOLDERS)
+    {
+        return Ok(());
+    }
+    let cwd = cwd.map(Path::new).unwrap_or(&config.root);
+    let host = crate::ids::derived_from(host).unwrap_or(host);
+    let session = format!("{}.{host}", config.source());
+    let found = crate::shell::written::written(shell.unwrap_or_default(), cwd);
+    let first = file.map(PathBuf::from).or(found.first_cd);
+    let paths = first.into_iter().chain(found.known).chain(found.unknown);
+    if let Some(until) = deadline.by.checked_sub(TO_ANSWER)
+        && let Some(reason) = prepare(state, cwd, &session, paths, until)
+    {
+        return Err(refusal(reason, "This checkout is the person's."));
+    }
+    Ok(())
 }
 
 pub(super) fn before(
@@ -129,10 +171,14 @@ pub(super) fn before(
         let next = "Commit in your own folder instead:";
         return Some(Reply::deny("denied_stash", (next, &why), "a shared stash"));
     }
+    Some(refusal(folder?, whose))
+}
+
+fn refusal(folder: Own, whose: &str) -> Reply {
     let after = format!(
         "`git commit` there is all: LangSpan takes it from there. {whose} Make no other copy."
     );
-    let (coverage, next, why) = match folder? {
+    let (coverage, next, why) = match folder {
         Own::Ready(path, begins) => (
             "denied_own_folder",
             "Do this in your own folder. It is ready:",
@@ -157,9 +203,5 @@ pub(super) fn before(
             crate::text::clean(&why, 170),
         ),
     };
-    Some(Reply::deny(
-        coverage,
-        (next, &why),
-        "sent to its own folder",
-    ))
+    Reply::deny(coverage, (next, &why), "sent to its own folder")
 }

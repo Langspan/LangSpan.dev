@@ -70,6 +70,7 @@ pub(crate) fn resolve_and_enter(
     id: (String, Option<String>),
     deadline: crate::hook_workspace::HookDeadline,
 ) -> Result<Entered, Reply> {
+    super::own_folder::prepare_target(config, &id.0, cwd, target, None, deadline)?;
     let target_dir = target
         .filter(|t| t.starts_with('/') && t.len() <= 4096)
         .and_then(|t| Path::new(t).ancestors().skip(1).find(|dir| dir.is_dir()))
@@ -103,6 +104,7 @@ pub(crate) fn resolve_shell<'a>(
     id: (String, Option<String>),
     deadline: crate::hook_workspace::HookDeadline,
 ) -> Result<(Entered, Option<&'a str>), Reply> {
+    super::own_folder::prepare_target(config, &id.0, cwd, None, Some(command), deadline)?;
     let moved = leading_cd(command).filter(|dir| Path::new(dir).is_dir());
     not_an_old_folder(moved.or(cwd), deadline)?;
     if deadline.pre_tool

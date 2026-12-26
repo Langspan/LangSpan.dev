@@ -672,13 +672,12 @@ fn can_write_there(state_dir: &Path, tool: &str) -> bool {
     tool != codex.name() || crate::install::user_install::own_folders::codex_may_write(state_dir)
 }
 
-pub(crate) fn folder_for(
+fn selected(
     state_dir: &Path,
     root: &Path,
-    (session, caller, call): (&str, &str, &str),
-    known: bool,
-    until: Instant,
-) -> Option<Own> {
+    session: &str,
+    prompt: bool,
+) -> Option<(PathBuf, String, PathBuf)> {
     if !matches!(agents::of(root), Ok(None)) {
         return None;
     }
@@ -689,6 +688,15 @@ pub(crate) fn folder_for(
     let names = std::iter::successors(Some(session.to_owned()), |one| Some(format!("{one}+")));
     let places = names.map(|one| {
         let name = format!("{tool}-{}", short(&one));
+        if prompt
+            && let Some(told) =
+                crate::fs::file_state::read_within(&own, &format!("{name}.told"), 4096)?
+            && told
+                .split(|b| *b == b'\n')
+                .any(|line| !line.is_empty() && !line.starts_with(b"!"))
+        {
+            return None;
+        }
         let notes = agents::ours_of(&all.join(&name))?;
         let folder = agents::folder_of(&notes)?;
         Some((name, folder, notes))
@@ -697,6 +705,84 @@ pub(crate) fn folder_for(
         (!notes.join(GIVEN).exists() || belongs_to(folder, &own))
             && anothers(folder, session).is_none()
     })?;
+    Some((own, name, folder))
+}
+
+pub(crate) fn announced(state: &Path, root: &Path, session: &str, start: bool) -> Option<PathBuf> {
+    let (own, name, folder) = selected(state, root, session, !start)?;
+    if is_newer_than(&own.join(format!("{name}.{FAILED}")), STARTS_IN)
+        || folder.exists() && (!start || !is_ready(&folder))
+    {
+        return None;
+    }
+    eligible(state, root, &own, &folder)?;
+    let note = own.join(format!("{name}.told"));
+    folder.to_str().filter(|p| !p.contains(char::is_control))?;
+    if let Ok(mut file) = fs::File::options().create(true).append(true).open(note) {
+        let _ = file.write_all(b"folder\n");
+    }
+    Some(folder)
+}
+
+fn eligible(state: &Path, root: &Path, own: &Path, folder: &Path) -> Option<()> {
+    if !own.join(ON).exists()
+        || is_off(state, own)
+        || own.join(NOT_ON).exists()
+        || crate::fs::local::check_private_directory(folder.parent()?).is_err()
+    {
+        return None;
+    }
+    let read =
+        |dir, key| String::from_utf8(crate::fs::file_state::read_within(dir, key, 4096)??).ok();
+    let lands = read(own, LANDS)?;
+    let (_, onto) = lands.split_once('\n')?;
+    let head = read(root, ".git/HEAD")?;
+    let branch = head.trim_end().strip_prefix("ref: refs/heads/")?;
+    (branch == onto && branch != ".invalid").then_some(())
+}
+
+pub(crate) fn prepare(
+    state: &Path,
+    cwd: &Path,
+    session: &str,
+    mut targets: impl Iterator<Item = PathBuf>,
+    until: Instant,
+) -> Option<Own> {
+    let (root, true) = checkout_of(cwd)? else {
+        return None;
+    };
+    let (own, name, folder) = selected(state, &root, session, false)?;
+    if is_ready(&folder) || !targets.any(|p| p.starts_with(&folder)) {
+        return None;
+    }
+    let failed = own.join(format!("{name}.{FAILED}"));
+    if is_newer_than(&failed, STARTS_IN) {
+        return Some(Own::Never(
+            fs::read_to_string(failed).unwrap_or_else(|e| e.to_string()),
+        ));
+    }
+    eligible(state, &root, &own, &folder)?;
+    let state = std::path::absolute(state).ok()?;
+    match make(&state, &root, &folder, session, until) {
+        Ok(true) => None,
+        Ok(false) => {
+            let left = seconds_left(&own, &folder);
+            Some(Own::Soon(folder, left))
+        }
+        Err(why) => Some(Own::Never(why.to_string())),
+    }
+}
+
+pub(crate) fn folder_for(
+    state_dir: &Path,
+    root: &Path,
+    (session, caller, call): (&str, &str, &str),
+    known: bool,
+    until: Instant,
+) -> Option<Own> {
+    let (own, name, folder) = selected(state_dir, root, session, false)?;
+    let state_dir = std::path::absolute(state_dir).ok()?;
+    let tool = session.split('.').next()?;
     let on = own.join(ON).exists();
     let turn = |why: &str| {
         let retry = (!on).then_some(state_dir.as_path());

@@ -79,6 +79,10 @@ impl Vendor {
     pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
         self == Self::ClaudeCode && start == Some("resume")
     }
+
+    pub(crate) fn announces_folder(self) -> bool {
+        self == Self::ClaudeCode
+    }
 }
 
 pub fn quote(word: &str) -> String {
