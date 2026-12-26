@@ -554,3 +554,267 @@ fn own_verdict_of_an_earlier_commit_is_not_lost_behind_a_later_one() {
         "{reply}"
     );
 }
+
+mod resolved_merge {
+    use super::*;
+    use std::path::Path;
+
+    fn send(world: &World, folder: &Path, automatic: bool, names: &[&str]) -> (bool, String) {
+        if automatic {
+            world.line(folder, &["follow"])
+        } else {
+            said(world.landing(names).current_dir(folder))
+        }
+    }
+
+    fn check(world: &World, folder: &Path, automatic: bool, id: &str) {
+        if automatic {
+            let (ok, text) = world.line(&world.person(), &["land"]);
+            assert!(ok, "{text}");
+            assert!(
+                world
+                    .on_main()
+                    .iter()
+                    .any(|s| s == "resolved" || s == "next"),
+                "{text}"
+            );
+        }
+        let before = world.on_main();
+        let (ok, text) = send(world, folder, false, &[id]);
+        assert!(ok && text.contains("is on main"), "{text}");
+        assert_eq!(world.on_main(), before);
+    }
+
+    fn clash(automatic: bool, resolution: &str) {
+        let world = World::new();
+        let folder = world.folder("mine");
+        fs::write(folder.join("shared.txt"), "mine\n").unwrap();
+        fs::write(folder.join("new.txt"), "new\n").unwrap();
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "-m", "mine"]);
+        let a = git(&folder, &["rev-parse", "HEAD"]);
+        world.main_gets_text("shared.txt", "theirs\n");
+        if automatic {
+            world.folder("newer");
+        }
+        let (ok, text) = send(&world, &folder, automatic, &["HEAD"]);
+        assert!(
+            !ok && text.contains("clashes") && text.contains("shared.txt"),
+            "{text}"
+        );
+        git(&folder, &["fetch", world.address().as_str(), "main"]);
+        if resolution == "mine\n" {
+            git(
+                &folder,
+                &["merge", "-s", "ours", "-m", "resolved", "FETCH_HEAD"],
+            );
+        } else {
+            let (ok, text) = support::try_git(&folder, &["merge", "--no-edit", "FETCH_HEAD"]);
+            assert!(!ok && text.contains("shared.txt"), "{text}");
+            fs::write(folder.join("shared.txt"), resolution).unwrap();
+            git(&folder, &["commit", "-am", "resolved"]);
+        }
+        let m = git(&folder, &["rev-parse", "HEAD"]);
+        let names: &[&str] = match resolution {
+            "mine\n" => &["HEAD"],
+            "theirs\n" => &[a.trim(), m.trim()],
+            _ => &[m.trim()],
+        };
+        let (ok, text) = send(&world, &folder, automatic, names);
+        assert!(world.has("new.txt"), "{text}");
+        assert_eq!(
+            git(
+                &world.person(),
+                &["show", "refs/langspan/line^1:shared.txt"]
+            ),
+            resolution,
+            "{text}"
+        );
+        let verdict = if automatic {
+            "is on the line"
+        } else {
+            "is on main"
+        };
+        assert!(
+            ok && text.contains(verdict) && !text.contains("clashes"),
+            "{text}"
+        );
+        check(&world, &folder, automatic, m.trim());
+        assert_eq!(world.on_hub("shared.txt"), resolution, "{text}");
+        assert_eq!(world.on_hub("new.txt"), "new\n");
+        assert_eq!(world.on_main(), ["resolved", "shared.txt", "base"]);
+    }
+
+    fn clean(automatic: bool) {
+        let world = World::new();
+        let folder = world.folder("mine");
+        fs::write(folder.join("first.txt"), "first\n").unwrap();
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "-m", "first"]);
+        let (ok, text) = send(&world, &folder, automatic, &["HEAD"]);
+        assert!(ok, "{text}");
+        if automatic {
+            assert!(world.line(&world.person(), &["land"]).0);
+        }
+        world.main_gets_text("peer.txt", "peer\n");
+        git(&folder, &["fetch", world.address().as_str(), "main"]);
+        git(&folder, &["merge", "--no-ff", "-m", "sync", "FETCH_HEAD"]);
+        fs::write(folder.join("next.txt"), "next\n").unwrap();
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "-m", "next"]);
+        let id = git(&folder, &["rev-parse", "HEAD"]);
+        let (ok, text) = send(&world, &folder, automatic, &["HEAD^", "HEAD"]);
+        assert!(
+            ok && text.contains(if automatic {
+                "is on the line"
+            } else {
+                "is on main"
+            }),
+            "{text}"
+        );
+        check(&world, &folder, automatic, id.trim());
+        assert_eq!(world.on_main(), ["next", "peer.txt", "first", "base"]);
+        assert_eq!(world.on_hub("next.txt"), "next\n");
+        assert_eq!(world.on_hub("first.txt"), "first\n");
+        assert_eq!(world.on_hub("peer.txt"), "peer\n");
+    }
+
+    fn foreign(automatic: bool) {
+        let world = World::new();
+        git(&world.person(), &["checkout", "-b", "feature"]);
+        world.made("private.txt", "private\n");
+        git(&world.person(), &["checkout", "main"]);
+        let folder = world.folder("mine");
+        git(&folder, &["merge", "--no-ff", "-m", "foreign", "feature"]);
+        let (ok, text) = send(&world, &folder, automatic, &["HEAD"]);
+        assert!(!world.has("private.txt"), "{text}");
+        assert!(!ok && !text.contains("is on main"), "{text}");
+        assert!(text.contains("you did not make it here"), "{text}");
+        assert_eq!(world.on_main(), ["base"]);
+    }
+
+    #[test]
+    fn merging_main_into_a_persons_branch_does_not_send_it() {
+        let world = World::new();
+        git(&world.person(), &["checkout", "-b", "feature"]);
+        world.made("private.txt", "private\n");
+        git(&world.person(), &["checkout", "main"]);
+        let folder = world.folder("mine");
+        git(&folder, &["checkout", "--detach", "feature"]);
+        world.main_gets_text("peer.txt", "peer\n");
+        git(&folder, &["fetch", &world.address(), "main"]);
+        git(&folder, &["merge", "-m", "sync", "FETCH_HEAD"]);
+        let (ok, text) = send(&world, &folder, false, &["HEAD"]);
+        assert!(!world.has("private.txt"), "{text}");
+        assert!(!ok && text.contains("you did not make it here"), "{text}");
+        assert_eq!(world.on_main(), ["peer.txt", "base"]);
+    }
+
+    #[test]
+    fn a_merge_in_the_persons_checkout_names_the_commits_it_would_bring_along() {
+        let world = World::new();
+        let person = world.person();
+        let private = world.made("private.txt", "private\n");
+        world.main_gets_text("peer.txt", "peer\n");
+        git(&person, &["fetch", &world.address(), "main"]);
+        git(&person, &["merge", "-m", "sync", "FETCH_HEAD"]);
+        let (ok, text) = world.land(&["HEAD"]);
+        assert!(!ok && text.contains(&private[..10]), "{text}");
+        assert_eq!(world.on_main(), ["peer.txt", "base"]);
+        let (ok, text) = world.land(&[&private, "HEAD"]);
+        assert!(ok, "{text}");
+        assert_eq!(world.on_hub("private.txt"), "private\n");
+        assert_eq!(world.on_hub("peer.txt"), "peer\n");
+    }
+
+    #[test]
+    fn a_later_edit_of_a_waiting_file_does_not_clash_with_it_after_a_merge() {
+        let world = World::new();
+        let folder = world.folder("mine");
+        let makes = |text: &str, title: &str| {
+            fs::write(folder.join("own.txt"), text).unwrap();
+            git(&folder, &["add", "."]);
+            git(&folder, &["commit", "-m", title]);
+        };
+        world.main_gets_text("peer.txt", "peer\n");
+        world.folder("newer");
+        makes("one\n", "one");
+        let (ok, text) = send(&world, &folder, true, &[]);
+        assert!(ok && text.contains("is on the line"), "{text}");
+        makes("two\n", "two");
+        git(&folder, &["fetch", &world.address(), "main"]);
+        git(&folder, &["merge", "--no-ff", "-m", "sync", "FETCH_HEAD"]);
+        let (ok, text) = send(&world, &folder, true, &[]);
+        assert!(ok && !text.contains("clashes"), "{text}");
+        assert!(world.line(&world.person(), &["land"]).0);
+        assert_eq!(world.on_hub("own.txt"), "two\n");
+        assert_eq!(world.on_hub("peer.txt"), "peer\n");
+    }
+
+    #[test]
+    fn a_clean_merge_does_not_repeat_a_waiting_piece() {
+        use langspan::git::line_writer::{Answer, LineWriter, Piece};
+
+        let world = World::new();
+        let person = world.person();
+        let a = world.made("first.txt", "first\n");
+        world.main_gets_text("peer.txt", "peer\n");
+        world.folder("mine");
+        let writer = LineWriter::open(&person, MAIN, &world.base.join("writer")).unwrap();
+        let answer = writer.finish(Piece {
+            commit: a,
+            base: None,
+            replaces: Vec::new(),
+        });
+        assert!(matches!(answer, Answer::Landed(_)), "{answer:?}");
+        let waiting = world.is("refs/langspan/line^1");
+        git(&person, &["merge", "-m", "sync", MAIN]);
+        world.during("exit 1\n");
+        let (ok, text) = world.land(&["HEAD"]);
+        assert!(!ok && !text.contains("is on main"), "{text}");
+        assert_eq!(world.is("refs/langspan/line^1"), waiting, "{text}");
+        assert!(world.has("first.txt") && world.has("peer.txt"));
+        assert_eq!(world.on_main(), ["peer.txt", "base"]);
+    }
+
+    #[test]
+    fn named_mine() {
+        clash(false, "mine\n");
+    }
+    #[test]
+    fn named_mixture() {
+        clash(false, "mixture\n");
+    }
+    #[test]
+    fn named_theirs() {
+        clash(false, "theirs\n");
+    }
+    #[test]
+    fn named_clean() {
+        clean(false);
+    }
+    #[test]
+    fn named_foreign() {
+        foreign(false);
+    }
+    #[test]
+    fn automatic_mine() {
+        clash(true, "mine\n");
+    }
+    #[test]
+    fn automatic_mixture() {
+        clash(true, "mixture\n");
+    }
+    #[test]
+    fn automatic_theirs() {
+        clash(true, "theirs\n");
+    }
+    #[test]
+    fn automatic_clean() {
+        clean(true);
+    }
+    #[test]
+    fn automatic_foreign() {
+        foreign(true);
+    }
+}

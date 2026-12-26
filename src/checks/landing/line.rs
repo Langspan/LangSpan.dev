@@ -65,7 +65,7 @@ pub(super) struct Place {
     pub(super) own: PathBuf,
     pub(super) remote: String,
     pub(super) onto: String,
-    main: String,
+    pub(super) main: String,
     was_on: bool,
     pub(super) asked_for: RefCell<Vec<String>>,
     pub(super) is_all_told: Cell<bool>,
@@ -365,6 +365,10 @@ impl Place {
         commit_at(&self.root, LINE_TIP)
             .or_else(|| commit_at(&self.root, &self.main))
             .ok_or_else(|| format!("there is no {} yet", self.main).into())
+    }
+
+    pub(super) fn on_main(&self, id: &str) -> Result<bool, Error> {
+        Ok(is_ancestor(&self.root, id, &self.main, soon())?)
     }
 
     fn seen_main(&self) -> String {
