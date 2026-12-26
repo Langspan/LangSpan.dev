@@ -70,7 +70,10 @@ fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, std::time::SystemTime)> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let metadata = fs::symlink_metadata(&path).unwrap();
+        let metadata = match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            metadata => metadata.unwrap(),
+        };
         if metadata.is_dir() {
             found.extend(listing(&path));
         } else {
