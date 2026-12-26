@@ -484,6 +484,18 @@ async fn stdio_rejects_oversized_frames_and_recovers_for_the_next_request() {
     .expect("oversized frame write timed out")
     .expect("oversized frame write");
 
+    let refused: Value = serde_json::from_str(
+        &timeout(DEADLINE, output.next_line())
+            .await
+            .expect("refusal read timed out")
+            .expect("refusal read")
+            .expect("refusal"),
+    )
+    .expect("refusal JSON");
+    assert_eq!(refused["id"], 1);
+    assert_eq!(refused["error"]["code"], -32600, "{refused}");
+    assert!(refused.get("result").is_none(), "{refused}");
+
     let initialize = json!({
         "jsonrpc":"2.0", "id":2, "method":"initialize",
         "params":{"protocolVersion":"2025-11-25", "capabilities":{},

@@ -6,7 +6,7 @@ Returning an empty table for a killed listing could make a live process appear t
 
 ## Wire and storage
 
-At the MCP boundary, preserve the request ID and existing machine-readable error when adding human context. Use the existing tool result serializer and check the actual client-visible shape. A test that serializes just the core state cannot establish that shape. [rmcp 3.11.0](https://docs.rs/rmcp/3.11.0/rmcp/) · [Serde 1.0.229](https://docs.rs/serde/1.0.229/serde/)
+At the MCP boundary, preserve the request ID and existing machine-readable error when adding human context. Use the existing tool result serializer and check the actual client-visible shape. A test that serializes just the core state cannot establish that shape. [rmcp 3.16.0](https://docs.rs/rmcp/3.16.0/rmcp/) · [Serde 1.0.229](https://docs.rs/serde/1.0.229/serde/)
 
 ## Terminal ownership
 

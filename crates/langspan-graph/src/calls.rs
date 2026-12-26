@@ -284,12 +284,8 @@ fn call_parts(language: Language, node: Node) -> Option<(Node, bool, Node, Node)
                 "invocation_expression" => {
                     let func = node.child_by_field_name("function")?;
                     match func.kind() {
-                        "member_access_expression" => {
+                        "member_access_expression" | "member_binding_expression" => {
                             (simple(func.child_by_field_name("name")?)?, true)
-                        }
-                        "conditional_access_expression" => {
-                            let b = named_child_of_kinds(func, &["member_binding_expression"])?;
-                            (simple(b.child_by_field_name("name")?)?, true)
                         }
                         _ => (simple(func)?, false),
                     }
@@ -389,7 +385,15 @@ fn call_site(language: Language, node: Node, source: &[u8]) -> Option<Call> {
         "arguments" | "argument_list" => count_arguments(language, arguments, source),
         _ => return None,
     };
-    make_call(name, node, end, args, member, source)
+    let mut start = node;
+    if language == Language::CSharp && member {
+        while let Some(parent) = start.parent()
+            && parent.kind() == "conditional_access_expression"
+        {
+            start = parent;
+        }
+    }
+    make_call(name, start, end, args, member, source)
 }
 
 fn count_arguments(language: Language, arguments: Node, source: &[u8]) -> Option<u32> {
