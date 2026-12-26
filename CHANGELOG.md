@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.74.3](https://github.com/Langspan/LangSpan.dev/compare/v0.74.2...v0.74.3) (2026-12-26)
+
+
+### Bug fixes
+
+* an agent hears once that landing is off ([#1990](https://github.com/Langspan/LangSpan.dev/issues/1990)) ([f0d81b1](https://github.com/Langspan/LangSpan.dev/commit/f0d81b179b1f194293220dd6c467337109b609d9))
+* an agent in Codex's sandbox can see and commit its own changes ([#1993](https://github.com/Langspan/LangSpan.dev/issues/1993)) ([2bc44a5](https://github.com/Langspan/LangSpan.dev/commit/2bc44a55a142ac83f22330a62780189d5932a547))
+
 ## [0.74.2](https://github.com/Langspan/LangSpan.dev/compare/v0.74.1...v0.74.2) (2026-12-25)
 
 

@@ -1,8 +1,8 @@
 # LangSpan implementation status
 
-## Current summary: version 0.74.2 <!-- x-release-please-version -->
+## Current summary: version 0.74.3 <!-- x-release-please-version -->
 
-The crate in `Cargo.toml` is at 0.74.2. <!-- x-release-please-version -->
+The crate in `Cargo.toml` is at 0.74.3. <!-- x-release-please-version -->
 What each release changed, and when, is in [CHANGELOG.md](../CHANGELOG.md).
 
 What LangSpan does today is described by the [command reference](reference/cli.md),
