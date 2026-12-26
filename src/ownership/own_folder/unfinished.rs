@@ -118,7 +118,7 @@ impl Note {
     }
 }
 
-fn open(entry: fs::DirEntry, me: &str) -> Option<(Note, Arc<File>)> {
+fn open(entry: fs::DirEntry, me: &str, own: &Path) -> Option<(Note, Arc<File>)> {
     let file = File::options()
         .read(true)
         .write(true)
@@ -126,8 +126,9 @@ fn open(entry: fs::DirEntry, me: &str) -> Option<(Note, Arc<File>)> {
         .open(entry.path())
         .ok()?;
     let note: Note = serde_json::from_reader(std::io::BufReader::new((&file).take(16384))).ok()?;
-    if note.piece.is_none()
-        && (crate::ids::is_own(me, &note.session) || !note.folder.join(".git").exists())
+    let present = note.folder.join(".git").exists();
+    if note.piece.is_none() && (crate::ids::is_own(me, &note.session) || !present)
+        || present && !super::belongs_to(&note.folder, own)
     {
         return None;
     }
@@ -156,7 +157,7 @@ pub(crate) fn read(state: &Path, root: &Path, me: &str) -> Option<(String, Vec<A
     let mut notes = Vec::new();
     let mut more = 0;
     for (_, entry) in found {
-        if let Some(note) = open(entry, me) {
+        if let Some(note) = open(entry, me, &own) {
             if notes.len() < 3 {
                 notes.push(note);
             } else {

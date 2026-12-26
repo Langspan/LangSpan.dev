@@ -11,6 +11,49 @@ const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
 const THREE: &str = "aca00000-1111-4111-8111-000000000003";
 
 #[test]
+fn a_new_repository_at_the_same_path_leaves_the_old_draft_alone() {
+    let world = World::new();
+    world.on();
+    let person = world.person();
+    let old = world.agent(ONE).sent_away();
+    fs::write(old.join("draft"), "only copy").unwrap();
+    fs::write(world.notes(&old).join("langspan-ended"), "").unwrap();
+    let dir = world.own_place().join("unfinished");
+    fs::create_dir_all(&dir).unwrap();
+    let note = json!({"session":format!("claude-code.{ONE}"),"folder":old,"task":"Draft"});
+    let name = old.file_name().unwrap().to_str().unwrap();
+    fs::write(dir.join(format!("folder-{name}")), note.to_string()).unwrap();
+
+    let original = world.base.join("original");
+    fs::rename(&person, &original).unwrap();
+    support::git(&world.base, &["init", "-q", "-b", "main", "person"]);
+    world.put(&[("check.sh", "new project")]);
+    support::git(&person, &["add", "."]);
+    support::git(&person, &["commit", "-qm", "replacement"]);
+    let (ok, why) = said(world.command("git", &old).args(["log", "-1"]));
+    assert!(!ok && why.contains("bad object HEAD"), "{why}");
+    let next = world.agent(TWO);
+    assert!(!next.told.contains("left unfinished work"), "{}", next.told);
+    let write = json!({"file_path":old.join("draft"),"content":"changed"});
+    let reply = next.event("PreToolUse", &old, "Write", &write);
+    assert_eq!(reply["hookSpecificOutput"]["permissionDecision"], "deny");
+    assert!(world.notes(&old).join("langspan-ended").exists());
+    let (off, text) = world.line(&person, &["off"]);
+    assert!(off && !text.contains("Unfinished work"), "{text}");
+    let new = world.agent(ONE).sent_away();
+    assert_ne!(old, new);
+    assert_eq!(
+        support::git(&new, &["show", "HEAD:check.sh"]),
+        "new project"
+    );
+    assert_eq!(fs::read_to_string(old.join("draft")).unwrap(), "only copy");
+
+    fs::rename(&person, world.base.join("replacement")).unwrap();
+    fs::rename(original, person).unwrap();
+    assert!(world.agent(THREE).told.contains("left unfinished work"));
+}
+
+#[test]
 fn refused_piece_passes_once_after_the_author_ends() {
     let world = World::new();
     world.on();
