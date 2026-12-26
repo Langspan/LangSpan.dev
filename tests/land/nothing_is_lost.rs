@@ -95,7 +95,7 @@ fn a_folder_that_cannot_be_read_stays() {
         (
             "a tag on nothing",
             &|| fs::write(&dead, format!("{}\n", "d".repeat(40))).unwrap(),
-            &|| {},
+            &|| fs::remove_file(&dead).unwrap(),
         ),
         (
             "a hidden change",
@@ -137,16 +137,16 @@ fn a_folder_that_cannot_be_read_stays() {
     ];
     ways[0].1();
     over(&one, &folder);
-    for (nth, (what, breaks, _)) in ways.iter().enumerate() {
+    for (nth, (what, breaks, repairs)) in ways.iter().enumerate() {
         if nth > 0 {
-            ways[0].1();
-            ways[nth - 1].2();
             breaks();
-            fs::remove_file(&dead).unwrap();
         }
         looked(&world);
         assert!(folder.join("check.sh").exists(), "{what}");
         world.line(&folder, &["follow"]);
+        if nth + 1 < ways.len() {
+            repairs();
+        }
     }
     drop(daemon);
     let (purged, text) = world.uninstall(true);
