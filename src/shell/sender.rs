@@ -340,7 +340,11 @@ fn resolve(
     let records = crate::shell::sending_records(state_dir, &workspace);
     let above: Option<Vec<_>> =
         above().map(|above| above.iter().map(|(id, _)| id.clone()).collect());
-    let (matched, unverified) = classify(&records, above.as_deref(), Some(&invocation));
+    let (mut matched, mut unverified) = classify(&records, above.as_deref(), Some(&invocation));
+    if above.is_none() && matched.is_empty() {
+        let thread = std::env::var("CODEX_THREAD_ID").ok();
+        matched.extend(named_by_codex(thread, &mut unverified));
+    }
     decide(
         from,
         matched.into_iter().collect(),
@@ -372,6 +376,15 @@ fn classify(
         }
     }
     (matched, unverified)
+}
+
+fn named_by_codex(thread: Option<String>, unverified: &mut BTreeSet<String>) -> Option<String> {
+    let own = format!("codex.{}", thread?);
+    let another = |id: &String| !id.starts_with("codex.") || id.starts_with(&format!("{own}."));
+    if unverified.iter().any(another) {
+        return None;
+    }
+    unverified.take(&own)
 }
 
 fn call_compatible(recorded: &SenderCall, mine: &SenderCall) -> bool {
@@ -626,6 +639,36 @@ mod tests {
             unclear_omitted.contains("sender_unclear") && unclear_omitted.contains("antigravity.b"),
             "{unclear_omitted}"
         );
+    }
+
+    #[test]
+    fn codex_names_its_own_open_command_where_its_sandbox_hides_the_processes() {
+        let mine = parse_invocation(&["status".into(), "--mine".into()]).unwrap();
+        let open = [
+            record("codex.a", Some(identity(200)), vec![mine.clone()]),
+            record("codex.b", Some(identity(300)), vec![mine.clone()]),
+        ];
+        let asks = |open: &[Record], thread: Option<&str>| {
+            let (matched, mut unverified) = classify(open, None, Some(&mine));
+            assert!(matched.is_empty());
+            let named = named_by_codex(thread.map(str::to_owned), &mut unverified);
+            let rest = unverified.into_iter().collect();
+            decide(None, named.into_iter().collect(), rest, "--session")
+        };
+        assert_eq!(
+            asks(&open, Some("a")).unwrap(),
+            (Some("codex.a".into()), Some(SHELL_HOOK))
+        );
+        for unknown in [None, Some("c"), Some("")] {
+            let refused = asks(&open, unknown).unwrap_err().to_string();
+            assert!(refused.contains("sender_unclear"), "{refused}");
+        }
+        for inherits in ["claude-code.c", "antigravity.d", "codex.a.worker"] {
+            let mut open = open.to_vec();
+            open.push(record(inherits, Some(identity(400)), vec![mine.clone()]));
+            let refused = asks(&open, Some("a")).unwrap_err().to_string();
+            assert!(refused.contains("sender_unclear"), "{refused}");
+        }
     }
 
     #[test]
