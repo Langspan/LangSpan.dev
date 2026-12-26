@@ -93,7 +93,7 @@ From then on, finished work that passes goes there by itself.
 
 From then on, work that passes goes in without waiting for you to read it, so pick a check you trust.
 
-Your yes covers exactly this project, address, branch and check. If one of them changes, you're asked again. Your agents can't answer for you, and LangSpan never forces a push.
+Your yes covers exactly this project, address, branch and check. If one of them changes, you're asked again. If you say no, nothing is pushed, no agent asks again, and `langspan line on` brings the question back. Your agents can't answer for you, and LangSpan never forces a push.
 
 Would you rather read everything first, or merge only through pull requests? Run `langspan line off` in the project to turn the pushing off. Your agents keep their copies and still hear about each other. When you want their work, `langspan line land` brings it into your folder. [More about checks and pushing](docs/usage/checks-and-landing.md)
 
