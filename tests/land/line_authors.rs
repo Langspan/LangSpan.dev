@@ -621,20 +621,17 @@ fn own_verdict_blocks_stop_once_for_each_attempt() {
     let _daemon = world.coordinator();
     let agent = world.agent(ONE);
     let folder = agent.sent_away();
-    let stop = || agent.event("Stop", &world.person(), "", &json!({}));
+    let went_on = std::cell::Cell::new(false);
+    let stop = || {
+        let more = json!({"stop_hook_active": went_on.replace(true)});
+        agent.event_with("Stop", &world.person(), ("", &json!({})), &more)
+    };
     for (content, good) in [("BROKEN\n", false), ("fixed\n", true)] {
         world.holds_the_check();
         agent.write(&folder.join("mine.txt"), content).unwrap();
         agent.commits(&folder, "mine.txt");
         let commit = git(&folder, &["rev-parse", "HEAD"]);
         support::wait_until("check started", LIMIT, || world.base.join("at").exists());
-        let active = agent.event_with(
-            "Stop",
-            &world.person(),
-            ("", &json!({})),
-            &json!({"stop_hook_active": true}),
-        );
-        assert!(active.is_null(), "{active}");
         let reply = stop();
         assert_eq!(reply["decision"], "block", "{reply}");
         assert!(

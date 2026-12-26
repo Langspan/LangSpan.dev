@@ -8,7 +8,6 @@ const BRIEF_PEERS: u32 = 6;
 #[derive(serde::Deserialize)]
 pub(crate) struct LifecycleEvent {
     pub(crate) hook_event_name: String,
-    stop_hook_active: Option<bool>,
     source: Option<String>,
     session_id: Option<String>,
     pub(crate) agent_id: Option<String>,
@@ -630,7 +629,6 @@ fn turn_event(
     let mut message_output = Vec::new();
     if !config.native_grok
         && matches!(event.hook_event_name.as_str(), "Stop" | "SubagentStop")
-        && event.stop_hook_active != Some(true)
         && let Some(cwd) = event.cwd.as_deref()
         && let Some(reason) = crate::ownership::worktree::before_stop(
             &config.state_dir,

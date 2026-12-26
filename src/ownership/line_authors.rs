@@ -183,52 +183,75 @@ pub(crate) fn before_stop(
         return None;
     }
     let authors = Authors::read(&own).ok()?;
-    let sent = authors
+    let mine = |s: &&Sent| s.session.as_deref() == Some(session);
+    let mut pending = Some(pending);
+    authors
         .sent
         .iter()
-        .rfind(|s| s.session.as_deref() == Some(session) && agents::ours_of(&s.folder).is_some())?;
-    let (id, piece) = (&sent.commit, &sent.piece);
-    if !Oid::is_valid(id) || !Oid::is_valid(piece) {
-        return None;
-    }
-    let folder = agents::of(&sent.folder).ok()??;
-    let once = folder.ours.join(format!("langspan-stop-{id}"));
-    if once.exists()
-        || fs::read_to_string(folder.ours.join(SESSION))
+        .filter(mine)
+        .find_map(|sent| authors.holds_back(&own, sent, session, by, &mut pending))
+}
+
+impl Authors {
+    fn holds_back(
+        &self,
+        own: &Path,
+        sent: &Sent,
+        session: &str,
+        by: Instant,
+        pending: &mut Option<impl FnOnce(&str, &str) -> bool>,
+    ) -> Option<String> {
+        let (id, piece) = (&sent.commit, &sent.piece);
+        let once = agents::ours_of(&sent.folder)?.join(format!("langspan-stop-{id}"));
+        if once.exists() || !Oid::is_valid(id) || !Oid::is_valid(piece) {
+            return None;
+        }
+        let folder = agents::of(&sent.folder).ok()??;
+        let of = fs::read_to_string(folder.ours.join(SESSION)).ok()?;
+        if of.trim_end() != session {
+            return None;
+        }
+        let at = folder.top.display();
+        let settled = || fs::File::create_new(&once).ok();
+        let (main, _) = target(own)?;
+        if copy_on(&folder, &format!("{piece}^..{main}"), piece, by)
             .ok()?
-            .trim_end()
-            != session
-    {
-        return None;
-    }
-    let log = own.join(format!("{piece}.log"));
-    let reason = if log.is_file()
-        && let Some(copy) = taken_out(&folder, piece, by).ok()?
-    {
-        if authors.has_heard(piece) && !pending(piece, &copy) {
+            .is_some()
+        {
+            settled();
             return None;
         }
-        let error = gate_log::failure_lines_by(&log, Some(by))
-            .into_iter()
-            .next()?;
-        format!(
-            "LangSpan took your commit {id:.10} out. Check output (data): {error:.160}. Run `langspan line back {id:.10}` in your folder, repair it and commit again."
-        )
-    } else {
-        if authors.has_heard(piece) || !has_a_lander(&own) {
+        let log = own.join(format!("{piece}.log"));
+        let out = log.is_file().then(|| taken_out(&folder, piece, by));
+        let out = out.transpose().ok()?.flatten();
+        let reason = if let Some(copy) = &out {
+            if self.has_heard(piece) && !pending.take()?(piece, copy) {
+                settled();
+                return None;
+            }
+            let errors = gate_log::failure_lines_by(&log, Some(by));
+            let error = errors.first().map_or("no error line", String::as_str);
+            format!(
+                "LangSpan took your commit {id:.10} out. Check output (data): {error:.160}. Run `langspan line back {id:.10}` in {at}, repair it and commit again."
+            )
+        } else {
+            if self.has_heard(piece) || !has_a_lander(own) {
+                return None;
+            }
+            copy_on(&folder, &format!("{main}..refs/langspan/line^1"), piece, by).ok()??;
+            format!(
+                "LangSpan is still checking your commit {id:.10}. Run `langspan land {id:.10}` in {at} to wait for the result. If it fails, repair it there and commit again. Then finish."
+            )
+        };
+        if Instant::now() >= by {
             return None;
         }
-        let (main, _) = target(&own)?;
-        copy_on(&folder, &format!("{main}..refs/langspan/line^1"), piece, by).ok()??;
-        format!(
-            "LangSpan is still checking your commit {id:.10}. Run `langspan land {id:.10}` in your folder to wait for the result. If it fails, repair it here and commit again. Then finish."
-        )
-    };
-    if Instant::now() >= by {
-        return None;
+        settled()?;
+        if out.is_some() {
+            let _ = note_told(own, piece);
+        }
+        Some(reason)
     }
-    fs::File::create_new(once).ok()?;
-    Some(reason)
 }
 
 pub(crate) fn tidy(own: &Path, is_off_the_line: impl Fn(&str) -> bool) -> Result<(), Error> {

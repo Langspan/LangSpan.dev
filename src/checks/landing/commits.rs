@@ -76,6 +76,9 @@ fn own_verdict(
     let log = own.join(format!("{piece}.log"));
     let range = format!("{piece}^..{main}");
     while Instant::now() < by {
+        let on_line = format!("{main}..refs/langspan/line^1");
+        let is_awaited = line_authors::has_a_lander(&own)
+            && line_authors::copy_on(folder, &on_line, piece, by)?.is_some();
         if let Some(at) = line_authors::copy_on(folder, &range, piece, by)? {
             say(format!("{id:.10} is on {onto} as {at:.10}."));
             return Ok(Some(true));
@@ -89,7 +92,7 @@ fn own_verdict(
             ));
             return Ok(Some(false));
         }
-        if !line_authors::has_a_lander(&own) {
+        if !is_awaited {
             return Ok(None);
         }
         wait_for_deadline((Instant::now() + Duration::from_secs(1)).min(by));

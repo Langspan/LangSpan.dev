@@ -528,3 +528,29 @@ fn own_verdict_reports_an_unheard_failure_once() {
     );
     assert!(stop().is_null());
 }
+
+#[test]
+fn own_verdict_of_an_earlier_commit_is_not_lost_behind_a_later_one() {
+    let world = World::new();
+    world.on();
+    let agent = world.agent(ONE);
+    let folder = world.folder("one");
+    fs::write(
+        world.notes(&folder).join("langspan-session"),
+        format!("claude-code.{ONE}"),
+    )
+    .unwrap();
+    let first = original_piece(&world, &folder);
+    fs::write(folder.join("two.txt"), "two\n").unwrap();
+    git(&folder, &["add", "two.txt"]);
+    git(&folder, &["commit", "-m", "two.txt"]);
+    assert!(world.line(&folder, &["follow"]).0);
+    fs::write(world.place().join(format!("{first}.log")), "").unwrap();
+    remake(&world, std::slice::from_ref(&first));
+    let reply = agent.event("Stop", &world.person(), "", &serde_json::json!({}));
+    let reason = reply["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains(&format!("took your commit {first:.10} out")),
+        "{reply}"
+    );
+}
