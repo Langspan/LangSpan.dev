@@ -1,21 +1,15 @@
 name: Content
 on:
   pull_request:
-    # `edited` re-runs the check when the title or body changes.
     types: [opened, edited, reopened, synchronize]
   push:
     branches: [main, "land/**"]
-  # release.yml starts it on the release branch: the release bot's pull
-  # request gets no pull_request run that can pass without approval. Like a
-  # push, a dispatched run checks only the tree.
   workflow_dispatch:
-# No token permission unless a job asks for it; the job reads only.
 permissions: {}
 concurrency:
   group: content-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # The job name is the check name a ruleset requires: keep it stable.
   content:
     name: Content
     if: github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != ''
@@ -33,12 +27,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Full-history checkout fetches all branches, including origin/main.
           if ! git merge-base origin/main HEAD >/dev/null; then
             echo 'Content could not find the merge base with origin/main.' >&2
             exit 1
           fi
-          # Mirrors .langspan/promotion.json hosted_policy. Update both lists together.
           hosted_policy=(
             .github/workflows/release.yml
             .github/workflows/npm-publish.yml
@@ -74,7 +66,6 @@ jobs:
             scripts/main-red.sh
             .github/workflows/prune-landed-branches.yml
           )
-          # Land also requires review for repository policy, settings and security code.
           one_way=(
             "${hosted_policy[@]}" .github .langspan SECURITY.md src/security
             crates/langspan-core/src/authority.rs
@@ -89,19 +80,11 @@ jobs:
             printf '%s\n' "$paths"
             exit 1
           fi
-      # The check is tools/gate-checks, which the next step builds with the
-      # toolchain rust-toolchain.toml names (rustup 1.28 and later no longer
-      # install it on first use).
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
           rustup toolchain install
           rustc --version
-      # The title and body reach the check only through the environment,
-      # never through the command line or the script's text. On a push to
-      # main the event has no pull request, so both
-      # are empty and only the tree is checked. scripts/gate-checks.sh builds
-      # the binary and runs it, as the landing gate's Tier 1 does.
       - name: Check the tree and the pull request's title and body
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -109,12 +92,6 @@ jobs:
           LANGSPAN_GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           bash scripts/gate-checks.sh content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .
-      # main squash-merges every pull request, so its title becomes its one
-      # commit on main, the commit release-please reads for the version and
-      # the release notes (`gate-checks pr-title`). On a pull request: the
-      # title, and its `!` when a commit in it marks a breaking change, which
-      # squashing would otherwise drop. The title
-      # reaches the check only through the environment.
       - name: Check the pull request title is a Conventional Commit
         if: github.event_name == 'pull_request'
         env:

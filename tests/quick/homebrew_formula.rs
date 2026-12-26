@@ -168,10 +168,7 @@ fn the_tap_is_updated_only_after_verification_with_a_token_for_the_tap_alone() {
         .filter(|line| line.trim_start().starts_with("permission-"))
         .map(str::trim)
         .collect();
-    assert_eq!(
-        scopes,
-        ["permission-contents: write # commit Formula/langspan.rb"]
-    );
+    assert_eq!(scopes, ["permission-contents: write"]);
     assert!(tap.contains("contents: read") && tap.contains("attestations: read"));
     assert!(!tap.contains("id-token") && !tap.contains("GH_TOKEN: ${{ secrets"));
     let verify = tap.find("gh attestation verify \"$archive\"").unwrap();

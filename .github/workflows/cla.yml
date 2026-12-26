@@ -1,25 +1,9 @@
 name: CLA
-# Every pull request's authors sign the contributor license agreement
-# (CLA.md) once, by commenting its sign line on the pull request. The job
-# records each signature on the `cla-signatures` branch and sets the commit
-# status `CLA` on the pull request's head. CONTRIBUTING.md explains it.
 on:
-  # pull_request_target, not pull_request: a fork's pull request gets a
-  # token that can write the signature and the status. The job runs this
-  # workflow and `gate-checks cla`, built from tools/gate-checks, as they are
-  # on the base branch and never checks out, builds or runs the pull
-  # request's code; it reads the pull request, its commits and comments
-  # through the API as data.
   pull_request_target: # zizmor: ignore[dangerous-triggers] - checks out only the base branch, runs no pull request code
     types: [opened, reopened, synchronize]
-  # Not issue_comment: it starts a run for every comment on every issue. A
-  # signature is read at the next push, or when its author closes and reopens
-  # the pull request (#1460).
 permissions: {}
 concurrency:
-  # One run per pull request at a time, so two of its pushes never race
-  # for the same signature; runs of different pull requests that push at
-  # once are retried by the script.
   group: cla-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 jobs:
@@ -29,13 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      # The cla-signatures branch, the only branch the job pushes.
       contents: write
       statuses: write
       pull-requests: read
     steps:
-      # Checkout's default ref here is the base branch (pull_request_target),
-      # never the pull request's head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,8 +31,6 @@ jobs:
           REPO: ${{ github.repository }}
           SERVER: ${{ github.server_url }}
           PR: ${{ github.event.pull_request.number }}
-          # Maintainers' logins, beyond the one who opens the pull request:
-          # a repository variable, so no login is written in the repository.
           CLA_EXEMPT: ${{ vars.CLA_EXEMPT }}
         run: |
           set -euo pipefail
@@ -60,7 +39,6 @@ jobs:
           dir="$RUNNER_TEMP/cla"
           mkdir -p "$dir"
           gh api "repos/$REPO/pulls/$PR" > "$dir/pull.json"
-          # The app can see CONTRIBUTOR for a repository admin whose membership is private.
           opener=$(jq -r '
             select(.base.repo.id != null and .base.repo.id == .head.repo.id)
             | select(.author_association != "OWNER" and .author_association != "MEMBER")
@@ -78,7 +56,6 @@ jobs:
           for c in "$base" "$sha"; do
             [[ "$c" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected commit: $c" >&2; exit 1; }
           done
-          # compare, not pulls/N/commits, which stops at 250 commits.
           gh api --paginate "repos/$REPO/compare/$base...$sha?per_page=100" \
             --jq '.commits[]' > "$dir/commits.jsonl"
           gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]' > "$dir/comments.jsonl"

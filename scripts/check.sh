@@ -1,32 +1,4 @@
 #!/usr/bin/env sh
-# The full local check, and what CI runs. Cheapest first, so a failure shows
-# as early as it can.
-#
-# LANGSPAN_CHECK_LANE picks the lane (docs/development-process.md#which-tests-run-when):
-# `full`, the default, runs everything; `fast`, a pull request's lane, runs
-# format, dependency policy, lint and the fast tests (nextest profile
-# ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
-# tests to the push to main.
-#
-# CI splits the full lane in two, so the suite is built once per platform
-# and its tests run in parallel shards (.github/workflows/check.yml):
-# `build` runs everything `full` does except the tests themselves, building
-# them into the nextest archive LANGSPAN_TEST_ARCHIVE instead; `shard` runs
-# only the tests of that archive that the partition LANGSPAN_TEST_PARTITION
-# (`slice:K/N`: every Nth test from the Kth, nextest's own) selects.
-#
-# `lint` runs the two clippy passes and the portable checks below, and
-# LANGSPAN_CHECK_LINT=false skips clippy in the other lanes: CI's Linux lint
-# job runs them beside the Linux build job, so neither waits for the other.
-#
-# LANGSPAN_CHECK_RELEASE=false skips the release build. CI sets that except on
-# the nightly run; the release workflow builds its own.
-# Unset, both run in the full lane.
-#
-# LANGSPAN_CHECK_PORTABLE=false skips the checks whose result doesn't depend
-# on the platform: format, dependency policy, advisories, unused
-# dependencies and the docs. CI's macOS job sets it, since Linux runs them
-# on the same commit; lint, the build and the tests still run.
 set -eu
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 gate_checks() {
@@ -85,11 +57,6 @@ if [ "$lane" = shard ]; then
   esac
 fi
 
-# Each lane ends here. It fails while a process this check started, whose
-# arguments name the target directory as given or resolved (issue #313),
-# still runs 5 s after the checks: one this shell started, or an orphan
-# (parent PID 1, or a Linux user systemd) whose matching ancestors lead there.
-# One with a live parent outside, such as a peer's `du`, isn't counted.
 leftovers() {
   target=${CARGO_TARGET_DIR:-target}
   [ -d "$target" ] || return 0
@@ -97,8 +64,6 @@ leftovers() {
   resolved=$(cd "$target" && pwd -P)/
   tries=0
   while :; do
-    # The directories reach awk through the environment, so its own
-    # arguments don't match.
     left=$(ps -ww -A -o pid= -o ppid= -o args= | G=$given R=$resolved S=$$ awk '
       { a = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", a)
         up[$1] = $2; cmd[$1] = a; named[$1] = index(a, ENVIRON["G"]) || index(a, ENVIRON["R"]) }
@@ -124,8 +89,6 @@ leftovers() {
   done
 }
 
-# A shard runs its part of the tests the build lane archived, under the
-# same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
   LANGSPAN_TEST_SHARD=${partition#slice:} sh "$policy_scripts/test-foreign-home.sh"
   leftovers
@@ -134,8 +97,6 @@ fi
 
 clippy() {
   cargo clippy --workspace --all-targets --locked -- -D warnings
-  # Code outside tests returns an error instead of panicking (issue #330);
-  # tests may still unwrap, so this pass leaves them out.
   cargo clippy --workspace --lib --bins --locked -- -D warnings \
     -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic \
     -D clippy::unreachable -D clippy::unimplemented
@@ -150,9 +111,6 @@ if [ "$portable" = true ]; then
     echo "check.sh: no $target and no LANGSPAN_GATE_BASE, so no commit messages to check"
   fi
   cargo deny --locked check
-  # cargo-audit reads the RustSec database too, with the ignores deny.toml
-  # lists (the script checks each has a reason and a review date still ahead).
-  # Its warnings (unmaintained, unsound, yanked) fail, as cargo-deny's do.
   audit_flags=$(gate_checks advisory-ignores --audit-flags)
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags
@@ -165,7 +123,6 @@ fi
 if [ "$lint" = true ]; then
   clippy
 fi
-# A broken intra-doc link or any other rustdoc warning fails.
 if [ "$portable" = true ]; then
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 fi
@@ -173,14 +130,8 @@ if [ "$lane" = lint ]; then
   leftovers
   exit 0
 fi
-# The suite under cargo-nextest, with HOME at a read-only home holding a
-# foreign LangSpan install, so no test can depend on the machine's own
-# (issue #108). The build lane only builds the suite into its archive here,
-# and runs the doc tests. The fast lane builds only the test targets its
-# filter can select (scripts/ci-fast-targets.sh).
 set --
 if [ "$lane" = fast ]; then
-  # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
   set -- $targets

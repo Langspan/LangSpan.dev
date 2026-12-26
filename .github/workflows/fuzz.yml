@@ -1,20 +1,12 @@
 name: Fuzz
-# Every cargo-fuzz target in fuzz/ for a few minutes each, every night on
-# main (fuzz/README.md), or when started by hand. Not a required check, and
-# no pull request, merge queue or push runs it (the owner's decision).
 on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
-# No token permission unless a job asks for it; only nightly-report writes,
-# and only issues.
 permissions: {}
 env:
   CARGO_INCREMENTAL: 0
-  # cargo-fuzz needs a nightly compiler for the sanitizer; pinned so a new
-  # nightly can't fail the run on its own.
   FUZZ_TOOLCHAIN: nightly-2026-11-26
-  # Seconds each target runs.
   FUZZ_SECONDS: 180
 concurrency:
   group: fuzz-${{ github.sha }}
@@ -23,7 +15,6 @@ jobs:
   fuzz:
     name: Fuzz
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    # One cold build of every target, then 11 targets of 3 minutes each.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -35,21 +26,12 @@ jobs:
           persist-credentials: false
       - name: Install the pinned nightly toolchain
         run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
-      # cargo-fuzz itself needs no nightly, only the targets do. Built on the
-      # nightly, the rustix in its lockfile turns on rustc-internal
-      # attributes the nightly rejects, so it is built with its own lockfile
-      # on the repository's pinned stable toolchain (rust-toolchain.toml).
       - name: Install cargo-fuzz
         run: cargo install --locked cargo-fuzz --version 0.13.1
-      # Fails when fuzz/Cargo.lock is not current, as --locked does for the
-      # main build.
       - name: Check fuzz/Cargo.lock is current
         run: cargo +"$FUZZ_TOOLCHAIN" metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       - name: Build the targets
         run: cargo +"$FUZZ_TOOLCHAIN" fuzz build
-      # Each target runs on a copy of its committed seeds, so what libFuzzer
-      # adds stays out of the checkout. Every target runs even after one
-      # fails; a crash leaves its input in fuzz/artifacts/<target>/.
       - name: Run each target
         run: |
           failed=""
@@ -77,11 +59,6 @@ jobs:
           path: fuzz/artifacts/
           if-no-files-found: warn
           retention-days: 30
-  # A failed nightly run opens one issue labelled bug, or comments on it while
-  # it is open, so a crash found night after night stays one issue. Only this
-  # job can write, and only issues; it checks out nothing and runs no
-  # repository code. The body is only the commit, the run's link and the
-  # crash artifact's link, never fuzz output.
   nightly-report:
     name: Nightly fuzz report
     needs: [fuzz]
@@ -100,7 +77,6 @@ jobs:
           ARTIFACT_URL: ${{ needs.fuzz.outputs.artifact-url }}
           SHA: ${{ github.sha }}
         run: |
-          # No artifact when the targets did not build or no input was kept.
           artifact="${ARTIFACT_URL:-none, the run kept no crashing input}"
           body=$(printf 'The nightly fuzz run failed on main at %s: a fuzz target crashed, or the targets did not build.\n\nRun: %s\n\nCrash artifact (fuzz-artifacts): %s\n\nThe run summary names the targets that failed, and the artifact holds each crashing input. Reproduce one with `cargo +nightly fuzz run TARGET FILE` (fuzz/README.md), fix the parser, and add the input to that target'"'"'s corpus.' "$SHA" "$RUN_URL" "$artifact")
           number=$(gh issue list --state open --label bug --search "\"$TITLE\" in:title" --json number,title \

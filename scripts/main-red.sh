@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# One issue per platform while main is red; Tier 1 of the landing gate stops
-# landings while it is open.
-#
-# Usage: main-red.sh report   the platform's result on a main commit
-#        main-red.sh guard    an issue was closed: reopen an incident that
-#                             names nothing that now prevents it
-# The workflows pass their values in the environment.
 set -euo pipefail
 
 evidence='`Prevented-by: <test path, check or PR>`'
@@ -23,7 +16,6 @@ say() {
   printf '%s\n' "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-# Prints: prevented told main-red main-red-followup by_workflow_or_member, each true or false.
 facts() {
   local at=repos/$REPO/issues/$1
   { gh api "$at" --jq . && gh api --paginate "$at/comments?per_page=100" --jq '.[]'; } | jq -rs '
@@ -45,7 +37,6 @@ label() {
   gh label create "$1" --repo "$REPO" --force --color "$2" --description "$3"
 }
 
-# relabel NUMBER ADD HAS_ADD REMOVE HAS_REMOVE
 relabel() {
   if [ "$3" = false ]; then
     label "$2"

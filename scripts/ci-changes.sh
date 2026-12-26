@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Decides what a CI run's change touches, and writes `code` and the changed
-# test binaries to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
-# jobs start together. check.yml reads `code`.
-#
-# A pull request that changes only Markdown builds
-# nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
-# the engineering knowledge and the skills, which tests read
-# (tests/quick/readme_and_agent_docs.rs). Other files under docs/
-# count as code, since a test replays a recorded host session kept in
-# docs/evidence/. The jobs still run and pass, so a required check is never
-# left waiting, as it would be with a workflow-level paths filter. Pushes to
-# main, manual runs and the nightly run always check.
-#
-# A pull request is HEAD^1..HEAD. A push to main is HEAD^1..HEAD when it adds
-# one commit (a squash merge).
-#
-# Environment: EVENT (github.event_name), BEFORE (github.event.before),
-# GITHUB_OUTPUT.
-#
-# A failed git command stops the script (set -e) instead of reading as
-# "nothing changed".
 set -eu
 
 echo "critical_flows=tests/critical_flows/run.sh" >> "$GITHUB_OUTPUT"
@@ -87,7 +66,6 @@ code=true
 from=
 selection_event=$EVENT
 if [ "$EVENT" = land ]; then
-  # Both new (all-zero before) and updated candidates cover the entire branch.
   from=$(git merge-base origin/main HEAD)
   selection_event=pull_request
 elif [ "$EVENT" = pull_request ]; then

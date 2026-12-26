@@ -1,9 +1,5 @@
-# cargo-deny policy, run by scripts/check.sh as `cargo deny --locked check`.
-# Reference: https://embarkstudios.github.io/cargo-deny/checks/cfg.html
 
 [graph]
-# The release targets. Crates used only on other platforms (Windows, wasm)
-# are left out of every check below.
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -13,15 +9,6 @@ targets = [
 all-features = true
 
 [advisories]
-# RustSec advisories. Vulnerabilities always fail, and so do unmaintained or
-# unsound crates anywhere in the tree (not only direct dependencies, the
-# default) and yanked versions.
-#
-# This is LangSpan's one list of ignored advisories: scripts/check.sh gives
-# cargo-audit the same ids, through `gate-checks advisory-ignores`. Write each
-# ignore on one line with an id and a reason that ends "Review by
-# YYYY-MM-DD."; the check fails without them, and from that date on. Each is
-# also listed in docs/dependencies.md.
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
@@ -30,17 +17,12 @@ ignore = [
 ]
 
 [licenses]
-# Exactly the licences the dependency tree uses today, found by running
-# `cargo deny check licenses`. A new licence fails the check until it is
-# reviewed and added here.
 confidence-threshold = 0.93
 allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
 
 [bans]
-# syn 2 and syn 3 are both in the tree today, so duplicates warn.
 multiple-versions = "warn"
 wildcards = "deny"
-# The workspace's own path dependencies carry no version.
 allow-wildcard-paths = true
 deny = [
   { crate = "reqwest", reason = "No telemetry and no undocumented network calls (docs/engineering.md); remove this crate." },

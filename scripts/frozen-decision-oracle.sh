@@ -61,7 +61,6 @@ printf 'Testing core %s with the decision harness and vectors from %s\n' "$candi
 
 cargo test --locked -p langspan-core --test decision_golden --no-run \
   --message-format=json-render-diagnostics > "$scratch/build.jsonl"
-# A candidate manifest can point the named test target at a different source file.
 binary=$(jq -ers --arg source "$tree/$harness" '
   [.[] | select(.reason == "compiler-artifact" and .profile.test and
                 .target.src_path == $source and .executable != null) | .executable]
@@ -72,6 +71,5 @@ unchanged
 for test in decisions_match_their_golden every_command_has_a_golden_decision; do
   LANGSPAN_FROZEN_DECISIONS_BASE=$base "$binary" --exact "$test" --nocapture |
     tee "$scratch/result"
-  # The Rust test runner exits successfully even when a filter or ignored test runs zero cases.
   grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$scratch/result"
 done

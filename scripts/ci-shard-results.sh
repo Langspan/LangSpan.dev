@@ -1,27 +1,8 @@
 #!/usr/bin/env bash
-# The result of one platform's Rust checks, for the check a ruleset requires
-# (`Linux` or `macOS` in .github/workflows/check.yml). The full lane builds
-# the suite once (the build job) and runs its tests in shards; this passes
-# only when the build passed and every shard passed, or when no shard was
-# meant to run: on a pull request, whose fast lane the build job runs
-# whole, or for a change that touches no code.
-#
-# Usage: bash scripts/ci-shard-results.sh DIR
-#
-# Environment: EVENT (github.event_name), CODE (the build job's `code`
-# output), BUILD and TESTS (the build job's and the shard matrix's result:
-# success, failure, cancelled or skipped), and LINT, the result of the lint
-# job and on Linux the gate-checks job's after it; when set, each must be
-# success. The lint job succeeds without linting when nothing is code. DIR
-# holds the shards' JUnit reports, one directory each (missing when no shard
-# ran). Under GitHub Actions it writes the step outputs `flaky` and `failed`,
-# the tests every shard names (`gate-checks flaky-tests` and failed_tests),
-# for the issues opened on main. The reports are this run's own output.
 set -euo pipefail
 dir=${1:?usage: ci-shard-results.sh DIR}
 here=$(dirname "$0")
 
-# Each test that failed every try as "binary test", at most 50 a report.
 failed_tests() {
   python3 -I -B - "$1" <<'PY'
 import os

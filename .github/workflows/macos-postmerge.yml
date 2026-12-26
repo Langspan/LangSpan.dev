@@ -1,17 +1,5 @@
 name: macOS post-merge
 run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
-# Full macOS suite against main on every main push, a 30-minute schedule and
-# on demand. A main push only dispatches this workflow on main with the
-# pushed commit as `sha`, so the suite runs as a workflow_dispatch, the event
-# scripts/green-sha.sh accepts; GitHub's one-waiting-run queue lets the
-# newest push replace an older waiting run, so a burst of landings costs one
-# run. On schedule, tests main HEAD and skips when main HEAD already has a
-# completed run. On workflow_dispatch with a `sha` input, validates that `sha`
-# is a 40-character ancestor of origin/main and runs the full macOS suite on
-# that commit. A release publishes only when the commit it tags has a green run
-# here (scripts/green-sha.sh), and job main-red opens, updates or closes the
-# macOS main-red issue (scripts/main-red.sh), which stops landings
-# while it carries the main-red label.
 on:
   push:
     branches: [main]
@@ -154,15 +142,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Two commits deep, as check.yml's jobs are: a bare commit has no
-      # main ref, so tests/ratchets.rs compares with the parent to name
-      # the new places (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           fetch-depth: 2
-      # Beside the steps up to `wait`, none of which uses the toolchain.
       - name: Start to install the toolchain from rust-toolchain.toml
         run: bash scripts/ci-toolchain.sh start
       - name: Name the cache keys
@@ -174,8 +158,6 @@ jobs:
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$(bash scripts/ci-cache-key.sh)"
           } >> "$GITHUB_OUTPUT"
-      # The entry check.yml's macOS jobs restore too. This job saves it below,
-      # on main alone (docs/security/threat-model.md#ci-build-cache).
       - name: Restore the build cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -208,8 +190,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      # As check.yml does on Linux. `resolve` has checked that the commit is
-      # in main.
       - name: Prune the build cache and check its size
         id: size
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
@@ -273,13 +253,11 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      # The parent is the ratchets' base, as in job macos above (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           fetch-depth: 2
-      # Beside the steps up to `wait`, none of which uses the toolchain.
       - name: Start to install the toolchain from rust-toolchain.toml
         run: bash scripts/ci-toolchain.sh start
       - name: Restore the gate-checks build

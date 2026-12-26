@@ -5474,8 +5474,10 @@ case "$1 $2" in
     echo ffffffffffffffffffffffffffffffffffffffff ;;
   "api repos/Langspan/LangSpan.dev/git/ref/heads/"*)
     git -C "$ORIGIN" rev-parse "refs/heads/${2#repos/Langspan/LangSpan.dev/git/ref/heads/}" ;;
-  "api --method")
-    echo "$3 $4" >> "$FAKE_LOG" ;;
+  "api repos/Langspan/LangSpan.dev")
+    echo repo-id ;;
+  "api graphql")
+    echo "$5 $7 $9" >> "$FAKE_LOG" ;;
   *)
     echo "stub gh: unexpected $*" >&2
     exit 1 ;;
@@ -5525,7 +5527,9 @@ esac
     );
     assert_eq!(
         deletions,
-        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\nDELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed-too\n"
+        format!(
+            "repo=repo-id ref=refs/heads/landed tip={landed}\nrepo=repo-id ref=refs/heads/landed-too tip={landed_too}\n"
+        )
     );
     assert!(
         summary.starts_with(
@@ -5543,7 +5547,7 @@ esac
     assert_eq!(stdout, format!("DELETED landed {landed}\n{cap}\n"));
     assert_eq!(
         deletions,
-        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
+        format!("repo=repo-id ref=refs/heads/landed tip={landed}\n")
     );
     assert!(
         summary.ends_with(&format!("- `DELETED landed {landed}`\n- {cap}\n")),
@@ -6024,4 +6028,61 @@ fn release_build_remaps_home_and_checkout() {
         r#"RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=." \
   cargo build --release --locked --target "$TARGET" --bin langspan"#
     );
+}
+
+#[test]
+fn npm_requires_one_checksum_per_download_before_extraction() {
+    let script = step_script(
+        "npm-publish.yml",
+        "name: Download and verify the release archives",
+    );
+    for copies in [1, 0, 2] {
+        let dir = temp_dir("npm-checksum");
+        let out = Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    r#"
+gh() {{
+  if [ "$1" = release ]; then
+    touch langspan-other.tar.gz langspan-v1-x86_64-unknown-linux-gnu.tar.gz
+    shasum -a 256 langspan-v1* > SHA256SUMS
+    for ((i=0; i<{copies}; i++)); do shasum -a 256 langspan-other.tar.gz >> SHA256SUMS; done
+  fi
+}}
+sha256sum() {{ shasum -a 256 -c; }}
+tar() {{ touch "$RUNNER_TEMP/unpacked"; }}
+{script}"#
+                ),
+            ])
+            .env("RUNNER_TEMP", &dir)
+            .env("GITHUB_ENV", dir.join("env"))
+            .env("TAG", "v1")
+            .env("GH_REPO", "owner/repo")
+            .output()
+            .unwrap();
+        assert_eq!(
+            dir.join("unpacked").exists(),
+            copies == 1,
+            "{copies}: {out:?}"
+        );
+        assert_eq!(out.status.success(), copies == 1, "{copies}: {out:?}");
+    }
+}
+
+#[test]
+fn prune_conditions_deletion_on_the_checked_tip() {
+    let script = step_script("prune-landed-branches.yml", "name: Delete branches");
+    assert!(!script.contains("--method DELETE"));
+    for required in [
+        "updateRefs(input:",
+        "$ref: GitRefname!",
+        "beforeOid: $tip",
+        "afterOid: \"0000000000000000000000000000000000000000\"",
+        "name: $ref",
+        r#"-f tip="$tip""#,
+        r#"-f ref="refs/heads/$branch""#,
+    ] {
+        assert!(script.contains(required), "{required}");
+    }
 }

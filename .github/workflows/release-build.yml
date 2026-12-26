@@ -1,9 +1,4 @@
 name: Release build
-# The release archives, one per target: the licence notices, then a clean
-# --locked build per target with remapped paths, its --version check
-# and the archive. release.yml calls
-# this for a tag release-please created. Each archive is uploaded as an
-# artifact named for its target, and the notices as `notices`.
 on:
   workflow_call:
     inputs:
@@ -17,8 +12,6 @@ on:
         type: string
 permissions: {}
 jobs:
-  # The licence notices of every crate linked into the binaries, once for all
-  # four targets. Each archive carries the file.
   notices:
     name: Third-party licence notices
     runs-on: ubuntu-24.04
@@ -52,7 +45,6 @@ jobs:
         include:
           - { target: aarch64-apple-darwin, os: macos-26 }
           - { target: x86_64-apple-darwin, os: macos-26-intel }
-          # Ubuntu 22.04 sets the glibc floor at 2.35.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
@@ -72,8 +64,6 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "$TARGET"
-      # No cache: a release builds from clean. Paths are remapped so the
-      # runner's home and checkout do not appear in the binary.
       - name: Build
         run: |
           RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=." \

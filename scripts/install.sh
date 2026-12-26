@@ -62,7 +62,6 @@ detect_target() {
 	arch=$(uname -m)
 	case "$os/$arch" in
 	Darwin/x86_64)
-		# A shell under Rosetta reports x86_64 on Apple silicon.
 		if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
 			echo aarch64-apple-darwin
 		else
@@ -196,12 +195,8 @@ bounded() {
 signer=Langspan/LangSpan.dev/.github/workflows/release.yml
 if ! command -v gh >/dev/null 2>&1; then
 	provenance="not checked: the GitHub CLI (gh) is not installed"
-# Only the active github.com account: a bare `gh auth status` fails when any
-# other account or host has a sign-in problem, which would skip the check.
 elif ! bounded 30 gh auth status --active --hostname github.com; then
 	provenance="not checked: gh is not signed in to github.com, or is older than 2.49 (run gh auth login, or update gh)"
-# --hostname too: a GH_HOST naming an enterprise host would otherwise send
-# the check there, not to github.com, where the sign-in and release are.
 elif bounded 120 gh attestation verify "$tmp/$archive" -R Langspan/LangSpan.dev \
 	--signer-workflow "$signer" --hostname github.com; then
 	provenance="verified by gh attestation verify: built by $signer"
@@ -227,8 +222,6 @@ for dir in .local .local/bin; do
 	[ -d "$HOME/$dir" ] || made="$dir $made"
 done
 mkdir -p "$bin_dir"
-# Copy next to the destination, then rename, so a running langspan is
-# never overwritten in place and a failed copy leaves the old one.
 copy="$bin_dir/.langspan.install.$$/langspan"
 mkdir "${copy%/*}"
 cp "$binary" "$copy"
@@ -280,9 +273,6 @@ if [ "$there" != "$here" ]; then
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
-# curl | sh supplies the script on stdin. Let setup read its answer
-# from the controlling terminal, only when this shell owns a foreground job.
-# On macOS and Linux ps marks a foreground process group with '+'.
 if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 	[ -t 1 ] && [ -t 2 ] && { [ -t 0 ] || [ -p /dev/stdin ]; } &&
 	(: </dev/tty) 2>/dev/null; then

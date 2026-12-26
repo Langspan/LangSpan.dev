@@ -1,9 +1,4 @@
 name: Test integrity
-# Escalate pull requests that weaken or change tests, golden files or CI
-# selection to human review (the `Test integrity` check and the `tier-2`
-# label): fail `Test integrity` until an `OWNER`, `MEMBER` or `COLLABORATOR`
-# account (not the author) approves the current head commit, record findings as
-# a JSON artifact, and add `tier-2` without removing it automatically.
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -14,7 +9,6 @@ concurrency:
   group: test-integrity-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Keep the job name stable so it can serve as a required check on main.
   test-integrity:
     name: Test integrity
     runs-on: ubuntu-24.04
@@ -31,14 +25,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           fetch-depth: 0
-      # The checker comes from the base commit, so a pull request cannot
-      # weaken it by editing `gate-checks test-integrity`. This workflow
-      # file itself runs from the merge ref, so edits to it need their own
-      # review. An unfetched base fails. A base with
-      # tools/gate-checks/src/hosted/test_integrity.rs is checked out on its
-      # own and its gate-checks built and run. A base with only the retired
-      # scripts/test-integrity.py fails closed. Only a base with no checker
-      # at all uses this commit's gate-checks.
       - name: Choose the checker
         id: checker
         env:
@@ -60,8 +46,6 @@ jobs:
             echo "::warning title=Test integrity on this commit's checker::the base $BASE_SHA has no test integrity checker, so this commit's gate-checks runs"
           fi
           echo "root=$root" >> "$GITHUB_OUTPUT"
-      # The base's own toolchain and gate-checks, built once here so the
-      # steps below only run it.
       - name: Build the base's gate-checks
         env:
           ROOT: ${{ steps.checker.outputs.root }}
@@ -71,9 +55,7 @@ jobs:
           rustup --version
           rustup toolchain install
           bash scripts/gate-checks.sh --binary
-      # --require-parse: a parse engine that
-      # times out or fails flags the diff (parse_engine_incomplete), never
-      # a silent pass. The local Tier 1 gate never passes it.
+
       - id: diff
         name: Check test integrity diff
         env:

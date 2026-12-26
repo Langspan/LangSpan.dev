@@ -1,18 +1,4 @@
 #!/usr/bin/env sh
-# The cargo targets a pull request's fast lane builds, one argument per line,
-# for scripts/check.sh to pass to nextest, which builds every target it is
-# given before filtering: without these it built every test binary to run 67
-# of 148. It prints `--lib`, `--bins`, a `--test` for each test program of
-# langspan-core and langspan-graph, and one for each binary_id(langspan::NAME)
-# in the `ci-fast` filter (.config/nextest.toml). A `--test` name applies to
-# every package, so those programs share no name with one in tests/.
-#
-# On a pull request (GITHUB_EVENT_NAME) whose HEAD^1..HEAD, the range
-# scripts/ci-changes.sh reads, touches the bare command, it adds the binary that
-# runs it and widens the filter (--ignore-default-filter -E), or the merge queue
-# is the first to run it (#1653). Not under ci-changes.sh
-# (EVENT set): its setup lane adds --ignore-default-filter too, which nextest
-# refuses twice.
 set -eu
 printf '%s\n' --lib --bins
 for file in crates/langspan-core/tests/*.rs crates/langspan-graph/tests/*.rs; do

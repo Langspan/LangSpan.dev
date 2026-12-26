@@ -33,7 +33,7 @@ manifest sets `publish = false`.
 Block ordinary code comments. The defense against a mistake is code, a
 type, a check with an actionable diagnostic, or a test, never a comment.
 
-The policy covers the Rust, JavaScript, TypeScript, Python and shell files
+The policy covers the Rust, JavaScript, TypeScript, Python, shell, YAML and TOML files
 in this repository, tests included. Fixtures, fuzz corpora, vendored code
 and `docs/evidence/` are outside it. A string that a program prints, such as
 a script's usage text, is output, not a comment.
@@ -73,8 +73,8 @@ Anything else is an ordinary comment.
 
 ### Enforcement
 
-A ratchet in `tools/gate-checks` counts comment lines in Rust and shell
-files and fails when a count exceeds its `comment` row in
+A ratchet in `tools/gate-checks` counts comment lines in Rust, shell, YAML
+and TOML files and fails when a count exceeds its `comment` row in
 `scripts/ratchets/counters.tsv`. The caps only go down, as the other
 ratchets' do. The diagnostic names each new comment's file and line and
 tells the agent to say it in code instead: a clearer name, a type, a test
