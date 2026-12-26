@@ -213,6 +213,10 @@ impl Said {
         self.is_tried_again = true;
         self.trouble(text);
     }
+
+    fn first(&mut self, text: String) {
+        self.all.insert(0, text);
+    }
 }
 
 fn is_in_a_sandbox() -> bool {
@@ -256,7 +260,8 @@ pub(super) fn follow(
         return seen_from_a_sandbox(state_dir, cwd);
     }
     let folder = Folder::found(state_dir, cwd)?;
-    if let Err(why) = folder.agents()?.follow(soon()) {
+    let agents = folder.agents()?;
+    if let Err(why) = agents.follow(soon()) {
         folder.says_once_why_not(&why, is_asked)?;
         return Err(why.into());
     }
@@ -276,8 +281,8 @@ pub(super) fn follow(
             Ok(false)
         }
     })?;
-    if done && folder.place.local() && (is_asked || first_notice(&folder.git, &head).is_some()) {
-        said.push(STAYS.into());
+    if done && folder.place.local() && (is_asked || first_notice(agents).is_some()) {
+        said.first(STAYS.into());
     }
     let untold = folder.git.join(UNTOLD);
     let hears = if is_asked { &said.trouble } else { &said.all };
@@ -993,5 +998,21 @@ impl Folder {
             "The lines of {} are unfinished work here again, on {tip:.10} of the line.{clash} Then commit. The files as they were: {head}.",
             named(&self.root, id),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_pieces_on_the_line_do_not_push_out_what_the_person_must_hear() {
+        let mut said = Said::default();
+        for piece in ["a", "b", "c", "d", "e"] {
+            said.push(format!("langspan: {} is on the line.", piece.repeat(90)));
+        }
+        said.first(STAYS.into());
+        let heard = crate::text::clean(&said.all.join("\n"), 400);
+        assert!(heard.contains("langspan line land"), "{heard}");
     }
 }

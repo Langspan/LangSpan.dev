@@ -265,7 +265,7 @@ impl Place {
         let read = |file| std::fs::read_to_string(self.own.join(file)).ok();
         let stuck = || read(STUCK).map(|why| format!("nothing lands now: {why}"));
         let why = crate::text::clean(&read(REFUSED).or_else(stuck)?, 400);
-        Some(format!("langspan: {why} Tell the person."))
+        Some(format!("langspan: Tell the person: {why}"))
     }
 
     /// For each reason once in an hour at most, and once for each folder.

@@ -352,22 +352,22 @@ fn ring(state_dir: &Path) {
 pub(crate) fn after_a_commit(state_dir: &Path, root: &Path) -> Option<&'static str> {
     let own = agents::of(root).ok()??;
     let head = own.head().ok()?;
-    let is_noted = |file| fs::read_to_string(own.ours.join(file)).is_ok_and(|noted| noted == head);
-    if is_noted(FOLLOWED) {
+    if fs::read_to_string(own.ours.join(FOLLOWED)).is_ok_and(|noted| noted == head) {
         return None;
     }
     ring(state_dir);
     if !local_only(state_dir, &place_of(state_dir, root)?) {
         return None;
     }
-    first_notice(&own.ours, &head)
+    first_notice(&own)
 }
 
-pub(crate) fn first_notice(ours: &Path, head: &str) -> Option<&'static str> {
-    let mut note = crate::fs::local::private_file(&ours.join(STAYED), true).ok()?;
+pub(crate) fn first_notice(own: &Agents) -> Option<&'static str> {
+    let mut note = crate::fs::local::private_file(&own.ours.join(STAYED), true).ok()?;
     note.lock().ok()?;
     let mut last = String::new();
     note.read_to_string(&mut last).ok()?;
+    let head = own.head().ok()?;
     if last == head {
         return None;
     }
@@ -832,6 +832,32 @@ pub(crate) fn warn(event: &str, root: &Path, why: &crate::Error) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_follow_neither_repeats_nor_swallows_the_next_commits_notice() {
+        let state = std::env::temp_dir().join(format!("ls-notice-{}", std::process::id()));
+        let folder = state.join("folders/project/one");
+        fs::create_dir_all(folder.join(".git")).unwrap();
+        let state = state.canonicalize().unwrap();
+        let common = state.join("project/.git");
+        let base = "0".repeat(40);
+        let own = Agents::make(&folder, &common, &base, Instant::now()).unwrap();
+        let place = own_place(&state, &common);
+        fs::create_dir_all(&place).unwrap();
+        fs::write(place.join(OFF), "").unwrap();
+        fs::write(own.ours.join(FOLLOWED), base).unwrap();
+        let after = || after_a_commit(&state, &folder);
+        let head = folder.join(".git/HEAD");
+        fs::write(&head, "a".repeat(40)).unwrap();
+        assert_eq!(after(), Some(STAYS));
+        assert_eq!(after(), None);
+        fs::write(&head, "b".repeat(40)).unwrap();
+        assert_eq!(after(), Some(STAYS));
+        assert_eq!((first_notice(&own), after()), (None, None));
+        fs::write(&head, "c".repeat(40)).unwrap();
+        assert_eq!((first_notice(&own), after()), (Some(STAYS), None));
+        fs::remove_dir_all(state).unwrap();
+    }
 
     #[test]
     fn checkout_turn_controls_commits_without_a_line() {

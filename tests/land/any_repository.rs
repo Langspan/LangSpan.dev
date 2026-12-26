@@ -201,14 +201,15 @@ fn a_main_that_takes_no_pushes_is_asked_once() {
     let said = agent.commits(&folder, "b.txt");
     let plain = "takes no pushes from here";
     assert!(
-        said.contains(plain) && said.contains("gh pr create") && said.contains("Tell the person"),
+        said.contains(&format!("Tell the person: main on origin {plain}"))
+            && said.contains("gh pr create"),
         "{said}"
     );
     let called = world.place().join("waiting");
     support::wait_until("the lander to end", LIMIT, || !called.exists());
     let asked = || fs::read_to_string(world.base.join("asked")).unwrap();
     assert_eq!(asked(), "x\n", "{}", world.lander_said());
-    let of_the_lander = |line: &&str| line.contains(plain) && !line.ends_with("Tell the person.");
+    let of_the_lander = |line: &&str| line.contains(plain) && !line.contains("Tell the person");
     let said = world.lander_said();
     assert_eq!(said.lines().filter(of_the_lander).count(), 1, "{said}");
 
