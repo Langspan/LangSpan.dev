@@ -1,4 +1,4 @@
-use super::super::commit_mine::Left;
+use super::super::commit_mine::{Left, Refusal};
 use super::*;
 
 const LIMIT: usize = langspan_core::MESSAGE_BYTES;
@@ -73,4 +73,54 @@ fn a_path_a_shell_would_read_otherwise_is_never_put_in_the_command() {
         assert!(whys[0].contains("MESSAGE PATH...`"), "{whys:?}");
         assert!(whys.iter().all(|why| !why.contains(path)), "{whys:?}");
     }
+}
+
+#[test]
+fn the_senders_files_are_not_another_sessions() {
+    let report = left(&[("a.txt", &["me"])]);
+    let text = handoff_text(&report, "bob", "").unwrap();
+    assert_eq!(
+        text,
+        "Done; this commit took nothing: 1 file(s) hold this session's changes."
+    );
+    let mixed = left(&[("a.txt", &["me", "carol"])]);
+    assert!(why_nothing(&mixed, "bob")[0].contains("adopt -- carol"));
+}
+
+#[test]
+fn a_shared_commit_waits_for_every_writer() {
+    for sessions in [&["carol"][..], &[]] {
+        let mut report = left(&[]);
+        report.session_id = "alice".into();
+        report.refused.push(Refusal::example("a.txt", sessions));
+        let text = handoff_text(&report, "bob", "").unwrap();
+        assert!(text.contains("Once no other session is working on these files, `langspan commit --shared -m MESSAGE a.txt` takes them whole"), "{text}");
+        for size in 0..=LIMIT - "Done; this commit took nothing.".len() {
+            let text = handoff_text(&report, "bob", &"r".repeat(size)).unwrap();
+            assert!(text.len() <= LIMIT);
+            if text.contains('`') {
+                assert!(text.contains("Once no other session is working on these files, `langspan commit --shared -m MESSAGE a.txt` takes them whole"), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn another_writers_separate_hunk_takes_priority_over_unclear_lines() {
+    let mut report = left(&[("shared.txt", &["carol"])]);
+    report.session_id = "alice".into();
+    report.refused.push(Refusal::example("shared.txt", &[]));
+    let text = handoff_text(&report, "bob", "").unwrap();
+    assert!(
+        text.contains("other sessions' changes") && text.contains("adopt -- carol"),
+        "{text}"
+    );
+    report
+        .running
+        .insert("shared.txt".into(), BTreeSet::from(["alice.worker".into()]));
+    assert_eq!(largest_group(&report).unwrap().0, Why::Running);
+    report
+        .refused
+        .push(Refusal::example("shared.txt", &["carol"]));
+    assert_eq!(largest_group(&report).unwrap().0, Why::NotApart);
 }

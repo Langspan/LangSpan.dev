@@ -104,7 +104,7 @@ fn a_handoff_says_when_changes_cannot_be_set_apart_and_its_command_takes_them() 
     let text = alice_tells(&f, BOB);
     assert_says(
         &text,
-        "1 file(s) hold another session's changes that LangSpan could not set apart. `langspan commit --shared -m MESSAGE a.txt` takes them whole",
+        "1 file(s) hold another session's changes that LangSpan could not set apart. Once no other session is working on these files, `langspan commit --shared -m MESSAGE a.txt` takes them whole",
     );
     assert!(
         text.contains("1 file(s) of mine left uncommitted"),
@@ -123,11 +123,43 @@ fn a_handoff_says_when_nobody_can_tell_whose_changes_they_are() {
     fs::write(f.work().join("a.txt"), mixed).unwrap();
     assert_says(
         &alice_tells(&f, BOB),
-        "LangSpan could not tell whose changes 1 file(s) hold. `langspan commit --shared -m MESSAGE a.txt` takes them whole",
+        "LangSpan could not tell whose changes 1 file(s) hold. Once no other session is working on these files, `langspan commit --shared -m MESSAGE a.txt` takes them whole",
     );
     let taken = f.langspan(BOB, "bob-takes", "commit --shared -m work a.txt");
     assert!(taken.status.success(), "{}", said(&taken));
     assert_eq!(f.status(), "");
+}
+
+#[test]
+fn a_handoff_waits_for_a_third_writer_on_the_same_line() {
+    let f = two_sessions();
+    f.lifecycle(CAROL, "UserPromptSubmit", Some("Write the docs"));
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    reads(&f, CAROL, "a.txt");
+    f.edit(CAROL, "carol-1", "a.txt", "by Alice", "by Alice and Carol");
+    assert_says(
+        &alice_tells(&f, BOB),
+        "1 file(s) hold another session's changes that LangSpan could not set apart. Once no other session is working on these files, `langspan commit --shared -m MESSAGE a.txt` takes them whole",
+    );
+}
+
+#[test]
+fn a_handoff_names_a_separate_writer_beside_an_unclear_hunk() {
+    let f = two_sessions();
+    f.lifecycle(CAROL, "UserPromptSubmit", Some("Write the docs"));
+    f.edit(ALICE, "alice-1", "shared.txt", "line 2\n", "Alice\n");
+    let path = f.work().join("shared.txt");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(path, text.replace("line 3\n", "by hand\n")).unwrap();
+    reads(&f, CAROL, "shared.txt");
+    f.edit(CAROL, "carol-1", "shared.txt", "line 18\n", "Carol\n");
+    assert_says(
+        &alice_tells(&f, BOB),
+        &format!(
+            "1 file(s) hold other sessions' changes. Once that session ends, `langspan adopt -- {}` takes over its lines in 1 of them",
+            id(CAROL)
+        ),
+    );
 }
 
 #[test]

@@ -125,10 +125,9 @@ fn unrelated_shells_do_not_run_heredoc_data() {
         note.to_owned(),
         format!("{note}\nbash -c true"),
         format!("bash -c true && {note}"),
-        "cat <<'E' || sh\ngit push --no-verify\nE".to_owned(),
-        "sh | cat <<'E'\ngit push --no-verify\nE".to_owned(),
-        "cat > notes <<'N'; bash <<'S'\ngit push --no-verify\nN\ntrue\nS".to_owned(),
-        "cat <<'E' | grep bash; sh -c true\ngit push --no-verify\nE".to_owned(),
+        "cat > note.md <<'E'\ngit push --no-verify\nE\nbash -c true; git --version".into(),
+        "cat > note.md <<'E'\ngit push --no-verify\nE\nbash scripts/check.sh > out.txt 2>&1".into(),
+        "cat <<'E' >> 'dir/note.txt'; bash check.sh\ngit push --no-verify\nE".into(),
     ] {
         assert_eq!(push_text(&command), PushText::default(), "{command}");
     }
@@ -441,4 +440,75 @@ fn a_push_is_seen_so_that_a_missing_hook_is_too() {
         .filter(|command| !command.starts_with("git log"))
         .collect();
     assert!(unseen.is_empty(), "{unseen:#?}");
+}
+
+#[test]
+fn heredocs_a_shell_may_run_are_refused() {
+    let readers = [
+        "cat > s.sh <<'E' && bash s.sh",
+        "cat > s.sh <<'E' && bash -c 'source s.sh'",
+        r#"cat > s.sh <<'E' && eval "$(cat s.sh)""#,
+        "tee s.sh <<'E' >/dev/null && sh s.sh",
+        "env -i sh <<'E'",
+        "su - <<'E'",
+        r#"eval "$(cat)" <<'E'"#,
+        "cat <<'E' | xargs -I{} sh -c {}",
+        r#"ssh host eval '"$(cat)"' <<'E'"#,
+        "sudo sh <<'E'",
+        "exec sh <<'E'",
+        "command bash <<'E'",
+        "env ssh host sh <<'E'",
+        r#"cat <<'E' | eval "$(cat)""#,
+        "xargs -I{} sh -c {} <<'E'",
+        "(cat <<'E') | sh",
+        "cat <<'E' | (true; sh)",
+        "{ cat <<'E'; } | sh",
+        "cat <<'E' | { true; sh; }",
+        r#"cat <<'E' | while read -r l; do eval "$l"; done"#,
+        "(sh) <<'E'",
+        "{ sh; } <<'E'",
+        r#"while read -r l; do sh -c "$l"; done <<'E'"#,
+        "exec 3<<'E' && sh <&3",
+        r#"read -r cmd <<'E' && eval "$cmd""#,
+        "f() { sh; }; f <<'E'",
+        "f() { sh; }; cat <<'E' | f",
+        "cat <<'E' | tee >(sh)",
+        "cat <<'E' || sh",
+        "sh | cat <<'E'",
+        "cat <<'E' | grep bash; sh -c true",
+        "cat > note.md <<'E' | sh",
+        "cat > note.md <<'E' && bash ./note.md",
+        "cat > note.md <<'E'; cp note.md x.sh; bash x.sh",
+        "cat > note.md <<'E'; mv *.md x.sh; bash x.sh",
+        "cat > note.md <<'E'; bash -c 'sh *.md'",
+        "cat > note.md <<'E'; bash -c 'for f in $(ls); do sh $f; done'",
+        "cat > note.md <<'E'; cat < note.md > x.sh; bash x.sh",
+        "cat > dir/note.txt <<'E' && bash -c 'source note.txt'",
+        "cat > note.md <<'E' && bash $VAR",
+        "cat > note.md <<'E' && bash *.md",
+        "cat > note.md <<'E' && bash < note.md",
+        "cat > note.md <<'E'; bash check; source note.md",
+        "cat > note.md <<'E'; bash check; . note.md",
+        "cat > note.md <<'E'; bash check; chmod +x note.md",
+        "cat > note.md <<'E'; bash check; ./note.md",
+        "cat > $file.md <<'E'; bash check",
+        "cat > a.md > b.md <<'E'; bash check",
+        "cat >| a.md <<'E'; bash check",
+        "cat - > a.md <<'E'; bash check",
+        "cat 2> a.md <<'E'; bash check",
+        "cat > note.md <<'E'; bash -c true; echo $(bash note.md)",
+        "cat > note.md <<'E'; bash -c true; ./scripts/note.md",
+        "cat > note.md <<'E'; bash -c true; chmod +x *.md",
+        "cat > note.md <<'E'; bash -c true; source $FILE",
+        "cat > note.md <<'E'; bash -c true; $PROGRAM",
+        "cat > note.md <<'E'; bash -c true; env -i bash note.md",
+        "cat > note.md <<'E'; bash -c true; bash <<< 'source note.md'",
+    ];
+    let scripts = readers.map(|reader| format!("{reader}\ngit push --no-verify\nE"));
+    let mut commands = Vec::from(scripts.each_ref().map(String::as_str));
+    commands.extend([
+        "bash <(cat <<'E'\ngit push --no-verify\nE\n)",
+        "cat > notes <<'N'; bash <<'S'\ngit push --no-verify\nN\ntrue\nS",
+    ]);
+    round(Some(SKIPS), &commands);
 }

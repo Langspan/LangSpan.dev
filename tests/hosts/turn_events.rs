@@ -1180,8 +1180,13 @@ fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
             "tool_name": tool, "tool_input": {"session_id": "codex.example"}});
         f.hook_with("codex", &[], &event)
     };
-    let brief = "mcp__langspan__langspan_brief";
-    for tool in [brief, "mcp__other__search", "Bash", "apply_patch"] {
+    let search = "mcp__other__search";
+    for tool in [
+        search,
+        "mcp__langspan__langspan_brief",
+        "Bash",
+        "apply_patch",
+    ] {
         let run = call("PermissionRequest", tool);
         assert_eq!(
             (&*run.coverage, &*run.stdout),
@@ -1191,10 +1196,10 @@ fn a_question_for_permission_in_codex_stays_the_persons_and_leaves_no_mark() {
     }
     assert_eq!(langspan::hook::unknown_tool::finding(&state), None);
 
-    let run = call("PreToolUse", "mcp__other__search");
+    let run = call("PreToolUse", search);
     assert_eq!(run.coverage, "unknown_tool", "{run:?}");
     let (_, counted) = langspan::hook::unknown_tool::finding(&state).unwrap();
-    assert!(counted.contains("mcp__other__search"), "{counted}");
+    assert!(counted.contains(search), "{counted}");
 }
 
 #[test]

@@ -140,7 +140,31 @@ pub fn hand_off(
         )
     };
     let report_part = report_path.map_or(String::new(), |path| format!(" Report: {path}"));
-    let text = handoff_text(report, to, &format!("{rest}{report_part}"))?;
+    let mut handoff = std::borrow::Cow::Borrowed(report);
+    if report.commit.is_none() {
+        for file in &mine.files {
+            if !report
+                .refused
+                .iter()
+                .any(|r| r.path == file.path && r.sessions.is_empty())
+            {
+                continue;
+            }
+            let writers: BTreeSet<_> = file.hunks.iter().flat_map(|h| &h.sessions).collect();
+            if !writers.is_empty()
+                && !report
+                    .left
+                    .iter()
+                    .any(|l| l.path == file.path && !l.sessions.is_empty())
+            {
+                handoff.to_mut().left.push(super::commit_mine::Left {
+                    path: file.path.clone(),
+                    sessions: writers.into_iter().cloned().collect(),
+                });
+            }
+        }
+    }
+    let text = handoff_text(&handoff, to, &format!("{rest}{report_part}"))?;
     let workspace =
         workspace_at(state_dir, root, deadline)?.ok_or("checkout has no registered workspace")?;
     let paths: Vec<String> = leftovers.iter().take(8).map(|p| (*p).to_owned()).collect();
@@ -189,10 +213,15 @@ fn handoff_text(report: &MineReport, to: &str, rest: &str) -> Result<String, cra
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Why {
     NotApart,
-    Unclear,
     Running,
     Others,
+    Unclear,
+    Own,
     Nobodys,
+}
+
+fn other(me: &str, session: &str) -> bool {
+    !is_own(session, me) && !is_own(me, session)
 }
 
 fn largest_group(report: &MineReport) -> Option<(Why, BTreeSet<&str>)> {
@@ -206,9 +235,10 @@ fn largest_group(report: &MineReport) -> Option<(Why, BTreeSet<&str>)> {
     let running = report.running.keys();
     let running = running.map(|path| (path.as_str(), Why::Running));
     let left = report.left.iter().map(|left| {
-        let why = match left.sessions.is_empty() {
-            true => Why::Nobodys,
-            false => Why::Others,
+        let why = match left.sessions.as_slice() {
+            [] => Why::Nobodys,
+            sessions if sessions.iter().any(|s| other(&report.session_id, s)) => Why::Others,
+            _ => Why::Own,
         };
         (left.path.as_str(), why)
     });
@@ -258,6 +288,10 @@ fn why_nothing(report: &MineReport, to: &str) -> Vec<String> {
             format!("{count} file(s) hold other sessions' changes"),
             vec![take_over(report, to, &paths)],
         ),
+        Why::Own => (
+            format!("{count} file(s) hold this session's changes"),
+            vec![],
+        ),
         Why::Nobodys => (
             format!("no session is known to have written {count} file(s)"),
             naming("--mine", &paths, "takes them"),
@@ -279,8 +313,13 @@ fn naming(how: &str, paths: &BTreeSet<&str>, then: &str) -> Vec<String> {
     let exact = paths.iter().all(is_plain);
     let exact = exact.then(|| Vec::from_iter(paths.iter().copied()).join(" "));
     let files = exact.into_iter().chain(["PATH...".to_owned()]);
+    let when = if how == "--shared" {
+        "Once no other session is working on these files, "
+    } else {
+        ""
+    };
     files
-        .map(|files| format!("`langspan commit {how} -m MESSAGE {files}` {then}"))
+        .map(|files| format!("{when}`langspan commit {how} -m MESSAGE {files}` {then}"))
         .collect()
 }
 
@@ -290,7 +329,10 @@ fn take_over(report: &MineReport, to: &str, paths: &BTreeSet<&str>) -> String {
         .left
         .iter()
         .filter(|left| paths.contains(left.path.as_str()));
-    for session in theirs.flat_map(|left| &left.sessions) {
+    for session in theirs
+        .flat_map(|left| &left.sessions)
+        .filter(|s| other(&report.session_id, s))
+    {
         *writers.entry(session).or_default() += 1;
     }
     let most = writers.into_iter().max_by_key(|(_, files)| *files);

@@ -30,6 +30,7 @@ const GIT_LOOKING: &[&str] = &[
     "rev-parse",
     "shortlog",
     "show",
+    "show-ref",
     "status",
     "version",
 ];
@@ -125,7 +126,7 @@ impl Written {
         };
         let (mut here, mut moved) = (cwd.clone(), false);
         for command in &commands {
-            for text in &command.substituted {
+            for (_, text) in &command.substituted {
                 self.read(text, &here, nesting + 1);
             }
             self.at(&command.writes, &here);
@@ -183,20 +184,36 @@ impl Written {
             }
             return;
         };
-        let mut after = words.iter().skip_while(|word| word.text != name).skip(1);
+        let after = words.iter().skip_while(|word| word.text != name).skip(1);
         let mut rest = after.clone();
         let lists = rest.any(|word| GIT_LISTS.contains(&word.text.as_str()));
-        let first = after.next().map(|word| word.text.as_str());
+        let first = after.clone().next().map(|word| word.text.as_str());
         match name {
             "stash" if matches!(first, Some("list" | "show")) => {}
             "stash" => self.stashes.push((here.dir, here.is_known)),
             "branch" | "tag" | "remote" | "config" | "worktree" if lists || first.is_none() => {}
             "branch" => self.put(here),
+            "symbolic-ref" => {
+                let mut args =
+                    after.skip_while(|w| matches!(w.literal(), Some("--short" | "--quiet" | "-q")));
+                let reads = args
+                    .next()
+                    .and_then(Word::literal)
+                    .is_some_and(|s| !s.starts_with('-'))
+                    && args.next().is_none();
+                if !reads {
+                    self.unknown.push(here.dir);
+                }
+            }
             "checkout-index" => {
-                let to = words.iter().find_map(|word| {
-                    let text = word.text.strip_prefix("--prefix=")?.to_owned();
-                    Some(Word { text, ..*word })
-                });
+                let to = after
+                    .take_while(|w| w.text != "--")
+                    .filter_map(|word| {
+                        let text = word.text.strip_prefix("--prefix=")?.to_owned();
+                        Some(Word { text, ..*word })
+                    })
+                    .last()
+                    .filter(|word| word.literal() != Some(""));
                 self.put(to.map_or_else(|| here.clone(), |to| here.place(&to)));
             }
             name if GIT_WRITING.contains(&name) => self.put(here),
@@ -268,6 +285,19 @@ mod tests {
     }
 
     #[test]
+    fn checkout_index_uses_the_last_prefix() {
+        for prefix in ["", "/repo/"] {
+            let command =
+                format!("git checkout-index -f -a --prefix=/tmp/elsewhere/ --prefix={prefix}");
+            assert_eq!(
+                places(&command),
+                (vec!["/repo".into()], vec![]),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
     fn git_plumbing_that_writes_is_a_write_and_reading_is_not() {
         for (command, place) in [
             ("git update-ref refs/heads/main HEAD~1", "/repo"),
@@ -286,7 +316,7 @@ mod tests {
             "git show-ref --heads",
             "git log --grep update-ref",
         ] {
-            assert_eq!(places(command).0, Vec::<PathBuf>::new(), "{command}");
+            assert_eq!(places(command), (vec![], vec![]), "{command}");
         }
     }
 }

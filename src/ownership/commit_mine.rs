@@ -37,6 +37,17 @@ pub struct Refusal {
 }
 
 impl Refusal {
+    #[cfg(test)]
+    pub(super) fn example(path: &str, sessions: &[&str]) -> Self {
+        Self {
+            path: path.into(),
+            lines: "lines 2-3".into(),
+            reason: String::new(),
+            sessions: sessions.iter().map(|s| (*s).into()).collect(),
+            taken_if_named: false,
+        }
+    }
+
     fn named(file: &FileDiff, owners: &[Owner], whole: bool, sessions: BTreeSet<String>) -> Self {
         let overlaps: Vec<_> = owners
             .iter()
