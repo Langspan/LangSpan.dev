@@ -81,6 +81,15 @@ pub(crate) enum Own {
     Taken(String, String),
 }
 
+fn belongs_to(folder: &Path, own: &Path) -> bool {
+    let Some(state) = own.parent().and_then(Path::parent) else {
+        return false;
+    };
+    agents::known_as(folder)
+        .and_then(|agent| agent.identity())
+        .is_ok_and(|id| own_place(state, &id.common_dir) == own)
+}
+
 pub(crate) fn made_for(
     root: &Path,
     own: &Path,
@@ -90,8 +99,12 @@ pub(crate) fn made_for(
         let below_ours = agents::ours_of(&folders_of(state_dir, root, own).join("one"));
         noted(below_ours.as_deref().and_then(Path::parent).unwrap_or(own))
     });
-    all.into_iter().flatten().filter_map(|(ours, folder)| {
+    let own = own.to_owned();
+    all.into_iter().flatten().filter_map(move |(ours, folder)| {
         let session = fs::read_to_string(ours.join(SESSION)).ok()?;
+        if !belongs_to(&folder, &own) {
+            return None;
+        }
         Some((ours, folder, session.trim_end().to_owned()))
     })
 }
@@ -676,11 +689,14 @@ pub(crate) fn folder_for(
     let names = std::iter::successors(Some(session.to_owned()), |one| Some(format!("{one}+")));
     let places = names.map(|one| {
         let name = format!("{tool}-{}", short(&one));
-        let folder = agents::folder_of(&agents::ours_of(&all.join(&name))?)?;
-        Some((name, folder))
+        let notes = agents::ours_of(&all.join(&name))?;
+        let folder = agents::folder_of(&notes)?;
+        Some((name, folder, notes))
     });
-    let nobody_took_it_over = |one: &(_, PathBuf)| anothers(&one.1, session).is_none();
-    let (name, folder) = places.map_while(|one| one).find(nobody_took_it_over)?;
+    let (name, folder, _) = places.map_while(|one| one).find(|(_, folder, notes)| {
+        (!notes.join(GIVEN).exists() || belongs_to(folder, &own))
+            && anothers(folder, session).is_none()
+    })?;
     let on = own.join(ON).exists();
     let turn = |why: &str| {
         let retry = (!on).then_some(state_dir.as_path());
