@@ -379,7 +379,12 @@ fn classify(
 }
 
 fn named_by_codex(thread: Option<String>, unverified: &mut BTreeSet<String>) -> Option<String> {
-    unverified.take(&format!("codex.{}", thread?))
+    let own = format!("codex.{}", thread?);
+    let another = |id: &String| !id.starts_with("codex.") || id.starts_with(&format!("{own}."));
+    if unverified.iter().any(another) {
+        return None;
+    }
+    unverified.take(&own)
 }
 
 fn call_compatible(recorded: &SenderCall, mine: &SenderCall) -> bool {
@@ -643,19 +648,25 @@ mod tests {
             record("codex.a", Some(identity(200)), vec![mine.clone()]),
             record("codex.b", Some(identity(300)), vec![mine.clone()]),
         ];
-        let caller = |thread: Option<&str>| {
-            let (matched, mut unverified) = classify(&open, None, Some(&mine));
+        let asks = |open: &[Record], thread: Option<&str>| {
+            let (matched, mut unverified) = classify(open, None, Some(&mine));
             assert!(matched.is_empty());
             let named = named_by_codex(thread.map(str::to_owned), &mut unverified);
             let rest = unverified.into_iter().collect();
             decide(None, named.into_iter().collect(), rest, "--session")
         };
         assert_eq!(
-            caller(Some("a")).unwrap(),
+            asks(&open, Some("a")).unwrap(),
             (Some("codex.a".into()), Some(SHELL_HOOK))
         );
         for unknown in [None, Some("c"), Some("")] {
-            let refused = caller(unknown).unwrap_err().to_string();
+            let refused = asks(&open, unknown).unwrap_err().to_string();
+            assert!(refused.contains("sender_unclear"), "{refused}");
+        }
+        for inherits in ["claude-code.c", "antigravity.d", "codex.a.worker"] {
+            let mut open = open.to_vec();
+            open.push(record(inherits, Some(identity(400)), vec![mine.clone()]));
+            let refused = asks(&open, Some("a")).unwrap_err().to_string();
             assert!(refused.contains("sender_unclear"), "{refused}");
         }
     }
