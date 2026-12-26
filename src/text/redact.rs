@@ -39,7 +39,23 @@ pub fn redact_command(command: &mut Command) {
         Command::IntentSet { summary, .. } => {
             *summary = redact_bounded(summary, langspan_core::MAX_INTENT_SUMMARY_BYTES);
         }
-        Command::Remember { text, .. }
+        Command::Decide {
+            text, keep, avoid, ..
+        } => {
+            let redact_field = |field: &mut String, limit| {
+                if field.len() > limit {
+                    field.clear();
+                } else {
+                    *field = redact_bounded(field, limit);
+                }
+            };
+            redact_field(text, langspan_core::NOTE_BYTES);
+            for line in keep.iter_mut().chain(avoid) {
+                redact_field(line, langspan_core::DECISION_LINE_BYTES);
+            }
+        }
+        Command::RememberPrepared { text, .. }
+        | Command::Remember { text, .. }
         | Command::SendMessage { text, .. }
         | Command::Handoff { text, .. } => *text = redact(text),
         Command::ObserveCheckoutRun {
@@ -48,7 +64,65 @@ pub fn redact_command(command: &mut Command) {
         } => {
             *command = redact_bounded(command, langspan_core::MAX_CHECKOUT_COMMAND_BYTES);
         }
-        _ => {}
+        Command::ObserveCheckoutRun { command: None, .. }
+        | Command::WorkspaceRegister { .. }
+        | Command::WorkspaceRegisterVerified { .. }
+        | Command::WorkspaceList { .. }
+        | Command::WorkspaceMove { .. }
+        | Command::WorkspaceMoveVerified { .. }
+        | Command::WorkspaceRemove { .. }
+        | Command::SessionRegister { .. }
+        | Command::ObserveSessionLiveness { .. }
+        | Command::SessionResume { .. }
+        | Command::SessionSeen { .. }
+        | Command::RecordContext { .. }
+        | Command::ConfirmTold { .. }
+        | Command::IntentEnd { .. }
+        | Command::Admit { .. }
+        | Command::AdmitExpected { .. }
+        | Command::AdmitTool { .. }
+        | Command::ObserveSource { .. }
+        | Command::ObserveInterface { .. }
+        | Command::ObserveNoteAnchors { .. }
+        | Command::Forget { .. }
+        | Command::Decisions { .. }
+        | Command::ConfirmMessageOutput { .. }
+        | Command::ShowMessage { .. }
+        | Command::ObserveScan { .. }
+        | Command::ObserveCheckout { .. }
+        | Command::ObserveUncoordinated { .. }
+        | Command::ObserveHosts { .. }
+        | Command::Recall { .. }
+        | Command::StateSummary { .. }
+        | Command::WorkspaceAt { .. }
+        | Command::RecordRefusal { .. }
+        | Command::Policy { .. }
+        | Command::SetPolicy { .. }
+        | Command::Holders { .. }
+        | Command::RecordWait { .. }
+        | Command::GraphReferences { .. }
+        | Command::GraphContext { .. }
+        | Command::CheckCalls { .. }
+        | Command::AcknowledgeInterface { .. }
+        | Command::Complete { .. }
+        | Command::Observe { .. }
+        | Command::ObserveTool { .. }
+        | Command::ObserveDisk { .. }
+        | Command::ObserveBranch { .. }
+        | Command::ObserveWorkspaceGit { .. }
+        | Command::SetPromptTargets { .. }
+        | Command::EndDeadSession { .. }
+        | Command::SessionEnd { .. }
+        | Command::SessionStop { .. }
+        | Command::ObserveToolBatch { .. }
+        | Command::Brief { .. }
+        | Command::Adopt { .. }
+        | Command::BriefPrepared { .. }
+        | Command::NoteAnchorsPrepared { .. }
+        | Command::Status
+        | Command::StatusRecords { .. }
+        | Command::Version
+        | Command::Events { .. } => {}
     }
 }
 
@@ -572,6 +646,42 @@ mod tests {
             let once = r(&text);
             assert_eq!(r(&once), once);
         }
+    }
+
+    #[test]
+    fn decision_event_and_reply_redact_all_three_fields() {
+        use langspan_core::{State, apply, decide};
+        let mut state = State::default();
+        let register = Command::WorkspaceRegister {
+            workspace_id: "w".into(),
+            root: "/repo".into(),
+        };
+        for event in decide(&state, &register, "register", 0).events {
+            apply(&mut state, &event).unwrap();
+        }
+        let mut command = Command::Decide {
+            workspace_id: "w".into(),
+            author: None,
+            sender_source: Some(langspan_core::OWN_TERMINAL.into()),
+            paths: vec!["config".into()],
+            text: "rotate token=abc".into(),
+            keep: vec!["password=abc".into()],
+            avoid: vec!["secret=abc".into()],
+        };
+        redact_command(&mut command);
+        let decision = decide(&state, &command, "record", 1);
+        for json in [
+            serde_json::to_string(&decision.events).unwrap(),
+            serde_json::to_string(&decision.outcome).unwrap(),
+        ] {
+            assert!(!json.contains("abc"));
+            assert_eq!(json.matches("[redacted]").count(), 3);
+        }
+        if let Command::Decide { keep, .. } = &mut command {
+            keep.push("x".repeat(langspan_core::DECISION_LINE_BYTES + 1));
+        }
+        redact_command(&mut command);
+        assert!(decide(&state, &command, "oversized", 2).events.is_empty());
     }
 
     fn send_message(text: &str) -> Command {

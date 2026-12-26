@@ -673,6 +673,12 @@ mod tests {
     }
 
     #[test]
+    fn deep_substitutions_end_at_the_outer_backtick() {
+        let text = format!("{}x{} + y", "`${".repeat(20_000), "}`".repeat(20_000));
+        assert_eq!(template_end(text.as_bytes(), 0), text.len() - 4);
+    }
+
+    #[test]
     fn template_end_tracks_nested_expressions_and_literals() {
         let text = br#"`outer ${ { a: `inner ${1}` } } tail` + 1"#;
         let end = template_end(text, 0);

@@ -230,12 +230,21 @@ mod tests {
 
     #[test]
     fn a_check_at_its_time_limit_leaves_nothing_running() {
+        check_descendants("sleep 30 & echo $! > child; wait", Ran::Unfinished);
+    }
+
+    #[test]
+    fn successful_checks_leave_no_descendants() {
+        check_descendants("tail -f /dev/null & echo $! > child", Ran::Exited(0));
+    }
+
+    fn check_descendants(script: &str, expected: Ran) {
         let own = OwnTempDir::new("limit").unwrap();
         let log = fs::File::create(own.path().join("log")).unwrap();
-        let argv = ["sh", "-c", "sleep 30 & echo $! > child; wait"].map(String::from);
+        let argv = ["sh", "-c", script].map(String::from);
         let limit = Duration::from_millis(500);
         let ran = run_command_logged(own.path(), &argv, limit, &log, &[]).unwrap();
-        assert_eq!(ran, Ran::Unfinished);
+        assert_eq!(ran, expected);
         let child = fs::read_to_string(own.path().join("child")).unwrap();
         let until = Instant::now() + Duration::from_secs(5);
         let gone = crate::process::bounded::poll_until(until, Duration::from_millis(10), || {

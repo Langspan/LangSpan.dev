@@ -380,3 +380,83 @@ fn copied_or_adapted_code_is_listed_in_notice_with_its_license() {
         "files carrying a \"copied from\"/\"adapted from\" marker must be listed in NOTICE with their license: {missing:?}. Add each file and its license to NOTICE, or remove the copied code."
     );
 }
+
+#[test]
+fn test_commands_drop_the_enclosing_agent_identity() {
+    let mut command = Command::new("langspan");
+    let markers = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
+    for name in markers.into_iter().chain(["LANGSPAN_TEST_HOST_PID"]) {
+        command.env(name, "outside");
+    }
+    crate::support::no_real_host(&mut command);
+    let settings = command
+        .get_envs()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for name in markers
+        .into_iter()
+        .chain(crate::support::WHAT_AN_AGENT_SETS)
+    {
+        assert_eq!(
+            settings.get(std::ffi::OsStr::new(name)),
+            Some(&None),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        settings[std::ffi::OsStr::new("LANGSPAN_TEST_HOST_PID")],
+        Some(std::ffi::OsStr::new(""))
+    );
+}
+
+#[test]
+fn live_agents_use_normal_permissions() {
+    let mut checked = 0;
+    for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap();
+        let code = source
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//"))
+            .collect::<String>();
+        for flag in [
+            "--auto-approve",
+            "--auto-accept",
+            "--yolo",
+            "--dangerously",
+            "--allow-dangerously",
+            "--bypass",
+            "--skip-permissions",
+            "--full-auto",
+            "--trust-all-tools",
+            "--approval-mode",
+            "--ask-for-approval",
+            "--no-confirm",
+            "--unrestricted",
+            "\"-y\"",
+        ] {
+            assert!(!code.contains(flag), "{path:?}: {flag}");
+        }
+        for mode in code.split("--permission-mode").skip(1) {
+            assert!(
+                mode.starts_with("\", \"default\"") || mode.starts_with("\",\"default\""),
+                "{path:?}"
+            );
+        }
+        if path.ends_with("claude_languages.rs") {
+            assert_eq!(code.matches("--permission-mode").count(), 1);
+            assert!(code.contains(r#"let allowed = format!("Edit({x})");"#));
+            assert!(code.contains(r#"&["--allowedTools", &allowed]"#));
+            assert_eq!(code.matches("--allowedTools").count(), 1);
+            checked += 1;
+        }
+        if path.ends_with("antigravity_whole_file_write.rs") {
+            assert!(!code.contains("--allowedTools"));
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 2);
+}

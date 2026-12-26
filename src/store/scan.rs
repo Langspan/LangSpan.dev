@@ -432,6 +432,51 @@ mod tests {
         (dir, store)
     }
 
+    #[test]
+    fn scan_ids_keep_advancing_after_compaction() {
+        let (dir, mut store) = test_store("scan-ids");
+        let mut scan = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some("1".repeat(40)),
+            head_tree: Some("2".repeat(40)),
+            branch: Some("main".into()),
+            ..Snapshot::default()
+        };
+        let id = |store: &Store| {
+            let Outcome::Events { events } = store.events(0, 100).unwrap() else {
+                panic!()
+            };
+            events
+                .into_iter()
+                .rev()
+                .find_map(|record| match record.event {
+                    Event::BranchObserved { observation } => Some(observation.observation_id),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        store.record_scan("w1", &scan, 1).unwrap();
+        let first = id(&store);
+        store.wall_ms = Box::new(|| crate::store::wall_now_ms() + 10 * 86_400_000);
+        let head: i64 = store
+            .connection
+            .query_row("SELECT max(seq) FROM events", [], |r| r.get(0))
+            .unwrap();
+        store.compact(1).unwrap();
+        assert!(store.compacted_seq > 0);
+        scan.head = Some("3".repeat(40));
+        store.record_scan("w1", &scan, 2).unwrap();
+        let second = id(&store);
+        assert_ne!(first, second);
+        assert!(
+            second.starts_with(&format!("scan-{}-{head}-", store.state.generation())),
+            "{second}"
+        );
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// What a partial scan left out is never a deletion.
     #[test]
     fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions() {

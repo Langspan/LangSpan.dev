@@ -1016,6 +1016,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn alternating_runs_stop_at_the_table_bound() {
+        let sides = [Side::Mine, Side::Theirs].repeat(128);
+        assert_eq!(pieces(&sides[..255], &sides[..255]).unwrap().len(), 255);
+        assert_eq!(pieces(&sides, &sides), Err(ORDER));
+    }
+
+    #[test]
     fn pieces_pairs_alternating_mine_and_theirs_runs_uniquely() {
         assert_eq!(
             pieces(

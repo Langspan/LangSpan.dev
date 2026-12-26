@@ -126,6 +126,14 @@ impl HostEvent {
         listed.chain(cwd)
     }
 
+    fn lifecycle_folders(&self) -> Vec<Option<&str>> {
+        let mut folders: Vec<_> = self.folders().take(LIFECYCLE_FOLDERS).map(Some).collect();
+        if folders.is_empty() {
+            folders.push(None);
+        }
+        folders
+    }
+
     /// The workspace folder the event is about: the most specific one
     /// holding `target`, else the first. Each must be absolute. A linked
     /// worktree listed inside its repository is its own folder, whatever
@@ -251,11 +259,7 @@ fn lifecycle(
     config: &Config,
     deadline: Instant,
 ) -> Reply {
-    let mut folders: Vec<Option<&str>> =
-        event.folders().take(LIFECYCLE_FOLDERS).map(Some).collect();
-    if folders.is_empty() {
-        folders.push(None);
-    }
+    let folders = event.lifecycle_folders();
     let session = format!("{SOURCE}.{conversation}");
     let begins = matches!(
         kind,
@@ -956,6 +960,23 @@ mod tests {
             Reply::none("no_briefing", "nothing new"),
         ]);
         assert_eq!((quiet.coverage, quiet.stdout.as_str()), ("no_briefing", ""));
+    }
+
+    #[test]
+    fn ninth_folder_is_only_selected_for_its_tool_call() {
+        let paths: Vec<_> = (1..=9).map(|n| absolute(&format!("repo{n}"))).collect();
+        let event: HostEvent = serde_json::from_value(json!({"workspacePaths": paths})).unwrap();
+        assert_eq!(
+            event.lifecycle_folders(),
+            paths[..8]
+                .iter()
+                .map(|p| Some(p.as_str()))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            event.directory(Some(&absolute("repo9/file"))),
+            Some(paths[8].as_str())
+        );
     }
 
     #[test]

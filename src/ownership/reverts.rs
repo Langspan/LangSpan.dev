@@ -20,7 +20,7 @@ use std::{
 /// Moves of `HEAD` read for commits peers made.
 const MAX_MOVES: usize = 64;
 /// Minimum trimmed byte length for a removed line to count as a revert.
-const MIN_TEXT: usize = 4;
+pub(crate) const MIN_TEXT: usize = 4;
 
 /// Lines a commit would remove that a live peer added.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

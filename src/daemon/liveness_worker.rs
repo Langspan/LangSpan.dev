@@ -613,7 +613,7 @@ mod tests {
             ),
             tx_open,
         );
-        open_job.probed = Some(Probed {
+        let alive = || Probed {
             session_id: "session".into(),
             prior: prior.clone(),
             generation,
@@ -622,7 +622,29 @@ mod tests {
                 process: proc_id.clone(),
                 status: LivenessStatus::Alive,
             },
-        });
+        };
+        open_job.probed = Some(alive());
+        let (tx, _rx) = oneshot::channel();
+        let mut adoption = unix::Job::new(
+            Request::new(
+                "adopt",
+                Command::Adopt {
+                    session_id: "new".into(),
+                    from: "session".into(),
+                    same_task: false,
+                },
+            ),
+            tx,
+        );
+        adoption.probed = Some(alive());
+        assert!(matches!(
+            worker.dispatch(&mut fixture.store, adoption),
+            Some((_, None))
+        ));
+        assert_eq!(
+            fixture.store.state().session_liveness().get("session"),
+            updated_prior.as_ref()
+        );
         assert!(worker.dispatch(&mut fixture.store, open_job).is_none());
         assert!(matches!(
             rx_open.try_recv(),

@@ -983,6 +983,9 @@ fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
     );
     let deep = format!("fn f() {{ {} {} }}", "(".repeat(20_000), ")".repeat(20_000));
     extract(Language::Rust, deep.as_bytes()).unwrap();
+    let source = deep.replace("( )", "(leaf())");
+    let calls = langspan_graph::calls(Language::Rust, source.as_bytes()).unwrap();
+    assert_eq!(calls[0].name, "leaf");
     let nested = format!(
         "{}{}{}",
         "function f() {".repeat(5_000),

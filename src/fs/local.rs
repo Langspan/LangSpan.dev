@@ -192,6 +192,7 @@ pub(crate) fn private_directory_as_store(path: &Path) -> Result<(), crate::Error
 
 #[cfg(test)]
 thread_local! {
+    pub(crate) static FAIL_SYNC_DIR: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static DISK_FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -219,6 +220,14 @@ impl Sync {
         FLUSHES.with(|done| done.set(done.get() + usize::from(self != Self::No)));
         #[cfg(test)]
         DISK_FLUSHES.with(|done| done.set(done.get() + usize::from(self == Self::Disk)));
+        #[cfg(test)]
+        if self != Self::No
+            && let Some(directory) = FAIL_SYNC_DIR.get()
+            && directory == file.metadata()?.is_dir()
+        {
+            FAIL_SYNC_DIR.set(None);
+            return Err(io::Error::other("injected sync failure"));
+        }
         match self {
             Self::No => Ok(()),
             Self::Store => rustix::fs::fsync(file).map_err(Into::into),
@@ -906,6 +915,50 @@ mod owner_only {
             0o600
         );
         assert!(tmp_entries(&state).is_empty());
+    }
+
+    #[test]
+    fn sync_failures_bracket_publication() {
+        let scratch = Scratch::new("publication");
+        let path = scratch.0.join("file");
+        fs::write(&path, b"old").unwrap();
+        for (directory, expected) in [(false, b"old"), (true, b"new")] {
+            FAIL_SYNC_DIR.set(Some(directory));
+            assert!(replace_file(&path, b"new", true).is_err());
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn batch_preparation_failure_leaves_earlier_targets_intact() {
+        let scratch = Scratch::new("prepare");
+        let path = scratch.0.join("file");
+        fs::write(&path, b"old").unwrap();
+        let now = SystemTime::now();
+        assert!(
+            replace_all(&[
+                (path.clone(), b"new".to_vec(), now),
+                (scratch.0.clone(), vec![], now)
+            ])
+            .is_err()
+        );
+        assert_eq!(fs::read(path).unwrap(), b"old");
+        assert!(tmp_entries(&scratch.0).is_empty());
+    }
+
+    #[test]
+    fn leading_slashes_keep_file_reads_inside_the_workspace() {
+        let scratch = Scratch::new("rooted");
+        let outside = scratch.0.join("file");
+        let root = scratch.0.join("workspace");
+        let inside = root.join(outside.strip_prefix("/").unwrap());
+        fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        fs::write(&outside, b"outside").unwrap();
+        fs::write(inside, b"inside").unwrap();
+        assert_eq!(
+            crate::fs::file_state::file_content(&root, outside.to_str().unwrap()),
+            Some(Some(b"inside".to_vec()))
+        );
     }
 
     #[test]

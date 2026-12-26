@@ -429,6 +429,83 @@ mod tests {
     }
 
     #[test]
+    fn spool_preserves_evidence_and_charges_only_current_attempts() {
+        let state = scratch("resend");
+        let paths = ["file".to_string()];
+        let mut old = entry("old", "s", "file");
+        let read = Report::Read {
+            files: vec![ObservedFile {
+                path: "file".into(),
+                state: langspan_core::FileState::Missing,
+            }],
+        };
+        for (report, replaced) in [
+            (old.report.clone(), [true, false, false]),
+            (read, [true, true, false]),
+            (Report::Shell, [false; 3]),
+        ] {
+            old.report = report;
+            for (newer, expected) in [Some(true), Some(false), None].into_iter().zip(replaced) {
+                keep(&state, &old, || ()).unwrap();
+                let live = Live {
+                    session: "claude-code.s",
+                    request_id: None,
+                    newer: newer.map(|edit| Superseding {
+                        paths: &paths,
+                        edit,
+                    }),
+                    tells: true,
+                };
+                let pass = resend(&state, &live, |_| Sent::Answered);
+                assert_eq!(
+                    (pass.sent, pass.superseded),
+                    (usize::from(!expected), usize::from(expected))
+                );
+            }
+        }
+        let live = Live {
+            session: "other",
+            request_id: None,
+            newer: None,
+            tells: true,
+        };
+        let path = |id: &str| directory(&state).join(format!("{id}.json"));
+        let wall = clocks().1;
+        for n in 0..24 {
+            let mut report = entry(&n.to_string(), "s", "file");
+            report.created_wall_ms = wall - 24 + n;
+            report.tries = u32::from(n % 2 == 0);
+            write_entry(&path(&report.request_id), &report).unwrap();
+        }
+        let mut sent = Vec::new();
+        resend(&state, &live, |report| {
+            let id = &report.request_id;
+            assert_eq!(read_entry(&path(id)).unwrap().0.tries, report.tries + 1);
+            if sent.is_empty() {
+                let mut changed = read_entry(&path("3")).unwrap().0;
+                changed.tries = 2;
+                write_entry(&path("3"), &changed).unwrap();
+            }
+            sent.push(id.parse::<u32>().unwrap());
+            Sent::Answered
+        });
+        assert_eq!(
+            sent,
+            [
+                1, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 0, 2, 4, 6, 8, 10, 12, 14, 16
+            ]
+        );
+        assert_eq!(read_entry(&path("3")).unwrap().0.tries, 2);
+        let mut attempts = 0;
+        resend(&state, &live, |_| {
+            attempts += 1;
+            Sent::Unreachable
+        });
+        assert_eq!(attempts, 1);
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
     fn an_entry_that_lacks_a_field_is_removed_unsent() {
         let state = scratch("lacks");
         keep(&state, &entry("old", "s", "a.txt"), || ()).unwrap();

@@ -8,6 +8,7 @@ use crate::{
         commit_diff::{FileDiff, body_lines, parse_diff},
         journal::{self, Entry},
         liveness::{Live, live_in},
+        reverts::MIN_TEXT,
     },
 };
 use langspan_core::{LeaseStatus, State, Workspace};
@@ -21,9 +22,6 @@ use std::{
 const MAX_HEAD_COMMITS: usize = 64;
 /// How many modified working files one check inspects, at most.
 const MAX_CANDIDATE_FILES: usize = 200;
-/// A removed line counts when its trimmed text has at least this many bytes,
-/// matching `ownership::reverts::MIN_TEXT`.
-const MIN_TEXT: usize = 4;
 /// Output size limit for `git diff` and `git log` reads.
 const GIT_DIFF_LIMIT: usize = 8 * 1024 * 1024;
 /// Time limit for the Git reads of one checkout.
