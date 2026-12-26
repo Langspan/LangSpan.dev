@@ -23,9 +23,7 @@ fn over(agent: &Agent, folder: &Path) -> PathBuf {
     let world = agent.world;
     agent.event("SessionEnd", &world.person(), "", &json!({}));
     let ended = world.notes(folder).join("langspan-ended");
-    support::wait_until("the end to be noted", LIMIT, || {
-        ended.exists() || !folder.exists()
-    });
+    support::wait_until("the end to be noted", LIMIT, || ended.exists());
     ended
 }
 
@@ -416,7 +414,7 @@ fn a_commit_that_the_line_did_not_take_is_saved_too() {
     assert!(text.contains("tries again by itself"), "{text}");
     assert!(fs::read_to_string(&followed).is_ok_and(|seen| seen != commit) || !followed.exists());
     git(&folder, &["reset", "-q", "--hard", "HEAD^"]);
-    over(&one, &folder);
+    one.event("SessionEnd", &world.person(), "", &json!({}));
     support::wait_until("the folder to go", LIMIT, || !folder.exists());
     support::wait_until("its notes to go", LIMIT, || !world.notes(&folder).exists());
     assert!(saved(&world).contains(&commit));
