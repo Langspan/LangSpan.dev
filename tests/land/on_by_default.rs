@@ -96,6 +96,12 @@ fn the_yes_to_setup_switches_landing_on_wherever_agents_work() {
 
     let done = world.person_agrees_to_setup();
     assert!(world.settings().contains(&world.folders()), "{done}");
+    for all in ["state/folders", "state/codex-folders"] {
+        assert!(
+            world.base.join(all).is_dir(),
+            "a tool that starts now ignores {all}"
+        );
+    }
     let agent = world.agent(TWO);
     let folder = agent.sent_away_soon();
     fs::write(folder.join("a.txt"), "x\n").unwrap();

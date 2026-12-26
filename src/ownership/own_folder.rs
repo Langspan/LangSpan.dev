@@ -540,6 +540,9 @@ pub(crate) fn has_agreed(state_dir: &Path) -> bool {
 }
 
 pub(crate) fn agree(state_dir: &Path) -> Result<(), Error> {
+    for folders in [agents::FOLDERS, agents::CODEX_FOLDERS] {
+        crate::fs::local::private_directory(&state_dir.join(folders))?;
+    }
     crate::fs::local::private_file(&state_dir.join(AGREED), true)?;
     Ok(())
 }
